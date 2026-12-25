@@ -45,6 +45,8 @@ import org.robolectric.shadows.ShadowDialog
     qualifiers = "en-rUS-w412dp-h892dp",
 )
 class BrowserUserActionCardTest {
+    private val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
+
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val dark = mutableStateOf(false)
     private val validationError = "Enter a value that matches the website requirements."
@@ -323,7 +325,6 @@ class BrowserUserActionCardTest {
 
     @Test
     fun ordinaryReadFailureHasNoManualRetryAndRetainsActionsWhenKnown() {
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.readFailure = MockResponse().setResponseCode(422)
             renderCard(api, changes)
@@ -365,7 +366,6 @@ class BrowserUserActionCardTest {
 
     @Test
     fun inputStatusColorsDistinguishRejectionFromReadFailureAndExpiry() {
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.readFailure = MockResponse().setResponseCode(422)
             renderCard(api, changes)
@@ -441,7 +441,6 @@ class BrowserUserActionCardTest {
 
     @Test
     fun settledAndFollowupStatusesTakePrecedenceOverReadFailed() {
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withApi { api ->
             api.response = browserInputResponse(state = ActionState.SUCCEEDED)
             api.continuation.onSend = { throw ApiFailure.Network(IOException("Follow-up failed")) }
@@ -797,7 +796,6 @@ class BrowserUserActionCardTest {
         val reads = AtomicInteger()
         val writes = AtomicInteger()
         val approved = AtomicBoolean()
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withAuthCard(
             targets = listOf(authTarget(prompt = null)),
             invalidations = changes,
@@ -846,7 +844,6 @@ class BrowserUserActionCardTest {
         val readable = AtomicBoolean()
         val approved = AtomicBoolean()
         val writes = AtomicInteger()
-        val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
         withAuthCard(
             invalidations = changes,
             respond = { request ->

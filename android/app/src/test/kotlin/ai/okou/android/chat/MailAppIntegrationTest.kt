@@ -36,8 +36,8 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
     private fun waitNode(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
         compose.waitUntilAtLeastOneExists(matcher, timeoutMs)
 
-    private fun waitDisplayed(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
-        waitNode(matcher, timeoutMs).also { node(matcher).assertIsDisplayed() }
+    private fun waitDisplayed(matcher: SemanticsMatcher) =
+        waitNode(matcher).also { node(matcher).assertIsDisplayed() }
 
     @Test
     fun markdownPromotesStandaloneDraftAndBatchCardsWhileKeepingInlineAndListLinksClickable() =

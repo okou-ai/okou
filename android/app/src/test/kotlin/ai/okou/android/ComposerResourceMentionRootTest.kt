@@ -162,7 +162,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         fixture.drafts[workspacePath] =
             plainDraftDocument("Weekly ", mentions = listOf(replacement))
         val model = checkNotNull(editor)
-        compose.runOnIdle { model.open(newChat) }
+        onIdle { model.open(newChat) }
         awaitConversation { model.uiState.value.mentions(newChat) == listOf(replacement) }
         input.assertIsFocused()
         desc("Back").performClick()

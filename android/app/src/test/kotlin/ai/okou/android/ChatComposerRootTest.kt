@@ -123,18 +123,17 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
             condition()
         }
 
-    protected fun captureOwners(activity: MainActivity = compose.activity): Unit =
-        compose.runOnIdle {
-            val state = activity.sessionModel().uiState.value
-            val opened = state.opening as? OpeningWorkspace.Authorized
-            val composer = checkNotNull(state.ready?.composer ?: opened?.composer)
-            val chats = checkNotNull(state.ready?.chats ?: opened?.chats)
-            editorJob = composer.viewModelScope.coroutineContext[Job]
-            editor = composer
-            listJob = chats.viewModelScope.coroutineContext[Job]
-            val history = checkNotNull(state.ready?.history ?: opened?.history)
-            historyJob = history.viewModelScope.coroutineContext[Job]
-        }
+    protected fun captureOwners(activity: MainActivity = compose.activity): Unit = onIdle {
+        val state = activity.sessionModel().uiState.value
+        val opened = state.opening as? OpeningWorkspace.Authorized
+        val composer = checkNotNull(state.ready?.composer ?: opened?.composer)
+        val chats = checkNotNull(state.ready?.chats ?: opened?.chats)
+        editorJob = composer.viewModelScope.coroutineContext[Job]
+        editor = composer
+        listJob = chats.viewModelScope.coroutineContext[Job]
+        val history = checkNotNull(state.ready?.history ?: opened?.history)
+        historyJob = history.viewModelScope.coroutineContext[Job]
+    }
 
     @After
     fun close() {
@@ -502,7 +501,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     private fun refreshDefaultModel(configure: () -> Unit) {
         val defaultModel = readySession().settings.defaultModel
-        compose.runOnIdle {
+        onIdle {
             defaultModel.foreground(false)
             configure()
             defaultModel.foreground(true)
@@ -527,7 +526,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         addChange(24, "model_selection_updated", "selectedModel", "gpt-test")
         addChange(25, "service_tier_updated", "serviceTier", "ultrafast")
-        compose.runOnIdle { ready.chats.refresh() }
+        onIdle { ready.chats.refresh() }
         awaitConversation {
             ready.chats.uiState.value.confirmedThreads
                 .firstOrNull { it.id == CHAT_PERSONAL }
@@ -798,7 +797,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 chooseModel("Claude Sonnet 5")
                 awaitDurable()
                 app.modelFixture.beforeCatalogReturn = { catalogGate.hold() }
-                compose.runOnIdle { compose.activity.viewModelStore.clear() }
+                onIdle { compose.activity.viewModelStore.clear() }
                 scenario.recreate()
                 waitExists(hasTestTag("model-picker"))
                 captureOwners()
@@ -1220,7 +1219,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertSending(pending.eventId)
             input().performTextInput("Keep this newer draft")
             releaseList.countDown()
-            compose.runOnIdle { ready.chats.refreshList() }
+            onIdle { ready.chats.refreshList() }
             awaitConversation {
                 pending.eventId in ready.history.uiState.value.transcript?.persistedIds.orEmpty()
             }
@@ -1380,7 +1379,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                         .focus(assertSuccess = false)
                         .assertIsFocused()
                 holdHistory.set(true)
-                compose.runOnIdle { history.refresh() }
+                onIdle { history.refresh() }
                 awaitConversation { historyRequestedGate.started.count == 0L }
                 skip.performClick()
                 tag("message_$skipId").gone()
@@ -1491,7 +1490,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         tag("message_$queuedId").gone()
         readsUnavailable.set(false)
-        compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
+        onIdle { history.invalidate(CHAT_PERSONAL) }
         awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
         val failure = hasText(str(R.string.conversation_skip_failed))
         waitExists(failure)

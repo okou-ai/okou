@@ -6,9 +6,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class HistoryProjectionContractTest {
+    private val id = "12345678-1234-4234-8234-123456789abc"
+
     @Test
     fun sameNameReferencesKeepTheirTargetsAndOrderedProfilesInBodyAndNote() {
-        val id = "12345678-1234-4234-8234-123456789abc"
         val other = "22345678-1234-4234-8234-123456789abc"
         val template =
             """{"type":"presentation","selection":{"templateId":"slides","outputFormat":"pptx"}}"""
@@ -55,7 +56,6 @@ class HistoryProjectionContractTest {
 
     @Test
     fun invalidTargetsDoNotBorrowTrustFromTheirSnapshots() {
-        val id = "12345678-1234-4234-8234-123456789abc"
         val document =
             Json.parseToJsonElement(
                 """
@@ -76,7 +76,6 @@ class HistoryProjectionContractTest {
 
     @Test
     fun plainComputerReferenceDecodesWithoutChromeProfilesAndFormatsPlainLabel() {
-        val id = "12345678-1234-4234-8234-123456789abc"
         val jsonText =
             """{"version":1,"parts":[{"type":"remote_device","deviceId":"$id","nameSnapshot":"Mac"}]}"""
         val blocks = projectUserMessageBlocks(Json.parseToJsonElement(jsonText))

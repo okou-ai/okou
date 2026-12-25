@@ -636,15 +636,9 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 override suspend fun paidImageModelsAvailable() =
                     true.also { toolsReads.incrementAndGet() }
             }
+        val identity = testIdentity()
         val builtInTools =
-            BuiltInToolsSettings(
-                scope,
-                toolsService,
-                testIdentity(),
-                null,
-                { true },
-                { throw it },
-            ) {}
+            BuiltInToolsSettings(scope, toolsService, identity, null, { true }, { throw it }) {}
         val featureSwitches =
             FeatureSwitchSettings(scope, api.service, { true }, { throw it }, {}, {})
         val modelUsage = ModelUsageSettings(scope, api.service, { true }, { throw it }, {})

@@ -6,7 +6,6 @@ import android.view.Window
 import android.view.WindowInsets
 import androidx.activity.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.*
@@ -39,13 +38,6 @@ internal fun OkouAnimationClock.assertSubscribers(count: Int) {
     assertEquals("Clock active", count > 0, active.value)
 }
 
-internal class TestMotionDurationScale(initial: Float = 1f) : MotionDurationScale {
-    val state = mutableFloatStateOf(initial)
-
-    override val scaleFactor: Float
-        get() = state.floatValue
-}
-
 internal inline fun <T> ComposeTestRule.withManualClock(block: () -> T): T {
     mainClock.autoAdvance = false
     return try {
@@ -56,6 +48,16 @@ internal inline fun <T> ComposeTestRule.withManualClock(block: () -> T): T {
 }
 
 internal fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+
+internal fun ComposeTestRule.advanceAndSettle(millis: Long) {
+    mainClock.advanceTimeBy(millis)
+    waitForIdle()
+}
+
+internal fun ComposeTestRule.updateAndSettle(action: () -> Unit) {
+    runOnIdle(action)
+    waitForIdle()
+}
 
 internal fun ComposeTestRule.drawFrame() {
     mainClock.advanceTimeByFrame()

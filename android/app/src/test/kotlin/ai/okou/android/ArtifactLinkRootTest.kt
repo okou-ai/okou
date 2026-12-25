@@ -21,6 +21,8 @@ import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
+    private val writes = CopyOnWriteArrayList<String>()
+
     @Test
     @Config(sdk = [32, 35])
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // The count's height comes from real text metrics.
@@ -94,7 +96,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         assertLinkCopied()
-        compose.runOnIdle {
+        onIdle {
             clipboard.setPrimaryClip(ClipData.newPlainText(null, "previous"))
             shadow.rejection = CancellationException("Copy cancelled")
         }
@@ -102,20 +104,19 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         error.assertDoesNotExist()
         confirmation.assertIsDisplayed()
         assertEquals("previous", clipboardText(clipboard))
-        compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
+        onIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
         openMenu("Copy link", awaitButton = true)
         assertDisplayedWithout(error, confirmation)
         assertEquals("previous", clipboardText(clipboard))
         advance(5_500)
         assertMissing(error, confirmation)
-        compose.runOnIdle { shadow.rejection = null }
+        onIdle { shadow.rejection = null }
         assertLinkCopied()
     }
 
     @Test
     fun savesTheDraftOnlyAfterTheServerConfirmsItsAudienceAndAddress() {
         val fixture = installFixture()
-        val writes = CopyOnWriteArrayList<String>()
         val respond = CountDownLatch(1)
         val saved = AtomicBoolean()
         interceptVisibility(fixture.checklist.id) { request ->
@@ -169,7 +170,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun restoringWorkspaceAccessRequiresAnExplicitRoleAndExplainsIndividualEditorGrants() {
         val fixture = installFixture()
-        val writes = CopyOnWriteArrayList<String>()
         interceptVisibility(fixture.checklist.id) { request ->
             // An individual editor grant is independent of this file's audience.
             // Only the owner visibility resource participates in these transitions.
@@ -209,7 +209,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun publicAccessStartsWithViewingAndDoesNotReopenARestrictedFileOnRoleChange() {
         val fixture = installFixture()
-        val writes = CopyOnWriteArrayList<String>()
         val restricted = AtomicBoolean()
         interceptVisibility(fixture.checklist.id) { request ->
             if (request.method == "PATCH") writes += request.body.readUtf8()
@@ -260,7 +259,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun roleRetryDoesNotRestoreWorkspaceAccessRestrictedAfterRateLimiting() {
         val fixture = installFixture()
-        val writes = CopyOnWriteArrayList<String>()
         val failNextRead = AtomicBoolean()
         interceptVisibility(fixture.checklist.id) { request ->
             when {
@@ -316,7 +314,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     fun websiteSharesItsAddressAndKeepsTheDraftRoleOnFailure() {
         val fixture = installFixture()
         val workspaceId = app.fixture.identity.workspaceId
-        val writes = CopyOnWriteArrayList<String>()
         val reassigned = AtomicBoolean()
         val releaseRoleSave = CountDownLatch(1)
         val siteAddress = "https://launch.example.com/"
@@ -535,7 +532,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(current)
     }
 
-    private fun testClipboard() = compose.runOnIdle { compose.activity.clipboardManager() }
+    private fun testClipboard() = onIdle { compose.activity.clipboardManager() }
 
     private fun clipboardText(clipboard: ClipboardManager) = onIdle {
         clipboard.primaryClip?.getItemAt(0)?.text?.toString()

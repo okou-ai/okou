@@ -11,6 +11,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class DesktopWireTest {
+    private val wire = WireFixture()
+
     private val activeSize = byteArrayOf(1, 64, 0, -76)
     private val header = "OKS2".encodeToByteArray() + activeSize + byteArrayOf(1, 0)
 
@@ -114,7 +116,6 @@ internal class DesktopWireTest {
         old.setControl(true)
         old.key(13)
         sender.acknowledge()
-        val wire = WireFixture()
         repeat(6) { sender.writeNext(wire) }
         val expected = byteArrayOf(4, 0, 0, 0, 2, 4, 0, 0, 0, 1, 4, 0, 0, 0, 1, 6, 0, 0, 0, 4, 0)
         assertArrayEquals(expected, wire.sent)
@@ -137,7 +138,6 @@ internal class DesktopWireTest {
         session.targets.present(sender, spec, moved)
         checkNotNull(session.targets.state.value.input).tap(12, 34, false)
         sender.acknowledge()
-        val wire = WireFixture()
         sender.writeNext(wire)
         assertArrayEquals(byteArrayOf(0), wire.sent)
     }
@@ -145,7 +145,6 @@ internal class DesktopWireTest {
     @Test
     fun viewOnlyInvalidatesQueuedInputButKeepsDecoderAcknowledgements() = runTest {
         val input = DesktopInput(DisplaySpec(1280, 720, Avc), true)
-        val wire = WireFixture()
         input.text("a")
         input.setControl(false)
         input.tap(0, 0, false)
@@ -162,7 +161,6 @@ internal class DesktopWireTest {
     @Test
     fun viewOnlyCannotMoveThePointerOrReviveInputFromThePreviousControlPeriod() = runTest {
         val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
-        val wire = WireFixture()
         val firstOwner = checkNotNull(input.control.value)
         input.key(65)
         input.setControl(false)
@@ -179,7 +177,6 @@ internal class DesktopWireTest {
     @Test
     fun pasteBatchesCompleteKeyTransitionsAcrossMultiplePackets() = runTest {
         val input = DesktopInput(DisplaySpec(320, 180, Avc), false)
-        val wire = WireFixture()
         input.text("x".repeat(256) + "😀")
         input.writeNext(wire)
         assertEquals(256 * 12, wire.sent.size)
@@ -253,10 +250,8 @@ internal class DesktopWireTest {
         assertEquals(listOf(List(255) { 0x61 } + 0xff0d, listOf(0x0101f680)), split)
 
         val emojiSplit = record { text("a".repeat(254) + "🚀\r\n😀") }
-        assertEquals(
-            listOf(List(254) { 0x61 } + listOf(0x0101f680, 0xff0d), listOf(0x0101f600)),
-            emojiSplit,
-        )
+        val expected = listOf(List(254) { 0x61 } + listOf(0x0101f680, 0xff0d), listOf(0x0101f600))
+        assertEquals(expected, emojiSplit)
 
         val exactBoundary = record { text("a".repeat(255) + "\r\n") }
         assertEquals(listOf(List(255) { 0x61 } + 0xff0d), exactBoundary)
@@ -265,7 +260,6 @@ internal class DesktopWireTest {
     @Test
     fun touchpadKeepsSlowScrollAndTracksDragReversalsAfterSlop() = runTest {
         val input = DesktopInput(DisplaySpec(100, 100, Avc), true)
-        val wire = WireFixture()
         val drag = DesktopTouchpadGesture(input, density = 3f, touchSlop = 6f)
         assertFalse(drag.pan(0f, 0f, 1))
         assertTrue(drag.pan(8f, 0f, 1))
@@ -287,7 +281,6 @@ internal class DesktopWireTest {
     fun switchedPointerNeverMergesIntoSentMotionOrAcrossAnAcknowledgement() = runTest {
         val sender = DesktopInput(DisplaySpec(320, 180, Avc), true)
         val input = sender.forDisplay(DisplaySpec(100, 100, Avc), true)
-        val wire = WireFixture()
         input.move(1, 0)
         sender.writeNext(wire)
         input.move(2, 0)
@@ -301,7 +294,6 @@ internal class DesktopWireTest {
     @Test
     fun slowPeerKeepsLatestPointerAndTotalScrollAcrossInputBarriers() = runTest {
         val input = DesktopInput(DisplaySpec(800, 800, Avc), true)
-        val wire = WireFixture()
         repeat(200) { input.move(1, -1) }
         input.click(false)
         repeat(200) { input.scroll(1, -1) }
@@ -320,7 +312,6 @@ internal class DesktopWireTest {
     @Test
     fun scrollNeverCrossesKeysOwnershipOrTheSignedWireRange() = runTest {
         val input = DesktopInput(DisplaySpec(100, 100, Avc), true)
-        val wire = WireFixture()
         input.scroll(-1, 2)
         input.setControl(false)
         input.setControl(true)
@@ -341,7 +332,6 @@ internal class DesktopWireTest {
     fun clickReleasesAtClampedPositionAndWheelMatchesHostFeature() = runTest {
         val display = DisplaySpec(300, 200, Avc)
         val input = DesktopInput(display, true)
-        val wire = WireFixture()
         input.tap(400, -2, true)
         input.scroll(-2, 3)
         repeat(2) { input.writeNext(wire) }
@@ -380,8 +370,7 @@ internal class DesktopWireTest {
         bytes: ByteArray,
         expectedRuns: List<Pair<Int, Int>>,
     ) {
-        val totalStrokes = expectedRuns.sumOf { it.second }
-        assertEquals(totalStrokes * 12 + 1, bytes.size)
+        assertEquals(expectedRuns.sumOf { it.second } * 12 + 1, bytes.size)
         val buffer = ByteBuffer.wrap(bytes)
         for ((symbol, count) in expectedRuns) {
             repeat(count) {
@@ -508,7 +497,6 @@ internal class DesktopWireTest {
         val spec = DisplaySpec(320, 180, Avc)
         val sender = DesktopInput(spec, true)
         val input = sender.forDisplay(spec, controlling = true)
-        val wire = WireFixture()
 
         assertEquals(DesktopTextResult.Accepted, input.text("x".repeat(32_768)))
         sender.writeNext(wire)

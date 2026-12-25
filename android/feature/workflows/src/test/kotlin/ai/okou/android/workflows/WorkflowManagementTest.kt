@@ -337,13 +337,12 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals(WorkflowSharing.Private, ui.sharing)
         val readback = service.holdDetail()
         service.share = { throw networkError("Lost sharing response") }
-        model.share(
-            workflowId,
+        val accessRequest =
             UpdateWorkflowAccessRequest(
                 UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
                 UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
-            ),
-        )
+            )
+        model.share(workflowId, accessRequest)
         runCurrent()
         assertNull(ui.sharing)
         completeAndRun(readback, service.detail)
@@ -442,13 +441,12 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
             error("Not an owner")
         }
         model.deleteWorkflow(workflowId)
-        model.share(
-            workflowId,
+        val accessRequest =
             UpdateWorkflowAccessRequest(
                 UpdateWorkflowAccessRequestVisibility.PRIVATE,
                 UpdateWorkflowAccessRequestOrganizationRole.VIEWER,
-            ),
-        )
+            )
+        model.share(workflowId, accessRequest)
         runCurrent()
         assertEquals(0, ownerWrites)
         model.edit(checkNotNull(ui.detail).editableInstructions())

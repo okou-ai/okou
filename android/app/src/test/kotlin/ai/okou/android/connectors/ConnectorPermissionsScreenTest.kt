@@ -82,8 +82,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                     val left = page.bounds().left
                     assertTrue(left > initial.left && left < initial.right)
                     unmergedText(choice).assertExists()
-                    compose
-                        .onNode(
+                    node(
                             hasClickAction() and hasAnyDescendant(hasText("Apply")),
                             useUnmergedTree = true,
                         )

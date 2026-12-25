@@ -117,10 +117,9 @@ class MainActivityLaunchTest {
     @Test
     fun nonRootNonLauncherLaunchesStayOpen() {
         assertSessionStarted(Intent(app, MainActivity::class.java), root = false)
-        assertSessionStarted(
-            Intent(Intent.ACTION_MAIN).setComponent(ComponentName(app, MainActivity::class.java)),
-            root = false,
-        )
+        val intent =
+            Intent(Intent.ACTION_MAIN).setComponent(ComponentName(app, MainActivity::class.java))
+        assertSessionStarted(intent, root = false)
     }
 
     @Test

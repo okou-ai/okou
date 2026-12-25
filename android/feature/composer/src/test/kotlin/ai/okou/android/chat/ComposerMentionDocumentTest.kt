@@ -177,10 +177,8 @@ internal class ComposerMentionDocumentTest {
             val spans = listOf(Mention(start, end, target))
             val expected = TextRange(start)
             assertEquals(expected, moveAcrossMention(TextRange(end), spans, backward = true))
-            assertEquals(
-                TextRange(end),
-                moveAcrossMention(TextRange(start), spans, backward = false),
-            )
+            val textRange = TextRange(end)
+            assertEquals(textRange, moveAcrossMention(TextRange(start), spans, backward = false))
         }
     }
 

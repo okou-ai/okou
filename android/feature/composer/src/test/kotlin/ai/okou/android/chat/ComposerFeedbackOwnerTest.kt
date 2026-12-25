@@ -427,13 +427,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             val original = quote("$artifact,$video,$document")
             service.drafts[serverTarget] = draftDoc("$intro,$original")
             val model = create(false, identity)
-            model.prependSuggestion(
-                "card",
-                "preset",
-                CHAT_PERSONAL,
-                draftDoc("$context,$lead"),
-                syncDraft = true,
-            )
+            val draft = draftDoc("$context,$lead")
+            model.prependSuggestion("card", "preset", CHAT_PERSONAL, draft, syncDraft = true)
             advanceUntilIdle()
 
             val retained = quote("$artifact,$document")

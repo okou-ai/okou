@@ -274,13 +274,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val filename = "Voice brief.mp3"
         val prompt =
             """{"userMessage":{"version":1,"parts":[{"type":"file","fileId":"launch-audio-403","filenameSnapshot":"$filename","contentType":"audio/mpeg"}]}}"""
-        val input =
-            historyEventWire(
-                "77777777-7777-4777-8777-777777777771",
-                17,
-                type = "input.prompt",
-                payload = prompt,
-            )
+        val input = promptPayloadWire("77777777-7777-4777-8777-777777777771", 17, prompt)
         api.setChatHistory(input, completedEventWire())
         val grants = AtomicInteger(0)
         interceptCommands { request, respond ->
@@ -531,12 +525,7 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
 
     protected open fun buildAcceptedHistory(event: String, message: JsonElement): List<String> =
         listOf(
-            historyEventWire(
-                event,
-                40,
-                type = "input.prompt",
-                payload = """{"userMessage":$message}""",
-            ),
+            promptPayloadWire(event, 40, """{"userMessage":$message}"""),
             completedEventWire(),
         )
 

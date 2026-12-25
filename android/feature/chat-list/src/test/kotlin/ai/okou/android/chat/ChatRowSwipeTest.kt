@@ -38,6 +38,16 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
 
     private val actions = mutableListOf<Action>()
 
+    private fun markReadTransition(thread: ConfirmedChat) =
+        ChatSwipeTransition(
+            thread,
+            Action.MarkRead,
+            leavesFilter = true,
+            initialOffset = 75f,
+            size = IntSize(300, 56),
+            wasLastProjectChild = false,
+        )
+
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun theEndSideRestsOpenOnArchiveThenDeleteCapsulesInBothDirections() {
@@ -329,15 +339,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
             val restingLeft = foreground.leftEdge()
             compose.runWithManualClock {
                 updateAndSettle {
-                    transition.value =
-                        ChatSwipeTransition(
-                            thread = thread,
-                            action = Action.MarkRead,
-                            leavesFilter = true,
-                            initialOffset = 75f,
-                            size = IntSize(300, 56),
-                            wasLastProjectChild = false,
-                        )
+                    transition.value = markReadTransition(thread)
                 }
                 advance(32)
                 val releaseLeft = foreground.leftEdge()
@@ -426,15 +428,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
         val thread = testConfirmedChat(id = "chat-exit", sortAt = "2026-12-06T00:00:00.000Z")
         compose.runWithManualClock {
             updateAndSettle {
-                transition.value =
-                    ChatSwipeTransition(
-                        thread = thread,
-                        action = Action.MarkRead,
-                        leavesFilter = true,
-                        initialOffset = 75f,
-                        size = IntSize(300, 56),
-                        wasLastProjectChild = false,
-                    )
+                transition.value = markReadTransition(thread)
             }
             nextFrameAndSettle()
             val compositionsAtStart = contentCompositions

@@ -161,10 +161,9 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
         height: () -> Dp? = { null },
         fontScale: () -> Float? = { null },
         dark: () -> Boolean = { false },
-        palette: () -> OkouColorPalette = { OkouColorPalette.DEFAULT },
     ) = compose.setContent {
         val render: @Composable () -> Unit = {
-            OkouTheme(dark = dark(), palette = palette()) {
+            OkouTheme(dark = dark()) {
                 if (visible()) {
                     val screen: @Composable () -> Unit = {
                         WorkspaceSearchScreen(

@@ -313,8 +313,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 state.value.copy(inFlightProjectMoves = mapOf(CHAT_PERSONAL to setOf(CHAT_PROJECT)))
         }
         dialogText("Delete project").assertIsNotEnabled()
-        compose.runOnIdle { showList.value = false }
-        compose.waitForIdle()
+        updateAndSettle { showList.value = false }
         assertEquals(1, dismissed)
         assertMissing("Delete project?")
     }
@@ -322,12 +321,9 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
     @Test
     fun projectRenameDialogHostClosesWhenProjectDisappearsFromReadyList() {
         val project = confirmedProject("Research", CHAT_PROJECT)
+        val rows = listOf(project)
         val projectListUiState =
-            ProjectListUiState(
-                rows = listOf(project),
-                phase = ChatReadPhase.Ready,
-                source = ChatListSource.Network,
-            )
+            ProjectListUiState(rows, phase = ChatReadPhase.Ready, source = ChatListSource.Network)
         val state = mutableStateOf(ChatListUiState(projectList = projectListUiState))
         val cache = InMemoryChatListCache()
         val identity =
@@ -343,12 +339,8 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                     readDetail = { null },
                 )
             }
-            val projectRename =
-                ProjectRename(
-                    WorkspaceRenameTarget.Project(project.id),
-                    project.name,
-                    restoreFocus = false,
-                )
+            val target = WorkspaceRenameTarget.Project(project.id)
+            val projectRename = ProjectRename(target, project.name, restoreFocus = false)
             val editor = mutableStateOf<ProjectRename?>(projectRename)
             var closed = 0
             compose.setOkouContent {

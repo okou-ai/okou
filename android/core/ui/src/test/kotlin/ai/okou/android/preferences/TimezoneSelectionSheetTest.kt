@@ -1,50 +1,19 @@
 package ai.okou.android.preferences
 
-import ai.okou.android.ContentReadFeedbackDelayMillis
-import ai.okou.android.CoreUiActivityFixture
-import ai.okou.android.OkouTheme
-import ai.okou.android.SettingsIcon
-import ai.okou.android.SettingsPickerRow
-import ai.okou.android.bounds
+import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.dispatchSystemBack
-import ai.okou.android.keyboardInputModeManager
-import ai.okou.android.withKeyboardInput
 import android.content.res.Configuration
 import android.os.LocaleList
 import android.os.Looper
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -73,19 +42,12 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
     fun coldOpenPreparesOffMainAndKeepsHeadingStableThroughDelayedSkeletonAndArrival() =
         withGatedStore(initiallyHeld = true) { dispatcher, store ->
             compose.withKeyboardInput {
-                compose.setContent {
-                    CompositionLocalProvider(
-                        LocalTimezoneOptionStore provides store,
-                        LocalInputModeManager provides keyboardInputModeManager(),
-                    ) {
-                        OkouTheme(dark = false) {
-                            TimezoneRowHost(
-                                current = "Asia/Shanghai",
-                                atMillis = WINTER_MILLIS,
-                                onSelect = {},
-                            )
-                        }
-                    }
+                renderPicker(store) {
+                    TimezoneRowHost(
+                        current = "Asia/Shanghai",
+                        atMillis = WINTER_MILLIS,
+                        onSelect = {},
+                    )
                 }
 
                 openTriggerWithKeyboard()
@@ -95,16 +57,12 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 compose.waitUntil(5_000) { dispatcher.dispatchCount.get() == 1 }
 
                 // Delayed preparation skeleton keeps the same full-height sheet geometry.
-                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 16L)
-                compose.waitForIdle()
+                compose.advanceAndSettle(ContentReadFeedbackDelayMillis + 16L)
                 assertEquals(headingBounds, heading.bounds())
                 choiceNode("Shanghai (UTC+8)").assertDoesNotExist()
 
                 dispatcher.release()
-                awaitChoice("Shanghai (UTC+8)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                awaitChoice("Shanghai (UTC+8)").assertActiveChoice()
                 assertFalse(dispatcher.ranOnMainThread.get())
                 assertEquals(1, dispatcher.dispatchCount.get())
                 assertEquals(headingBounds, heading.bounds())
@@ -115,19 +73,12 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
     fun dismissWhilePendingCancelsPreparationAndRestoresKeyboardFocus() =
         withGatedStore(initiallyHeld = true) { dispatcher, store ->
             compose.withKeyboardInput {
-                compose.setContent {
-                    CompositionLocalProvider(
-                        LocalTimezoneOptionStore provides store,
-                        LocalInputModeManager provides keyboardInputModeManager(),
-                    ) {
-                        OkouTheme(dark = false) {
-                            TimezoneRowHost(
-                                current = "Asia/Shanghai",
-                                atMillis = WINTER_MILLIS,
-                                onSelect = {},
-                            )
-                        }
-                    }
+                renderPicker(store) {
+                    TimezoneRowHost(
+                        current = "Asia/Shanghai",
+                        atMillis = WINTER_MILLIS,
+                        onSelect = {},
+                    )
                 }
 
                 val trigger = openTriggerWithKeyboard()
@@ -156,27 +107,17 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
         withGatedStore(initiallyHeld = false) { dispatcher, store ->
             compose.withKeyboardInput {
                 val current = mutableStateOf("Asia/Shanghai")
-                compose.setContent {
-                    CompositionLocalProvider(
-                        LocalTimezoneOptionStore provides store,
-                        LocalInputModeManager provides keyboardInputModeManager(),
-                    ) {
-                        OkouTheme(dark = false) {
-                            TimezoneRowHost(
-                                current = current.value,
-                                atMillis = WINTER_MILLIS,
-                                onSelect = { current.value = it },
-                            )
-                        }
-                    }
+                renderPicker(store) {
+                    TimezoneRowHost(
+                        current = current.value,
+                        atMillis = WINTER_MILLIS,
+                        onSelect = { current.value = it },
+                    )
                 }
 
                 // Cold open builds once off the main thread.
                 val trigger = openTriggerWithKeyboard()
-                awaitChoice("Shanghai (UTC+8)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                awaitChoice("Shanghai (UTC+8)").assertActiveChoice()
                 choiceNode("Pago Pago (UTC-11)").assertDoesNotExist()
                 assertEquals(1, dispatcher.dispatchCount.get())
                 assertFalse(dispatcher.ranOnMainThread.get())
@@ -187,10 +128,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 trigger.assertIsFocused()
 
                 openTriggerWithKeyboard()
-                choiceNode("Shanghai (UTC+8)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                choiceNode("Shanghai (UTC+8)").assertActiveChoice()
                 assertEquals(1, dispatcher.dispatchCount.get())
 
                 // Picking another canonical zone and reopening still reuses the canonical catalog.
@@ -200,10 +138,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 assertEquals("Europe/London", current.value)
 
                 openTriggerWithKeyboard()
-                choiceNode("London (UTC+0)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                choiceNode("London (UTC+0)").assertActiveChoice()
                 assertEquals(1, dispatcher.dispatchCount.get())
                 compose.dispatchSystemBack()
                 trigger.assertIsFocused()
@@ -212,20 +147,14 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 dispatcher.release()
                 compose.runOnIdle { current.value = "UTC" }
                 openTriggerWithKeyboard()
-                awaitChoice("Coordinated Universal Time (UTC+0)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                awaitChoice("Coordinated Universal Time (UTC+0)").assertActiveChoice()
                 assertEquals(2, dispatcher.dispatchCount.get())
 
                 dispatcher.hold()
                 compose.dispatchSystemBack()
                 trigger.assertIsFocused()
                 openTriggerWithKeyboard()
-                choiceNode("Coordinated Universal Time (UTC+0)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                choiceNode("Coordinated Universal Time (UTC+0)").assertActiveChoice()
                 assertEquals(2, dispatcher.dispatchCount.get())
             }
         }
@@ -235,26 +164,16 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
         withGatedStore(initiallyHeld = false) { dispatcher, store ->
             compose.withKeyboardInput {
                 val referenceMillis = mutableStateOf(WINTER_MILLIS)
-                compose.setContent {
-                    CompositionLocalProvider(
-                        LocalTimezoneOptionStore provides store,
-                        LocalInputModeManager provides keyboardInputModeManager(),
-                    ) {
-                        OkouTheme(dark = false) {
-                            TimezoneRowHost(
-                                current = "Europe/London",
-                                atMillis = referenceMillis.value,
-                                onSelect = {},
-                            )
-                        }
-                    }
+                renderPicker(store) {
+                    TimezoneRowHost(
+                        current = "Europe/London",
+                        atMillis = referenceMillis.value,
+                        onSelect = {},
+                    )
                 }
 
                 val trigger = openTriggerWithKeyboard()
-                awaitChoice("London (UTC+0)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                awaitChoice("London (UTC+0)").assertActiveChoice()
                 compose.dispatchSystemBack()
                 trigger.assertIsFocused()
 
@@ -267,10 +186,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 choiceNode("London (UTC+1)").assertDoesNotExist()
                 compose.waitUntil(5_000) { dispatcher.dispatchCount.get() == 2 }
                 dispatcher.release()
-                awaitChoice("London (UTC+1)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                awaitChoice("London (UTC+1)").assertActiveChoice()
                 assertNull(store.getIfValid("Europe/London", Locale.US, UTC_EN, WINTER_MILLIS))
                 compose.dispatchSystemBack()
                 trigger.assertIsFocused()
@@ -278,10 +194,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 // Switch across London's repeated-hour DST fallback (00:15Z UTC+1 -> 01:15Z UTC+0).
                 compose.runOnIdle { referenceMillis.value = LONDON_REPEATED_FIRST_MILLIS }
                 openTriggerWithKeyboard()
-                awaitChoice("London (UTC+1)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                awaitChoice("London (UTC+1)").assertActiveChoice()
                 compose.dispatchSystemBack()
                 trigger.assertIsFocused()
 
@@ -293,10 +206,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 choiceNode("London (UTC+0)").assertDoesNotExist()
                 compose.waitUntil(5_000) { dispatcher.dispatchCount.get() == 4 }
                 dispatcher.release()
-                awaitChoice("London (UTC+0)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                awaitChoice("London (UTC+0)").assertActiveChoice()
                 assertNull(
                     store.getIfValid(
                         "Europe/London",
@@ -343,10 +253,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 }
 
                 val trigger = openTriggerWithKeyboard()
-                awaitChoice("Shanghai (UTC+8)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
+                awaitChoice("Shanghai (UTC+8)").assertActiveChoice()
                 compose.dispatchSystemBack()
                 trigger.assertIsFocused()
 
@@ -358,7 +265,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 compose.waitUntil(5_000) { dispatcher.dispatchCount.get() == 2 }
                 dispatcher.release()
 
-                awaitChoice("上海（UTC+8）").assertIsDisplayed().assertIsSelected().assertIsFocused()
+                awaitChoice("上海（UTC+8）").assertActiveChoice()
                 assertNull(store.getIfValid("Asia/Shanghai", Locale.US, UTC_EN, WINTER_MILLIS))
                 assertNotNull(
                     store.getIfValid("Asia/Shanghai", LOCALE_ZH_HANS, UTC_ZH, WINTER_MILLIS),
@@ -411,11 +318,9 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 val nextLabel = "${checkNotNull(nextOption.name)} (UTC+8)"
 
                 val trigger = openTriggerWithKeyboard()
-                awaitChoice("Shanghai (UTC+8)")
-                    .assertIsDisplayed()
-                    .assertIsSelected()
-                    .assertIsFocused()
-                    .performKeyInput { pressKey(Key.DirectionDown) }
+                awaitChoice("Shanghai (UTC+8)").assertActiveChoice().performKeyInput {
+                    pressKey(Key.DirectionDown)
+                }
                 choiceNode(nextLabel).assertIsFocused().assertIsNotSelected()
 
                 dispatcher.hold()
@@ -480,11 +385,25 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
         }
     }
 
+    private fun renderPicker(store: TimezoneOptionStore, content: @Composable () -> Unit) {
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalTimezoneOptionStore provides store,
+                LocalInputModeManager provides keyboardInputModeManager(),
+            ) {
+                OkouTheme(dark = false) { content() }
+            }
+        }
+    }
+
     private fun openTriggerWithKeyboard(): SemanticsNodeInteraction {
         val trigger = compose.onNodeWithTag(TRIGGER_TAG).assertIsDisplayed()
         trigger.requestFocus().performKeyInput { pressKey(Key.Enter) }
         return trigger
     }
+
+    private fun SemanticsNodeInteraction.assertActiveChoice() =
+        assertIsDisplayed().assertIsSelected().assertIsFocused()
 
     private fun sheetHeading(): SemanticsNodeInteraction =
         compose.onNode(

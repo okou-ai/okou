@@ -360,13 +360,11 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
         assertEquals(1, openCalls.get())
         assertFalse(handle.closed.get())
 
-        compose.runOnIdle { interactive.value = false }
-        compose.waitForIdle()
+        updateAndSettle { interactive.value = false }
         tag("artifact_pdf_surface").assertIsDisplayed()
         assertFalse(handle.closed.get())
 
-        compose.runOnIdle { visible.value = false }
-        compose.waitForIdle()
+        updateAndSettle { visible.value = false }
         assertTrue("Expected PdfDocument.close() on dispose", handle.closed.get())
     }
 
@@ -580,8 +578,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
         }
 
         val (lightFill, lightText) = resolvedColors()
-        compose.runOnIdle { darkMode.value = true }
-        compose.waitForIdle()
+        updateAndSettle { darkMode.value = true }
         assertFalse("Expected PdfDocument to stay open on theme toggle", handle.closed.get())
         val (darkFill, darkText) = resolvedColors()
         assertNotEquals(lightFill, darkFill)
@@ -639,11 +636,8 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     fun missingProblemShowsSourceUnavailableAndLockedCardAnnouncesPolitely() {
         val item = pdfItem("pdf-missing", "Missing.pdf")
         val lockedFile = temporary.tempPdf("locked-polite.pdf", "%PDF-locked")
-        val artifact =
-            ViewerMediaSource.Artifact(
-                problemState(item, ArtifactProblem.Missing),
-                model = null,
-            )
+        val preview = problemState(item, ArtifactProblem.Missing)
+        val artifact = ViewerMediaSource.Artifact(preview, model = null)
         val sourceState = mutableStateOf<ViewerMediaSource>(artifact)
         val interactive = mutableStateOf(true)
         showPdf(
@@ -666,8 +660,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
             .assertIsDisplayed()
             .assert(Matcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
 
-        compose.runOnIdle { interactive.value = false }
-        compose.waitForIdle()
+        updateAndSettle { interactive.value = false }
         card.assert(Matcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
 

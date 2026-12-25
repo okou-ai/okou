@@ -294,11 +294,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                     ),
             )
         val attachmentsState = mutableStateOf(listOf(pdfAttachment))
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            EditableComposerDraft(attachments = attachmentsState.value),
-        ) { model ->
+        withDraftComposer(EditableComposerDraft(attachments = attachmentsState.value)) { model ->
             val pdfFile = model.writeStagedText(pdfAttachment.key, "%PDF-draft")
             attachRobolectricDisplay(compose.activity)
             mountDraftAttachments(
@@ -337,11 +333,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         val reference =
             ChatAttachmentReference("file-remote-pdf", "Remote.pdf", "application/pdf", 512L)
         val restored = reference.restoredAttachment()
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            EditableComposerDraft(attachments = listOf(restored)),
-        ) { model ->
+        withDraftComposer(EditableComposerDraft(attachments = listOf(restored))) { model ->
             mountDraftAttachments(
                 model = model,
                 attachments = { listOf(restored) },
@@ -463,11 +455,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 contentType = "application/octet-stream",
                 size = 4096L,
             )
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            EditableComposerDraft(attachments = listOf(unstagedPdf)),
-        ) { model ->
+        withDraftComposer(EditableComposerDraft(attachments = listOf(unstagedPdf))) { model ->
             mountDraftAttachments(
                 model = model,
                 attachments = { listOf(unstagedPdf) },
@@ -581,10 +569,9 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     private fun mountChatAttachmentPreview(
         filename: String,
         size: Long,
-        contentType: String = "application/octet-stream",
         file: () -> LocalFileState,
     ) = mountInteractive {
-        ChatAttachmentFilePreview(filename, contentType, size, file(), close = {})
+        ChatAttachmentFilePreview(filename, "application/octet-stream", size, file(), close = {})
     }
 
     private fun awaitLaunchedIntent(): Intent {
@@ -695,8 +682,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         )
     }
 
-    private fun waitText(label: String, timeoutMillis: Long = 5_000) =
-        waitExists(hasText(label), timeoutMillis)
+    private fun waitText(label: String) = waitExists(hasText(label), 5_000)
 
     private fun str(@StringRes id: Int, vararg args: Any): String =
         compose.activity.getString(id, *args)

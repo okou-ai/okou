@@ -469,13 +469,12 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 ConversationHistorySync(app.fixture.service).synchronize(CHAT_PERSONAL, null)
             val now = System.currentTimeMillis()
             store.saveHistory(checkpoint, now)
-            store.saveWorkflowResources(
-                CHAT_PERSONAL,
+            val workflowResources =
                 ConfirmedWorkflowResources(
                     listOf(WorkflowResource(WORKFLOW_RELEASE, WORKFLOW_TITLE)),
                     now,
-                ),
-            )
+                )
+            store.saveWorkflowResources(CHAT_PERSONAL, workflowResources)
         }
         openChatResources(fixture.sourceTitle)
         awaitText(fixture.summary.title)

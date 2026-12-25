@@ -52,8 +52,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 authorized = { true },
                 onFailure = { throw it },
             )
-        withDraftComposer(compose.activity, temporary.root, draft, workspaceFiles = files) { model
-            ->
+        withDraftComposer(draft, workspaceFiles = files) { model ->
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
                 val content: @Composable () -> Unit = {
@@ -106,10 +105,10 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
         ) {
             input.performClick().assertIsFocused()
             compose.waitUntil(5_000) { ime.connection != null }
-            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("@docs", 1)) }
+            onIdle { assertTrue(checkNotNull(ime.connection).commitText("@docs", 1)) }
             waitDesc("Folder, ${folder.path}")
 
-            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingRegion(1, 5)) }
+            onIdle { assertTrue(checkNotNull(ime.connection).setComposingRegion(1, 5)) }
             desc("Folder, ${folder.path}").assertIsDisplayed()
             assertMissing("Searching…", "No references available")
 
@@ -120,7 +119,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             assertDisplayed("Searching…")
             assertEquals(listOf("docs"), queries)
 
-            compose.runOnIdle { assertTrue(checkNotNull(ime.connection).finishComposingText()) }
+            onIdle { assertTrue(checkNotNull(ime.connection).finishComposingText()) }
             waitDesc("File, ${file.path}")
             assertEquals(listOf("docs", "src"), queries)
             input.assertIsFocused().assertTextContains("@src")
@@ -164,7 +163,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 input.performTextReplacement("@second")
                 advance(300)
                 waitMainIdle { switched.isCompleted }
-                compose.runOnIdle { model.selectDestination(target, DraftSendDestination()) }
+                onIdle { model.selectDestination(target, DraftSendDestination()) }
                 next.complete(Unit)
                 compose.waitForIdle()
                 desc("File, ${file.path}").assertDoesNotExist()
@@ -193,7 +192,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             input.performTextReplacement("Keep @docs")
             advance(300)
             waitDesc("Folder, ${folder.path}")
-            compose.runOnIdle {
+            onIdle {
                 host = CHAT_PROJECT
                 assertTrue(changes.tryEmit(ChatChanges(remoteDevices = true)))
             }
@@ -202,7 +201,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             desc("Folder, ${folder.path}").assertDoesNotExist()
             input.assertIsFocused().assertTextContains("Keep @docs")
             assertTrue(model.uiState.value.mentions(target).isEmpty())
-            compose.runOnIdle {
+            onIdle {
                 host = null
                 assertTrue(changes.tryEmit(ChatChanges(resync = true)))
             }
@@ -225,7 +224,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 waitDesc("Folder, ${folder.path}")
                 input.press(Key.DirectionDown)
                 desc("Folder, ${folder.path}").assertIsSelected()
-                compose.runOnIdle {
+                onIdle {
                     host = CHAT_PROJECT
                     assertTrue(changes.tryEmit(ChatChanges(remoteDevices = true)))
                 }

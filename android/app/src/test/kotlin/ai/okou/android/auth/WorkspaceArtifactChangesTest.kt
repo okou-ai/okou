@@ -157,8 +157,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 source.invalidate(targeted)
                 gate.awaitEntered()
                 val id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-                api.rowEventTail() +=
-                    41L to chatEventWire(id, 41, kind = "renamed", title = "Changed title")
+                api.rowEventTail() += 41L to renamedChatWire(id, 41, "Changed title")
                 val path = "/api/chat-threads/$CHAT_PERSONAL/relations/communications"
                 api.interceptCommandPath(path) {
                     """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}"""

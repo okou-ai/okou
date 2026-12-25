@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.ContentComposeFixture
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.R
+import ai.okou.android.RecordingClipboard
 import ai.okou.android.bounds
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.pixels
@@ -11,10 +12,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
@@ -28,31 +28,36 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
-    @Test
-    fun successfulCopyShowsCheckmarkAndClearsAfterSharedDuration() {
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
-        val notices = mutableListOf<CopyFeedbackNotice>()
+    private val clipboard = RecordingClipboard { compose.mainClock.currentTime }
+
+    private fun showReply(
+        feedback: (CopyFeedbackNotice) -> Unit = {},
+        text: () -> String,
+    ): SemanticsNodeInteraction {
         compose.setOkouContent {
             CompositionLocalProvider(LocalClipboard provides clipboard) {
                 Surface(color = MaterialTheme.colorScheme.surface) {
                     ConversationReplyActions(
-                        ResolvedTurnActions(copyReply = listOf(testReply("Release notes"))),
-                        onCopyFeedback = notices::add,
+                        ResolvedTurnActions(copyReply = listOf(testReply(text()))),
+                        onCopyFeedback = feedback,
                     )
                 }
             }
         }
-        val copy = desc("Copy reply").assertIsDisplayed()
+        return desc("Copy reply").assertIsDisplayed()
+    }
+
+    @Test
+    fun successfulCopyShowsCheckmarkAndClearsAfterSharedDuration() {
+        val notices = mutableListOf<CopyFeedbackNotice>()
+        val copy = showReply(notices::add) { "Release notes" }
         val idleBounds = copy.bounds()
         assertEquals(32.dp, idleBounds.right - idleBounds.left)
         assertEquals(32.dp, idleBounds.bottom - idleBounds.top)
         val idlePixels = copy.pixels().buffer.copyOf()
 
         // Semantics click avoids Android RippleDrawable wall-clock tinting during virtual advances.
-        copy.performSemanticsAction(SemanticsActions.OnClick)
-        waitIdle { clipboard.attempts == 1 }
-        compose.waitForIdle()
-        val copiedAt = clipboard.lastWriteTimeMillis
+        val copiedAt = copy.copyAt(1)
         assertEquals("Release notes", clipboard.clipText())
         assertTrue(notices.none { it.isError })
         assertEquals(idleBounds, copy.bounds())
@@ -80,25 +85,12 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
 
     @Test
     fun secondSuccessfulCopyBeforeExpiryExtendsSharedConfirmationInterval() {
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
         val replyText = mutableStateOf("First copy")
-        compose.setOkouContent {
-            CompositionLocalProvider(LocalClipboard provides clipboard) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    ConversationReplyActions(
-                        ResolvedTurnActions(copyReply = listOf(testReply(replyText.value))),
-                    )
-                }
-            }
-        }
-        val copy = desc("Copy reply").assertIsDisplayed()
+        val copy = showReply { replyText.value }
         val idlePixels = copy.pixels().buffer.copyOf()
         val duration = OkouMotion.confirmationMillis.toLong()
 
-        copy.performSemanticsAction(SemanticsActions.OnClick)
-        waitIdle { clipboard.attempts == 1 }
-        compose.waitForIdle()
-        val firstCopiedAt = clipboard.lastWriteTimeMillis
+        val firstCopiedAt = copy.copyAt(1)
         assertEquals("First copy", clipboard.clipText())
 
         val confirmedPixels = copy.pixels().buffer.copyOf()
@@ -108,10 +100,7 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
         assertTrue(copy.pixels().buffer.contentEquals(confirmedPixels))
 
         compose.runOnIdle { replyText.value = "Second copy" }
-        copy.performSemanticsAction(SemanticsActions.OnClick)
-        waitIdle { clipboard.attempts == 2 }
-        compose.waitForIdle()
-        val secondCopiedAt = clipboard.lastWriteTimeMillis
+        val secondCopiedAt = copy.copyAt(2)
         assertEquals("Second copy", clipboard.clipText())
         val firstDeadline = firstCopiedAt + duration
         assertTrue(
@@ -140,20 +129,9 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
 
     @Test
     fun failedCopyReportsErrorAndKeepsCopyGlyph() {
-        val clipboard = ClockAwareClipboard { compose.mainClock.currentTime }
         clipboard.rejection = SecurityException("Clipboard blocked")
         val notices = mutableListOf<CopyFeedbackNotice>()
-        compose.setOkouContent {
-            CompositionLocalProvider(LocalClipboard provides clipboard) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    ConversationReplyActions(
-                        ResolvedTurnActions(copyReply = listOf(testReply("Release notes"))),
-                        onCopyFeedback = notices::add,
-                    )
-                }
-            }
-        }
-        val copy = desc("Copy reply").assertIsDisplayed()
+        val copy = showReply(notices::add) { "Release notes" }
         val idlePixels = copy.pixels().buffer.copyOf()
 
         copy.performSemanticsAction(SemanticsActions.OnClick)
@@ -169,31 +147,16 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
         )
     }
 
+    private fun SemanticsNodeInteraction.copyAt(attempt: Int): Long {
+        performSemanticsAction(SemanticsActions.OnClick)
+        waitIdle { clipboard.attempts == attempt }
+        compose.waitForIdle()
+        return clipboard.lastWriteTimeMillis
+    }
+
     private fun advanceUntil(targetMillis: Long) {
         val delta = targetMillis - compose.mainClock.currentTime
         if (delta > 0L) advanceAndSettle(delta) else compose.waitForIdle()
-    }
-
-    private class ClockAwareClipboard(private val currentTimeMillis: () -> Long) : Clipboard {
-        var rejection: RuntimeException? = null
-        var attempts = 0
-            private set
-
-        var lastWriteTimeMillis = 0L
-            private set
-
-        private var entry: ClipEntry? = null
-
-        fun clipText(): String? = entry?.clipData?.getItemAt(0)?.text?.toString()
-
-        override suspend fun getClipEntry(): ClipEntry? = entry
-
-        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-            attempts++
-            lastWriteTimeMillis = currentTimeMillis()
-            rejection?.let { throw it }
-            entry = clipEntry
-        }
     }
 
     private companion object {

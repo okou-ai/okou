@@ -75,6 +75,11 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             oauthClientSecret.setTextAndPlaceCursorAtEnd(secret)
         }
 
+    private suspend fun ConnectorModel.saveAndAwaitCreation(): ConnectorUiState {
+        assertTrue(requestCustomEditorSave())
+        return await { it.customEditor == null && it.createdCustomConnector != null }
+    }
+
     private suspend fun ConnectorModel.awaitOwner(
         target: ConnectorTarget.Custom,
         owner: Boolean,
@@ -644,10 +649,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             model.clearCustomEditorInvalidPrefix()
             assertNull(model.uiState.value.customEditor?.problem)
 
-            assertTrue(model.requestCustomEditorSave())
-            val createdState = model.await {
-                it.customEditor == null && it.createdCustomConnector != null
-            }
+            val createdState = model.saveAndAwaitCreation()
             val created = checkNotNull(createdState.createdCustomConnector)
             assertEquals("Payments API", created.displayName)
             assertEquals(CustomConnectorKind.Http, created.kind)
@@ -670,10 +672,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             mcpSession.displayName.setTextAndPlaceCursorAtEnd("Docs MCP")
             mcpSession.mcpEndpoint.setTextAndPlaceCursorAtEnd("https://mcp.example.com/mcp")
             assertEquals(AuthMode.Automatic, mcpSession.authMode)
-            assertTrue(model.requestCustomEditorSave())
-            val mcpCreated = model.await {
-                it.customEditor == null && it.createdCustomConnector != null
-            }
+            val mcpCreated = model.saveAndAwaitCreation()
             assertEquals(CustomConnectorKind.Mcp, mcpCreated.createdCustomConnector?.kind)
             assertEquals(AuthMode.Automatic, mcpCreated.createdCustomConnector?.authMode)
         }
@@ -891,8 +890,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             savedSession.oauthTokenUrl.setTextAndPlaceCursorAtEnd("https://auth.example.com/token")
             savedSession.oauthClientId.setTextAndPlaceCursorAtEnd("client-save")
             savedSession.oauthClientSecret.setTextAndPlaceCursorAtEnd("secret-on-save")
-            assertTrue(model.requestCustomEditorSave())
-            model.await { it.customEditor == null && it.createdCustomConnector != null }
+            model.saveAndAwaitCreation()
             assertEquals("", savedSession.oauthClientSecret.text.toString())
 
             clearedSession = model.openOAuthSession("secret-on-clear")

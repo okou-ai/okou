@@ -786,9 +786,9 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
 class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
 
     private suspend fun TestScope.awaitCondition(
-        timeoutMillis: Long = 5_000,
         condition: () -> Boolean,
     ) {
+        val timeoutMillis = 5_000L
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
         while (true) {
             runCurrent()
@@ -803,7 +803,6 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
         targetId: String,
         openingFocus: String = "link:checklist",
         threadId: String? = null,
-        sourceChatId: String? = threadId,
         overlay: Boolean = true,
         item: ArtifactItem? = null,
     ): ArtifactPreviewVisit {
@@ -815,7 +814,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
                 documentVisit(targetId, threadId = threadId)
             }
         assertTrue(previewStore.openDocumentVisit(openerId, openingFocus, visit))
-        previewStore.selectForVisit(visit, targetId, item, sourceChatId, overlay = overlay)
+        previewStore.selectForVisit(visit, targetId, item, threadId, overlay = overlay)
         return visit
     }
 

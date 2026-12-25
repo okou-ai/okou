@@ -50,7 +50,6 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         workspaceId: String = "org-a",
         threadId: String = THREAD_A,
         runId: String = RUN_A,
-        notificationId: String = "$runId:completed",
     ): Intent =
         Intent(app, MainActivity::class.java).apply {
             flags =
@@ -61,7 +60,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, workspaceId)
             putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, threadId)
             putExtra(PushNotificationRenderer.EXTRA_RUN_ID, runId)
-            putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, "$runId:completed")
         }
 
     private fun awaitPendingCleared() = waitMainIdle { app.notificationTaps.pending.value == null }

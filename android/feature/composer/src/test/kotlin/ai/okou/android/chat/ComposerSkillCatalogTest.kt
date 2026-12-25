@@ -29,7 +29,7 @@ internal class ComposerSkillCatalogTest {
     private val directory =
         ComposerWorkflowState(
             ComposerWorkflowCatalogSnapshot(
-                listOf(ComposerWorkflowChoice("workflow", "review-pr", null, null)),
+                listOf(ComposerWorkflowChoice("workflow", "review-pr")),
                 emptyList(),
             ),
         )
@@ -200,7 +200,7 @@ internal class ComposerSkillCatalogTest {
         val first = picker.display(ComposerWorkflowState(), skills)
         assertEquals(listOf("review", "a-review"), first.candidates.rows.map { it.name })
         picker.commit(first, visible = true)
-        val workflows = listOf(ComposerWorkflowChoice("workflow", "review", null, null))
+        val workflows = listOf(ComposerWorkflowChoice("workflow", "review"))
         val directory =
             ComposerWorkflowState(
                 ComposerWorkflowCatalogSnapshot(workflows, emptyList()),
@@ -225,10 +225,10 @@ internal class ComposerSkillCatalogTest {
     fun mixedSourceFuzzyMatchingPreservesDigitRunsRangesAndOrderAcrossRefreshes() {
         val composerWorkflowChoices =
             listOf(
-                ComposerWorkflowChoice("wf-exact", "v123", null, null),
-                ComposerWorkflowChoice("wf-fuzzy", "v-123-run", null, null),
-                ComposerWorkflowChoice("wf-split", "v1-23-run", null, null),
-                ComposerWorkflowChoice("wf-desc", "audit", null, "Use v123 mode"),
+                ComposerWorkflowChoice("wf-exact", "v123"),
+                ComposerWorkflowChoice("wf-fuzzy", "v-123-run"),
+                ComposerWorkflowChoice("wf-split", "v1-23-run"),
+                ComposerWorkflowChoice("wf-desc", "audit", description = "Use v123 mode"),
             )
         val workflows = ComposerWorkflowCatalogSnapshot(composerWorkflowChoices)
         val composerSkills =
@@ -286,7 +286,7 @@ internal class ComposerSkillCatalogTest {
         val narrowed =
             ComposerWorkflowCatalogSnapshot(
                 workflows.workflows.filterNot { it.id == "wf-exact" } +
-                    ComposerWorkflowChoice("wf-added", "v123-new", null, null),
+                    ComposerWorkflowChoice("wf-added", "v123-new"),
             )
         val refreshed = picker.display(ComposerWorkflowState(narrowed), skills)
         val expected = listOf("audit", "v-123-run", "v123-check", "helper", "v-123-skill")

@@ -67,16 +67,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         size: Long = bytes.size.toLong(),
         type: String = "application/vnd.sqlite3",
         body: (() -> MockResponse)? = null,
-    ) =
-        file(
-            id = id,
-            filename = file,
-            bytes = bytes,
-            ref = ref,
-            size = size,
-            contentType = type,
-            body = body,
-        )
+    ) = file(id, file, bytes, ref, size = size, contentType = type, body = body)
 
     private suspend inline fun <reified T : ArtifactContent> ArtifactCatalogModel.await(
         id: String,

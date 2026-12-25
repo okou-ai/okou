@@ -229,11 +229,9 @@ internal class WorkspaceNavigationInvariantsTest {
         val retA = linkReturn(chatA, ConversationLinkSource("link-1", null))
         val linkedStack = detailStackForLinks(chatB, listOf(retA))
         val peerSelectedStack = listOf(detailRoute(mainPage(chatA), linkGeneration = 1))
+        val oldKeys = linkedStack.map(WorkspaceDetailRoute::key)
         val stackDirection =
-            resolveStackDirection(
-                linkedStack.map(WorkspaceDetailRoute::key),
-                peerSelectedStack.map(WorkspaceDetailRoute::key),
-            )
+            resolveStackDirection(oldKeys, peerSelectedStack.map(WorkspaceDetailRoute::key))
         assertEquals(Direction.Pop, stackDirection)
         assertNull(
             workspaceDetailTransition(linkedStack.last(), peerSelectedStack.last(), stackDirection),

@@ -71,8 +71,7 @@ internal class DesktopSurfaceTest {
         val session = DesktopSession()
         val sender = DesktopInput(DisplaySpec(320, 180, Avc), false)
         val displays = listOf(RemoteDisplay(1, 320, 180, true), RemoteDisplay(2, 180, 320, false))
-        val initial = DisplayCatalog(1, 0, 1, 320, 180, displays)
-        session.targets.configure(initial, sender)
+        session.targets.configure(DisplayCatalog(1, 0, 1, 320, 180, displays), sender)
         compose.setOkouContent { ViewerMenu(null, session) {} }
         fun openPicker() {
             compose.onNodeWithContentDescription("More actions").performClick()

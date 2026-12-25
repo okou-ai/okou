@@ -539,19 +539,15 @@ internal class ComposerChromeProfileAdapterTest {
             val askStates = mutableListOf<ComposerChromeProfileRead>()
             adapter.observeProfiles(upperDeviceId).collect(askStates::add)
             assertEquals(0, discoveryCalls.get())
-            assertEquals(
-                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable),
-                askStates,
-            )
+            val expected =
+                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable)
+            assertEquals(expected, askStates)
 
             currentDevices = listOf(allowedDevice(id = MentionDeviceId, sharedWithMe = true))
             val sharedStates = mutableListOf<ComposerChromeProfileRead>()
             adapter.observeProfiles(upperDeviceId).collect(sharedStates::add)
             assertEquals(0, discoveryCalls.get())
-            assertEquals(
-                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable),
-                sharedStates,
-            )
+            assertEquals(expected, sharedStates)
         }
     }
 }

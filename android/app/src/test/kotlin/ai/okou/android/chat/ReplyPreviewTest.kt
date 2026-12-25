@@ -324,11 +324,10 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     private fun withReply(
         earlier: String,
         latest: String,
-        streaming: Boolean = false,
         block: () -> Unit,
     ): Unit =
         ChatListApiFixture().use { api ->
-            showReply(api, earlier, latest, streaming = streaming)
+            showReply(api, earlier, latest)
             block()
         }
 

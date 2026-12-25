@@ -18,7 +18,7 @@ internal class ComposerSkillTest {
 
     @Test
     fun workflowAndTheSkillReturnedForItsNameRemainSeparateChoices() {
-        val command = ComposerWorkflowChoice(CHAT_EVENT, "review", null, null)
+        val command = ComposerWorkflowChoice(CHAT_EVENT, "review")
         val catalog = ComposerWorkflowCatalogSnapshot(listOf(command), listOf(command.id))
         for (skill in listOf(workspace, personal)) {
             val skills = Skills.Loaded(listOf(ComposerSkill(skill)))

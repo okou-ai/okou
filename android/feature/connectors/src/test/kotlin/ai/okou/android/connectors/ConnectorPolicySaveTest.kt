@@ -294,8 +294,7 @@ class ConnectorPolicySaveTest {
     private fun ConnectorMemberPolicyStore.saveCalendarPolicy(
         choice: PolicyChoice,
         connectionId: String = CONNECTOR_CALENDAR_PRIMARY,
-        confirmed: MemberPolicy? = allowedPolicy,
-    ) = savePolicy(calendarTarget, connectionId, choice, confirmed)
+    ) = savePolicy(calendarTarget, connectionId, choice, allowedPolicy)
 
     private suspend fun ConnectorMemberPolicyStore.awaitPendingCleared(key: ConnectorAccountKey) {
         withTimeout(10.seconds) { state.first { key !in it.pendingPolicies } }

@@ -236,7 +236,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
         ) { advanceFrames ->
             second.swipeLeft(durationMillis = 16)
             advanceFrames(1)
-            compose.runOnIdle { state.setArchived(MENU_CHAT_A, archived) }
+            onIdle { state.setArchived(MENU_CHAT_A, archived) }
             state.update { withUpdates(threads = threads + incoming) }
             // Let the inserted row take its place before tracking the earlier exit's remaining
             // close.
@@ -325,7 +325,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             assertIdleEmpty("Return swipe opened", opened)
         }
         row.tap()
-        compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
+        onIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
     }
 
     @Test
@@ -387,7 +387,7 @@ internal class ChatListSwipeMotionTest : ChatListInteractionFixture() {
             assertEquals(neighborTop, neighbor.bounds().top)
         }
         row.tap()
-        compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
+        onIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
     }
 
     private fun assertIdleEmpty(message: String, values: List<*>) = onIdle {
@@ -476,7 +476,7 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
                 pin.swipeLeft(durationMillis = 48)
                 advanceFrames(4)
                 assertMissing(pin, lower)
-                compose.runOnIdle { state.setArchived(MENU_CHAT_A, false) }
+                onIdle { state.setArchived(MENU_CHAT_A, false) }
                 if (restorePin) {
                     advanceFrames(12)
                     state.setOnIdle(initial)
@@ -625,7 +625,7 @@ internal class ChatListClippedSwipeTest : ChatListInteractionFixture() {
             pinRow.swipeLeft(durationMillis = 16)
             pinFrames.active = true
             advanceFrames(4)
-            compose.runOnIdle { state.setArchived(MENU_CHAT_A, false) }
+            onIdle { state.setArchived(MENU_CHAT_A, false) }
         }
         assertTrue("Expected clipped pin frames: ${pinFrames.offsets}", pinFrames.offsets.size >= 4)
         val message = "Clipped pin offset jumped while exiting: ${pinFrames.offsets}"
@@ -953,7 +953,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val chatActionsEnabled = mutableStateOf(true)
         val newChatEnabled = mutableStateOf(true)
         setChatListContent(uiState, chatActionsEnabled, newChatEnabled)
-        fun setAvailable(enabled: Boolean) = compose.runOnIdle {
+        fun setAvailable(enabled: Boolean) = onIdle {
             chatActionsEnabled.value = enabled
             newChatEnabled.value = enabled
         }
@@ -989,7 +989,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         for (filterState in listOf(archived, muted)) {
             uiState.setOnIdle(filterState)
             projectRow.swipeRight(100.dp)
-            compose.runOnIdle { assertTrue(newChats.isEmpty()) }
+            onIdle { assertTrue(newChats.isEmpty()) }
             longClickText("Research")
             newInProject.assertDoesNotExist()
             text("Restore project").assertDisplayedAndClick()
@@ -1004,7 +1004,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         }
         longClickText("Research")
         newInProject.assertDisplayedAndClick()
-        compose.runOnIdle { assertEquals(listOf(MENU_PROJECT), newChats) }
+        onIdle { assertEquals(listOf(MENU_PROJECT), newChats) }
     }
 
     @Test
@@ -1064,7 +1064,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         }
         val popup = tag("workspace_popup")
         fun popupWindow() = testPopupWindows().single()
-        fun pressSystemBack() = compose.runOnIdle {
+        fun pressSystemBack() = onIdle {
             val window = popupWindow()
             for (action in
                 listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) assertTrue(
@@ -1078,7 +1078,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         popup.assertDoesNotExist()
         page.setOnIdle(2)
         assertDisplayed("Filter")
-        compose.runOnIdle {
+        onIdle {
             val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 0f, 0f, 0)
             try {
                 assertTrue(popupWindow().dispatchTouchEvent(outside))
@@ -1244,7 +1244,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
                 deleteProject,
                 {
                     showChatList.setOnIdle(false)
-                    compose.runOnIdle { assertNull(confirmingProjectDelete.value) }
+                    onIdle { assertNull(confirmingProjectDelete.value) }
                 },
             ) {
                 showChatList.setOnIdle(true)
@@ -1294,7 +1294,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         state.setOnIdle(networkList(chat(MENU_CHAT_A, "Old", archived = true)))
         assertDisplayedWithout("Your inbox is empty", "Your chats will appear here.")
         text("Show archived chats").performClick()
-        compose.runOnIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
+        onIdle { assertEquals(listOf(ChatListFilter.Archived), filters) }
     }
 
     @Test
@@ -1309,7 +1309,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         val showAll = text("Show all chats")
         assertEquals(boundsOf(MENU_CHAT_A).bottom, showAll.displayedBounds().top)
         showAll.performClick()
-        compose.runOnIdle { assertEquals(listOf(ChatListFilter.Inbox), filters) }
+        onIdle { assertEquals(listOf(ChatListFilter.Inbox), filters) }
         state.setOnIdle(networkList(chat(MENU_CHAT_A, "Current")))
         showAll.assertDoesNotExist()
     }

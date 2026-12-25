@@ -37,12 +37,7 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
         val store = ViewModelStore()
         val model = runOnUiThread {
             store.testModel {
-                ConnectorModel(
-                    fixture.service,
-                    { true },
-                    clock = clock,
-                    snapshotClock = snapshotClock,
-                ) { error ->
+                ConnectorModel(fixture.service, { true }, clock, snapshotClock) { error ->
                     if (!allowSessionFailures)
                         throw AssertionError("Unexpected session failure", error)
                 }
@@ -137,8 +132,8 @@ internal fun ComposeTestRule.waitTag(tag: String, timeoutMillis: Long = 10_000) 
     waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis)
 
 @OptIn(ExperimentalTestApi::class)
-internal fun ComposeTestRule.waitGoneTag(tag: String, timeoutMillis: Long = 10_000) =
-    waitUntilDoesNotExist(hasTestTag(tag), timeoutMillis)
+internal fun ComposeTestRule.waitGoneTag(tag: String) =
+    waitUntilDoesNotExist(hasTestTag(tag), 10_000)
 
 internal fun ComposeTestRule.popupItem(label: String): SemanticsNodeInteraction =
     onNode(hasText(label) and hasAnyAncestor(isPopup()))

@@ -185,14 +185,12 @@ class WorkflowServiceTest {
             val ops = service.operations
             assertFalse(ops.workflowAccess(workflowId).canEdit)
             server.assertRequest("GET", "/api/workflows/$workflowId/access")
-            val access =
-                ops.updateWorkflowAccess(
-                    workflowId,
-                    UpdateWorkflowAccessRequest(
-                        UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
-                        UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
-                    ),
+            val request =
+                UpdateWorkflowAccessRequest(
+                    UpdateWorkflowAccessRequestVisibility.ORGANIZATION,
+                    UpdateWorkflowAccessRequestOrganizationRole.EDITOR,
                 )
+            val access = ops.updateWorkflowAccess(workflowId, request)
             assertTrue(access.canEdit)
             val patch = server.requireRequest()
             assertEquals("PATCH", patch.method)

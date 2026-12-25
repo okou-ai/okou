@@ -188,8 +188,7 @@ class ContentReadTimingTest : CoreUiContentFixture() {
         val observed = mutableListOf<Instant>()
         fun advanceClock(seconds: Int) {
             fakeNow += seconds.seconds
-            compose.mainClock.advanceTimeBy(seconds * 1_000L)
-            compose.waitForIdle()
+            compose.advanceAndSettle(seconds * 1_000L)
         }
         compose.setContent {
             val current = rememberExpiryClock(listOf(expiry), now = { fakeNow })
@@ -226,12 +225,10 @@ class ContentReadTimingTest : CoreUiContentFixture() {
         var latest: Instant? = null
         fun advanceClock(seconds: Int) {
             fakeNow += seconds.seconds
-            compose.mainClock.advanceTimeBy(seconds * 1_000L)
-            compose.waitForIdle()
+            compose.advanceAndSettle(seconds * 1_000L)
         }
         fun setLifecycle(state: Lifecycle.State) {
-            compose.runOnIdle { owner.registry.currentState = state }
-            compose.waitForIdle()
+            compose.updateAndSettle { owner.registry.currentState = state }
         }
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         compose.setContent {
@@ -273,12 +270,10 @@ class ContentReadTimingTest : CoreUiContentFixture() {
         val observed = mutableListOf<Instant>()
         fun advanceClock(seconds: Int) {
             fakeNow += seconds.seconds
-            compose.mainClock.advanceTimeBy(seconds * 1_000L)
-            compose.waitForIdle()
+            compose.advanceAndSettle(seconds * 1_000L)
         }
         fun setLifecycle(state: Lifecycle.State) {
-            compose.runOnIdle { owner.registry.currentState = state }
-            compose.waitForIdle()
+            compose.updateAndSettle { owner.registry.currentState = state }
         }
         compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
         compose.setContent {
@@ -349,14 +344,12 @@ class ContentReadTimingTest : CoreUiContentFixture() {
 
         // Recomposition with empty expiries does not re-read the clock.
         fakeNow += 30.seconds
-        compose.runOnIdle { recomposeTick.intValue += 1 }
-        compose.waitForIdle()
+        compose.updateAndSettle { recomposeTick.intValue += 1 }
         assertEquals(Instant.fromEpochSeconds(3_000L), observed)
         assertEquals(1, reads)
 
         // Switching to non-empty expiries reads once synchronously with no redundant resume tick.
-        compose.runOnIdle { expiries.value = listOf(fakeNow + 10.minutes) }
-        compose.waitForIdle()
+        compose.updateAndSettle { expiries.value = listOf(fakeNow + 10.minutes) }
         assertEquals(Instant.fromEpochSeconds(3_030L), observed)
         assertEquals(2, reads)
     }

@@ -89,7 +89,6 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         val deletes = mutableListOf<Pair<String, String>>()
         val renames = mutableListOf<Pair<String, String>>()
         val reorders = mutableListOf<Pair<String, ReorderProjectRequest>>()
-        val archives = mutableListOf<Pair<String, String>>()
         var beforeChats: suspend () -> Unit = {}
         var beforeRename: suspend () -> Unit = {}
         var deleteResponse: suspend (String, String) -> Unit = { id, ev -> publishDeletion(id, ev) }
@@ -158,10 +157,7 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
             projectId: String,
             archived: Boolean,
             eventId: String,
-        ) {
-            archives += projectId to eventId
-            archiveResponse(projectId, archived, eventId)
-        }
+        ) = archiveResponse(projectId, archived, eventId)
 
         fun publishProject(
             projectId: String,
@@ -481,13 +477,7 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         val releaseOlderRead = gate()
         modelEditTest({ acknowledge.await() }) { service, model ->
             val initialReads = service.reads
-            val rename =
-                chatEventWire(
-                    UUID.randomUUID().toString(),
-                    18,
-                    kind = "renamed",
-                    title = "New title",
-                )
+            val rename = renamedChatWire(UUID.randomUUID().toString(), 18, "New title")
             service.listRead = {
                 releaseOlderRead.await()
                 page(listOf(rename))

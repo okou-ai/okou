@@ -81,7 +81,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val openSettings = desc("Settings").clickAction()
         val click = action.clickAction()
 
-        compose.runOnIdle {
+        onIdle {
             assertTrue(openSettings())
             assertTrue(click())
         }
@@ -197,8 +197,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         releaseLatches(retryGate, releaseHistory) {
             input.performTextInput("Keep this newer draft")
             val retryLabel = str(R.string.conversation_delivery_retry)
-            compose
-                .onNode(hasText(retryLabel) and hasClickAction(), useUnmergedTree = true)
+            node(hasText(retryLabel) and hasClickAction(), useUnmergedTree = true)
                 .assertIsEnabled()
                 .assertTouchHeightIsEqualTo(48.dp)
                 .performTouchInput { click() }
@@ -288,7 +287,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             historyRequestedGate.release,
         ) {
             openChat(if (newChat) "New Message" else "Personal chat")
-            val history = compose.runOnIdle {
+            val history = onIdle {
                 val session = compose.activity.sessionModel().uiState.value
                 checkNotNull(
                     session.ready?.history
@@ -436,7 +435,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         assertMissing(node(stop), queue)
         rows.add(promptEvent(5, steer, claimedId, UUID.randomUUID().toString(), steerId))
         val history = readySession().history
-        compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
+        onIdle { history.invalidate(CHAT_PERSONAL) }
         waitTag("message_$claimedId")
         assertDisplayed(messageText(claimedId, steer), node(working))
         compose.onAllNodes(hasText(steer), useUnmergedTree = true).assertCountEquals(1)
@@ -536,7 +535,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             openChat("New Message", waitJournal = true)
             sendPrompt(prompt)
             awaitConversation { fixture.inputs.size == 1 }
-            compose.runOnIdle { readyChats().refresh() }
+            onIdle { readyChats().refresh() }
             waitExists(hasContentDescription("Copy reply"))
             val firstSend = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
             val rendered = unmergedText(url).textLayoutResult().layoutInput.text
@@ -554,12 +553,12 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             }
             val tableNode = node(hasTableCopy)
             verifyCopy(
-                { compose.runOnIdle { tableNode.copyTable() } },
+                { onIdle { tableNode.copyTable() } },
                 table,
                 UiR.string.conversation_table_copied,
             )
             verifyCopy({ copy.performClick() }, wholeReply, R.string.conversation_reply_copied)
-            compose.runOnIdle {
+            onIdle {
                 Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
                     SecurityException("Clipboard blocked by fixture")
             }
@@ -686,7 +685,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             onIdle { assertNotNull(composer.draftPreviewVisit) }
 
             // Changing the owning draft key retires the stale visit instead of leaving it queued.
-            compose.runOnIdle {
+            onIdle {
                 val active = checkNotNull(composer.draftPreviewVisit)
                 composer.showDraftPreview(active.copy(draftKey = "superseded-draft"))
             }
@@ -695,7 +694,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             // Reopen and verify a visit targeting another route is also retired immediately.
             desc(fileName).performClick()
             waitExists(hasText(contents))
-            compose.runOnIdle {
+            onIdle {
                 val active = checkNotNull(composer.draftPreviewVisit)
                 composer.showDraftPreview(active.copy(targetKey = "thread:stale-chat"))
             }
@@ -718,7 +717,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 resolveGate.hold(10)
             }
             try {
-                compose.runOnIdle {
+                onIdle {
                     rootApp.submitTestNotification(
                         "99999999-9999-4999-8999-999999999999",
                         "draft-preview-notification",
@@ -907,7 +906,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
 
     private fun SemanticsNodeInteraction.screenBounds(): Rect {
         val node = fetchSemanticsNode()
-        return compose.runOnIdle {
+        return onIdle {
             val origin = node.layoutInfo.coordinates.localToScreen(Offset.Zero)
             Rect(origin, Size(node.size.width.toFloat(), node.size.height.toFloat()))
         }

@@ -108,15 +108,15 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             )
         }
         drag()
-        compose.runOnIdle { observedInput.setTextAndPlaceCursorAtEnd("updated") }
-        compose.runOnIdle {
+        onIdle { observedInput.setTextAndPlaceCursorAtEnd("updated") }
+        onIdle {
             assertTrue("Inactive input must not commit", commits.isEmpty())
             assertTrue("Inactive search must not resolve missing chats", resolved.isEmpty())
             assertNotNull("Inactive search must preserve pending anchor", search.pendingAnchor)
             assertNull("Inactive search must not record read failure", search.readFailureRound)
         }
         commitBack()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(listOf("updated"), commits)
             assertEquals(listOf(setOf("missing-chat")), resolved)
             assertNull(search.pendingAnchor)
@@ -131,9 +131,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             WorkspaceSearchScreen(ChatListUiState(confirmedAt = 1L), search, onOpen = {})
         }
         drag()
-        compose.runOnIdle { assertTrue(search.typeFocusRequested) }
+        onIdle { assertTrue(search.typeFocusRequested) }
         commitBack()
-        compose.runOnIdle { assertFalse(search.typeFocusRequested) }
+        onIdle { assertFalse(search.typeFocusRequested) }
         tag("search_type_All").assertIsFocused()
     }
 
@@ -159,9 +159,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             }
         }
         drag()
-        compose.runOnIdle { assertEquals(0, toolbarRestored) }
+        onIdle { assertEquals(0, toolbarRestored) }
         commitBack()
-        compose.runOnIdle { assertEquals(1, toolbarRestored) }
+        onIdle { assertEquals(1, toolbarRestored) }
     }
 
     @Test
@@ -188,7 +188,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         updateAndSettle { scope.launch { snackbar.showSnackbar("Saved") } }
         assertWindows(present = true)
         pushAndPopDetail {
-            compose.runOnIdle { assertEquals(setOf(false, true), owners.keys) }
+            onIdle { assertEquals(setOf(false, true), owners.keys) }
             assertWindows(present = false)
         }
         assertWindows(present = true)
@@ -210,7 +210,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 val click = send.clickAction()
 
                 updateAndSettle { interactive = false }
-                compose.runOnIdle { assertTrue(click()) }
+                onIdle { assertTrue(click()) }
                 updateAndSettle { interactive = true }
                 tag("message_input").assertTextContains("Keep this draft")
                 assertTrue(fixture.inputs.isEmpty())
@@ -249,11 +249,11 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 compose.waitUntil(5_000) { keyboardShows == 1 }
                 val message = desc(compose.activity.getString(ComposerR.string.composer_message))
                 message.assertIsFocused()
-                compose.runOnIdle { assertTrue(otherFocus.requestFocus()) }
+                onIdle { assertTrue(otherFocus.requestFocus()) }
                 tag("other_control").assertIsFocused()
                 message.assertIsNotFocused()
                 pushAndPopDetail()
-                compose.runOnIdle { assertEquals(1, keyboardShows) }
+                onIdle { assertEquals(1, keyboardShows) }
                 message.assertIsNotFocused()
             }
         }
@@ -282,19 +282,19 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 )
             }
         }
-        compose.runOnIdle { assertTrue(triggerFocus.requestFocus()) }
+        onIdle { assertTrue(triggerFocus.requestFocus()) }
         tag("settings_trigger").assertIsFocused().performClick()
-        compose.runOnIdle { assertNotNull(dismissTrigger) }
+        onIdle { assertNotNull(dismissTrigger) }
         pushAndPopDetail {
-            compose.runOnIdle { checkNotNull(dismissTrigger)() }
+            onIdle { checkNotNull(dismissTrigger)() }
             advanceFrameAndIdle()
         }
         tag("settings_trigger").assertIsFocused()
         val updatesTitle = compose.activity.getString(UiR.string.updates_title)
         text(updatesTitle).focus(assertSuccess = false).assertIsFocused().performClick()
-        compose.runOnIdle { assertTrue(updateDetailsOpen) }
+        onIdle { assertTrue(updateDetailsOpen) }
         pushAndPopDetail {
-            compose.runOnIdle { updateDetailsOpen = false }
+            onIdle { updateDetailsOpen = false }
             advanceFrameAndIdle()
         }
         text(updatesTitle).assertIsFocused()
@@ -349,7 +349,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         )
                     }
                     waitIdle(5_000) { history.uiState.value.phase == HistoryPhase.Ready }
-                    compose.runOnIdle {
+                    onIdle {
                         readVisit.value =
                             history.beginVisit(CHAT_PERSONAL, history.uiState.value.generation)
                     }
@@ -367,7 +367,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         waitIdle(5_000) {
                             markReads.get() >= 1 && followups.get() >= 1 && findTarget.positioned
                         }
-                        compose.runOnIdle { assertEquals(listOf(draftId), mailReads) }
+                        onIdle { assertEquals(listOf(draftId), mailReads) }
                     }
                     pushDetailAndVerifyDispose(
                         midTransition = {
@@ -438,13 +438,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     ),
                 )
             val composer = viewModels.createComposer(TestChatComposerService(), journal)
-            val forYouModel =
-                ForYouModel(
-                    forYouService,
-                    CompletableDeferred(WorkspaceForYouResponses(chats, composer)),
-                    { true },
-                    {},
-                )
+            val responsesReady = CompletableDeferred(WorkspaceForYouResponses(chats, composer))
+            val forYouModel = ForYouModel(forYouService, responsesReady, { true }, {})
             val forYou = viewModels.own("forYou", forYouModel)
             renderNav(LocalInputModeManager provides keyboardMode) {
                 Column(Modifier.fillMaxSize()) {
@@ -469,7 +464,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             compose.waitForIdle()
             val title = tag("for_you_card_title")
             title.assertIsFocused()
-            compose.runOnIdle { assertTrue(otherFocus.requestFocus()) }
+            onIdle { assertTrue(otherFocus.requestFocus()) }
             tag("other_control").assertIsFocused()
             title.assertIsNotFocused()
             pushAndPopDetail()
@@ -533,7 +528,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     assertEquals(expected, highlightReveals)
                     assertEquals(expected, imageFocusRestored)
                 }
-                dragCancelThenCommit({ assertCounts(0) }) { compose.runOnIdle { assertCounts(1) } }
+                dragCancelThenCommit({ assertCounts(0) }) { onIdle { assertCounts(1) } }
             }
         }
 
@@ -591,9 +586,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 interactive = false
                 restorePending = true
             }
-            compose.runOnIdle { assertEquals(0, restored) }
+            onIdle { assertEquals(0, restored) }
             updateAndSettle { interactive = true }
-            compose.runOnIdle { assertEquals(1, restored) }
+            onIdle { assertEquals(1, restored) }
             photo.assertIsFocused()
             // Becoming unavailable later moves focus once without re-stealing on later cycles.
             focusSibling()
@@ -677,7 +672,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     onIdle { assertEquals(fixture.summary.id, page.restoreSourceArtifactId) }
                     updateAndSettle { interactive = true }
                     summaryNode.assertIsFocused()
-                    compose.runOnIdle { assertNull(page.restoreSourceArtifactId) }
+                    onIdle { assertNull(page.restoreSourceArtifactId) }
                 }
             }
         }
@@ -774,7 +769,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             }
         }
         dragCancelThenCommit({ assertEquals(0, restored) }) {
-            compose.runOnIdle { assertEquals(1, restored) }
+            onIdle { assertEquals(1, restored) }
             tag("workflow-fallback").assertIsFocused()
         }
     }
@@ -809,7 +804,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     ) = own("composer", ChatComposerModel(service, journal, identity, { true }, {}, {}))
 
     private fun setDetailAndAdvance(detail: Boolean, extraMillis: Long) {
-        compose.runOnIdle { showingDetail = detail }
+        onIdle { showingDetail = detail }
         advanceFrameAndIdle(extraMillis)
     }
 

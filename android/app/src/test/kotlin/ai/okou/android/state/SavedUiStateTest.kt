@@ -5,7 +5,6 @@ import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.*
 import ai.okou.android.chat.WorkspaceSearchResults as Results
 import android.os.Bundle
-import android.view.inputmethod.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -23,7 +22,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.*
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -544,21 +543,8 @@ internal fun verifySavedState(activity: ComponentActivity) {
     SavedStatePolicy.verify(saved)
 }
 
-private class TestImeController {
-    @Volatile
-    var connection: InputConnection? = null
-        private set
+private fun TestImeController.compose(text: String) =
+    assertTrue(checkNotNull(connection).setComposingText(text, 1))
 
-    fun compose(text: String) = assertTrue(checkNotNull(connection).setComposingText(text, 1))
-
-    fun commit(text: String) = assertTrue(checkNotNull(connection).commitText(text, 1))
-
-    val interceptor = PlatformTextInputInterceptor { request, _ ->
-        connection = request.createInputConnection(EditorInfo())
-        try {
-            awaitCancellation()
-        } finally {
-            connection = null
-        }
-    }
-}
+private fun TestImeController.commit(text: String) =
+    assertTrue(checkNotNull(connection).commitText(text, 1))

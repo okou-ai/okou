@@ -146,7 +146,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             }
         compose.waitUntil(timeoutMillis = 5_000) { renderer.entered.isCompleted }
         assertEquals(1, inlineFormulaNodes().fetchSemanticsNodes().size)
-        compose.runOnIdle { release.complete(Unit) }
+        onIdle { release.complete(Unit) }
         compose.waitUntil(timeoutMillis = 5_000) {
             inlineFormulaNodes().fetchSemanticsNodes().size == 2
         }
@@ -174,13 +174,13 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         }
         compose.waitUntil(timeoutMillis = 5_000) { renderer.entered.isCompleted }
         fallback.assertIsDisplayed()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(0, resized)
             release.complete(Unit)
         }
         waitExists(hasTestTag("conversation_math_block"), 5_000)
         fallback.assertDoesNotExist()
-        compose.runOnIdle { assertEquals(1, resized) }
+        onIdle { assertEquals(1, resized) }
     }
 
     @Test
@@ -199,11 +199,8 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         var ink = 0
         val renderer = setMathContent {
             ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
-            val conversationFindHighlight =
-                ConversationFindHighlight(
-                    ConversationFindTarget("reply", "1/0"),
-                    reveal = null,
-                )
+            val target = ConversationFindTarget("reply", "1/0")
+            val conversationFindHighlight = ConversationFindHighlight(target, reveal = null)
             MathMarkdown("Intro\n\n> \\[invalid\\]", highlight = conversationFindHighlight)
         }
         assertDisplayed(tag("conversation_find_hit"), text("\\[invalid\\]"))
@@ -231,7 +228,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         val message = HistoryMessage("prompt", null, HistoryRole.User, historyBlocks)
         val renderer = setMathContent { ConversationMessageRow(ConversationMessage(message)) }
         assertDisplayed(unmergedTag("conversation_math_inline"), text(suggestion))
-        compose.runOnIdle { assertEquals(listOf("x^2"), renderer.requests.map { it.source }) }
+        onIdle { assertEquals(listOf("x^2"), renderer.requests.map { it.source }) }
     }
 
     @Test

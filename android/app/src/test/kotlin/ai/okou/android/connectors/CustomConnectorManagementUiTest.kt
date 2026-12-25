@@ -84,11 +84,8 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 // Realtime updates before user selection sync radio state without enabling Save.
                 fixture.updateCustomConnector(MGMT_OWNER_HTTP_ID) { it.copy(accessMode = "editor") }
                 compose.runOnIdle {
-                    model.invalidateRealtime(
-                        targets = setOf(Target.Custom(MGMT_OWNER_HTTP_ID)),
-                        accountAccessChanged = false,
-                        resync = false,
-                    )
+                    val targets = setOf(Target.Custom(MGMT_OWNER_HTTP_ID))
+                    model.invalidateRealtime(targets, accountAccessChanged = false, resync = false)
                 }
                 waitAny(hasText("Workspace · Can edit") and isSelected() and onSheet)
                 saveButton.assertIsNotEnabled()

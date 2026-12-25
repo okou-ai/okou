@@ -330,11 +330,9 @@ internal class WorkspaceSearchPredictiveBackTest : ComposeRuleFixture {
             ) {
                 MaterialTheme {
                     BackHandler { otherBacks++ }
+                    val ownsBack = searching && searchOwnsBack
                     val transition =
-                        rememberWorkspaceSearchTransition(
-                            searching,
-                            ownsBack = searching && searchOwnsBack,
-                        ) {
+                        rememberWorkspaceSearchTransition(searching, ownsBack) {
                             closes++
                             searching = false
                         }

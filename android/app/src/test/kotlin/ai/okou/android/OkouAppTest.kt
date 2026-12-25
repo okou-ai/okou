@@ -304,15 +304,15 @@ internal class OkouAppTest : ActivityComposeFixture() {
         waitIdle("the conversation to share the opening detail read", 5_000) {
             history.readSessionFor(CHAT_PERSONAL) != null
         }
-        compose.runOnIdle { release.complete(Unit) }
-        compose.runOnIdle {
+        onIdle { release.complete(Unit) }
+        onIdle {
             assertEquals(ChatReadPhase.Ready, history.uiState.value.detailPhase)
             assertEquals(1, detailReads.get())
         }
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         compose.runOnUiThread { assertNull(history.readSessionFor(CHAT_PERSONAL)) }
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        compose.runOnIdle {
+        onIdle {
             assertNotNull(history.readSessionFor(CHAT_PERSONAL))
             assertEquals(2, detailReads.get())
         }
@@ -330,12 +330,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
             )
         val prompt = promptEventWire(HISTORY_LAST_EVENT, 37, "Stream the reply")
         val rename =
-            chatEventWire(
+            renamedChatWire(
                 "a4e64c1c-f533-49c6-81d1-d5c06ba94376",
                 19,
-                CHAT_IN_PROJECT,
-                kind = "renamed",
-                title = "Renamed second chat",
+                "Renamed second chat",
+                thread = CHAT_IN_PROJECT,
             )
         val unread = AtomicBoolean()
         val renamed = AtomicBoolean()
@@ -376,7 +375,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
             output.target.value?.runId == HISTORY_RUN
         }
         fun emit(index: Long, text: String) {
-            compose.runOnIdle {
+            onIdle {
                 output.receive(
                     checkNotNull(output.target.value),
                     RunOutputSignal.Delta(
@@ -397,21 +396,21 @@ internal class OkouAppTest : ActivityComposeFixture() {
         }
         emit(0, "A live")
         waitExists(hasText("A live"), 5_000)
-        val baseline = compose.runOnIdle { workspaceCompositions }
+        val baseline = onIdle { workspaceCompositions }
         assertTrue(baseline > 0)
         emit(1, " reply")
         waitExists(hasText("A live reply"), 5_000)
         unread.set(true)
-        compose.runOnIdle { chats.refreshIndicators() }
+        onIdle { chats.refreshIndicators() }
         waitIdle("the other chat indicator to update", 5_000) {
             chats.uiState.value.indicators?.threads?.get(CHAT_IN_PROJECT) ==
                 IndicatorsThreadsValue.UNREAD
         }
-        compose.runOnIdle { assertEquals(baseline, workspaceCompositions) }
+        onIdle { assertEquals(baseline, workspaceCompositions) }
         renamed.set(true)
-        compose.runOnIdle { chats.refreshList() }
+        onIdle { chats.refreshList() }
         waitExists(hasText("Renamed second chat"), 5_000)
-        compose.runOnIdle { assertEquals(baseline, workspaceCompositions) }
+        onIdle { assertEquals(baseline, workspaceCompositions) }
     }
 
     @Test
@@ -436,13 +435,13 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 UpdateTransfer.Ready(release),
             )
             .forEach { transfer ->
-                compose.runOnIdle { update.value = availableUpdate.copy(transfer = transfer) }
+                onIdle { update.value = availableUpdate.copy(transfer = transfer) }
                 assertEquals(settingsBounds, settings.assert(available).bounds())
                 assertEquals(filterBounds, filter.bounds())
                 assertEquals(searchBounds, tag("workspace_search_entry").bounds())
                 assertEquals(listBounds, tag("chat_list").bounds())
             }
-        compose.runOnIdle { update.value = null }
+        onIdle { update.value = null }
         val actual =
             settings
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
@@ -471,14 +470,14 @@ internal class OkouAppTest : ActivityComposeFixture() {
         clickBack()
         settings.assertIsFocused().press(Key.Enter)
         text("Appearance").assertExists()
-        compose.runOnIdle {
+        onIdle {
             mode = InputMode.Touch
             update = availableUpdate
         }
         clickBack()
         settings.assertIsDisplayed().assertIsNotFocused()
         settings.assert(stateDesc(str(UiR.string.updates_needed)))
-        compose.runOnIdle { mode = InputMode.Keyboard }
+        onIdle { mode = InputMode.Keyboard }
         settings.assertIsNotFocused()
     }
 
@@ -518,11 +517,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val filter = desc("Filter").assertIsDisplayed()
         filter.focus(assertSuccess = false).assertIsFocused()
         filter.performClick()
-        compose.runOnIdle { update = availableUpdate }
+        onIdle { update = availableUpdate }
         text("Mark all as read").assertIsDisplayed()
-        compose.runOnIdle { update = null }
+        onIdle { update = null }
         text("Mark all as read").assertIsDisplayed()
-        compose.runOnIdle { update = availableUpdate }
+        onIdle { update = availableUpdate }
         assertProjectFilterMenu()
         text("New project").performClick()
         desc("Project name").assertIsDisplayed()
@@ -570,12 +569,10 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val notice =
             text(compose.activity.getString(SettingsR.string.settings_appearance_sync_failed))
         assertDisplayed(notice, text("Dark"))
-        compose.runOnIdle { fail = false }
+        onIdle { fail = false }
         text("Appearance").performClick()
         compose.onNode(isSelectable() and hasText("Dark")).assertIsSelected()
-        compose
-            .onNode(isSelectable() and hasText("Light"))
-            .performSemanticsAction(SemanticsActions.OnClick)
+        node(isSelectable() and hasText("Light")).performSemanticsAction(SemanticsActions.OnClick)
         assertDisplayedWithout(text("Light"), notice)
     }
 
@@ -587,7 +584,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val appearanceFailure = text(str(SettingsR.string.settings_appearance_sync_failed))
         val timezoneFailure = text(str(SettingsR.string.settings_timezone_save_failed))
         appearanceFailure.assertIsDisplayed()
-        compose.runOnIdle { preferences.selectTimezone("Asia/Kathmandu") }
+        onIdle { preferences.selectTimezone("Asia/Kathmandu") }
         assertDisplayedWithout(appearanceFailure, timezoneFailure)
         advance(5_000)
         appearanceFailure.assertDoesNotExist()
@@ -618,11 +615,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
                         if (it !is ApiFailure.Http || it.status != 400) throw it
                     }
                 render(defaultModel = model)
-                compose.runOnIdle { model.foreground(true) }
+                onIdle { model.foreground(true) }
                 compose.openChatListSettings()
                 val entry = hasText("Default model") and hasClickAction()
                 compose.waitUntilExactlyOneExists(entry, 10_000)
-                compose.runOnIdle {
+                onIdle {
                     model.foreground(false)
                     failCatalog.set(true)
                     model.foreground(true)
@@ -646,14 +643,14 @@ internal class OkouAppTest : ActivityComposeFixture() {
     @Config(qualifiers = "en-rUS-w400dp-h800dp-notnight")
     fun manualAppearanceAndLiveSystemChangesRetainTheActiveDestination() {
         render()
-        val light = compose.runOnIdle { background }
+        val light = onIdle { background }
         compose.openChatListSettings()
         selectAppearance("Dark")
         text("Dark").assertIsDisplayed()
-        compose.runOnIdle { org.junit.Assert.assertNotEquals(light, background) }
+        onIdle { org.junit.Assert.assertNotEquals(light, background) }
         selectAppearance("System")
-        compose.runOnIdle { assertEquals(light, background) }
-        compose.runOnIdle {
+        onIdle { assertEquals(light, background) }
+        onIdle {
             deviceConfiguration.value =
                 Configuration(compose.activity.resources.configuration).apply {
                     uiMode =
@@ -662,17 +659,16 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 }
         }
         text("System").assertIsDisplayed()
-        compose.runOnIdle { org.junit.Assert.assertNotEquals(light, background) }
+        onIdle { org.junit.Assert.assertNotEquals(light, background) }
         selectAppearance("Light")
-        compose.runOnIdle { assertEquals(light, background) }
+        onIdle { assertEquals(light, background) }
         selectAppearance("System")
-        compose.runOnIdle { org.junit.Assert.assertNotEquals(light, background) }
+        onIdle { org.junit.Assert.assertNotEquals(light, background) }
     }
 
     private fun selectAppearance(mode: String, row: String = "Appearance") {
         text(row).scrollAndClick()
-        compose
-            .onNode(isSelectable() and hasText(mode))
+        node(isSelectable() and hasText(mode))
             .scrollAndAssertDisplayed()
             .performSemanticsAction(SemanticsActions.OnClick)
     }
@@ -687,7 +683,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         text("System").assertExists()
         clickBack()
         tag("workspace_new_chat").assertExists()
-        compose.runOnIdle {
+        onIdle {
             deviceConfiguration.value =
                 Configuration(compose.activity.resources.configuration).apply {
                     screenHeightDp = 479
@@ -697,7 +693,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         setWindowSize(900, 479)
         tag("chat_list").assertExists()
         tag("workspace_new_chat").assertDoesNotExist()
-        compose.runOnIdle { windowSize.value = null }
+        onIdle { windowSize.value = null }
         tag("workspace_new_chat").assertExists()
     }
 
@@ -793,7 +789,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         waitForSendBeforeResize()
         // Model the space lost to the IME while the editor stays focused.
         for (height in listOf(300.dp, 270.dp, 240.dp, 210.dp)) {
-            compose.runOnIdle { contentHeight.value = height }
+            onIdle { contentHeight.value = height }
         }
         val bounds = input.bounds()
         val editorHeight = bounds.bottom - bounds.top
@@ -877,11 +873,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
             val query = tag("conversation_find_query").assertIsFocused()
             query.performTextReplacement("meeting")
             query.performTextInputSelection(TextRange(1, 4))
-            compose.runOnIdle { mode = InputMode.Touch }
+            onIdle { mode = InputMode.Touch }
             assertEquals(TextRange(1, 4), query.assertIsFocused().selectionRange())
             clickBack()
             actions.assertIsDisplayed().assertIsNotFocused()
-            compose.runOnIdle { mode = InputMode.Keyboard }
+            onIdle { mode = InputMode.Keyboard }
             actions.assertIsNotFocused()
         }
 

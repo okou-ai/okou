@@ -191,13 +191,13 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             assertMissing("Open with")
             desc("Play").performClick()
             waitIdle(5_000) { players.activeCount == 1 }
-            val activePlayer = checkNotNull(compose.runOnIdle { players.current })
+            val activePlayer = checkNotNull(onIdle { players.current })
             assertTrue(activePlayer.video)
             val expected = Uri.fromFile(downloadedFiles.single()).toString()
             assertEquals(expected, activePlayer.currentUriString)
             assertNull(activePlayer.currentCacheKey)
             closeViewerAndAssertPanel {
-                compose.runOnIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
+                onIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
             }
             assertTrue(activePlayer.released)
         }
@@ -255,18 +255,18 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) {
             val fileSummary = attachmentSummary(MediaR.string.artifact_file, 64L)
-            val panelDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+            val panelDialog = onIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
             fun openLoadingSheet(name: String, started: AtomicReference<File?>): Dialog {
                 openAttachment(name)
                 compose.waitUntil(5_000) { started.get() != null }
                 waitExists(hasTestTag("mail-part-skeleton") and inAttachmentSheet, 5_000)
                 assertSheetItems(listOf(name, fileSummary))
-                val dialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
+                val dialog = onIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
                 assertNotSame(panelDialog, dialog)
                 assertTrue(dialog.isShowing)
                 return dialog
             }
-            fun assertSameDialog(dialog: Dialog) = compose.runOnIdle {
+            fun assertSameDialog(dialog: Dialog) = onIdle {
                 assertSame(dialog, ShadowDialog.getLatestDialog())
                 assertTrue(dialog.isShowing)
             }

@@ -21,6 +21,8 @@ import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
+    private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val otherThreadId = "44444444-4444-4444-8444-444444444444"
     private val deviceId = "22222222-2222-4222-8222-222222222222"
@@ -41,7 +43,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             // Until the directory resolves there is nothing to review.
             onCard("Loading request…").assertIsDisplayed()
             compose.onAllNodes(hasClickAction()).assertCountEquals(0)
-            compose.runOnIdle {
+            onIdle {
                 cards.onConversationChanged(threadId)
                 directoryGate.complete(DirectorySnapshot(listOf(batchHost())))
             }
@@ -56,9 +58,9 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             sheetText("1 hour").performClick()
             text("24 hours").performClick()
             sheetText("24 hours").assertIsDisplayed()
-            compose.runOnIdle { cards.onConversationChanged(otherThreadId) }
+            onIdle { cards.onConversationChanged(otherThreadId) }
             tag("remote_device_batch_sheet").assertDoesNotExist()
-            compose.runOnIdle { cards.onConversationChanged(threadId) }
+            onIdle { cards.onConversationChanged(threadId) }
             openCard()
             sheetText("1 hour").assertIsDisplayed()
         } finally {
@@ -73,7 +75,6 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         fun link(thread: String) =
             "$RemoteBatchPath?threadId=$thread&actionId=$actionId&callbackPrompt=Continue" +
                 "&items=${URLEncoder.encode(items, "UTF-8")}"
-        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var devices = listOf(batchHost())
         setHostedContent(
             service = remoteDeviceService(directory = { DirectorySnapshot(devices) }),
@@ -162,7 +163,6 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
 
     @Test
     fun openReviewKeepsItsDurationWhileAComputerDisconnectsAndReconnects() {
-        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var status = RemoteDeviceHostLiveState.Online
         val request = batchRequest(followup = "Continue")
         val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
@@ -191,7 +191,6 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     @Test
     fun singleRemoteCardKeepsAccessDurationLabelVisibleAtNarrowScaleAndRetainsSelectionOffscreen() {
         var mounted by mutableStateOf(true)
-        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var status = RemoteDeviceHostLiveState.Online
         val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
         val request =
@@ -229,9 +228,9 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Online }
         compose.onApprovalText("Allow").assertIsEnabled()
         // Scrolling offscreen and remounting must preserve the chosen duration from the model.
-        compose.runOnIdle { mounted = false }
+        onIdle { mounted = false }
         compose.onApprovalText("24 hours").assertDoesNotExist()
-        compose.runOnIdle { mounted = true }
+        onIdle { mounted = true }
         compose.openApproval("remote_device_approval_card")
         compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
         compose.onApprovalText("24 hours").scrollAndAssertDisplayed()
@@ -239,7 +238,6 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
 
     @Test
     fun batchSheetDismissAfterFollowupFailureReturnsFocusToTheCardAndSurfacesDirectoryErrors() {
-        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var execAction = RemoteDevicePolicyAction.ASK
         var failDirectory = false
         compose.withKeyboardInput {

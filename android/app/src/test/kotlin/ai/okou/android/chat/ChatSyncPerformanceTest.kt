@@ -499,11 +499,8 @@ class ChatSyncPerformanceTest {
         val job = Job(coroutineContext[Job])
         try {
             val scope = CoroutineScope(coroutineContext + job)
-            val store =
-                ProjectExpansionStore(
-                    PreferenceDataStoreFactory.create(scope = scope) { file },
-                )
-            exercise(store)
+            val preferences = PreferenceDataStoreFactory.create(scope = scope) { file }
+            exercise(ProjectExpansionStore(preferences))
         } finally {
             withContext(NonCancellable) { job.cancelAndJoin() }
         }

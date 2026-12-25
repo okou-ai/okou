@@ -104,7 +104,6 @@ class HtmlPreviewLayoutTest {
             </div>
             <p class="metric">Previous</p>
             """
-                .trimIndent()
         assertPreviewCopyAndFind("Sales", html)
     }
 
@@ -128,8 +127,7 @@ class HtmlPreviewLayoutTest {
               main > .report .draft { color: ; display:none }
             </style>
             <div class="report"><span class="value">Sales</span><span class="draft">Old</span></div>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -143,8 +141,7 @@ class HtmlPreviewLayoutTest {
             </style>
             <style media="print">.compact { display:none }</style>
             <p class="compact">Q4</p><p class="wide">Fourth quarter</p>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -156,8 +153,7 @@ class HtmlPreviewLayoutTest {
             <div style="visibility:hidden">Draft <span>Old</span>
               <b style="visibility:visible">Sales</b>
             </div>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -169,8 +165,7 @@ class HtmlPreviewLayoutTest {
             <div class="metric"><span>Sa<b>les</b></span><span>42</span></div>
             <div style="display:grid"><span>Tax</span><span>3</span></div>
             <span>Net</span><span class="value">39</span>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -184,8 +179,7 @@ class HtmlPreviewLayoutTest {
               <div class="row"><div class="cells"><span>Tax</span><span>3</span></div></div>
             </div>
             <div style="display:flex">N<span class="row">e</span>t<span>39</span></div>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -197,8 +191,7 @@ class HtmlPreviewLayoutTest {
             <div>Sales</div><div class="amount"><div>1,</div><div>200</div><div>.00</div></div>
             <div>Tax</div><div>42<div class="percent">%</div></div>
             <div class="grid" style="display:grid"><span>Net</span><span>39</span></div>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -210,8 +203,7 @@ class HtmlPreviewLayoutTest {
             <div hidden class="shown">Sales</div><div hidden>Draft</div>
             <p hidden style="display:inline">Final</p>
             <div hidden class="shown" style="display:none">Stale</div>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -228,7 +220,6 @@ class HtmlPreviewLayoutTest {
               <text y="20">Sales</text><text x="200" y="20"><tspan>T</tspan><tspan>ax</tspan></text>
             </svg>
             """
-                .trimIndent()
         assertPreviewCopyAndFind("Sales Tax", html)
     }
 
@@ -252,8 +243,7 @@ class HtmlPreviewLayoutTest {
               <use xlink:href="#total"/>
               <use href="#label" y="60"/>
             </svg>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -268,8 +258,7 @@ class HtmlPreviewLayoutTest {
             <svg><use href="#metric"/><use href="#draft"/><text y="42">Tax</text></svg>
             <svg><defs><text id="year" y="20">2026</text></defs><use href="#year"/></svg>
             <svg><defs><text id="year" y="20">2027</text></defs><use href="#year"/></svg>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -287,8 +276,7 @@ class HtmlPreviewLayoutTest {
               </defs>
             </svg>
             <svg><use href="#row"/><use class="off" href="#row" x="100"/></svg>
-            """
-                .trimIndent(),
+            """,
         )
 
     @Test
@@ -364,7 +352,6 @@ class HtmlPreviewLayoutTest {
             <aside popover>Filter suggestions</aside>
             <p>North</p>
             """
-                .trimIndent()
         assertPreviewCopyAndFind("Regions North", html)
     }
 
@@ -376,7 +363,6 @@ class HtmlPreviewLayoutTest {
             <dialog>Pending</dialog>
             <details open><summary>Label</summary>Available</details>
             """
-                .trimIndent()
         assertPreviewCopyAndFind("Totals Label Available", html)
     }
 
@@ -390,12 +376,11 @@ class HtmlPreviewLayoutTest {
               <summary style="display:none">Old</summary><summary>Folded</summary>
             </details>
             <p>Sales</p>
-            """
-                .trimIndent(),
+            """,
         )
 
     private fun assertPreviewCopyAndFind(expected: String, html: String) {
-        val markdown = "```html-preview\n$html\n```"
+        val markdown = "```html-preview\n${html.trimIndent()}\n```"
         assertEquals(expected, copy(markdown))
         assertEquals(
             listOf(MarkdownFindPassage(0, expected)),

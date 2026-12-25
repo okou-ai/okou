@@ -28,7 +28,7 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
                 val blocks =
                     when (index) {
                         0 -> emptyList()
-                        2 -> listOf(HistoryBlock(HistoryBlockKind.Text, multiline))
+                        2 -> textBlocks(multiline)
                         else -> entry.message.blocks
                     }
                 ConversationMessage(entry.message.copy(blocks = blocks))
@@ -198,8 +198,7 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
                     id = "queued-$index",
                     runId = null,
                     role = HistoryRole.User,
-                    blocks =
-                        listOf(HistoryBlock(HistoryBlockKind.Text, "Waiting automation $index")),
+                    blocks = textBlocks("Waiting automation $index"),
                     queued = true,
                 ),
             )

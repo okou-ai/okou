@@ -26,40 +26,67 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val listBounds = chatList.bounds()
         val paneStart = conversation.bounds().left
 
+        fun checkSlide(
+            target: SemanticsNodeInteraction,
+            exitingTag: String,
+            push: Boolean,
+            imeHeight: Dp? = null,
+            onMidMotion: () -> Unit = {},
+            navigate: () -> Unit,
+        ) {
+            compose.runWithManualClock {
+                navigate()
+                advance(144)
+                if (imeHeight != null) {
+                    val height = with(compose.density) { imeHeight.roundToPx() }
+                    onIdle { dispatchImeInsets(compose.activity.window.decorView, height) }
+                    advanceFrame()
+                }
+                val targetLeft = target.bounds().left
+                val exitingLeft = unmergedTag(exitingTag).bounds().left
+                if (push) {
+                    val message =
+                        "Expected pushed page to enter right of $paneStart, saw $targetLeft"
+                    assertTrue(message, targetLeft > paneStart)
+                    val reason =
+                        "Expected departing underlay to parallax left of $paneStart, " +
+                            "saw $exitingLeft"
+                    assertTrue(reason, exitingLeft < paneStart)
+                } else {
+                    val message =
+                        "Expected returning underlay to parallax from left of $paneStart, " +
+                            "saw $targetLeft"
+                    assertTrue(message, targetLeft < paneStart)
+                    val reason =
+                        "Expected exiting page to slide right of $paneStart, saw $exitingLeft"
+                    assertTrue(reason, exitingLeft > paneStart)
+                }
+                val currentList = chatList.bounds()
+                assertEquals(listBounds.left, currentList.left)
+                assertEquals(listBounds.right, currentList.right)
+                assertEquals(listBounds.top, currentList.top)
+                onMidMotion()
+                advance(480)
+            }
+            target.assertIsDisplayed()
+            assertEquals(paneStart.value, target.bounds().left.value, 1f)
+        }
+
         desc("Chat actions").performClick()
         val findAction = text("Find messages").assertIsDisplayed()
-        checkSlideOverInMotion(
-            target = find,
-            exitingTag = "conversation",
-            settledStart = paneStart,
-            push = true,
-            imeHeight = 210.dp,
-            list = chatList,
-            listBounds = listBounds,
-        ) {
+        checkSlide(find, "conversation", push = true, imeHeight = 210.dp) {
             findAction.performClick()
         }
         val query = tag("conversation_find_query")
         query.performTextReplacement("checklist")
         waitExists(hasFindMatchCount(1))
-        checkSlideOverInMotion(
-            target = conversation,
-            exitingTag = "conversation_find",
-            settledStart = paneStart,
-            push = true,
-            imeHeight = 0.dp,
-            list = chatList,
-            listBounds = listBounds,
-        ) {
+        checkSlide(conversation, "conversation_find", push = true, imeHeight = 0.dp) {
             node(hasText("Launch checklist", substring = true) and hasClickAction()).performClick()
         }
-        checkSlideOverInMotion(
+        checkSlide(
             target = find,
             exitingTag = "conversation",
-            settledStart = paneStart,
             push = false,
-            list = chatList,
-            listBounds = listBounds,
             onMidMotion = {
                 val backBounds =
                     compose
@@ -75,14 +102,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             clickBack()
         }
         query.assertTextContains("checklist")
-        checkSlideOverInMotion(
-            target = conversation,
-            exitingTag = "conversation_find",
-            settledStart = paneStart,
-            push = false,
-            list = chatList,
-            listBounds = listBounds,
-        ) {
+        checkSlide(conversation, "conversation_find", push = false) {
             clickBack()
         }
         assertEquals(listBounds, chatList.bounds())
@@ -253,7 +273,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         awaitText("Peer transcript")
 
         duringExit(trigger = { desc("Back").performClick() }) {
-            compose.runOnIdle { assertTrue(ready.sharing.open(CHAT_PERSONAL)) }
+            onIdle { assertTrue(ready.sharing.open(CHAT_PERSONAL)) }
             nextFrameAndSettle()
             val actual = nodeCount(hasTestTag("conversation_share_create"), useUnmergedTree = true)
             assertEquals(1, actual)
@@ -348,53 +368,4 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             atMidExit()
             advance(480)
         }
-
-    private fun checkSlideOverInMotion(
-        target: SemanticsNodeInteraction,
-        exitingTag: String,
-        settledStart: Dp,
-        push: Boolean,
-        imeHeight: Dp? = null,
-        list: SemanticsNodeInteraction,
-        listBounds: DpRect,
-        onMidMotion: () -> Unit = {},
-        navigate: () -> Unit,
-    ) {
-        compose.runWithManualClock {
-            navigate()
-            advance(144)
-            if (imeHeight != null) {
-                val height = with(compose.density) { imeHeight.roundToPx() }
-                onIdle { dispatchImeInsets(compose.activity.window.decorView, height) }
-                advanceFrame()
-            }
-            val targetLeft = target.bounds().left
-            val exitingLeft = unmergedTag(exitingTag).bounds().left
-            if (push) {
-                val message =
-                    "Expected pushed page to enter right of $settledStart, saw $targetLeft"
-                assertTrue(message, targetLeft > settledStart)
-                val reason =
-                    "Expected departing underlay to parallax left of $settledStart, " +
-                        "saw $exitingLeft"
-                assertTrue(reason, exitingLeft < settledStart)
-            } else {
-                val message =
-                    "Expected returning underlay to parallax from left of $settledStart, " +
-                        "saw $targetLeft"
-                assertTrue(message, targetLeft < settledStart)
-                val reason =
-                    "Expected exiting page to slide right of $settledStart, saw $exitingLeft"
-                assertTrue(reason, exitingLeft > settledStart)
-            }
-            val currentList = list.bounds()
-            assertEquals(listBounds.left, currentList.left)
-            assertEquals(listBounds.right, currentList.right)
-            assertEquals(listBounds.top, currentList.top)
-            onMidMotion()
-            advance(480)
-        }
-        target.assertIsDisplayed()
-        assertEquals(settledStart.value, target.bounds().left.value, 1f)
-    }
 }

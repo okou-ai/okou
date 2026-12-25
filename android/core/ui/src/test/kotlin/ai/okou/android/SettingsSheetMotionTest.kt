@@ -194,8 +194,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                 startInsetX,
                 true,
             )
-            compose.mainClock.advanceTimeBy(300)
-            compose.waitForIdle()
+            compose.advanceAndSettle(300)
             assertInk(
                 "Gap between Back arrow and title should match background at rest",
                 backGapX,
@@ -256,8 +255,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                     }
                 // The height follows the disclosure spring, which has no fixed end; this is well
                 // past it.
-                compose.mainClock.advanceTimeBy(1_000)
-                compose.waitForIdle()
+                compose.advanceAndSettle(1_000)
                 return heights to sheet.bounds()
             }
             // Frame 1 recomposes SettingsSheet and launches SeekableTransitionState.animateTo;
@@ -505,8 +503,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             assertEquals(2, parentEffects)
             assertEquals(Lifecycle.State.CREATED, lifecycles[1]?.currentState)
             assertEquals(false, interactiveStates[1])
-            compose.mainClock.advanceTimeBy(240)
-            compose.waitForIdle()
+            compose.advanceAndSettle(240)
             assertEquals(Lifecycle.State.DESTROYED, lifecycles[1]?.currentState)
             assertEquals(initialScroll, compose.runOnIdle { parentScroll.value })
         }
@@ -529,8 +526,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             awaitPage(0)
             assertEquals(1, mountCounts[0])
             assertEquals(1, mountCounts[1])
-            compose.mainClock.advanceTimeBy(240)
-            compose.waitForIdle()
+            compose.advanceAndSettle(240)
             assertEquals(1, mountCounts[0])
             assertEquals(1, mountCounts[1])
         }

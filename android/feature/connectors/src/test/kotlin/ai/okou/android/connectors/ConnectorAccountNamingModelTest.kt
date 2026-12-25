@@ -18,11 +18,8 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         assertForm("   ", expectedName = "", expectedCanSave = false)
         assertForm("  Work  ", expectedName = "Work", expectedCanSave = true)
         assertForm("a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT), expectedCanSave = true)
-        assertForm(
-            "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1),
-            expectedError = RenameFieldError.TooLong,
-            expectedCanSave = false,
-        )
+        val input = "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1)
+        assertForm(input, expectedError = RenameFieldError.TooLong, expectedCanSave = false)
         assertForm("  Work  ", confirmedDisplayName = "Work", expectedCanSave = false)
         assertForm("   ", confirmedDisplayName = "Work", expectedCanSave = false)
         assertForm("Work", enabled = false, expectedCanSave = false)
@@ -50,13 +47,7 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun applyPresetFillsAndTogglesOffWhileKeepingCursorAtEnd() {
-        val editor =
-            ConnectorRenameEditor(
-                target = ConnectorTarget.Builtin("gmail"),
-                accountId = CONNECTOR_GMAIL_ACCOUNT,
-                initialName = "",
-                postConnect = true,
-            )
+        val editor = newGmailEditor()
         assertTrue(editor.draft.canAdopt())
 
         editor.applyPreset("Work")
@@ -304,3 +295,11 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         }
     }
 }
+
+internal fun newGmailEditor() =
+    ConnectorRenameEditor(
+        target = ConnectorTarget.Builtin("gmail"),
+        accountId = CONNECTOR_GMAIL_ACCOUNT,
+        initialName = "",
+        postConnect = true,
+    )

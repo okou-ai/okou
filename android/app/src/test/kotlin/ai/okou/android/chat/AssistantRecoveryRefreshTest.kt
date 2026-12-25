@@ -520,8 +520,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             before = { api, remote, _ ->
                 remote.set(*events)
                 api.historyDetail = {
-                    val count = detailReads.incrementAndGet()
-                    val second = count.toString().padStart(2, '0')
+                    val second = detailReads.incrementAndGet().toString().padStart(2, '0')
                     """{"lastReadAt":"2026-11-18T00:00:$second.000Z"}""".toJsonResponse()
                 }
             },

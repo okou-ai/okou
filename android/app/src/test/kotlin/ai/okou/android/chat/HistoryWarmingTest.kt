@@ -793,13 +793,11 @@ internal class TestGate(count: Int = 1) {
 
     suspend fun awaitEntered() = signal.await()
 
-    fun awaitEnteredBlocking(timeoutSeconds: Long = 5) =
-        assertTrue(entered.await(timeoutSeconds, TimeUnit.SECONDS))
+    fun awaitEnteredBlocking() = assertTrue(entered.await(5, TimeUnit.SECONDS))
 
     fun open() = release.countDown()
 
-    fun awaitAnswered(timeoutSeconds: Long = 5) =
-        assertTrue(answered.await(timeoutSeconds, TimeUnit.SECONDS))
+    fun awaitAnswered() = assertTrue(answered.await(5, TimeUnit.SECONDS))
 }
 
 internal suspend fun withGate(

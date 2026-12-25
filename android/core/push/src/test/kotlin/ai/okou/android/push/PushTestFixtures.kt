@@ -164,11 +164,8 @@ class TestPushHostApplication : Application(), PushMessagingHost {
     override val pushForeground = PushForegroundTracker()
     override val pushDiagnostics by lazy { PushDiagnostics(authentication, scope) }
     override val notificationTray by lazy {
-        AndroidNotificationTray(
-            authentication,
-            SystemNotificationTrayStore(this) { Intent(it, Activity::class.java) },
-            pushForeground,
-        )
+        val store = SystemNotificationTrayStore(this) { Intent(it, Activity::class.java) }
+        AndroidNotificationTray(authentication, store, pushForeground)
     }
     private val defaultRegistrar by lazy {
         testPushRegistrar(

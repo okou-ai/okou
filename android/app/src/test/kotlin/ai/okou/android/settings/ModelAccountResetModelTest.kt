@@ -307,20 +307,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
             // Pure helper checks for expiry filtering and eligibility.
             val now = 1_700_000_000_000L
-            val base =
-                ModelAccountSubscription(
-                    id = "acct",
-                    isActive = true,
-                    type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                    framework = ModelAccountFramework.CODEX,
-                    createdAt = "2026-01-01T00:00:00Z",
-                    updatedAt = "2026-01-01T00:00:00Z",
-                    needsReconnect = false,
-                    lastRefreshErrorCode = null,
-                    subscriptionResetSupported = true,
-                    subscriptionResetCredits = 1L,
-                    subscriptionResetCreditsNextExpiresAt = "2023-11-15T00:00:00Z",
-                )
+            val base = resetAccount("2023-11-15T00:00:00Z")
             assertEquals(1L, base.availableResetCredits())
             assertNotNull(base.resetCreditExpiresAt(now))
             assertNull(
@@ -338,6 +325,21 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
             assertNull(base.copy(subscriptionResetCredits = 0L).availableResetCredits())
             assertNull(base.copy(subscriptionResetCredits = null).availableResetCredits())
         }
+
+    private fun resetAccount(expiresAt: String) =
+        ModelAccountSubscription(
+            id = "acct",
+            isActive = true,
+            type = ModelAccountType.CODEX_OAUTH_TOKEN,
+            framework = ModelAccountFramework.CODEX,
+            createdAt = "2026-01-01T00:00:00Z",
+            updatedAt = "2026-01-01T00:00:00Z",
+            needsReconnect = false,
+            lastRefreshErrorCode = null,
+            subscriptionResetSupported = true,
+            subscriptionResetCredits = 1L,
+            subscriptionResetCreditsNextExpiresAt = expiresAt,
+        )
 
     @Test
     fun resetCreditExpiringSoonUses24HourDurationThreshold() {
@@ -358,20 +360,7 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
     fun resetClockDeadlinesIncludeWarningAndCreditExpiryOnlyWhenResetEligible() {
         val creditExpiry = Instant.parse("2026-12-20T12:00:00Z")
         val warningBoundary = creditExpiry - 24.hours
-        val base =
-            ModelAccountSubscription(
-                id = "acct",
-                isActive = true,
-                type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                framework = ModelAccountFramework.CODEX,
-                createdAt = "2026-01-01T00:00:00Z",
-                updatedAt = "2026-01-01T00:00:00Z",
-                needsReconnect = false,
-                lastRefreshErrorCode = null,
-                subscriptionResetSupported = true,
-                subscriptionResetCredits = 1L,
-                subscriptionResetCreditsNextExpiresAt = creditExpiry.toString(),
-            )
+        val base = resetAccount(creditExpiry.toString())
         assertEquals(listOf(warningBoundary, creditExpiry), base.resetClockDeadlines())
 
         val withEarlierQuota =

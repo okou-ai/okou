@@ -5,7 +5,6 @@ import ai.okou.android.designsystem.components.content.LocalChatCardActions
 import ai.okou.android.designsystem.components.listsandrows.*
 import ai.okou.android.designsystem.foundations.*
 import android.os.Looper
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -15,22 +14,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import java.util.concurrent.TimeUnit
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 
 /** The edges and sizes every sheet and grouped row takes from the shared components. */
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class SharedSheetAndRowTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+class SharedSheetAndRowTest : CoreUiActivityFixture() {
 
     private fun left(label: String): Dp =
         compose.onNodeWithText(label, useUnmergedTree = true).bounds().left
@@ -66,12 +60,8 @@ class SharedSheetAndRowTest {
                 selectedIndex = 1,
                 optionKey = { it },
             ) { option, position ->
-                OkouCheckRow(
-                    option,
-                    selected = option == "Daily",
-                    onClick = {},
-                    modifier = position.testTag(option),
-                )
+                val selected = option == "Daily"
+                OkouCheckRow(option, selected, onClick = {}, modifier = position.testTag(option))
             }
         }
 
@@ -180,8 +170,9 @@ class SharedSheetAndRowTest {
             compose.mainClock.advanceTimeBy(1_000)
             // Material's Android RippleDrawable fades out on the main Looper/SystemClock rather
             // than Compose's virtual mainClock, so advance both clocks before sampling pixels.
-            compose.runOnIdle { shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS) }
-            compose.waitForIdle()
+            compose.updateAndSettle {
+                shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS)
+            }
             assertEquals(tag, rest.toArgb(), fill(tag).toArgb())
         }
     }

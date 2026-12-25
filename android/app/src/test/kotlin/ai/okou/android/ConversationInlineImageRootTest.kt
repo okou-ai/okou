@@ -253,7 +253,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             actions.map { it.label }.containsAll(listOf("Previous image", "Next image", "Zoom in")),
         )
         val previousAction = actions.single { it.label == "Previous image" }
-        compose.runOnIdle { assertTrue(previousAction.action()) }
+        onIdle { assertTrue(previousAction.action()) }
         awaitImage("First chart")
         back()
         waitExists(card and isFocused())
@@ -286,7 +286,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         }
         assertUnavailableStatic(fixture.readyAlt, frame)
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
-        compose.runOnIdle {
+        onIdle {
             images.revisit(CHAT_PERSONAL)
             assertNull(images.get(smallRequest)?.bitmap)
             assertNull(images.authorizedNames(CHAT_PERSONAL)[source])
@@ -315,7 +315,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val images = ready.chatArtifacts.inlineImages
         val first = awaitThumbnail(source)
         val smallRequest = awaitSmallThumbnail(source)
-        val small = compose.runOnIdle { images.get(smallRequest)?.bitmap }
+        val small = onIdle { images.get(smallRequest)?.bitmap }
         assertTrue(small != null)
         fixture.revisedImage = "edited.png"
         resumeArtifactRoute()
@@ -551,7 +551,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
 
     private fun awaitSmallThumbnail(source: String): InlineImageRequest {
         val smallRequest = InlineImageRequest(CHAT_PERSONAL, source, 80)
-        val smallRead = compose.runOnIdle {
+        val smallRead = onIdle {
             compose.activity.lifecycleScope.launch {
                 ready.chatArtifacts.inlineImages.observe(smallRequest).first { it?.bitmap != null }
             }

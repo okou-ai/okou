@@ -72,8 +72,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             library.press(Key.Enter)
             text("License text").scrollAndAssertDisplayed()
             assertTrue(hasAny(hasText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)))
-            val app = compose.activity.application as PendingWorkspaceApplication
-            val android = shadowOf(app)
+            val android = shadowOf(compose.activity.application as PendingWorkspaceApplication)
             android.checkActivities(true)
             try {
                 text(compose.activity.getString(SettingsR.string.settings_license_website))

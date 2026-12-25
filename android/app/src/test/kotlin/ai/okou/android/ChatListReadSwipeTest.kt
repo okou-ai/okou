@@ -162,7 +162,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         val originalNextTop = boundsOf(MENU_CHAT_B).top
         val positions =
             swipeRightAndTrackNextRow(interruptAt = 6) {
-                compose.runOnIdle { uiState.setUnread(MENU_CHAT_A, true) }
+                onIdle { uiState.setUnread(MENU_CHAT_A, true) }
             }
         assertTrue("Expected exit before rollback: $positions", positions.min() < originalNextTop)
         assertMonotonicReturn(positions) { returning ->
@@ -361,7 +361,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             }
             uiState.update { withUpdates(pendingRowActions = emptyMap()) }
             row.performTouchInput { click() }
-            compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
+            onIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
         }
     }
 

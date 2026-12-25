@@ -28,13 +28,11 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             try {
                 val switches = WorkspaceFeatureSwitches(readEnabled = readEnabled)
                 store.put("switches", switches)
-                val defaultModelStore =
-                    DefaultModelStore(
-                        PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                            File(dir, "default-model.preferences_pb")
-                        },
-                        backgroundScope,
-                    )
+                val preferences =
+                    PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                        File(dir, "default-model.preferences_pb")
+                    }
+                val defaultModelStore = DefaultModelStore(preferences, backgroundScope)
                 val settings =
                     WorkspaceSettingsModel(
                         resources.last(),

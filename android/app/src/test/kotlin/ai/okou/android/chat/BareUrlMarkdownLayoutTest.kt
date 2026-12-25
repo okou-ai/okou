@@ -134,9 +134,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             // Covers and tiles take the last results below the window.
             node(clickableText(title)).performSemanticsAction(SemanticsActions.OnClick)
             if (detail != null)
-                compose
-                    .onNode(clickableText(title) and hasText(detail, substring = true))
-                    .assertExists()
+                node(clickableText(title) and hasText(detail, substring = true)).assertExists()
         }
         assertEquals(
             listOf(
@@ -433,7 +431,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         }
         assertCardDisplayed("aaaaaaaaaa.pdf")
         assertNoCard("bbbbbbbbbb.pdf")
-        compose.runOnIdle { earlier = earlier.copy(sourceSeqId = 1L, streaming = false) }
+        onIdle { earlier = earlier.copy(sourceSeqId = 1L, streaming = false) }
         waitForCard("bbbbbbbbbb.pdf")
         node(clickableText("bbbbbbbbbb.pdf")).performClick()
         compose.onAllNodes(clickableText("aaaaaaaaaa.pdf")).assertCountEquals(1)
@@ -461,7 +459,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         }
         assertCardDisplayed("j0cekeay38.png")
         assertNoText("**")
-        compose.runOnIdle {
+        onIdle {
             messageId = "escaped-prose"
             requireTerminator = false
             source = "Q&amp;A \\*note\\*: type \\<img src=\" then open $promoted &amp; done."
@@ -469,7 +467,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         assertCardDisplayed("j0cekeay38.png")
         assertDisplayed(partialText("Q&A *note*:"), partialText("& done."))
         assertNoText("&amp;", substring = true)
-        compose.runOnIdle {
+        onIdle {
             messageId = "nested-emphasis"
             requireTerminator = true
             source = "***$promoted***\n\nfoo***$embedded***"
@@ -586,7 +584,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 )
                 .previewPages(mixedMessage.id, mixedMessage.id) { false }
         assertEquals(listOf(precedingImage), streamingPages.map { it.second.source })
-        compose.runOnIdle {
+        onIdle {
             source = mixedMessage.blocks.single().text
             streaming = mixedMessage.streaming
         }
@@ -710,7 +708,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             }
             text("Open again").performFirstLinkClick()
             val savedKey = checkNotNull(clickedLinkKey)
-            compose.runOnIdle {
+            onIdle {
                 replyText = "Updated reply without inline links."
                 linkRestoreKey = savedKey
             }
@@ -748,7 +746,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 assertEquals(135.dp, frame.height)
                 desc("Media thumbnails", substring = true).assertDoesNotExist()
 
-                compose.runOnIdle { reply += "\n\n![Second](/artifacts/bbbbbbbbbb.png)" }
+                onIdle { reply += "\n\n![Second](/artifacts/bbbbbbbbbb.png)" }
                 waitDesc("Media thumbnails, 1 of 2")
                 val multiple = anchor()
                 assertEquals(single.top + 64.dp, multiple.top)
@@ -763,7 +761,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 assertEquals(frame.bottom + 8.dp, tile.top)
                 text("1/2").assertDoesNotExist()
 
-                compose.runOnIdle { reply += "\n\n![Third](/artifacts/cccccccccc.png)" }
+                onIdle { reply += "\n\n![Third](/artifacts/cccccccccc.png)" }
                 waitDesc("Media thumbnails, 1 of 3")
                 assertEquals(multiple, anchor())
                 desc("Third").assertDisplayedAndClick()
@@ -864,7 +862,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 val bannerImage =
                     hasContentDescription("Banner", substring = true) and hasClickAction()
                 awaitMatch(bannerImage, 5_000).scrollAndClick()
-                compose.runOnIdle { source = table }
+                onIdle { source = table }
                 val tableImage = hasContentDescription("Table banner") and hasClickAction()
                 waitExists(tableImage, 5_000)
                 assertUnavailableCards(0)

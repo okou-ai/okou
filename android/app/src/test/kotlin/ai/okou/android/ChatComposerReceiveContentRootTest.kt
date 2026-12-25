@@ -2,35 +2,21 @@ package ai.okou.android
 
 import ai.okou.android.chat.AttachmentMetadataProvider
 import ai.okou.android.chat.ComposerTarget as Target
+import ai.okou.android.chat.commitImage
+import ai.okou.android.chat.dropPdf
+import ai.okou.android.chat.findAndroidComposeView
+import ai.okou.android.chat.focusedInputConnection
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.ProviderInfo
 import android.net.Uri
-import android.view.DragEvent
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
-import android.view.View
-import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
-import android.view.inputmethod.InputContentInfo
-import androidx.activity.ComponentActivity
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.core.view.inputmethod.InputConnectionCompat
 import java.util.concurrent.CopyOnWriteArrayList
@@ -68,7 +54,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         assertEquals("pasted.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
         assertNotNull(attachment.reference)
-        assertProviderCalls(uri, typeCalls = 1, streamCalls = 0)
+        assertProviderCalls(uri)
         input.assertTextContains("Keep this draft")
         assertEquals("Keep this draft", draftText())
         assertEquals(TextRange(5, 9), input.selectionRange())
@@ -96,7 +82,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         assertEquals("Please review", draftText())
         assertEquals("spec.pdf", pdfAttachment.filename)
         assertEquals("application/pdf", pdfAttachment.contentType)
-        assertProviderCalls(pdfUri, typeCalls = 1, streamCalls = 0)
+        assertProviderCalls(pdfUri)
         val singleItemMixed =
             ClipData(
                 ClipDescription("single-mixed", arrayOf("text/plain", "image/png")),
@@ -104,7 +90,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             )
         pasteClip(input, singleItemMixed)
         assertEquals("image/png", awaitUploadedAttachment("caption.png").contentType)
-        assertProviderCalls(captionUri, typeCalls = 1, streamCalls = 0)
+        assertProviderCalls(captionUri)
         input.assertTextContains("Please review — Photo caption")
         assertEquals("Please review — Photo caption", draftText())
     }
@@ -127,7 +113,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         assertTrue(committed)
         assertFalse(compose.runOnIdle { connection.commitImage(unsafeUri, "unsafe") })
         awaitUploadedAttachment("sticker.png")
-        assertProviderCalls(validUri, typeCalls = 1, streamCalls = 0)
+        assertProviderCalls(validUri)
         assertEquals(1, checkNotNull(editor).uiState.value.attachments(Target()).size)
     }
 
@@ -148,7 +134,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             )
         }
         awaitUploadedAttachment("dropped.pdf")
-        assertProviderCalls(pdfUri, typeCalls = 1, streamCalls = 0)
+        assertProviderCalls(pdfUri)
         input.assertTextContains("Notes: ")
         assertEquals("Notes: ", draftText())
     }
@@ -188,7 +174,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         val attachment = awaitUploadedAttachment("cursor-photo.png")
         assertEquals("cursor-photo.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
-        assertProviderCalls(uri, typeCalls = 1, streamCalls = 1)
+        assertProviderCalls(uri, streamCalls = 1)
     }
 
     @Test
@@ -225,7 +211,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         val attachment = awaitUploadedAttachment("shortcut.png")
         assertEquals("shortcut.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
-        assertProviderCalls(uri, typeCalls = 1, streamCalls = 0)
+        assertProviderCalls(uri)
         assertEquals("Draft", draftText())
     }
 
@@ -260,9 +246,9 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
 
     private fun draftText(): String = checkNotNull(editor).uiState.value.entry(Target()).text
 
-    private fun assertProviderCalls(uri: Uri, typeCalls: Int, streamCalls: Int) {
+    private fun assertProviderCalls(uri: Uri, streamCalls: Int = 0) {
         val provider = providers.getValue(uri)
-        assertEquals(typeCalls, provider.getTypeCalls.get())
+        assertEquals(1, provider.getTypeCalls.get())
         assertEquals(streamCalls, provider.getStreamTypesCalls.get())
         assertEquals(1, provider.queryCalls.get())
     }
@@ -288,97 +274,8 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             .first
 }
 
-private fun findAndroidComposeView(root: View): View {
-    if (root.javaClass.simpleName == "AndroidComposeView") return root
-    if (root is ViewGroup) {
-        for (index in 0 until root.childCount) {
-            val found = runCatching { findAndroidComposeView(root.getChildAt(index)) }.getOrNull()
-            if (found != null) return found
-        }
-    }
-    error("AndroidComposeView not found")
-}
-
-private fun buildDragEvent(
-    action: Int,
-    x: Float,
-    y: Float,
-    description: ClipDescription?,
-    clipData: ClipData?,
-): DragEvent {
-    val method =
-        DragEvent::class
-            .java
-            .declaredMethods
-            .filter { it.name == "obtain" && it.parameterCount >= 7 }
-            .maxBy { it.parameterCount }
-    method.isAccessible = true
-    var intIndex = 0
-    var floatIndex = 0
-    val args =
-        method.parameterTypes.map { type ->
-            when (type) {
-                Int::class.javaPrimitiveType -> if (intIndex++ == 0) action else 0
-                Float::class.javaPrimitiveType ->
-                    when (floatIndex++) {
-                        0 -> x
-                        1 -> y
-                        else -> 0f
-                    }
-                Boolean::class.javaPrimitiveType -> false
-                ClipDescription::class.java -> description
-                ClipData::class.java -> clipData
-                else -> null
-            }
-        }
-    return method.invoke(null, *args.toTypedArray()) as DragEvent
-}
-
 internal fun imageClip(uri: Uri): ClipData =
     ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(uri))
-
-private fun focusedInputConnection(
-    activity: ComponentActivity,
-    editorInfo: EditorInfo = EditorInfo(),
-): InputConnection =
-    checkNotNull(
-        checkNotNull(activity.window.decorView.findFocus()).onCreateInputConnection(editorInfo),
-    )
-
-private fun InputConnection.commitImage(uri: Uri, label: String = "img", flags: Int = 0): Boolean =
-    commitContent(
-        InputContentInfo(uri, ClipDescription(label, arrayOf("image/png")), null),
-        flags,
-        null,
-    )
-
-private fun dropPdf(
-    activity: ComponentActivity,
-    node: SemanticsNode,
-    item: ClipData.Item,
-): Boolean {
-    val center =
-        node.layoutInfo.coordinates.localToWindow(
-            Offset(node.size.width / 2f, node.size.height / 2f),
-        )
-    val description = ClipDescription("drop", arrayOf("application/pdf"))
-    val composeView = findAndroidComposeView(activity.window.decorView)
-    return dispatchDrop(composeView, center, description, ClipData(description, item))
-}
-
-private fun dispatchDrop(
-    composeView: View,
-    center: Offset,
-    description: ClipDescription,
-    clip: ClipData,
-): Boolean {
-    fun send(action: Int, data: ClipData? = null) =
-        composeView.dispatchDragEvent(buildDragEvent(action, center.x, center.y, description, data))
-    send(DragEvent.ACTION_DRAG_STARTED)
-    send(DragEvent.ACTION_DRAG_ENTERED)
-    send(DragEvent.ACTION_DRAG_LOCATION)
-    return send(DragEvent.ACTION_DROP, clip).also { send(DragEvent.ACTION_DRAG_ENDED) }
-}
 
 internal fun registerTestContentProvider(
     context: Context,

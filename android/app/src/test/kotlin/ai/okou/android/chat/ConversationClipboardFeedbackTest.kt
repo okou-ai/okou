@@ -19,7 +19,7 @@ class ConversationClipboardFeedbackTest {
     @Test
     @Config(sdk = [32, 35])
     fun writesTheFullTextAndConfirmsOnlyWithoutSystemFeedback() = runTest {
-        val clipboard = ConversationTestClipboard()
+        val clipboard = RecordingClipboard()
         val source = "  first line\r\n\tSecond line\n".repeat(1_024)
 
         val notice = clipboard.copyCode(source)
@@ -34,7 +34,7 @@ class ConversationClipboardFeedbackTest {
 
     @Test
     fun binderAndPermissionRejectionsReportCopyFailure() = runTest {
-        val clipboard = ConversationTestClipboard()
+        val clipboard = RecordingClipboard()
         val failure = CopyFeedbackNotice(UiR.string.conversation_code_copy_failed, isError = true)
         clipboard.rejection = RuntimeException(TransactionTooLargeException())
         assertEquals(failure, clipboard.copyCode("Large clipboard write"))
@@ -46,7 +46,7 @@ class ConversationClipboardFeedbackTest {
     @Test
     fun preservesCancellationFromTheClipboard() {
         val cancellation = CancellationException("Copy cancelled")
-        val clipboard = ConversationTestClipboard().apply { rejection = cancellation }
+        val clipboard = RecordingClipboard().apply { rejection = cancellation }
 
         val actual =
             assertThrows(CancellationException::class.java) {
@@ -94,20 +94,4 @@ class ConversationClipboardFeedbackTest {
             UiR.string.conversation_code_copied,
             UiR.string.conversation_code_copy_failed,
         )
-}
-
-internal class ConversationTestClipboard : Clipboard {
-    var rejection: RuntimeException? = null
-    var attempts = 0
-        private set
-
-    private var entry: ClipEntry? = null
-
-    override suspend fun getClipEntry(): ClipEntry? = entry
-
-    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-        attempts++
-        rejection?.let { throw it }
-        entry = clipEntry
-    }
 }

@@ -283,8 +283,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         realtime.emitCode(at, 1, "```")
         compose.waitUntilNodeCount(diagram, 2, 10_000)
         val hide =
-            compose
-                .onNode(
+            node(
                     hasText("Diagram source") and
                         SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse),
                 )
@@ -322,7 +321,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         } catch (failure: ComposeTimeoutException) {
             val previewSummary =
                 try {
-                    val preview = compose.runOnIdle { selectedAttachment() }
+                    val preview = onIdle { selectedAttachment() }
                     "${preview?.problem} ${preview?.content?.javaClass?.simpleName}"
                 } catch (error: Throwable) {
                     "diagnosticError=${error.javaClass.simpleName}: ${error.message}"
@@ -398,7 +397,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                     .fetchSemanticsNode()
                     .config[SemanticsActions.CustomActions]
                     .single { it.label == "Zoom in" }
-            compose.runOnIdle { assertTrue(zoom.action()) }
+            onIdle { assertTrue(zoom.action()) }
             waitExists(image and hasImageAction("Fit image"), 5_000)
             waitDesc("Share image")
             fixture.denied = fixture.first
@@ -542,7 +541,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         try {
             compose.waitUntil(10_000) { realtime.target.value?.runId == HISTORY_RUN }
         } catch (error: ComposeTimeoutException) {
-            val diagnosis = compose.runOnIdle {
+            val diagnosis = onIdle {
                 val history = ready.history
                 val snapshot = history.uiState.value
                 "history=${snapshot.phase}, liveRuns=${snapshot.transcript?.liveRunIds}, " +
@@ -621,7 +620,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(expected, actual)
     }
 
-    private fun rejectClipboardWrites(): Unit = compose.runOnIdle {
+    private fun rejectClipboardWrites(): Unit = onIdle {
         Shadow.extract<ConversationClipboardShadow>(compose.activity.clipboardManager()).rejection =
             SecurityException("Clipboard blocked by fixture")
     }
@@ -647,13 +646,7 @@ class ChatPendingImageApplication : PendingChatAttachmentApplication("pending-ga
     override fun buildAcceptedHistory(event: String, message: JsonElement): List<String> {
         val run = "51475000-0000-4000-8000-000000000006"
         return listOf(
-            historyEventWire(
-                event,
-                40,
-                type = "input.prompt",
-                payload = """{"userMessage":$message}""",
-                run = run,
-            ),
+            promptPayloadWire(event, 40, """{"userMessage":$message}""", run = run),
             completedEventWire("51475000-0000-4000-8000-000000000007", 41, run = run),
         )
     }

@@ -204,7 +204,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val headerBounds = header.bounds()
         val idle = avatar.captureToImage().asAndroidBitmap()
         fun show(vararg rows: Message) {
-            compose.runOnIdle { messages.value = rows.toList() }
+            onIdle { messages.value = rows.toList() }
             assertEquals(bounds, avatar.bounds())
             assertEquals(headerBounds, header.bounds())
             // The avatar names the speaker for TalkBack; no visible name label sits beside it.
@@ -274,7 +274,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             assertEquals(8.dp, nextLabel.bounds().top - stackedValue.bottom)
         }
         for ((nextWidth, nextScale) in listOf(311.dp to 1f, 312.dp to 1.31f)) {
-            compose.runOnIdle {
+            onIdle {
                 width.value = nextWidth
                 fontScale.value = nextScale
             }
@@ -293,7 +293,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val reply = assistantText("latest", "The final checklist")
         val earlier = listOf(reply.copy(id = "first"), reply.copy(id = "second"))
         val entry = mutableStateOf(ConversationMessage(reply))
-        fun show(phase: Phase, duration: Long? = null, steps: Int = 0): Unit = compose.runOnIdle {
+        fun show(phase: Phase, duration: Long? = null, steps: Int = 0): Unit = onIdle {
             entry.value =
                 ConversationMessage(
                     listOf(reply),
@@ -350,14 +350,14 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         assertTrue(summaryBounds.right < 216.dp)
         summary.assertHeightIsEqualTo(48.dp)
         summary.performTouchInput { down(Offset(2f, centerY)) }
-        compose.runOnIdle { assertEquals(0, toggles) }
+        onIdle { assertEquals(0, toggles) }
         summary.performTouchInput { cancel() }
-        compose.runOnIdle { assertEquals(0, toggles) }
+        onIdle { assertEquals(0, toggles) }
         summary.performTouchInput {
             down(Offset(2f, centerY))
             up()
         }
-        compose.runOnIdle { assertEquals(1, toggles) }
+        onIdle { assertEquals(1, toggles) }
     }
 
     @Test
@@ -394,7 +394,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             )
         }
         text(message).assertExists()
-        compose.runOnIdle {
+        onIdle {
             val outer = checkNotNull(outerBounds)
             val surface = checkNotNull(surfaceBounds)
             val sideGap = with(compose.density) { FeedbackSideInset.roundToPx().toFloat() }
@@ -442,7 +442,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 )
             }
             compose.waitUntil("Recovery selection settled", 10_000) {
-                compose.runOnIdle {
+                onIdle {
                     harness.recovery.uiState.value.selection?.failureId == RecoveryApi.FAILURE
                 }
             }
@@ -453,7 +453,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                     "invalid_api_key",
                     "provider_insufficient_credits",
                 )) {
-                compose.runOnIdle { renderedReason.value = reason }
+                onIdle { renderedReason.value = reason }
                 val cta = text("Open Subscriptions").assertIsDisplayed()
                 if (reason != "provider_insufficient_credits")
                     text("Reconnect or update your account in Subscriptions, then try again.")
@@ -466,8 +466,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 )
                 cta.performClick()
             }
-            compose.runOnIdle { assertEquals(listOf(false, false, false, false), opens) }
-            compose.runOnIdle {
+            onIdle { assertEquals(listOf(false, false, false, false), opens) }
+            onIdle {
                 renderedReason.value = "reconnect_required"
                 renderedFailureId.value = "historical-failure-id"
             }
@@ -486,27 +486,26 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             val errorText = "Subscription failure on $providerName"
             compose.withRecoveryUiHarness(
                 prefix = "output-error-sub",
-                beforeCleanup = { compose.runOnIdle { activeHarness.value = null } },
+                beforeCleanup = { onIdle { activeHarness.value = null } },
                 setup = { remote ->
                     remote.provider = providerName
                     remote.set(RecoveryApi.input(1), outputErrorWire(outputFailureId, 2, errorText))
                 },
             ) { harness ->
-                compose.runOnIdle {
+                onIdle {
                     harness.open()
                     activeHarness.value = harness
                 }
                 val description = "Subscription recovery ready for $providerName"
                 harness.awaitReady(description, outputFailureId, requireComposerLoaded = true)
-                compose.runOnIdle { harness.composer.edit(harness.target, "Preserve draft") }
+                onIdle { harness.composer.edit(harness.target, "Preserve draft") }
                 assertScrolledTextDisplayed(errorText)
                 val continueButton = assertScrolledTextDisplayed("Try again").assertIsEnabled()
                 assertMissing("Reset usage and continue", "Open Subscriptions", "Continue")
                 continueButton.performClick()
                 waitIdle("Continuation sent for $providerName") { harness.remote.inputs.size == 1 }
-                val actual = harness.remote.inputs.single().str("prompt")
-                assertEquals("continue", actual)
-                compose.runOnIdle {
+                assertEquals("continue", harness.remote.inputs.single().str("prompt"))
+                onIdle {
                     val actualText = harness.composer.uiState.value.entry(harness.target).text
                     assertEquals("Preserve draft", actualText)
                 }
@@ -576,7 +575,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             assertScrolledTextDisplayed("No model provider is available for this run")
             assertMissing("Loading recovery options…", "Retry")
             assertScrolledTextDisplayed("Open Subscriptions").performClick()
-            compose.runOnIdle { assertEquals(listOf(false), modelAccountsOpens) }
+            onIdle { assertEquals(listOf(false), modelAccountsOpens) }
         }
     }
 
@@ -610,7 +609,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val footer = tag(ConversationCompletionKey)
         val mark = tag("conversation_finish_mark")
         for (isCompact in listOf(false, true)) {
-            compose.runOnIdle { compact.value = isCompact }
+            onIdle { compact.value = isCompact }
             val markBounds = mark.assertHasNoClickAction().bounds()
             val row = footer.bounds()
             assertApproxDp(8.dp, row.bottom - markBounds.bottom)
@@ -634,7 +633,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         }
         val mark = tag("conversation_finish_mark")
         for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
+            onIdle { dark.value = isDark }
             // Muted-foreground at 80 %, the lightest step that keeps 4.5:1 on the page.
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             val expected = colors.onSurfaceVariant.copy(alpha = 0.8f).compositeOver(colors.surface)

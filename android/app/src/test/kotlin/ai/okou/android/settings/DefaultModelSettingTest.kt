@@ -7,7 +7,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.DefaultModelPreference as Preference
 import ai.okou.android.state.SettingsDestination
-import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
@@ -17,7 +16,6 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,16 +23,10 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
-internal class DefaultModelSettingTest : ComposeRuleFixture {
-    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+internal class DefaultModelSettingTest : ActivityFileFixture() {
 
     @Test
     fun unknownAndFailedDefaultModelCatalogExposeOneDisabledEntry() {
@@ -57,7 +49,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
         ) {
             val row = text("Default model")
             row.assertIsNotEnabled().assertHasNoClickAction().assertTextEquals("Default model")
-            compose.runOnIdle {
+            onIdle {
                 model.foreground(true)
                 model.showSettings(SettingsDestination.Overview)
                 displayedModel.value = model
@@ -258,7 +250,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 text(refreshError).assertIsDisplayed()
                 assertEquals(listTop, auto.bounds().top)
                 gpt.assertIsFocused()
-                compose.runOnIdle { model.foreground(false) }
+                onIdle { model.foreground(false) }
                 text(refreshError).assertDoesNotExist()
                 assertEquals(listTop, auto.bounds().top)
                 claude.assertEnabledAndClick()
@@ -268,7 +260,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 text("Saving…").assertDoesNotExist()
                 val panel = tag("model-picker")
                 val pendingBounds = panel.bounds()
-                compose.runOnIdle { pendingSave.complete(Unit) }
+                onIdle { pendingSave.complete(Unit) }
                 awaitState { pending == null }
                 assertEquals(1, fixture.writes.size)
                 chosen.assertTextContains("Claude Sonnet 5")
@@ -313,7 +305,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
             val before = description.displayedBounds()
             val placeholder = loading.displayedBounds()
             text(str(SettingsR.string.settings_email_receive)).assertDoesNotExist()
-            compose.runOnIdle { read.complete(Unit) }
+            onIdle { read.complete(Unit) }
             val row = switch().assertIsDisplayed().assertIsOff().assertIsEnabled()
             assertEquals(placeholder, row.bounds())
             assertEquals(before, description.bounds())
@@ -348,7 +340,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
             row.performClick().assertIsOn().assertIsEnabled()
             failed.assertDoesNotExist()
             assertEquals(before, row.bounds())
-            compose.runOnIdle { write.complete(Unit) }
+            onIdle { write.complete(Unit) }
             row.assertIsOff().assertIsEnabled()
             failed.assertIsDisplayed()
             assertEquals(before, row.bounds())
@@ -367,7 +359,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
             node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
                 .performSemanticsAction(SemanticsActions.Dismiss)
             row.assertDoesNotExist()
-            compose.runOnIdle { write.complete(Unit) }
+            onIdle { write.complete(Unit) }
             assertEquals(listOf(SettingsNotice.EmailSubscriptionFailed), notices)
             text(str(SettingsR.string.settings_email_updates)).performClick()
             switch().assertIsOff().assertIsEnabled()
@@ -456,7 +448,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
         fun awaitSave(count: Int, description: String = "Model preference is confirmed") =
             awaitState(description) { fixture.writes.size == count && pending == null }
 
-        fun reforeground(update: DefaultModelApiFixture.() -> Unit = {}): Unit = compose.runOnIdle {
+        fun reforeground(update: DefaultModelApiFixture.() -> Unit = {}): Unit = onIdle {
             model.foreground(false)
             fixture.update()
             model.foreground(true)
@@ -562,15 +554,15 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
             chooseValue("chat-model-effort", "High")
             effort.assertTextContains("High")
             onIdle { assertEquals(listOf(model.id to ModelEffort.HIGH), changes.toList()) }
-            compose.runOnIdle { selectedId.value = other.id }
+            onIdle { selectedId.value = other.id }
             effort.assertTextContains("High")
             chooseValue("chat-model-effort", "Extra high")
-            compose.runOnIdle { assertEquals(other.id to ModelEffort.XHIGH, changes.last()) }
+            onIdle { assertEquals(other.id to ModelEffort.XHIGH, changes.last()) }
             effort.focus().assertIsFocused()
-            compose.runOnIdle { choices.value = listOf(model, other.copy(canSelect = false)) }
+            onIdle { choices.value = listOf(model, other.copy(canSelect = false)) }
             effort.assertDoesNotExist()
             row.assertIsFocused().assertTextContains("Plan restricted")
-            compose.runOnIdle { assertEquals(2, changes.size) }
+            onIdle { assertEquals(2, changes.size) }
         }
 
     /** Opens the list, picks [label], and waits for the form that names it. */

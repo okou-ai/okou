@@ -43,11 +43,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
 
     private fun textBounds(label: String): DpRect = text(label).assertIsDisplayed().bounds()
 
-    private fun advanceAndSettle(ms: Long) {
-        compose.mainClock.advanceTimeBy(ms)
-        compose.waitForIdle()
-    }
-
     private fun verticalScrollOffset(): Float =
         compose
             .onNode(hasScrollAction())
@@ -567,7 +562,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
                 lifecycle.assertState(setOf(false), setOf(false, true))
                 text("Open model").performClick()
                 compose.drawFrames(1)
-                advanceAndSettle(256)
+                compose.advanceAndSettle(256)
                 lifecycle.assertState(setOf(true), setOf(true))
                 assertTrue(verticalScrollOffset() > 0f)
                 focusedChoice.assertIsDisplayed().assertIsFocused()
@@ -618,13 +613,13 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
             manage.assertDoesNotExist()
             text("Account").assertExists()
 
-            advanceAndSettle(200)
+            compose.advanceAndSettle(200)
             lifecycle.assertState(setOf(true), setOf(true))
             text("Account").assertIsDisplayed()
             backButton().performClick()
             compose.drawFrames(3)
             assertScroll(setOf(false), setOf(false, true))
-            advanceAndSettle(200)
+            compose.advanceAndSettle(200)
             assertScroll(setOf(false), setOf(false))
             open.assertIsDisplayed()
         }

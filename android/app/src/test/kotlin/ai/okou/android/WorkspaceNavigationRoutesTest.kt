@@ -60,17 +60,14 @@ internal class WorkspaceNavigationRoutesTest {
                 .map(WorkspaceDetailRoute::key)
 
         // Chat A (from HubArtifact) -> Resources(A) -> Chat B keeps [Hub, Chat A, Resources(A)].
-        val resourcesEntry =
-            ConversationLinkReturn(
-                WorkspaceNavigation(
-                    target = WorkspaceTarget.Chat("chat-a"),
-                    chatResourcesId = "chat-a",
-                    artifacts = ArtifactsDestination(sourceId = "chat-a"),
-                ),
-                "chat-a",
-                source,
-                fromPreview = true,
+        val navigation =
+            WorkspaceNavigation(
+                target = WorkspaceTarget.Chat("chat-a"),
+                chatResourcesId = "chat-a",
+                artifacts = ArtifactsDestination(sourceId = "chat-a"),
             )
+        val resourcesEntry =
+            ConversationLinkReturn(navigation, "chat-a", source, fromPreview = true)
         assertEquals(
             listOf("hub:Artifact", "thread:chat-a", "chat-resources:chat-a"),
             ancestorKeys(resourcesEntry) { WorkspaceDetailPage.Resources(it.threadId) },

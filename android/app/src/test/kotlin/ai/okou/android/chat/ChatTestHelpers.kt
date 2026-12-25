@@ -218,6 +218,8 @@ internal fun projectEvents(
     threadId: String = CHAT_PERSONAL,
 ): HistoryTranscript = projectEvents(events.toList(), threadId = threadId)
 
+internal fun textBlocks(text: String) = listOf(HistoryBlock(HistoryBlockKind.Text, text))
+
 internal fun testReply(
     text: String,
     id: String = "reply",
@@ -229,7 +231,7 @@ internal fun testReply(
         id,
         runId,
         HistoryRole.Assistant,
-        listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+        textBlocks(text),
         streaming = streaming,
         sourceSeqId = sourceSeqId,
     )

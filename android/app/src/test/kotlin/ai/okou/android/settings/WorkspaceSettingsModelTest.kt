@@ -154,6 +154,8 @@ internal abstract class WorkspaceSettingsModelTestFixture {
 }
 
 internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() {
+    private val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+
     private val WorkspaceSettingsModel.ui
         get() = uiState.value
 
@@ -414,7 +416,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                             releaseBilling.await()
                         }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
             val model =
                 settings(
@@ -482,7 +483,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         return api.service.recoveryBilling()
                     }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val model = realtimeSettings(api, service, invalidations, admin = true)
             val balance = model.creditBalance
             model.visible(Dest.CreditBalance)
@@ -537,7 +537,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                             if (++accountReads == 2) accountsSecond.complete(Unit)
                         }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m = realtimeSettings(api, service, invalidations, admin = true)
 
             m.visible(Dest.CreditBalance)
@@ -604,7 +603,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                             }
                         }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m = realtimeSettings(api, service, invalidations, admin = true)
 
             m.defaultModel.foreground(true)
@@ -641,7 +639,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
     fun returningFromAccountsReflectsDisconnectionOnAnotherDevice() = withSettingsSession { api ->
         SettingsApiFixture(api)
         val models = DefaultModelApiFixture(api)
-        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
         var disconnected = false
         val service =
             object : WorkspaceSession by api.service {
@@ -687,7 +684,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             object : WorkspaceSession by api.service {
                 override suspend fun userModels() = catalog.also { modelReads++ }
             }
-        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
         val m = realtimeSettings(api, service, invalidations)
 
         m.defaultModel.foreground(true)
@@ -782,7 +778,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         return api.service.resetSubscription(accountId, idempotencyKey)
                     }
                 }
-            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m = realtimeSettings(api, service, invalidations)
 
             val _ = m.openAccounts()

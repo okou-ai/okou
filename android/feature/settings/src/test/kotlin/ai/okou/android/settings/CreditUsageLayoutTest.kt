@@ -102,8 +102,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                             row.copy(title = "Unavailable thread")
                         } else row
                     }
-                val settingsRead = SettingsRead(page.copy(rows = newRows))
-                current.copy(myData = settingsRead)
+                current.copy(myData = SettingsRead(page.copy(rows = newRows)))
             }
         renderUsage(state = state, showTeamTab = false)
 
@@ -119,22 +118,27 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
         text("Billing period").assertIsNotSelected()
     }
 
+    @Composable
+    private fun UsagePage(model: CreditUsageSettings?) {
+        val scroll = rememberScrollState()
+        Column(Modifier.verticalScroll(scroll).padding(24.dp)) {
+            CreditUsagePage(
+                workspaceName = "Acme",
+                model = model,
+                timezone = "UTC",
+                showTeamTab = false,
+                orgMembers = emptyList(),
+                scroll = scroll,
+                onOpenChat = {},
+            )
+        }
+    }
+
     @Test
     fun nullModelCreditUsagePageShowsWaitingChrome() {
         compose.setContent {
             OkouTheme {
-                val scroll = rememberScrollState()
-                Column(Modifier.verticalScroll(scroll).padding(24.dp)) {
-                    CreditUsagePage(
-                        workspaceName = "Acme",
-                        model = null,
-                        timezone = "UTC",
-                        showTeamTab = false,
-                        orgMembers = emptyList(),
-                        scroll = scroll,
-                        onOpenChat = {},
-                    )
-                }
+                UsagePage(null)
             }
         }
         text("Credit usage in “Acme”").assertIsDisplayed()
@@ -180,18 +184,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                     CompositionLocalProvider(
                         LocalDestinationInteractive provides interactive.value,
                     ) {
-                        val scroll = rememberScrollState()
-                        Column(Modifier.verticalScroll(scroll).padding(24.dp)) {
-                            CreditUsagePage(
-                                workspaceName = "Acme",
-                                model = model,
-                                timezone = "UTC",
-                                showTeamTab = false,
-                                orgMembers = emptyList(),
-                                scroll = scroll,
-                                onOpenChat = {},
-                            )
-                        }
+                        UsagePage(model)
                     }
                 }
             }

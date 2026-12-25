@@ -190,7 +190,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val distant = fixture.galleryImages[2]
         openHubItem(opening.title, filter = "Images", awaitImg = true)
         val openingPreview = artifactModel.observePreview(opening.id)
-        val original = compose.runOnIdle { checkNotNull(originalImage(opening.id)).source }
+        val original = onIdle { checkNotNull(originalImage(opening.id)).source }
         listOf(neighbor, distant).forEach { pageTo(it.title) }
         // The fitted bitmap may stay cached after the original leaves the pager window.
         waitIdle { original.pin()?.use { false } ?: true }
@@ -284,7 +284,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             val wire =
                 chatEventWire(id, sequence, kind = "sort_touched", extra = ",\"hidden\":$hidden")
             remote.add(sequence to wire)
-            compose.runOnIdle { ready.chats.refresh() }
+            onIdle { ready.chats.refresh() }
         }
         setSourceHidden(24, true)
         waitGone(hasContentDescription("Back to artifact preview"))
@@ -604,11 +604,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
 
-    private fun cachedThumbnail(id: String, query: ArtifactQuery = ArtifactQuery()) =
-        compose.runOnIdle {
-            val item = artifactModel.observeCatalog(query).value.page?.items?.find { it.id == id }
-            item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
-        }
+    private fun cachedThumbnail(id: String, query: ArtifactQuery = ArtifactQuery()) = onIdle {
+        val item = artifactModel.observeCatalog(query).value.page?.items?.find { it.id == id }
+        item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
+    }
 
     private fun originalImage(id: String) =
         artifactModel.observePreview(id).value?.content as? ArtifactContent.OriginalImage

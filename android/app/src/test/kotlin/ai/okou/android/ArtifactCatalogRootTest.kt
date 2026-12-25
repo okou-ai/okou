@@ -2575,7 +2575,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Review the release files"}]}}"""
         fun out(id: String, seq: Long, text: String) = replyEventWire(id, seq, text)
         app.fixture.setChatHistory(
-            historyEventWire("input", 17, type = "input.prompt", payload = promptPayload),
+            promptPayloadWire("input", 17, promptPayload),
             out("earlier-output", 19, earlier),
             out("output", 23, latest),
             completedEventWire(),
@@ -3188,13 +3188,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(api).apply { install() }
         val payload =
             """{"userMessage":{"version":1,"parts":[{"type":"file","fileId":"$attachment","filenameSnapshot":"$filename","contentType":"application/octet-stream"}]}}"""
-        val prompt =
-            historyEventWire(
-                "77777777-7777-4777-8777-777777777777",
-                17,
-                type = "input.prompt",
-                payload = payload,
-            )
+        val prompt = promptPayloadWire("77777777-7777-4777-8777-777777777777", 17, payload)
         api.setChatHistory(prompt, completedEventWire())
         interceptPath("/api/web/file-url") { request, _ ->
             assertEquals(attachment, request.requestUrl?.queryParameter("file_id"))

@@ -7,7 +7,6 @@ import android.graphics.Bitmap
 import android.view.*
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.*
@@ -403,22 +402,6 @@ internal fun samplePng(size: Int = 16, color: Int? = null): ByteArray {
             bitmap.recycle()
         }
         .toByteArray()
-}
-
-internal class ArtifactsTestClipboard : Clipboard {
-    var rejection: RuntimeException? = null
-    var attempts = 0
-        private set
-
-    private var entry: ClipEntry? = null
-
-    override suspend fun getClipEntry(): ClipEntry? = entry
-
-    override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-        attempts++
-        rejection?.let { throw it }
-        entry = clipEntry
-    }
 }
 
 internal fun findPdfView(view: View): PdfView? {

@@ -43,10 +43,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
                 ) {
                     Text("First")
                 }
-                OkouSegmentedItem(
-                    position = SegmentedRowPosition(1, 3),
-                    modifier = Modifier.testTag("padded_readonly"),
-                ) {
+                OkouSegmentedItem(SegmentedRowPosition(1, 3), Modifier.testTag("padded_readonly")) {
                     Text("Read-only")
                 }
                 OkouSegmentedItem(

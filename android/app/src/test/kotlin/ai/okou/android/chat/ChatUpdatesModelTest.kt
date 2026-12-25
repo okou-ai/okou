@@ -279,7 +279,7 @@ class ChatUpdatesModelTest {
         assertEquals(Entrance.Row, presented.arrivals(starts)?.rows?.get(first.key)?.entrance)
         presented.record(starts)
 
-        val longer = ConversationMessage(first.message.copy(blocks = motionText("More content")))
+        val longer = ConversationMessage(first.message.copy(blocks = textBlocks("More content")))
         val growing =
             starts.copy(
                 timeline = listOf(longer),
@@ -297,7 +297,7 @@ class ChatUpdatesModelTest {
     fun acceptingAnOptimisticSendKeepsItsDisplayedEntranceIdentity() {
         val presented = PresentedConversation()
         presented.record(motionFrame())
-        val input = HistoryMessage("preview", "run", HistoryRole.User, motionText("Hello"))
+        val input = HistoryMessage("preview", "run", HistoryRole.User, textBlocks("Hello"))
         val preview =
             ConversationMessage(
                 listOf(input),
@@ -400,11 +400,9 @@ class ChatUpdatesModelTest {
                 id,
                 "run",
                 HistoryRole.Assistant,
-                motionText(id),
+                textBlocks(id),
                 sourceSeqId = sequence,
                 streaming = streaming,
             ),
         )
-
-    private fun motionText(content: String) = listOf(HistoryBlock(HistoryBlockKind.Text, content))
 }

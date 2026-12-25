@@ -416,12 +416,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         withConversationHistory(historyService) { history, list ->
             compose.setContent {
                 MaterialTheme {
-                    ConversationRoute(
-                        model = history,
-                        threadId = CHAT_PERSONAL,
-                        listState = list,
-                        visible = routeVisible,
-                    ) {
+                    ConversationRoute(history, CHAT_PERSONAL, list, visible = routeVisible) {
                         LifecycleResumeEffect(Unit) {
                             resumedCount++
                             active = true
@@ -457,10 +452,9 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             withViewModels { store ->
                 val cards = compose.runOnUiThread {
                     ConversationActionCards.forTesting { scope ->
-                            ConversationActionCardStores(
-                                financialCards =
-                                    ApkFinancialCards(bankingActions = api.actionModel(scope)),
-                            )
+                            val apkFinancialCards =
+                                ApkFinancialCards(bankingActions = api.actionModel(scope))
+                            ConversationActionCardStores(financialCards = apkFinancialCards)
                         }
                         .also { store.put("cards", it) }
                 }

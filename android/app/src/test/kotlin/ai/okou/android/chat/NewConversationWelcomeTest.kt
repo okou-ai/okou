@@ -31,9 +31,10 @@ import org.robolectric.annotation.*
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class NewConversationWelcomeTest {
+internal class NewConversationWelcomeTest : ComposeRuleFixture {
     private val motion = TestMotionDurationScale()
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
+    @get:Rule
+    override val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     @Test
     fun theGreetingUsesTheFirstNameWhenTheAccountHasOne() {
@@ -58,8 +59,7 @@ internal class NewConversationWelcomeTest {
         motion.scaleFactor = 0f
         compose.runWithManualClock {
             showGreeting { "Welcome back, Mia." }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
 
             val actual = compose.onAllNodesWithText("Welcome back, Mia.").fetchSemanticsNodes().size
             assertEquals(1, actual)
@@ -71,16 +71,13 @@ internal class NewConversationWelcomeTest {
     @Test
     fun sharedEntranceStaggersWordsAndSettlesVisibly() = compose.runWithManualClock {
         showGreeting { "Hello brave new world" }
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
+        nextFrameAndSettle()
         val start = capturePixels("greeting-host")
 
-        compose.mainClock.advanceTimeBy(180L)
-        compose.waitForIdle()
+        advanceAndSettle(180L)
         val mid = capturePixels("greeting-host")
 
-        compose.mainClock.advanceTimeBy(1_200L)
-        compose.waitForIdle()
+        advanceAndSettle(1_200L)
         val settled = capturePixels("greeting-host")
 
         val diagnostic = "Expected visible entrance progress during greeting stagger"
@@ -98,12 +95,10 @@ internal class NewConversationWelcomeTest {
         var tagline by mutableStateOf("Welcome back.")
         compose.runWithManualClock {
             showGreeting { tagline }
-            compose.mainClock.advanceTimeBy(200L)
-            compose.waitForIdle()
+            advanceAndSettle(200L)
 
-            compose.runOnIdle { tagline = "What are we working on, Mia?" }
-            compose.mainClock.advanceTimeBy(1_100L)
-            compose.waitForIdle()
+            onIdle { tagline = "What are we working on, Mia?" }
+            advanceAndSettle(1_100L)
 
             val actual =
                 compose
@@ -225,32 +220,24 @@ internal class NewConversationWelcomeTest {
                     }
                 }
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
             val start = capturePixels("greeting-host")
 
-            compose.mainClock.advanceTimeBy(180L)
-            compose.waitForIdle()
+            advanceAndSettle(180L)
             val mid = capturePixels("greeting-host")
 
-            compose.mainClock.advanceTimeBy(1_300L)
-            compose.waitForIdle()
+            advanceAndSettle(1_300L)
             val settled = capturePixels("greeting-host")
 
-            assertFalse(
-                "Expected mid-entrance CJK stagger frame",
-                start.buffer.contentEquals(mid.buffer),
-            )
-            assertFalse(
-                "Expected CJK greeting to keep progressing after mid-entrance",
-                mid.buffer.contentEquals(settled.buffer),
-            )
+            val message = "Expected mid-entrance CJK stagger frame"
+            assertFalse(message, start.buffer.contentEquals(mid.buffer))
+            val reason = "Expected CJK greeting to keep progressing after mid-entrance"
+            assertFalse(reason, mid.buffer.contentEquals(settled.buffer))
             assertEquals(1, compose.onAllNodesWithText(text).fetchSemanticsNodes().size)
             val bounds = compose.onNodeWithTag("greeting-host").getUnclippedBoundsInRoot()
-            assertTrue(
-                "Expected narrow 200% fontScale CJK greeting to wrap onto multiple lines",
-                bounds.bottom - bounds.top > 130.dp,
-            )
+            val failureMessage =
+                "Expected narrow 200% fontScale CJK greeting to wrap onto multiple lines"
+            assertTrue(failureMessage, bounds.bottom - bounds.top > 130.dp)
             val bottomBandStart = (settled.height - 40).coerceAtLeast(0)
             val horizontalMargins = horizontalInkMargins(settled, bottomBandStart, settled.height)
             assertNotNull("Expected visible wrapped text pixels in lower band", horizontalMargins)

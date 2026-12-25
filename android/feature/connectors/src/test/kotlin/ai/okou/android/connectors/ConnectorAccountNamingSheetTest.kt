@@ -1,6 +1,5 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.OkouTheme
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -12,14 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.click
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTouchInput
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
@@ -39,13 +32,7 @@ class ConnectorAccountNamingSheetTest {
 
     @Test
     fun composingTextOnNamingSheetSurvivesRemoteReadbackUntilCommitted() {
-        val editor =
-            ConnectorRenameEditor(
-                target = ConnectorTarget.Builtin("gmail"),
-                accountId = CONNECTOR_GMAIL_ACCOUNT,
-                initialName = "",
-                postConnect = true,
-            )
+        val editor = newGmailEditor()
         var confirmedDisplayName by mutableStateOf<String?>("")
         var remoteDismissals = 0
         val connection = AtomicReference<InputConnection?>(null)
@@ -124,13 +111,7 @@ class ConnectorAccountNamingSheetTest {
 
     @Test
     fun remoteNameMatchingInputDuringSaveDismissesAfterSaveFails() {
-        val editor =
-            ConnectorRenameEditor(
-                target = ConnectorTarget.Builtin("gmail"),
-                accountId = CONNECTOR_GMAIL_ACCOUNT,
-                initialName = "",
-                postConnect = true,
-            )
+        val editor = newGmailEditor()
         var confirmedDisplayName by mutableStateOf<String?>("")
         var action by mutableStateOf<ConnectorAction?>(null)
         var remoteDismissals = 0

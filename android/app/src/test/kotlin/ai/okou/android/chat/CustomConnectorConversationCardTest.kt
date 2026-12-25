@@ -307,7 +307,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         fieldsJson: String =
             """[{"key":"api_token","label":"API Token","kind":"secret","required":true}]""",
         providerAdapter: String? = null,
-        oauthStartResult: String = "authorization",
         includeSecondConnectorWithBadIcon: Boolean = false,
         initialConnected: Boolean = false,
         initialAccountExists: Boolean = false,
@@ -341,7 +340,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             fieldsJson = fieldsJson,
             iconDataUrl = iconDataUrl,
             providerAdapter = providerAdapter,
-            oauthStartResult = oauthStartResult,
             oauthAttemptId = "attempt-ui",
             includeSecondConnectorWithBadIcon = includeSecondConnectorWithBadIcon,
             initialAccounts = accounts,

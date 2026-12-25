@@ -83,7 +83,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         attach()
         tag("computers-directory").performScrollToNode(hasText("Connect a computer"))
         clickThrough("Connect a computer", "Linux")
-        compose.runOnIdle { devices = listOf(ownedDevice()) }
+        onIdle { devices = listOf(ownedDevice()) }
         compose.activityRule.scenario.recreate()
         attach()
         text("Linux").assertIsSelected()
@@ -209,7 +209,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         openSetup(directoryStub, "Connect a computer")
         text("Mac").assertIsSelected()
         assertDisplayed("Copy Mac download link", "Mac permissions")
-        compose.runOnIdle { devices = listOf(ownedDevice()) }
+        onIdle { devices = listOf(ownedDevice()) }
         text("Check connection").performClick()
         tag("computer-setup-result-dev-owned")
             .assertTextContains("Offline", substring = true)
@@ -236,14 +236,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         text("Linux").performClick()
         text("curl -fsSL https://node.okou.ai | sh").scrollAndAssertDisplayed()
         text("~/.local/bin/okou-node run").scrollAndAssertDisplayed()
-        compose.runOnIdle { failed = true }
+        onIdle { failed = true }
         text("Check connection").performClick()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
         text("Couldn’t check the connection. Try again.")
             .assertIsDisplayed()
             .assertTextColor(colors.onSurfaceVariant)
         text("Linux").assertIsSelected()
-        compose.runOnIdle { failed = false }
+        onIdle { failed = false }
         text("Check connection").performClick()
         partialText("No new computer found.").assertIsDisplayed()
         assertMissing("Couldn’t check the connection. Try again.")
@@ -637,7 +637,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                         chats.uiState.value.indicators != null
                 }
                 compose.waitForIdle()
-                block(chats) { entry -> compose.runOnIdle { pendingAppEntry.value = entry } }
+                block(chats) { entry -> onIdle { pendingAppEntry.value = entry } }
             } finally {
                 compose.runOnUiThread { owners.clear() }
             }
@@ -690,7 +690,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             compose.waitForIdle()
             // Deleting the unrelated right-pane chat triggers returnToList() while Search is
             // already Open on Computers; it must not hijack focus onto Computers rows.
-            compose.runOnIdle { chats.performRowAction(CHAT_IN_PROJECT, ChatRowAction.Delete) }
+            onIdle { chats.performRowAction(CHAT_IN_PROJECT, ChatRowAction.Delete) }
             compose.waitUntil(timeoutMillis = 5_000) {
                 chats.uiState.value.threads.none { it.id == CHAT_IN_PROJECT }
             }

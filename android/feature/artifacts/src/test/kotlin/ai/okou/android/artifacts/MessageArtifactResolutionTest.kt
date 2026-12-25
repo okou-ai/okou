@@ -91,8 +91,7 @@ class MessageArtifactResolutionTest {
                 checkNotNull(svc.thumbnail(link)?.image).bitmap.getPixel(0, 0),
             )
             val updatedInfo = info.copy(resource = file.copy(cover = "/artifacts/$ref"))
-            val actual = svc.independentThumbnailUrl(updatedInfo, info.resolvedAccess?.url)
-            assertNull(link, actual)
+            assertNull(link, svc.independentThumbnailUrl(updatedInfo, info.resolvedAccess?.url))
             val (inline, granted) = svc.readInlineWithName(link)
             assertEquals(link, ref, granted)
             assertEquals(link, Color.BLUE, checkNotNull(inline).getPixel(0, 0))

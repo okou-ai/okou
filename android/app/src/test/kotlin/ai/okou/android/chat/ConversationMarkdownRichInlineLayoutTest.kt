@@ -137,7 +137,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         }
         val body = compose.onNodeWithText("ألوان", substring = true, useUnmergedTree = true)
         body.assertIsDisplayed().assertSwatches(2)
-        compose.runOnIdle { dark = true }
+        onIdle { dark = true }
         body.assertIsDisplayed().assertSwatches(2)
         compose.onNodeWithText("بحث", substring = true).assertIsDisplayed().assertSwatches(1)
     }
@@ -249,12 +249,12 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 }
             }
         }
-        compose.runOnIdle {
+        onIdle {
             assertEquals(-1, offsetAtPositioning)
             ready.value = true
         }
         text("Launch").assertIsDisplayed().assertIsNotFocused()
-        compose.runOnIdle {
+        onIdle {
             assertTrue(target.positioned)
             assertEquals(0, offsetAtPositioning)
             assertTrue(horizontal.value > 0)
@@ -289,7 +289,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             }
         }
         waitExists(hasText("Title"), 5_000)
-        compose.runOnIdle { assertEquals(listOf(replyHeights.last()), replyHeights) }
+        onIdle { assertEquals(listOf(replyHeights.last()), replyHeights) }
     }
 
     @Test
@@ -358,7 +358,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
 
     private fun copyTable(index: Int = 0) {
         val table = compose.onAllNodes(hasTableCopy)[index]
-        compose.runOnIdle { table.copyTable() }
+        onIdle { table.copyTable() }
     }
 
     @Test
@@ -448,8 +448,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val markdown =
             "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |"
         showTable(markdown, testArtifactActions { link, _ -> opened = link })
-        compose
-            .onNodeWithContentDescription("Preview Map", substring = true)
+        desc("Preview Map", substring = true)
             .assertIsDisplayed()
             .assertWidthIsEqualTo(200.dp)
             .assertHeightIsEqualTo(180.dp)

@@ -1840,8 +1840,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
             val visit = launch { adapter.showSuggestions(CHAT_PERSONAL) }
             try {
                 firstReadStarted.await()
-                val expected =
-                    listOf(ComposerWorkflowChoice("review", "review-changes", null, null))
+                val expected = listOf(ComposerWorkflowChoice("review", "review-changes"))
                 assertEquals(expected, adapter.current().snapshot?.workflows)
                 assertEquals(listOf(reviewWorkflow.id), adapter.current().snapshot?.recent)
 

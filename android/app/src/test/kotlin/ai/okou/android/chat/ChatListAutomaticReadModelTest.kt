@@ -102,8 +102,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
         assertEquals(unread, m.isProjectChatUnread())
     }
 
-    private fun TestScope.completeRead(d: CompletableDeferred<ReadState>, at: String? = CHAT_DATE) {
-        val _ = d.complete(ReadState(at))
+    private fun TestScope.completeRead(d: CompletableDeferred<ReadState>) {
+        val _ = d.complete(ReadState(CHAT_DATE))
         runCurrent()
     }
 

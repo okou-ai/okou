@@ -461,8 +461,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 val replacement = model.await { it.detail.startedAt != null }
                 assertTrue(pending.detail.startedAt !== replacement.detail.startedAt)
                 reply.countDown()
-                val loaded = model.await { it.detail.data?.entry?.slug == "slack" }
-                assertNull(loaded.detail.startedAt)
+                assertNull(model.await { it.detail.data?.entry?.slug == "slack" }.detail.startedAt)
             }
         }
     }

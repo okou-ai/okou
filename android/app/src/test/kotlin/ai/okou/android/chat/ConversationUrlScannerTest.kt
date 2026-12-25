@@ -129,8 +129,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
     @Test
     fun enclosingMarkdownEmphasisLeavesLiteralUrlSuffixesIntact() {
         val url = "https://example.com/report.md_"
-        val source = "**Read $url**\n\n| Link |\n| --- |\n| A \\| B **$url**|"
-        val nodes = markdownNodes(source)
+        val nodes = markdownNodes("**Read $url**\n\n| Link |\n| --- |\n| A \\| B **$url**|")
         assertEquals(
             listOf(url, url),
             nodes.filterIsInstance<BareConversationLink>().map { it.destination },

@@ -520,7 +520,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         awaitText(refreshedNext)
         // The handled card leaves the deck for good, though the feed still offers it.
         unmergedText(FIRST_SUGGESTION_TITLE).assertDoesNotExist()
-        compose.runOnIdle {
+        onIdle {
             assertTrue(forYouModel().state.value.cards.orEmpty().none { it.id == FIRST_SUGGESTION })
         }
         input.assertDoesNotExist()
@@ -662,7 +662,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         return { chat.commandResponse = previous }
     }
 
-    private fun <T> withComposer(block: (ChatComposerModel) -> T) = compose.runOnIdle {
+    private fun <T> withComposer(block: (ChatComposerModel) -> T) = onIdle {
         val session = compose.activity.sessionModel()
         block(checkNotNull(session.uiState.value.ready?.composer))
     }
@@ -944,7 +944,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         tapUnavailableWorkspaceNotification()
         awaitText(str(R.string.auth_switch_workspace_failed))
         text(confirmation).assertDoesNotExist()
-        compose.runOnIdle {
+        onIdle {
             val model = forYouModel()
             assertNull(model.state.value.notice)
             model.chatUnavailable()
@@ -1117,7 +1117,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             val statusBars = WindowInsets.Type.statusBars()
             val ime = WindowInsets.Type.ime()
             val keyboardHeight = with(compose.density) { height.roundToPx() }
-            compose.runOnIdle {
+            onIdle {
                 val insets =
                     WindowInsets.Builder()
                         .setInsets(statusBars, Insets.of(0, statusHeight, 0, 0))
@@ -1139,9 +1139,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         assertEquals(6f, (inputCard.top - destinationBounds.bottom).value, 1f)
         if (keepListPane) tag("for_you_entry").assertIsDisplayed()
         if (attachment != null) {
-            compose
-                .onNodeWithContentDescription(label(ComposerR.string.chat_attachment_count, 1))
-                .assertDisplayedAndClick()
+            desc(label(ComposerR.string.chat_attachment_count, 1)).assertDisplayedAndClick()
             attachment.assertIsDisplayed()
         }
         setImeHeight(0.dp)
@@ -1180,7 +1178,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         awaitText(title)
         val edit = text(str(ComposerR.string.composer_skip_attachments_edit)).clickAction()
         val proceed = text(str(ComposerR.string.composer_skip_attachments_send)).clickAction()
-        compose.runOnIdle {
+        onIdle {
             assertTrue(edit())
             assertTrue(proceed())
         }
@@ -1339,7 +1337,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         val quote = "The latest interviews highlighted notification settings."
         compose.runWithManualClock {
             val model = refreshDirectionQuote(quote)
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(previousSend())
                 assertFalse(model.state.value.busy)
             }
@@ -1530,9 +1528,8 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             assertEquals(CHAT_EVENT, tail[3].str("fileId"))
         }
         val merged = checkNotNull(fixture.composer.drafts[path])
-        assertReferencedText(
-            merged.getValue("draftUserMessage").jsonObject.getValue("parts").jsonArray,
-        )
+        val mergedParts = merged.getValue("draftUserMessage").jsonObject.getValue("parts").jsonArray
+        assertReferencedText(mergedParts)
         assertEquals(1, fixture.consumes.size)
         assertTrue(fixture.composer.inputs.isEmpty())
         desc(label(UiR.string.composer_send)).performClick()
@@ -1551,7 +1548,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
                 },
             )
         val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = FIRST_SUGGESTION)
-        compose.runOnIdle {
+        onIdle {
             checkNotNull(compose.activity.sessionModel().uiState.value.ready?.composer)
                 .addAttachments(DraftInput(target.key), listOf(selection))
         }

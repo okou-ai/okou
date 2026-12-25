@@ -542,11 +542,8 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         ) { server, api ->
             val device = api.approveRemoteConnection(threadId, deviceId)
             assertEquals(ApprovedRemoteDevice(deviceId, "Build Mac", true, expiry), device)
-            val body =
-                server.assertAuthorizedJson(
-                    "POST",
-                    "/api/chat-threads/$threadId/remote-connection-approval",
-                )
+            val path = "/api/chat-threads/$threadId/remote-connection-approval"
+            val body = server.assertAuthorizedJson("POST", path)
             assertEquals(setOf("deviceId"), body.keys)
             assertEquals(deviceId, body.str("deviceId"))
         }
@@ -617,12 +614,11 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
     private fun MockWebServer.assertAuthorizedRequest(
         method: String,
         path: String,
-        token: String = "test-token",
     ) =
         requireRequest().also { recorded ->
             assertEquals(method, recorded.method)
             assertEquals(path, recorded.path)
-            assertEquals("Bearer $token", recorded.getHeader("Authorization"))
+            assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
         }
 
     private fun MockWebServer.assertAuthorizedJson(method: String, path: String) =

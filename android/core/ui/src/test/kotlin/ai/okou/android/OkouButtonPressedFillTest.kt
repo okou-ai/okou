@@ -16,13 +16,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -74,8 +68,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
 
             repeat(10) { compose.drawFrame() }
             assertEquals(compositionsAfterPressStart, contentCompositions)
-            compose.mainClock.advanceTimeBy(400)
-            compose.waitForIdle()
+            compose.advanceAndSettle(400)
             assertEquals(compositionsAfterPressStart, contentCompositions)
             val expected = okou.floatingControlPressed.toArgb()
             assertEquals(expected, sampleFill("floating_surface").toArgb())
@@ -87,8 +80,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
 
             repeat(20) { compose.drawFrame() }
             assertEquals(compositionsAfterReleaseStart, contentCompositions)
-            compose.mainClock.advanceTimeBy(1_000)
-            compose.waitForIdle()
+            compose.advanceAndSettle(1_000)
             assertEquals(compositionsAfterReleaseStart, contentCompositions)
             assertEquals(okou.floatingControl.toArgb(), sampleFill("floating_surface").toArgb())
         }
@@ -178,8 +170,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
 
                 repeat(10) { compose.drawFrame() }
                 assertEquals(tag, afterPressStart, readCount())
-                compose.mainClock.advanceTimeBy(400)
-                compose.waitForIdle()
+                compose.advanceAndSettle(400)
                 assertEquals(tag, afterPressStart, readCount())
                 val message = "$tag reaches its pressed fill"
                 assertTrue(message, sampleFill(tag, 5.dp).sum() <= pressedColor.sum() + 0.01f)
@@ -191,8 +182,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
 
                 repeat(10) { compose.drawFrame() }
                 assertEquals(tag, afterReleaseStart, readCount())
-                compose.mainClock.advanceTimeBy(1_000)
-                compose.waitForIdle()
+                compose.advanceAndSettle(1_000)
                 assertEquals(tag, afterReleaseStart, readCount())
                 assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
             }
@@ -242,13 +232,10 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         assertEquals(expected, sampleFill("floating_icon_enabled", 8.dp).toArgb())
         enabledNode.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(600)
-        assertEquals(
-            okou.floatingControlPressed.toArgb(),
-            sampleFill("floating_icon_enabled", 8.dp).toArgb(),
-        )
+        val expectedValue = okou.floatingControlPressed.toArgb()
+        assertEquals(expectedValue, sampleFill("floating_icon_enabled", 8.dp).toArgb())
         enabledNode.performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(1_000)
-        compose.waitForIdle()
+        compose.advanceAndSettle(1_000)
         assertEquals(
             okou.floatingControl.toArgb(),
             sampleFill("floating_icon_enabled", 8.dp).toArgb(),
@@ -269,8 +256,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             sampleFill("floating_icon_disabled", 8.dp).toArgb(),
         )
         disabledNode.performTouchInput { up() }
-        compose.mainClock.advanceTimeBy(600)
-        compose.waitForIdle()
+        compose.advanceAndSettle(600)
         assertEquals(0, disabledClicks)
     }
 
@@ -286,8 +272,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             OkouActionButton("Cancel", onClick = ::close, treatment = OkouActionTreatment.Text)
         }
         compose.waitForIdle()
-        compose.runOnIdle { dirty.value = true }
-        compose.waitForIdle()
+        compose.updateAndSettle { dirty.value = true }
         compose.onNodeWithText("Cancel").performClick()
         compose.runOnIdle { assertEquals(listOf("discard"), events) }
     }

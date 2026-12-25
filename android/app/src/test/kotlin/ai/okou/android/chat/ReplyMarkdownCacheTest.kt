@@ -14,8 +14,6 @@ import org.junit.rules.TemporaryFolder
 internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
-    private fun blocks(text: String) = listOf(HistoryBlock(HistoryBlockKind.Text, text))
-
     private fun artifactActions(threadId: String = CHAT_PERSONAL) =
         ChatArtifactActions(
             open = { _, _ -> },
@@ -34,7 +32,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
     ) =
         ReplyMarkdownCache.Key(
             messageId = messageId,
-            blocks = blocks(text),
+            blocks = textBlocks(text),
             earlier = earlier,
             requireUrlTerminator = requireUrlTerminator,
             actionContext = actionContext,
@@ -88,7 +86,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
                     val (layout, current) =
                         rememberReplyMarkdown(
                             messageId = id,
-                            blocks = blocks(text()),
+                            blocks = textBlocks(text()),
                             earlier = earlier(),
                             artifacts = actions,
                             interactiveLinks = true,
@@ -218,7 +216,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
 
         assertSame(layout, cache.get(base.copy()))
         assertNull(cache.get(base.copy(messageId = "reply-2")))
-        assertNull(cache.get(base.copy(blocks = blocks("Different"))))
+        assertNull(cache.get(base.copy(blocks = textBlocks("Different"))))
         assertNull(cache.get(base.copy(earlier = listOf(testReply("Work", id = "w1")))))
         assertNull(
             cache.get(
@@ -456,7 +454,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
                         val (layout, current) =
                             rememberReplyMarkdown(
                                 messageId = "reply-$threadId",
-                                blocks = blocks("Settled reply for $threadId"),
+                                blocks = textBlocks("Settled reply for $threadId"),
                                 earlier = emptyList(),
                                 artifacts = artifactActions(threadId),
                                 interactiveLinks = true,

@@ -160,39 +160,51 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         assertNotEquals(seenSchemes[0].error, seenSchemes[1].error)
     }
 
+    private var creditNowMillis = fixedNowMillis
+
+    private fun advanceCreditClock(seconds: Int) {
+        creditNowMillis += seconds * 1_000L
+        compose.mainClock.advanceTimeBy(seconds * 1_000L)
+        compose.waitForIdle()
+    }
+
+    private fun showExpiringCredits(
+        state: WorkspaceSettingsState,
+        resetAccount: (String) -> Unit = {},
+        lifecycleOwner: LifecycleOwner? = null,
+    ): ColorScheme {
+        var colors: ColorScheme? = null
+        setModelAccounts(
+            state = { state },
+            nowMillis = { creditNowMillis },
+            resetAccount = resetAccount,
+            onColors = { colors = it },
+            lifecycleOwner = lifecycleOwner,
+        )
+        compose.waitForIdle()
+        return requireNotNull(colors)
+    }
+
+    private fun assertExpiryStyle(colors: ColorScheme, warning: Boolean) {
+        val style = partialText("Expires").textLayoutResult().layoutInput.style
+        assertEquals(if (warning) colors.error else colors.onSurfaceVariant, style.color)
+        assertEquals(if (warning) FontWeight.Medium else FontWeight.Normal, style.fontWeight)
+    }
+
     @Test
     fun idleResetCreditTransitionsToWarningWithoutQuotaWindows() {
         val start = Instant.fromEpochMilliseconds(fixedNowMillis)
-        var fakeNow = fixedNowMillis
         val creditExpiry = start + 24.hours + 5.seconds
         val state = accountsState(account(resetCredits = 1L, resetExpiry = creditExpiry.toString()))
-        var resolvedColors: ColorScheme? = null
-        fun advanceClock(seconds: Int) {
-            fakeNow += seconds * 1_000L
-            compose.mainClock.advanceTimeBy(seconds * 1_000L)
-            compose.waitForIdle()
-        }
-        setModelAccounts(
-            state = { state },
-            nowMillis = { fakeNow },
-            onColors = { resolvedColors = it },
-        )
-        compose.waitForIdle()
-        val colors = requireNotNull(resolvedColors)
+        val colors = showExpiringCredits(state)
 
-        val initial = partialText("Expires").textLayoutResult()
-        assertEquals(colors.onSurfaceVariant, initial.layoutInput.style.color)
-        assertEquals(FontWeight.Normal, initial.layoutInput.style.fontWeight)
+        assertExpiryStyle(colors, warning = false)
 
-        advanceClock(4)
-        val beforeBoundary = partialText("Expires").textLayoutResult()
-        assertEquals(colors.onSurfaceVariant, beforeBoundary.layoutInput.style.color)
-        assertEquals(FontWeight.Normal, beforeBoundary.layoutInput.style.fontWeight)
+        advanceCreditClock(4)
+        assertExpiryStyle(colors, warning = false)
 
-        advanceClock(1)
-        val atBoundary = partialText("Expires").textLayoutResult()
-        assertEquals(colors.error, atBoundary.layoutInput.style.color)
-        assertEquals(FontWeight.Medium, atBoundary.layoutInput.style.fontWeight)
+        advanceCreditClock(1)
+        assertExpiryStyle(colors, warning = true)
         node(hasText("Resets available") and hasText("1")).assertExists()
         text("Reset usage").assertIsEnabled()
     }
@@ -200,7 +212,6 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     @Test
     fun resetCreditExpiryDisappearsAfterEarlierQuotaDeadlineWithoutDecrementingCredits() {
         val start = Instant.fromEpochMilliseconds(fixedNowMillis)
-        var fakeNow = fixedNowMillis
         val quotaReset = start + 3.seconds
         val creditExpiry = start + 10.seconds
         val usage = SubUsage(SubFiveHour(null, 75.0, quotaReset.toString(), 18_000.0), null)
@@ -208,36 +219,19 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val codex = base.copy(subscriptionUsage = usage)
         val state = accountsState(codex)
         val resets = mutableListOf<String>()
-        var resolvedColors: ColorScheme? = null
-        fun advanceClock(seconds: Int) {
-            fakeNow += seconds * 1_000L
-            compose.mainClock.advanceTimeBy(seconds * 1_000L)
-            compose.waitForIdle()
-        }
-        setModelAccounts(
-            state = { state },
-            nowMillis = { fakeNow },
-            resetAccount = { resets += it },
-            onColors = { resolvedColors = it },
-        )
-        compose.waitForIdle()
-        val colors = requireNotNull(resolvedColors)
+        val colors = showExpiringCredits(state, resetAccount = { resets += it })
 
         text("5-hour limit").assertIsDisplayed()
-        val initial = partialText("Expires").textLayoutResult()
-        assertEquals(colors.error, initial.layoutInput.style.color)
-        assertEquals(FontWeight.Medium, initial.layoutInput.style.fontWeight)
+        assertExpiryStyle(colors, warning = true)
 
         // Passing the earlier quota deadline keeps the clock ticking until credit expiry.
-        advanceClock(3)
-        val afterQuota = partialText("Expires").textLayoutResult()
-        assertEquals(colors.error, afterQuota.layoutInput.style.color)
-        assertEquals(FontWeight.Medium, afterQuota.layoutInput.style.fontWeight)
+        advanceCreditClock(3)
+        assertExpiryStyle(colors, warning = true)
 
-        advanceClock(6)
+        advanceCreditClock(6)
         partialText("Expires").assertExists()
 
-        advanceClock(1)
+        advanceCreditClock(1)
         partialText("Expires").assertDoesNotExist()
         node(hasText("Resets available") and hasText("1")).assertExists()
         text("Reset usage").assertEnabledAndClick()
@@ -248,45 +242,30 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     @Test
     fun foregroundReturnRecomputesResetCreditWarningAndExpiryWithoutQuotaWindows() {
         val start = Instant.fromEpochMilliseconds(fixedNowMillis)
-        var fakeNow = fixedNowMillis
         val creditExpiry = start + 24.hours + 5.seconds
         val state = accountsState(account(resetCredits = 1L, resetExpiry = creditExpiry.toString()))
         val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
-        var resolvedColors: ColorScheme? = null
         fun setLifecycle(next: Lifecycle.State) {
             compose.runOnIdle { lifecycle.currentState = next }
             compose.waitForIdle()
         }
-        setModelAccounts(
-            state = { state },
-            nowMillis = { fakeNow },
-            onColors = { resolvedColors = it },
-            lifecycleOwner = lifecycle,
-        )
-        compose.waitForIdle()
-        val colors = requireNotNull(resolvedColors)
+        val colors = showExpiringCredits(state, lifecycleOwner = lifecycle)
 
-        val initial = partialText("Expires").textLayoutResult()
-        assertEquals(colors.onSurfaceVariant, initial.layoutInput.style.color)
-        assertEquals(FontWeight.Normal, initial.layoutInput.style.fontWeight)
+        assertExpiryStyle(colors, warning = false)
 
         // Pause across the 24-hour warning boundary; update only after returning to foreground.
         setLifecycle(Lifecycle.State.STARTED)
-        fakeNow += 6_000L
+        creditNowMillis += 6_000L
         compose.mainClock.advanceTimeBy(6_000L)
         compose.waitForIdle()
-        val pausedBeforeWarning = partialText("Expires").textLayoutResult()
-        assertEquals(colors.onSurfaceVariant, pausedBeforeWarning.layoutInput.style.color)
-        assertEquals(FontWeight.Normal, pausedBeforeWarning.layoutInput.style.fontWeight)
+        assertExpiryStyle(colors, warning = false)
 
         setLifecycle(Lifecycle.State.RESUMED)
-        val resumedWarning = partialText("Expires").textLayoutResult()
-        assertEquals(colors.error, resumedWarning.layoutInput.style.color)
-        assertEquals(FontWeight.Medium, resumedWarning.layoutInput.style.fontWeight)
+        assertExpiryStyle(colors, warning = true)
 
         // Pause across the credit expiration boundary; hide timestamp on return without decrement.
         setLifecycle(Lifecycle.State.STARTED)
-        fakeNow += 24.hours.inWholeMilliseconds
+        creditNowMillis += 24.hours.inWholeMilliseconds
         compose.mainClock.advanceTimeBy(60_000L)
         compose.waitForIdle()
         partialText("Expires").assertExists()
@@ -1102,10 +1081,9 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
 
     private fun awaitSnapshotCondition(
         label: String,
-        timeoutMillis: Long = 5_000,
         check: () -> Boolean,
     ) =
-        compose.waitUntil(conditionDescription = label, timeoutMillis = timeoutMillis) {
+        compose.waitUntil(conditionDescription = label, timeoutMillis = 5_000) {
             Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idle()
             if (!compose.mainClock.autoAdvance) advanceFrame()

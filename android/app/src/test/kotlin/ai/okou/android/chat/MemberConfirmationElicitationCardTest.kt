@@ -132,11 +132,10 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
         completeOnExit(release) { block() }
     }
 
-    protected fun resync(cards: ConversationActionCards, before: () -> Unit = {}): Unit =
-        compose.runOnIdle {
-            before()
-            cards.onChatChanges(ChatChanges(resync = true))
-        }
+    protected fun resync(cards: ConversationActionCards, before: () -> Unit = {}): Unit = onIdle {
+        before()
+        cards.onChatChanges(ChatChanges(resync = true))
+    }
 }
 
 internal class MemberConfirmationElicitationCardTest : ConversationActionCardTestFixture() {
@@ -176,7 +175,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         withGatedRead(memberGrantForm(), grant) {
             await("Allow “Create a label” in Gmail?")
             assertDisplayedWithout("Allow “Create a label” in Gmail?", "Allow and continue")
-            compose.runOnIdle {
+            onIdle {
                 assertEquals(1, backend.reads.size)
                 assertEquals(0, backend.reverifyCount)
                 assertTrue(backend.answers.isEmpty())
@@ -184,7 +183,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         awaitCardText("Allow and continue").performClick()
         await("Response submitted")
-        compose.runOnIdle {
+        onIdle {
             assertEquals(1, backend.reverifyCount)
             val response = backend.answers.single().response as ElicitationResponse.Accept
             assertEquals(grant.payload.grant, backend.answers.single().grant)
@@ -207,7 +206,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         text("Always allow this file").performClick()
         text("Submit").assertEnabledAndClick()
         await("Response submitted")
-        compose.runOnIdle {
+        onIdle {
             assertEquals(0, backend.reverifyCount)
             val response = backend.answers.single().response as ElicitationResponse.Accept
             val expected = JsonPrimitive("ALLOW_RESOURCE_ALWAYS")
@@ -285,7 +284,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         assertTrue(deny.bounds().right <= always.left && always.right <= once.left)
         deny.assertEnabledAndClick()
         await("Response submitted")
-        compose.runOnIdle {
+        onIdle {
             val answer = backend.answers.single()
             assertEquals(MemberConfirmationTestToken, answer.token)
             val response = answer.response as ElicitationResponse.Accept
@@ -322,10 +321,10 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         )
         text("Always").performClick()
         await("Always allow Okou to read email conversations")
-        compose.runOnIdle { assertTrue(backend.answers.isEmpty()) }
+        onIdle { assertTrue(backend.answers.isEmpty()) }
         text("Always allow for this email").performClick()
         awaitSubmitted()
-        compose.runOnIdle {
+        onIdle {
             val answer = backend.answers.single().response as ElicitationResponse.Accept
             assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
         }
@@ -355,10 +354,10 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         text("会議").assertIsDisplayed()
         text("External results (3)").performClick()
         assertMissing("Re: Budget, Q1", "会議")
-        compose.runOnIdle { assertTrue(backend.answers.isEmpty()) }
+        onIdle { assertTrue(backend.answers.isEmpty()) }
         text("Allow once").performClick()
         awaitSubmitted()
-        compose.runOnIdle {
+        onIdle {
             val answer = backend.answers.single().response as ElicitationResponse.Accept
             assertEquals(JsonPrimitive("ALLOW_ONCE"), answer.content["approval_choice"])
         }
@@ -374,7 +373,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         text("Always").performClick()
         awaitCardText("Always allow this file").performClick()
         await("Response submitted")
-        compose.runOnIdle {
+        onIdle {
             val answer = backend.answers.single().response as ElicitationResponse.Accept
             assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
         }
@@ -426,7 +425,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             assertMissing("Submitting…")
         }
         await("Response submitted")
-        compose.runOnIdle {
+        onIdle {
             assertEquals(0, backend.reverifyCount)
             assertEquals(1, backend.answers.size)
             assertEquals("Saved approval message", api.writes.last().prompt)
@@ -441,7 +440,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         assertMissing("Allow once", "Decline to answer")
         text("Tell Okou I declined").performClick()
         await("Response submitted")
-        compose.runOnIdle {
+        onIdle {
             assertTrue(backend.answers.isEmpty())
             assertEquals("Saved refusal", api.writes.single().prompt)
         }
@@ -459,14 +458,14 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         clickThrough("24 hours", "Allow and continue")
         awaitEnabled("Allow and continue")
         assertDisplayedWithout("24 hours", "Couldn’t submit your response. Try again.")
-        compose.runOnIdle {
+        onIdle {
             assertEquals(1, backend.reverifyCount)
             assertTrue(backend.answers.isEmpty())
         }
         backend.onReverify = {}
         text("Allow and continue").performClick()
         await("Response submitted")
-        compose.runOnIdle {
+        onIdle {
             assertEquals(2, backend.reverifyCount)
             val answer = backend.answers.single()
             assertEquals(grant.payload.grant, answer.grant)
@@ -488,7 +487,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         backend.onRead = { _, _ -> answeredMemberForm("Recovered approval", false, payload) }
         text("Submit").performClick()
         await("Tell Okou I approved")
-        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        onIdle { assertTrue(api.writes.isEmpty()) }
     }
 
     @Test
@@ -496,7 +495,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val history = MutableStateFlow(historyWithInput(request.threadId, request.requestId))
         render(history = history) { ElicitationActionCard(request) }
         await("Response submitted")
-        compose.runOnIdle {
+        onIdle {
             assertTrue(backend.reads.isEmpty())
             assertTrue(backend.answers.isEmpty())
             assertTrue(api.writes.isEmpty())
@@ -549,7 +548,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         await("Action unavailable")
         assertMissing(tag("elicitation-action-sheet"), tag("elicitation-action-card"))
         tag("conversation_unavailable_action_card").assertIsDisplayed()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(3, backend.reads.size)
             assertNull(cards.activeOverlay)
             assertTrue(backend.answers.isEmpty())
@@ -574,7 +573,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         await("Tell Okou I approved")
         assertMissing("Submit", "Decline")
-        compose.runOnIdle {
+        onIdle {
             assertEquals(2, backend.reads.size)
             assertTrue(backend.answers.isEmpty())
             assertTrue(api.writes.isEmpty())
@@ -639,7 +638,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         await(hasText("first_name", substring = true))
         partialText("topic").assertIsDisplayed()
         tag("options-action-prefill").performClick()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(listOf("Tweak Warm intro to sound more casual"), prefilled)
             assertTrue(api.writes.isEmpty())
         }
@@ -685,7 +684,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         tag("options-action-confirmed").assert(hasText("Warm intro")).assert(politeLiveRegion)
         assertMissing(tag("options-action-confirm"), tag("options-action-prefill"))
         tag("options-action-selector").assertIsNotEnabled()
-        compose.runOnIdle {
+        onIdle {
             val sent = api.writes.single()
             assertEquals(options.requestId, sent.clientEventId)
             assertEquals(
@@ -733,7 +732,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         resync(cards) { api.observe = { _, _ -> throw httpError(410) } }
         await("Action unavailable")
         assertMissing(text("Opens with mutual context"), tag("options-action-card"))
-        compose.runOnIdle {
+        onIdle {
             assertNull(cards.activeOverlay)
             assertTrue(api.writes.isEmpty())
         }
@@ -752,10 +751,10 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         )
         await("Choose a plan")
         assertMissing(tag("options-action-card"), tag("conversation_code_card"))
-        compose.runOnIdle { source.value += "\n```" }
+        onIdle { source.value += "\n```" }
         await("Choose outreach angle")
         tag("options-action-card").assertIsDisplayed()
-        compose.runOnIdle { enabled.value = false }
+        onIdle { enabled.value = false }
         awaitTag("conversation_code_card")
         tag("options-action-card").assertDoesNotExist()
     }
@@ -771,7 +770,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         )
         awaitTag("conversation_unavailable_action_card")
         text("Inspect").performFirstLinkClick()
-        compose.runOnIdle { assertEquals(1, opened.size) }
+        onIdle { assertEquals(1, opened.size) }
     }
 
     @Test

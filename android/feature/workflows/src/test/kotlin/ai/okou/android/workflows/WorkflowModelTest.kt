@@ -824,8 +824,7 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
 
     private fun WorkflowTestScope.openBoundRules(): List<WorkflowAutomationVariant1> {
         val target = service.boundRule()
-        val sibling = target.copy(id = "sibling")
-        val rules = listOf(target, sibling)
+        val rules = listOf(target, target.copy(id = "sibling"))
         service.chatRead = { if (it == "one") rules else emptyList() }
         showChat("one")
         showChat("two")
@@ -1319,8 +1318,7 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
     fun rejectedRunsKeepReadableRulesAndFailuresTakePriorityOverQueueReceipts() = workflowTest {
         val first = service.boundRule()
         val second = first.copy(id = "second")
-        val third = first.copy(id = "third")
-        val rules = listOf(first, second, third)
+        val rules = listOf(first, second, first.copy(id = "third"))
         service.chatRead = { rules }
         service.manualRun = {
             when (it) {

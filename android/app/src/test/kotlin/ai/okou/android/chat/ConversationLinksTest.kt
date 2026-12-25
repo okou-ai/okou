@@ -479,10 +479,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val asciiCard = action(asciiUrl) as ConversationActionBlock.RemoteDevice
         assertEquals(exactAscii, asciiCard.request.reason)
         assertEquals(asciiEncoded, asciiCard.request.batch?.encoded)
-        assertEquals(
-            listOf(exactAscii, "Preview"),
-            asciiCard.request.batch?.items?.map { it.reason },
-        )
+        val expected = listOf(exactAscii, "Preview")
+        assertEquals(expected, asciiCard.request.batch?.items?.map { it.reason })
 
         val emojiReason = "🚀".repeat(500)
         val emojiControl = batchItem("control", emojiReason, "\"exec\"")

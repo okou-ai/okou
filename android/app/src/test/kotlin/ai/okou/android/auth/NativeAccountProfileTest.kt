@@ -110,17 +110,15 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
     fun securityAndManageAccountUseTheFullHeightAndBackRestoresCompactActions() {
         val lifecycle = mutableStateOf(Lifecycle.State.RESUMED)
         fun pauseAndResume() {
-            compose.runOnIdle { lifecycle.value = Lifecycle.State.STARTED }
-            compose.runOnIdle { lifecycle.value = Lifecycle.State.RESUMED }
+            onIdle { lifecycle.value = Lifecycle.State.STARTED }
+            onIdle { lifecycle.value = Lifecycle.State.RESUMED }
         }
 
         compose.setSystemThemedContent {
             Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("viewport")) {
                 ScopedEntryLifecycleOwner(lifecycle.value) {
-                    OkouNavDisplay(
-                        backStack = listOf("settings", "account"),
-                        onBack = { error("Back left the profile") },
-                    ) { page ->
+                    val backStack = listOf("settings", "account")
+                    OkouNavDisplay(backStack, onBack = { error("Back left the profile") }) { page ->
                         if (page == "account") NativeAccountProfile {}
                     }
                 }
@@ -136,14 +134,14 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
 
         // A late release must neither dismiss the overview nor give it priority over Security.
         val input = DirectNavigationEventInput()
-        compose.runOnIdle {
+        onIdle {
             compose.activity.navigationEventDispatcher.addInput(input)
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f)
             input.backProgressed(event)
         }
         pauseAndResume()
-        compose.runOnIdle {
+        onIdle {
             input.backCompleted()
             compose.activity.navigationEventDispatcher.removeInput(input)
         }
@@ -158,13 +156,13 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         pauseAndResume()
         assertEquals(bottom, devices.fetchSemanticsNode().boundsInRoot.bottom, 1f)
         compose.onNode(lastDevice).assertIsDisplayed()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        onIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(addTop, row("addAccount").fetchSemanticsNode().boundsInRoot.top, 1f)
 
         row("manageAccount").performClick()
         val details = compose.onNode(hasScrollToIndexAction())
         assertEquals(bottom, details.fetchSemanticsNode().boundsInRoot.bottom, 1f)
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        onIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(addTop, row("addAccount").fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
@@ -174,7 +172,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         val palette = OkouColorPalette.DEEP_LAGOON
         compose.setContent { OkouTheme(dark.value, palette) { NativeAccountProfile {} } }
         for (mode in listOf(true, false)) {
-            compose.runOnIdle { dark.value = mode }
+            onIdle { dark.value = mode }
             val security = row("security").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val add = row("addAccount").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
             val end = row("signOut").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
@@ -225,7 +223,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
             field.scrollAndClick().assertIsFocused()
             val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
             val imeHeight = with(compose.density) { 320.dp.roundToPx() }
-            compose.runOnIdle { dispatchImeInsets(compose.activity.window.decorView, imeHeight) }
+            onIdle { dispatchImeInsets(compose.activity.window.decorView, imeHeight) }
 
             val save = text(compose.activity.getString(ClerkR.string.save))
             save.assertIsEnabled().assertHasClickAction()
@@ -249,15 +247,13 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         val manage = row("manageAccount").performScrollTo()
         val position = manage.bounds().top
         manage.performClick()
-        compose
-            .onNodeWithContentDescription(compose.activity.getString(ClerkR.string.back))
-            .assertIsDisplayed()
+        desc(compose.activity.getString(ClerkR.string.back)).assertIsDisplayed()
         node(hasScrollToIndexAction()).assertIsDisplayed()
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        onIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(0, dismissals)
         assertEquals(position, manage.bounds().top)
         row("security").scrollAndAssertDisplayed()
         tag("clerk.dismissButton").scrollAndClick()
-        compose.runOnIdle { assertEquals(1, dismissals) }
+        onIdle { assertEquals(1, dismissals) }
     }
 }

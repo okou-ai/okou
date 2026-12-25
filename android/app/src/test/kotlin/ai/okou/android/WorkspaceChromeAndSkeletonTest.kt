@@ -43,6 +43,29 @@ import org.robolectric.annotation.*
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
+    @Composable
+    private fun TestCatalog(
+        state: ArtifactCatalogState = ArtifactCatalogState(),
+        selectedId: String? = null,
+        startupRecovery: (@Composable () -> Unit)? = null,
+    ) =
+        ArtifactCatalogBody(
+            model = null,
+            state = state,
+            refreshSnackbar = remember { SnackbarHostState() },
+            hasPendingInput = false,
+            fallbackFocus = remember { FocusRequester() },
+            filterFocus = remember { FocusRequester() },
+            query = ArtifactQuery(),
+            onFilter = {},
+            position = rememberLazyListState(),
+            selectedId = selectedId,
+            returnFocus = remember { DirectoryReturnFocus() },
+            onSelect = { _, _ -> },
+            onClearQuery = {},
+            startupRecovery = startupRecovery,
+        )
+
     @Test
     fun detailTopBarAppliesStandardAndWideInsetsHeadingActionGapAndDivider() {
         var wideInset by mutableStateOf(false)
@@ -203,24 +226,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                     )
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    ArtifactCatalogBody(
-                        model = null,
-                        state = ArtifactCatalogState(),
-                        refreshSnackbar = remember { SnackbarHostState() },
-                        hasPendingInput = false,
-                        fallbackFocus = remember { FocusRequester() },
-                        filterFocus = remember { FocusRequester() },
-                        query = ArtifactQuery(),
-                        onFilter = {},
-                        position = rememberLazyListState(),
-                        selectedId = null,
-                        returnFocus = remember { DirectoryReturnFocus() },
-                        onSelect = { _, _ -> },
-                        onClearQuery = {},
-                        startupRecovery = {
-                            Box(Modifier.fillMaxWidth().height(40.dp).testTag("artifact_cap"))
-                        },
-                    )
+                    TestCatalog {
+                        Box(Modifier.fillMaxWidth().height(40.dp).testTag("artifact_cap"))
+                    }
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     WorkspaceFormPaneLayout(
@@ -306,9 +314,9 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
 
     @Test
     fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
-        val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Alpha workflow", null)
+        val alpha = ComposerWorkflowChoice("alpha", "deploy-alpha", "Alpha workflow")
         val updated = alpha.copy(displayName = "Updated workflow")
-        val unrelated = ComposerWorkflowChoice("other", "aaa-triage", "Other workflow", null)
+        val unrelated = ComposerWorkflowChoice("other", "aaa-triage", "Other workflow")
         val project = SkillProject(CHAT_PROJECT, "host", "/project")
         val workspaceSkill =
             ComposerMentionTarget.WorkspaceSkill(
@@ -488,30 +496,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 kind = ArtifactKind.File,
                 createdAt = System.currentTimeMillis(),
             )
-        val confirmedArtifactCatalog =
-            ConfirmedArtifactCatalog(
-                ArtifactPage(listOf(selectedItem), nextCursor = null),
-                confirmedAt = 1L,
-            )
+        val page = ArtifactPage(listOf(selectedItem), nextCursor = null)
+        val confirmedArtifactCatalog = ConfirmedArtifactCatalog(page, confirmedAt = 1L)
         val catalogState = ArtifactCatalogState(catalog = confirmedArtifactCatalog)
         var isSelected by mutableStateOf(false)
         compose.setOkouContent {
             Box(Modifier.fillMaxSize()) {
-                ArtifactCatalogBody(
-                    model = null,
-                    state = catalogState,
-                    refreshSnackbar = remember { SnackbarHostState() },
-                    hasPendingInput = false,
-                    fallbackFocus = remember { FocusRequester() },
-                    filterFocus = remember { FocusRequester() },
-                    query = ArtifactQuery(),
-                    onFilter = {},
-                    position = rememberLazyListState(),
-                    selectedId = selectedItem.id.takeIf { isSelected },
-                    returnFocus = remember { DirectoryReturnFocus() },
-                    onSelect = { _, _ -> },
-                    onClearQuery = {},
-                )
+                TestCatalog(catalogState, selectedItem.id.takeIf { isSelected })
             }
         }
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)

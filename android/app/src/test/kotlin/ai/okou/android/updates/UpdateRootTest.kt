@@ -117,7 +117,7 @@ internal class UpdateInstallLifetimeTest : EmptyComposeFixture() {
         app.updates.use { updates ->
             val submitted =
                 ActivityScenario.launch(MainActivity::class.java).use {
-                    compose.runOnIdle {
+                    onIdle {
                         updates.requireUpdate(RequiredUpdate("99.0.0"))
                         app.fixture.heldCheck!!.complete(Unit)
                     }
@@ -272,7 +272,7 @@ internal abstract class UpdateRootTestFixture : MainActivityFixture() {
     protected fun nextLaunch(): org.robolectric.shadows.ShadowActivity.IntentForResult {
         val shadow = shadowOf(compose.activity)
         waitIdle { shadow.peekNextStartedActivityForResult() != null }
-        return checkNotNull(compose.runOnIdle { shadow.nextStartedActivityForResult })
+        return checkNotNull(onIdle { shadow.nextStartedActivityForResult })
     }
 
     protected fun returnFrom(requestCode: Int) {
@@ -375,7 +375,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             waitForState { it.available }
             openUpdateDetails()
             val recheck = CompletableDeferred<Unit>()
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.heldCheck = recheck
                 app.fixture.response = UpdateInfo(null, release)
             }
@@ -397,7 +397,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
 
     @Test
     fun updateRowRestoresKeyboardFocusAfterClosingDetails() = compose.withKeyboardInput {
-        compose.runOnIdle {
+        onIdle {
             (app.authentication as TestAuthentication).state.value = testAuthenticationState()
             app.fixture.response =
                 UpdateInfo(
@@ -438,8 +438,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             val info = ProgressBarRangeInfo(0.5f, 0f..1f)
             val matcher =
                 SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, info)
-            val progress = node(matcher)
-            assertEquals(actionBounds, progress.displayedBounds())
+            assertEquals(actionBounds, node(matcher).displayedBounds())
             assertEquals(titleBounds, title.bounds())
 
             text("Close").clickAction()
@@ -482,7 +481,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
                     reader.pageScroll(Key.PageUp, scroll) { it == initialOffset }
                     reader.pageScroll(Key.PageDown, scroll) { it > initialOffset }
                     val readingOffset = scroll.value()
-                    compose.runOnIdle {
+                    onIdle {
                         app.fixture.failCheck = true
                         app.updates.check()
                     }
@@ -526,7 +525,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             val assertChromeStationary = captureShortDetailChrome()
             val check = updateDetailText("Check versions")
             val checkBounds = check.displayedBounds()
-            compose.runOnIdle { app.fixture.failCheck = true }
+            onIdle { app.fixture.failCheck = true }
             check.performClick()
             val error = detailStr(UiR.string.updates_error_check).assertExists()
             val actual = error.fetchSemanticsNode().config[SemanticsProperties.LiveRegion]
@@ -543,7 +542,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
     fun shortUpdateDetailsRetainReadingPositionWhenDiscoveringAnUpdate() =
         withFontScale(1.5f) {
             val release = updateRelease("99.1234.5678").copy(size = 123_456_789)
-            compose.runOnIdle { app.fixture.response = UpdateInfo(null, release) }
+            onIdle { app.fixture.response = UpdateInfo(null, release) }
             openUpdateDetails()
             val assertChromeStationary = captureShortDetailChrome()
             val actionBounds = updateDetailText("Checking…").displayedBounds()
@@ -639,7 +638,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
         val replacement = updateRelease("99.1.0")
         val obsolete = CompletableDeferred<Unit>()
         completeOnExit(obsolete) {
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.heldRecovery = obsolete
                 app.updates.requireUpdate(RequiredUpdate(first.version))
             }
@@ -649,7 +648,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             waitIdle { first in app.fixture.recoveredReleases }
             text("Waiting to install").assertIsNotEnabled()
             assertNoPlatformLaunch()
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.heldRecovery = null
                 app.fixture.transfer = CompletableDeferred()
                 app.fixture.response = UpdateInfo(replacement.version, replacement)
@@ -720,7 +719,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
 
         val verification = CompletableDeferred<Unit>()
         completeOnExit(verification) {
-            compose.runOnIdle { app.fixture.heldRecovery = verification }
+            onIdle { app.fixture.heldRecovery = verification }
             install.press(Key.Enter)
             updateDetailText("Waiting to install").assertIsFocused().press(Key.DirectionLeft)
             val close = updateDetailText("Close").assertIsFocused()
@@ -815,7 +814,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
         compose.withKeyboardInput(recreate = false) {
             withFontScale(2f) {
                 val release = updateRelease("99.0.0").copy(minimumSdk = 36)
-                compose.runOnIdle {
+                onIdle {
                     app.fixture.response = UpdateInfo(null, release)
                     requireUpdate()
                     completeCheck()
@@ -845,7 +844,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
                 val readingOffset = scroll.value()
                 // The heading scrolls with the facts, so measure it where the reader stopped.
                 val headingBounds = heading.bounds()
-                compose.runOnIdle {
+                onIdle {
                     app.fixture.failCheck = true
                     app.updates.check()
                 }
@@ -874,12 +873,12 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
                 text("Checking…"),
             )
             assertMissing(text("You are up to date"))
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.checkRejection = limited
                 discovery.complete(Unit)
             }
             waitForState { it.check == UpdateCheck.Waiting }
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.checkRejection = null
                 app.fixture.heldCheck = retryDiscovery
             }
@@ -890,9 +889,9 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
             waitForState { it.canDownload }
             val release = checkNotNull(app.updates.state.value.candidate)
             text("Download update").assertEnabledAndClick()
-            compose.runOnIdle { app.fixture.transfer.completeExceptionally(limited) }
+            onIdle { app.fixture.transfer.completeExceptionally(limited) }
             waitForState { it.transfer == UpdateTransfer.Waiting(release) }
-            compose.runOnIdle { app.fixture.transfer = CompletableDeferred() }
+            onIdle { app.fixture.transfer = CompletableDeferred() }
             text("Retry download").assertEnabledAndClick()
             waitForState { it.transfer == UpdateTransfer.Downloading(release) }
             text("Preparing…").assertIsDisplayed()

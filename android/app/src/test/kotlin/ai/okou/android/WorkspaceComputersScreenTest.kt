@@ -212,28 +212,18 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
     @Test
     fun catalogShowsCloudComputersBusyCalloutActiveChatsQuotaAndDevices() {
         val model = buildModel(screenDirectoryService(listOf(ownedDevice(), sharedDevice())))
-        val activeChat =
-            ConfirmedChat(
-                id = "chat-active",
-                title = "Deploy build",
-                sortAt = "2026-12-18T12:00:00Z",
+        fun runningThread(id: String, title: String, time: String, archived: Boolean = false) =
+            testConfirmedChat(
+                id,
+                title,
+                sortAt = "2026-12-18T${time}Z",
                 createdAt = "2026-12-18T11:00:00Z",
-                updatedAt = "2026-12-18T12:00:00Z",
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
+                archived = archived,
+                muted = null,
             )
+        val activeChat = runningThread("chat-active", "Deploy build", "12:00:00")
         val archivedActiveChat =
-            ConfirmedChat(
-                id = "chat-archived-active",
-                title = "Archived run",
-                sortAt = "2026-12-18T11:55:00Z",
-                createdAt = "2026-12-18T11:00:00Z",
-                updatedAt = "2026-12-18T11:55:00Z",
-                pinnedAt = null,
-                archived = true,
-                renamedAt = null,
-            )
+            runningThread("chat-archived-active", "Archived run", "11:55:00", archived = true)
         val chatsState =
             ChatListUiState(
                 confirmedAt = 1,
@@ -297,13 +287,13 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         )
         scrollDirectory(hasText("Connect a computer"))
         text("Connect a computer").assertIsNotEnabled()
-        compose.runOnIdle {
+        onIdle {
             devices = listOf(ownedDevice())
             model.onExternalChange()
         }
         scrollDirectory(hasText("Connect"))
         text("Connect").assertIsNotEnabled()
-        compose.runOnIdle { ready.value = true }
+        onIdle { ready.value = true }
         text("Connect").assertEnabledAndClick()
         partialText("You’ve reached the computer limit").assertIsDisplayed()
     }
@@ -422,7 +412,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         terminal.performClick()
         // A directory without a session backend keeps failed connection recovery in the viewer.
         assertDisplayed(text("Reconnect"), dialogText("Terminal"))
-        fun dispatchIme(heightPx: Int) = compose.runOnIdle {
+        fun dispatchIme(heightPx: Int) = onIdle {
             dispatchImeInsets(
                 checkNotNull(ShadowDialog.getLatestDialog().window).decorView,
                 heightPx,
@@ -457,12 +447,11 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
 internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture() {
     @Test
     fun adminWithoutLimitActionCanStillSeeTheFiniteCloudQuota() {
-        val model =
-            buildModel(
-                screenDirectoryService(
-                    usage = CloudComputersUsage(limit = 4, active = 4, available = 0),
-                ),
+        val directoryService =
+            screenDirectoryService(
+                usage = CloudComputersUsage(limit = 4, active = 4, available = 0),
             )
+        val model = buildModel(directoryService)
         mountHub(computers = model, isWorkspaceAdmin = true, onManageCloudLimit = null)
         compose.waitForIdle()
         assertDisplayed(tag("cloud-computers-section"), tag("cloud-busy-callout"))
@@ -695,13 +684,12 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
 
         tag("computer-sharing-sheet").assertDoesNotExist()
         assertEquals(2, service.reverifyCalls)
-        assertEquals(
+        val expected =
             listOf(
                 "dev-owned" to RemoteDeviceSharingAudience.Organization,
                 "dev-owned" to RemoteDeviceSharingAudience.Organization,
-            ),
-            service.sharingCalls,
-        )
+            )
+        assertEquals(expected, service.sharingCalls)
     }
 
     @Test
@@ -803,9 +791,9 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
                 "Active sessions on this computer may briefly interrupt while it restarts."
             assertDisplayed("Update Mac Studio?", restartWarning)
             dialogText("Update").assertIsEnabled()
-            compose.runOnIdle { actionsEnabled.value = false }
+            onIdle { actionsEnabled.value = false }
             dialogText("Update").assertIsNotEnabled()
-            compose.runOnIdle { actionsEnabled.value = true }
+            onIdle { actionsEnabled.value = true }
             dialogText("Cancel").performClick()
             tag("computer-update-button").assertIsFocused()
         }

@@ -13,6 +13,8 @@ import org.robolectric.annotation.GraphicsMode
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
+    private val reload = LatchGate()
+
     private val sheet = hasTestTag("connector-sheet")
     private val target = ComposerTarget(threadId = CHAT_PERSONAL)
     private val draftPath = "/api/chat-threads/$CHAT_PERSONAL/draft"
@@ -90,7 +92,6 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
     fun lateWorkspaceResultsShowAtTheTopAndRestoreTheScrolledRowAfterRecreation() {
         val fixture = start()
         val first = LatchGate()
-        val reload = LatchGate()
         val workspace =
             (1..24).joinToString(prefix = "[", postfix = "]") { index ->
                 ComposerTemplateFixture.Workspace.removeSurrounding("[", "]")
@@ -134,7 +135,6 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         val first = text("Deck 12").assertIsDisplayed().displayedBounds()
         text("Deck 13").performClick()
         text("PPTX").scrollAndClick()
-        val reload = LatchGate()
         releaseLatches(reload.release) {
             fixture.chats.interceptCommandPath("/api/builtin-templates", "GET") {
                 reload.hold()
@@ -158,7 +158,6 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         openDecks(fixture)
         node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(1)
         val first = text("Deck 1").assertIsDisplayed().displayedBounds()
-        val reload = LatchGate()
         releaseLatches(reload.release) {
             fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
                 reload.hold()
@@ -181,7 +180,6 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         val list = hasScrollToIndexAction() and hasAnyAncestor(sheet)
         node(list).performScrollToIndex(8)
         val saved = text("Deck 8").displayedBounds()
-        val reload = LatchGate()
         releaseLatches(reload.release) {
             fixture.chats.interceptCommandPath("/api/user-templates", "GET") {
                 reload.hold()
@@ -254,7 +252,6 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         awaitConversation { checkNotNull(editor).templatesComplete }
         node(hasScrollToIndexAction() and hasAnyAncestor(sheet)).performScrollToIndex(12)
         val row = text("Poster 9").displayedBounds()
-        val reload = LatchGate()
         releaseLatches(reload.release) {
             fixture.chats.interceptCommandPath(path, "GET") {
                 reload.hold()
@@ -266,8 +263,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
             awaitMatch(hasText("Watercolor") and isEnabled()).assertIsDisplayed()
             text("Poster 9").assertDoesNotExist()
             reload.release.countDown()
-            val restored = awaitMatch(hasText("Poster 9") and isEnabled())
-            assertEquals(row, restored.displayedBounds())
+            assertEquals(row, awaitMatch(hasText("Poster 9") and isEnabled()).displayedBounds())
         }
     }
 

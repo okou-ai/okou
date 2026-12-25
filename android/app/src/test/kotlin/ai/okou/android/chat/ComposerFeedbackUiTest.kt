@@ -73,7 +73,7 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
     }
 
     protected fun readMenuItems(provider: CapturingToolbarProvider): List<TextContextMenuItem> =
-        compose.runOnIdle {
+        onIdle {
             checkNotNull(provider.dataProvider)
                 .data()
                 .components
@@ -156,12 +156,12 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
 
     protected fun invokeMenuItem(provider: CapturingToolbarProvider, item: TextContextMenuItem) {
         val session = FakeSession()
-        compose.runOnIdle { item.onClick.invoke(session) }
+        onIdle { item.onClick.invoke(session) }
         waitMainIdle(5_000) { provider.dataProvider == null }
         assertTrue(session.closed)
     }
 
-    protected fun resetClipboard(): Unit = compose.runOnIdle {
+    protected fun resetClipboard(): Unit = onIdle {
         compose.activity
             .clipboardManager()
             .setPrimaryClip(ClipData.newPlainText("test", "__clipboard_sentinel__"))
@@ -187,7 +187,7 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
             .performTouchInput { longClick(Offset(16.dp.toPx(), 10.dp.toPx())) }
         waitMainIdle(5_000) { provider.dataProvider != null }
         val session = FakeSession()
-        compose.runOnIdle {
+        onIdle {
             readMenuItems(provider)
                 .single { it.key == TextContextMenuKeys.CopyKey }
                 .onClick
@@ -353,7 +353,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         inputMode: InputModeManager? = null,
         test: (ChatComposerModel, ComposerTarget) -> Unit,
     ) =
-        withDraftComposer(compose.activity, temporary.root, draft) { model ->
+        withDraftComposer(draft) { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
@@ -519,7 +519,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             note.performClick().performTextInputSelection(TextRange(0, raw.length))
             note.performSemanticsAction(SemanticsActions.CopyText)
             assertEquals(raw, awaitClipboardUpdate())
-            compose.runOnIdle {
+            onIdle {
                 val saved = checkNotNull(model.uiState.value.draft(target))
                 assertEquals(listOf(project), saved.feedbackBlocks.single().noteMentions)
                 assertEquals(listOf(chat), saved.textGaps.first().mentions)
@@ -528,7 +528,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             note.performTextInputSelection(TextRange(0, raw.length))
             note.performSemanticsAction(SemanticsActions.CutText)
             assertEquals(raw, awaitClipboardUpdate())
-            compose.runOnIdle {
+            onIdle {
                 val saved = checkNotNull(model.uiState.value.draft(target))
                 assertTrue(saved.feedbackBlocks.single().noteText.isEmpty())
                 assertTrue(saved.feedbackBlocks.single().noteMentions.isEmpty())
@@ -838,7 +838,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 Text("Alpha   Bravo")
             }
         }
-        compose.runOnIdle { selectionState.select(TextRange(5, 8)) }
+        onIdle { selectionState.select(TextRange(5, 8)) }
         waitMainIdle(5_000) { provider.dataProvider != null }
         assertNativeOnlyMenu(readMenuItems(provider), processTextLabel = "Translate")
     }
@@ -934,7 +934,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         assertEquals(kotlinSource, awaitClipboardUpdate())
         resetClipboard()
         val table = node(hasTableCopy)
-        compose.runOnIdle { table.copyTable() }
+        onIdle { table.copyTable() }
         assertEquals("Metric\tValue\nLatency\t42ms", awaitClipboardUpdate())
 
         text("View full code").performScrollTo().clickAndSettle()

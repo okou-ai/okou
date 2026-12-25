@@ -319,12 +319,11 @@ class AuthenticatedWebActivityTest {
                         try {
                             val prefsCache =
                                 MemberPreferencesCache({ temporary.newFolder() }, dispatcher)
-                            val expansion =
-                                ProjectExpansionStore(
-                                    PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                                        temporary.newFolder().resolve("expansion.preferences_pb")
-                                    },
-                                )
+                            val preferences =
+                                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                                    temporary.newFolder().resolve("expansion.preferences_pb")
+                                }
+                            val expansion = ProjectExpansionStore(preferences)
                             val defaultModel =
                                 DefaultModelStore(
                                     PreferenceDataStoreFactory.create(scope = backgroundScope) {

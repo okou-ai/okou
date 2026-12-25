@@ -162,8 +162,7 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
         text("Markdown body").assertIsDisplayed()
 
         // Changing selectionKey allocates a fresh SelectionState
-        compose.runOnIdle { keyState.value = "art-2" }
-        compose.waitForIdle()
+        updateAndSettle { keyState.value = "art-2" }
         assertTrue(observedStates.size >= 2)
         assertNotSame(firstState, observedStates.last())
     }

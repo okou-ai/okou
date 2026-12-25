@@ -233,14 +233,9 @@ class ConversationActionCardsTest {
             val overlays = ConversationCardOverlaySlot()
             val cards =
                 harness.cards(overlays = overlays) { scope ->
+                    val continuation = ChatActionContinuation(TestChatComposerService())
                     val remoteDeviceActionModel =
-                        RemoteDeviceActionModel(
-                            service,
-                            ChatActionContinuation(TestChatComposerService()),
-                            scope,
-                            {},
-                            { throw it },
-                        )
+                        RemoteDeviceActionModel(service, continuation, scope, {}, { throw it })
                     ConversationActionCardStores(remoteDeviceActions = remoteDeviceActionModel)
                 }
             val remote = checkNotNull(cards.remoteDeviceActions)
@@ -302,9 +297,10 @@ class ConversationActionCardsTest {
             val authId = "auth-card"
             connectorCards.activate(authId, gmailRequest(null))
             val ready = connectorCards.entries.first { it[authId]?.phase == Phase.Ready }
+            val items = listOf(Permission("github", "repo:read"))
             val permissions =
                 CardAction.Permissions(
-                    listOf(Permission("github", "repo:read")),
+                    items,
                     allow = true,
                     duration = PermissionDuration.Day,
                     batch = false,

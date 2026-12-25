@@ -217,24 +217,10 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                 work = listOf(testReply("Earlier step text", id = "earlier-1")),
                 summary = ReplySummary(ReplyPhase.Completed, 0L, 30_000L),
             )
-        val systemMessage =
-            ConversationMessage(
-                HistoryMessage(
-                    id = "system-1",
-                    runId = null,
-                    role = HistoryRole.System,
-                    blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "System notice text")),
-                ),
-            )
-        val userMessage =
-            ConversationMessage(
-                HistoryMessage(
-                    id = "user-1",
-                    runId = null,
-                    role = HistoryRole.User,
-                    blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "User prompt text")),
-                ),
-            )
+        fun row(id: String, role: HistoryRole, text: String) =
+            ConversationMessage(HistoryMessage(id, null, role, textBlocks(text)))
+        val systemMessage = row("system-1", HistoryRole.System, "System notice text")
+        val userMessage = row("user-1", HistoryRole.User, "User prompt text")
         val shareMessage = testReply("Shared prose text", id = "share-1")
 
         compose.setSystemThemedContent {

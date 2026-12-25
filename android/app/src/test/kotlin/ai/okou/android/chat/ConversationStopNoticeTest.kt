@@ -15,8 +15,7 @@ import org.robolectric.annotation.Config
 internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
     @Test
     fun anUnconfirmedStopStaysOnScreenUntilTheRunSettles() {
-        val prompt =
-            historyEventWire(HISTORY_LAST_EVENT, 1, type = "input.prompt", payload = PROMPT)
+        val prompt = promptPayloadWire(HISTORY_LAST_EVENT, 1, PROMPT)
         fixture.setChatHistory(prompt)
         val stops = AtomicInteger()
         fixture.commandResponse = { request ->

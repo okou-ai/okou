@@ -513,6 +513,13 @@ class MailDraftBounceModelTest {
 }
 
 class MailDraftBulkModelTest {
+    private fun MailDraftModel.openSendConfirmation(vararg drafts: Pair<String, MailReviewDraft>) =
+        openBatchConfirmation(mailBatchId, MailDraftModel.Write.Send, drafts.toList())
+
+    private fun MailDraftModel.openDeleteConfirmation(
+        vararg drafts: Pair<String, MailReviewDraft>,
+    ) = openBatchConfirmation(mailBatchId, MailDraftModel.Write.Delete, drafts.toList())
+
     @Test
     fun bulkSendHandlesSentQueuedSendingDeletedAndSkippedWithoutGetStorm() = mailTest {
         val sentDraft = mailDraft("First")
@@ -756,12 +763,12 @@ class MailDraftBulkModelTest {
             fixture.onSendBatch = {
                 fixture[secondMailId] = gmailFirst.asReconnect()
                 fixture[thirdMailId] = gmailSecond.asReconnect()
-                MailDraftBatchSendResponse(
+                val results =
                     listOf(
                         sendResult(secondMailId, Outcome.FAILED),
                         sendResult(thirdMailId, Outcome.NOT_STARTED),
-                    ),
-                )
+                    )
+                MailDraftBatchSendResponse(results)
             }
             val readsBeforeBlocked = fixture.reads.size
             idle { model.sendBatch(mailBatchId, listOf(secondMailId, thirdMailId)) }
@@ -933,11 +940,7 @@ class MailDraftBulkModelTest {
             val secondSummary = second.toReviewDraft()
             model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
             model.toggleBatchSelection(mailBatchId, secondMailId, checked = true)
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                listOf(firstMailId to firstSummary),
-            )
+            model.openSendConfirmation(firstMailId to firstSummary)
 
             val streamGate = CompletableDeferred<Unit>()
             completeOnExit(streamGate) {
@@ -949,10 +952,8 @@ class MailDraftBulkModelTest {
                 val memberReviews = checkNotNull(model.batchMemberReviews.value[mailBatchId])
                 assertFalse(membersById.getValue(firstMailId).isAvailable)
                 assertTrue(membersById.getValue(secondMailId).isAvailable)
-                assertEquals(
-                    setOf(secondMailId),
-                    model.batchReviews.value[mailBatchId]?.selectedIds,
-                )
+                val expected = setOf(secondMailId)
+                assertEquals(expected, model.batchReviews.value[mailBatchId]?.selectedIds)
                 val sendConfirm = checkNotNull(model.batchReviews.value[mailBatchId]?.confirmation)
                 assertFalse(sendConfirm.isEligible(membersById, memberReviews))
 
@@ -963,11 +964,7 @@ class MailDraftBulkModelTest {
                 assertTrue(fixture.reads.isEmpty())
 
                 // Confirming Discard while the replacement stream is held also skips A.
-                model.openBatchConfirmation(
-                    mailBatchId,
-                    MailDraftModel.Write.Delete,
-                    listOf(firstMailId to firstSummary),
-                )
+                model.openDeleteConfirmation(firstMailId to firstSummary)
                 val discardConfirm =
                     checkNotNull(model.batchReviews.value[mailBatchId]?.confirmation)
                 assertFalse(discardConfirm.isEligible(membersById, memberReviews))
@@ -977,11 +974,7 @@ class MailDraftBulkModelTest {
                 assertTrue(fixture.reads.isEmpty())
 
                 // Ready sibling B stays usable for Send without fetching full details.
-                model.openBatchConfirmation(
-                    mailBatchId,
-                    MailDraftModel.Write.Send,
-                    listOf(secondMailId to secondSummary),
-                )
+                model.openSendConfirmation(secondMailId to secondSummary)
                 val siblingConfirm =
                     checkNotNull(model.batchReviews.value[mailBatchId]?.confirmation)
                 assertTrue(siblingConfirm.isEligible(membersById, memberReviews))
@@ -1007,13 +1000,9 @@ class MailDraftBulkModelTest {
                 switchGate.hold()
                 setOf("_googleOAuthRemediation")
             }
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                listOf(
-                    firstMailId to first.toReviewDraft(),
-                    secondMailId to second.toReviewDraft(),
-                ),
+            model.openSendConfirmation(
+                firstMailId to first.toReviewDraft(),
+                secondMailId to second.toReviewDraft(),
             )
             step { model.confirmAndSendBatch(mailBatchId) }
             switchGate.started.await()
@@ -1068,13 +1057,9 @@ class MailDraftBulkModelTest {
         fixture.sends.clear()
         fixture.batchSends.clear()
 
-        model.openBatchConfirmation(
-            mailBatchId,
-            MailDraftModel.Write.Send,
-            listOf(
-                firstMailId to gmailOne.toReviewDraft(),
-                secondMailId to gmailTwo.toReviewDraft(),
-            ),
+        model.openSendConfirmation(
+            firstMailId to gmailOne.toReviewDraft(),
+            secondMailId to gmailTwo.toReviewDraft(),
         )
         step { model.confirmAndSendBatch(mailBatchId) }
         val firstPrompt = model.gmailReviews.value.getValue(firstMailId)
@@ -1095,11 +1080,7 @@ class MailDraftBulkModelTest {
         // Retiring an active prompt when its own batch member becomes unavailable on refresh.
         reviewedIds.clear()
         fixture.reads.clear()
-        model.openBatchConfirmation(
-            mailBatchId,
-            MailDraftModel.Write.Send,
-            listOf(thirdMailId to gmailThree.toReviewDraft()),
-        )
+        model.openSendConfirmation(thirdMailId to gmailThree.toReviewDraft())
         step { model.confirmAndSendBatch(mailBatchId) }
         assertTrue(thirdMailId in model.gmailReviews.value)
 
@@ -1123,13 +1104,9 @@ class MailDraftBulkModelTest {
             fixture.beforeDelete = {
                 if (fixture.deletes.lastOrNull() == firstMailId) deleteGate.hold()
             }
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Delete,
-                listOf(
-                    firstMailId to first.toReviewDraft(),
-                    secondMailId to second.toReviewDraft(),
-                ),
+            model.openDeleteConfirmation(
+                firstMailId to first.toReviewDraft(),
+                secondMailId to second.toReviewDraft(),
             )
             step { model.confirmAndDiscardBatch(mailBatchId) }
             deleteGate.started.await()
@@ -1167,11 +1144,7 @@ class MailDraftBulkModelTest {
         val promptReadGate = SuspendGate()
         val firstStreamGate = CompletableDeferred<Unit>()
         completeOnExit(promptReadGate.release, firstStreamGate) {
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                listOf(firstMailId to first.toReviewDraft()),
-            )
+            model.openSendConfirmation(firstMailId to first.toReviewDraft())
             step { model.confirmAndSendBatch(mailBatchId) }
             assertTrue(firstMailId in model.gmailReviews.value)
 
@@ -1218,11 +1191,7 @@ class MailDraftBulkModelTest {
                     fixture[id]
                 }
             }
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Send,
-                listOf(firstMailId to freshFirst.toReviewDraft()),
-            )
+            model.openSendConfirmation(firstMailId to freshFirst.toReviewDraft())
             step { model.confirmAndSendBatch(mailBatchId) }
             sendGetGate.started.await()
 
@@ -1254,11 +1223,7 @@ class MailDraftBulkModelTest {
                     fixture[id]
                 }
             }
-            model.openBatchConfirmation(
-                mailBatchId,
-                MailDraftModel.Write.Delete,
-                listOf(secondMailId to freshSecond.toReviewDraft()),
-            )
+            model.openDeleteConfirmation(secondMailId to freshSecond.toReviewDraft())
             step { model.confirmAndDiscardBatch(mailBatchId) }
             trashGetGate.started.await()
 

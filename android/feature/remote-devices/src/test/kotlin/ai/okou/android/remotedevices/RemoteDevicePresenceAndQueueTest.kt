@@ -255,36 +255,18 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
 
     @Test
     fun cloudConcurrencyBarLayoutMirrorsSegmentsInRtl() {
-        val ltr =
-            layoutCloudConcurrencySegments(
-                totalWidth = 100f,
-                gapPx = 2f,
-                counts = listOf(1, 1, 2),
-                rtl = false,
-            )
-        assertEquals(3, ltr.size)
-        assertEquals(0f, ltr[0].left, 0.01f)
-        assertEquals(24f, ltr[0].width, 0.01f)
-        assertEquals(26f, ltr[1].left, 0.01f)
-        assertEquals(24f, ltr[1].width, 0.01f)
-        assertEquals(52f, ltr[2].left, 0.01f)
-        assertEquals(48f, ltr[2].width, 0.01f)
+        fun assertLayout(rtl: Boolean, vararg offsets: Float) {
+            val segments = layoutCloudConcurrencySegments(100f, 2f, listOf(1, 1, 2), rtl)
+            assertEquals(3, segments.size)
+            val widths = listOf(24f, 24f, 48f)
+            segments.forEachIndexed { index, segment ->
+                assertEquals("left of segment $index", offsets[index], segment.left, 0.01f)
+                assertEquals("width of segment $index", widths[index], segment.width, 0.01f)
+            }
+        }
 
-        val rtl =
-            layoutCloudConcurrencySegments(
-                totalWidth = 100f,
-                gapPx = 2f,
-                counts = listOf(1, 1, 2),
-                rtl = true,
-            )
-        assertEquals(3, rtl.size)
-        assertEquals(76f, rtl[0].left, 0.01f)
-        assertEquals(24f, rtl[0].width, 0.01f)
-        assertEquals(50f, rtl[1].left, 0.01f)
-        assertEquals(24f, rtl[1].width, 0.01f)
-        assertEquals(0f, rtl[2].left, 0.01f)
-        assertEquals(48f, rtl[2].width, 0.01f)
-
+        assertLayout(false, 0f, 26f, 52f)
+        assertLayout(true, 76f, 50f, 0f)
         assertTrue(layoutCloudConcurrencySegments(0f, 2f, listOf(1), rtl = true).isEmpty())
     }
 
