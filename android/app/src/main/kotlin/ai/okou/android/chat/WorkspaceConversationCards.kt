@@ -192,7 +192,8 @@ internal fun ExternalConversationCard(
         is ExternalConversationActionBlock.GmailAttachment ->
             if (action.request == null) GmailAttachmentCard(modifier)
             else GmailRunAttachmentCard(action.request, modifier)
-        is ExternalConversationActionBlock.GmailTrigger -> GmailTriggerCard(action.request, modifier)
+        is ExternalConversationActionBlock.GmailTrigger ->
+            GmailTriggerCard(action.request, modifier)
         is ExternalConversationActionBlock.BrowserUserAction ->
             BrowserUserActionConversationCard(action.request, modifier)
         is ExternalConversationActionBlock.Mail -> {

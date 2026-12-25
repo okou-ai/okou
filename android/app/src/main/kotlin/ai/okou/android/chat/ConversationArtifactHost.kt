@@ -344,8 +344,7 @@ internal data class WorkspaceArtifactPresentation(
 internal fun ChatArtifactActions.toConversationPresentation(): ConversationArtifactPresentation =
     WorkspaceArtifactPresentation(this)
 
-@Composable
-internal fun artifactImageLabel(): String = stringResource(MediaR.string.artifact_image)
+@Composable internal fun artifactImageLabel(): String = stringResource(MediaR.string.artifact_image)
 
 @Composable
 internal fun conversationMarkdownEmbeds(

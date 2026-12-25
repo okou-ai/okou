@@ -200,7 +200,8 @@ internal abstract class MemberConfirmationModelTestFixture {
                         onAccepted = { accepted += it },
                         onSessionFailure = onSessionFailure,
                         scope = scope,
-                        memberConfirmations = if (withService) backend.service() else null,
+                        memberConfirmations =
+                            if (withService) backend.service().elicitationClient else null,
                         featureSwitches = MutableStateFlow(switches),
                     )
                 ConversationActionCardStores(elicitationActions = elicitationActionModel)
@@ -297,7 +298,10 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
             onRead { answeredMemberForm(callback) }
             activate()
             val state = card()
-            assertEquals(Answered(memberPayload(), callback.toElicitation()), state.memberConfirmation)
+            assertEquals(
+                Answered(memberPayload(), callback.toElicitation()),
+                state.memberConfirmation,
+            )
             assertEquals(Idle, state.entry)
             assertTrue(composer.writes.isEmpty())
         }
@@ -666,7 +670,10 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
                             ),
                             pending.payload.grant,
                         )
-                    assertEquals(ElicitationConfirmationCallback("Approved share.", false), callback)
+                    assertEquals(
+                        ElicitationConfirmationCallback("Approved share.", false),
+                        callback,
+                    )
 
                     val answered =
                         service.readForm(CHAT_PERSONAL, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
@@ -896,7 +903,10 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             }
             runCurrent()
             assertEquals(1, backend.reads.size)
-            assertEquals(Answered(memberPayload(), callback.toElicitation()), card().memberConfirmation)
+            assertEquals(
+                Answered(memberPayload(), callback.toElicitation()),
+                card().memberConfirmation,
+            )
         }
         runWithModel {
             val firstGate = CompletableDeferred<Unit>()
@@ -941,7 +951,10 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             val answered = card()
             assertEquals(2, backend.reads.size)
             assertEquals(1, composer.observations.size)
-            assertEquals(Answered(formPayload, callback.toElicitation()), answered.memberConfirmation)
+            assertEquals(
+                Answered(formPayload, callback.toElicitation()),
+                answered.memberConfirmation,
+            )
             assertEquals(Idle, answered.entry)
             assertNull(answered.editor)
             assertEquals("", input.state.text.toString())

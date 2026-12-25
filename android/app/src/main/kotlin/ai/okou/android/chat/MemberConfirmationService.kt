@@ -22,7 +22,7 @@ internal constructor(
             ElicitationResponse,
             MemberToolGrant?,
         ) -> MemberConfirmationCallback,
-) : ElicitationConfirmationClient {
+) {
     internal constructor(
         service: ConnectorMemberConfirmationService,
     ) : this(
@@ -48,17 +48,45 @@ internal constructor(
         },
     )
 
-    override suspend fun readForm(
+    internal val elicitationClient: ElicitationConfirmationClient =
+        object : ElicitationConfirmationClient {
+            override suspend fun readForm(
+                threadId: String,
+                requestId: String,
+            ): ElicitationConfirmationForm<McpElicitationPayload> =
+                this@MemberConfirmationService.readForm(threadId, requestId)
+
+            override suspend fun reverify() {
+                this@MemberConfirmationService.reverify()
+            }
+
+            override suspend fun answerForm(
+                threadId: String,
+                requestId: String,
+                token: String,
+                response: ElicitationResponse,
+                grant: ElicitationToolGrant?,
+            ): ElicitationConfirmationCallback =
+                this@MemberConfirmationService.answerForm(
+                    threadId,
+                    requestId,
+                    token,
+                    response,
+                    grant,
+                )
+        }
+
+    internal suspend fun readForm(
         threadId: String,
         requestId: String,
     ): ElicitationConfirmationForm<McpElicitationPayload> =
         readFormAction(threadId, requestId).toElicitationForm()
 
-    override suspend fun reverify() {
+    internal suspend fun reverify() {
         reverifyAction()
     }
 
-    override suspend fun answerForm(
+    internal suspend fun answerForm(
         threadId: String,
         requestId: String,
         token: String,

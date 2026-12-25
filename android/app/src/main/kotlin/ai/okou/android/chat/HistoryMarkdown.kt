@@ -178,7 +178,8 @@ internal fun MarkdownInsert.viewerFocusKey(
 ): String =
     when (this) {
         is MarkdownInsert.Card ->
-            inlineKey ?: "image/$messageBlock/$path/card/${toConversationReplyArtifact(parser).focusId}"
+            inlineKey
+                ?: "image/$messageBlock/$path/card/${toConversationReplyArtifact(parser).focusId}"
         is MarkdownInsert.Image -> imageFocusKey(messageBlock, "$path/$ordinal", source)
         is MarkdownInsert.Action ->
             imageFocusKey(
@@ -556,8 +557,6 @@ internal fun rememberReplyMarkdown(
         artifactCards,
         inlineImages,
         cacheKey.inlineMediaLinks,
-        cacheKey.artifactParserKey,
-        cacheKey.externalActionsKey,
         interactiveLinks,
         showCode,
         readOnlyImageLabel,

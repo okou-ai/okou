@@ -61,8 +61,7 @@ internal interface ConversationReviewOverlay : ConversationOverlay {
      */
     suspend fun awaitInvalidation(): Boolean = false
 
-    @Composable
-    fun Content(onBrowserUnavailable: ((String) -> Unit)?, onDismiss: () -> Unit)
+    @Composable fun Content(onBrowserUnavailable: ((String) -> Unit)?, onDismiss: () -> Unit)
 }
 
 internal data class ConversationOverlayState(
@@ -122,7 +121,9 @@ internal class ConversationOverlaySlot {
     }
 }
 
-/** Hook allowing an app host to mediate lifecycle for host-owned overlays without mutable fields. */
+/**
+ * Hook allowing an app host to mediate lifecycle for host-owned overlays without mutable fields.
+ */
 internal interface ConversationOverlayLifecycle {
     fun open(target: ConversationReviewOverlay): Boolean = target.open()
 
@@ -150,16 +151,16 @@ internal class ConversationOverlayCoordinator(
     private val extraOpenPanel: () -> Boolean = { false },
     private val onDismissExtra: () -> Unit = {},
 ) {
-    private val validatedOverlay = MutableStateFlow<ConversationReviewOverlay?>(null)
+    private val validatedOverlays = MutableStateFlow<List<ConversationReviewOverlay>>(emptyList())
     private var conversationId: String? = null
 
     init {
         scope.launch {
             combine(
                     slot.state.map { it.active as? ConversationReviewOverlay },
-                    validatedOverlay,
+                    validatedOverlays,
                 ) { active, validated ->
-                    active?.takeIf { it === validated }
+                    active?.takeIf { candidate -> validated.any { it === candidate } }
                 }
                 .distinctUntilChanged { old, new -> old === new }
                 .collectLatest { target ->
@@ -188,12 +189,14 @@ internal class ConversationOverlayCoordinator(
             slot.close(target)
             return false
         }
-        validatedOverlay.update { target }
+        validatedOverlays.update { current ->
+            if (current.any { it === target }) current else current + target
+        }
         return true
     }
 
     fun closeOverlay(target: ConversationReviewOverlay): Boolean {
-        validatedOverlay.update { if (it === target) null else it }
+        validatedOverlays.update { current -> current.filterNot { it === target } }
         val closed = slot.close(target, returnFocus = true)
         if (closed) lifecycle.onReviewClosed(target)
         return closed
@@ -207,8 +210,7 @@ internal class ConversationOverlayCoordinator(
         return closed
     }
 
-    fun isActiveOrSuspended(target: ConversationOverlay): Boolean =
-        slot.isActiveOrSuspended(target)
+    fun isActiveOrSuspended(target: ConversationOverlay): Boolean = slot.isActiveOrSuspended(target)
 
     fun onConversationChanged(id: String?) {
         if (conversationId != null && conversationId != id) dismissOverlays()
@@ -220,12 +222,12 @@ internal class ConversationOverlayCoordinator(
         onDismissExtra()
         state.suspended?.let(lifecycle::onOverlayDismissed)
         state.active?.let(lifecycle::onOverlayDismissed)
-        validatedOverlay.update { null }
+        validatedOverlays.update { emptyList() }
         slot.clear()
     }
 
     fun clear() {
-        validatedOverlay.update { null }
+        validatedOverlays.update { emptyList() }
         slot.clear()
     }
 }
@@ -346,7 +348,7 @@ internal fun rememberCardOverlayFocus(
     pending?.let { target ->
         val overlayState by overlays.overlayState.collectAsStateWithLifecycle()
         LaunchedWhenInteractive(target, overlayState, busy, enabled, keyboard) {
-            if (overlayState.active === target) return@LaunchedWhenInteractive
+            if (overlayState.isActiveOrSuspended(target)) return@LaunchedWhenInteractive
             if (
                 overlayState.active != null ||
                     overlayState.focusReturnTarget !== target ||

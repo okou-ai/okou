@@ -565,7 +565,7 @@ private constructor(
                             refreshAfterSend,
                             onSessionFailure,
                             scope = scope,
-                            memberConfirmations = owner.memberConfirmations,
+                            memberConfirmations = owner.memberConfirmations?.elicitationClient,
                             featureSwitches = featureSwitches.snapshot,
                         ),
                     optionsActions =

@@ -197,7 +197,10 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val row = mutableStateOf(reply(first, second, recapEvent(3, "Saved")))
         setThemedContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ConversationMessageRow(row.value, testArtifactActions().toConversationPresentation())
+                ConversationMessageRow(
+                    row.value,
+                    testArtifactActions().toConversationPresentation(),
+                )
             }
         }
         val firstCard = tag("message_${first.id}").bounds()

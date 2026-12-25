@@ -253,7 +253,9 @@ internal interface ConversationVoicePlayback {
 internal val LocalConversationVoicePlayback =
     staticCompositionLocalOf<ConversationVoicePlayback?> { null }
 
-/** Connector slug -> display name lookup for workflow recaps without importing connector UI state. */
+/**
+ * Connector slug -> display name lookup for workflow recaps without importing connector UI state.
+ */
 @Stable
 internal fun interface WorkflowRecapConnectorNames {
     @Composable fun collectNames(): Map<String, String>

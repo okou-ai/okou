@@ -32,7 +32,6 @@ import org.robolectric.annotation.Config
 @OptIn(ExperimentalCoroutinesApi::class)
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConversationOverlayCoordinatorTest : ActivityComposeFixture() {
-
     private class FakeOverlay(
         private val suspendFor: (ConversationOverlay) -> Boolean = { false },
         override val countsAsOpenPanel: Boolean = true,
@@ -206,6 +205,40 @@ internal class ConversationOverlayCoordinatorTest : ActivityComposeFixture() {
         assertNull(coordinator.activeOverlay)
         assertEquals(1, autoClose.closedCount)
         assertSame(autoClose, coordinator.overlayState.value.focusReturnTarget)
+    }
+
+    @Test
+    fun stackedReviewOverlayResumesParentInvalidationAfterChildCloses() = runTest {
+        val coordinator = ConversationOverlayCoordinator(backgroundScope)
+        val childGate = CompletableDeferred<Boolean>()
+        val child = FakeReviewOverlay(label = "child", invalidation = childGate)
+        val parentGate = CompletableDeferred<Boolean>()
+        val parent =
+            FakeReviewOverlay(
+                label = "parent",
+                suspendFor = { it === child },
+                invalidation = parentGate,
+            )
+
+        assertTrue(coordinator.showOverlay(parent))
+        runCurrent()
+        assertTrue(parent.invalidationStarted)
+
+        assertTrue(coordinator.showOverlay(child))
+        runCurrent()
+        assertSame(child, coordinator.activeOverlay)
+        assertSame(parent, coordinator.overlayState.value.suspended)
+        assertTrue(child.invalidationStarted)
+
+        assertTrue(coordinator.closeOverlay(child))
+        runCurrent()
+        assertSame(parent, coordinator.activeOverlay)
+        assertNull(coordinator.overlayState.value.suspended)
+
+        parentGate.complete(true)
+        runCurrent()
+        assertNull(coordinator.activeOverlay)
+        assertEquals(1, parent.closedCount)
     }
 
     @Test

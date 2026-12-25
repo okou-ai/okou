@@ -140,7 +140,9 @@ internal fun gmailActionMatcher(
         }
     val offset = source.indexOf(action.originalUrl)
     return ConversationReplyExternalAction { blockText, destination, node ->
-        if (blockText != source || destination != action.originalUrl) return@ConversationReplyExternalAction null
+        if (blockText != source || destination != action.originalUrl) {
+            return@ConversationReplyExternalAction null
+        }
         // CommonMark lets a quote or list continue on a line without its marker.
         val paragraph = node.parent as? Paragraph ?: return@ConversationReplyExternalAction null
         val document = paragraph.parent as? Document ?: return@ConversationReplyExternalAction null

@@ -77,7 +77,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
                         onAccepted = {},
                         onSessionFailure = { throw it },
                         scope = scope,
-                        memberConfirmations = memberConfirmations,
+                        memberConfirmations = memberConfirmations?.elicitationClient,
                         featureSwitches = switches,
                     ),
                 optionsActions =

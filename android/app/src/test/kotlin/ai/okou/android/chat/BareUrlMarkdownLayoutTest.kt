@@ -429,7 +429,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         compose.setSystemThemedContent {
             ConversationMessageRow(
                 conversationTurns(listOf(earlier, latest), setOf("run")).messages.single(),
-                artifacts = testArtifactActions { link, _ -> opened += link }.toConversationPresentation(),
+                artifacts =
+                    testArtifactActions { link, _ -> opened += link }.toConversationPresentation(),
             )
         }
         assertCardDisplayed("aaaaaaaaaa.pdf")
