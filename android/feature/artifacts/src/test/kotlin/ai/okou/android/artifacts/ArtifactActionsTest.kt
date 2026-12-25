@@ -418,8 +418,8 @@ class ArtifactActionsTest {
             val original = checkNotNull(model.openSite(siteRoot).info).item
             val target =
                 api.delayResolution(id, { model.actions.resolve(original, siteRoot) }) {
-                    // Fill the three document slots, then open a new preview at the original URL.
-                    repeat(3) { model.openSite("${siteRoot}page-$it") }
+                    // Fill the 64 cached preview slots, then reopen the original URL.
+                    repeat(64) { model.openSite("${siteRoot}page-$it") }
                     assertNull(model.observePreview(siteRoot).value)
                     model.openSite(siteRoot)
                 }
