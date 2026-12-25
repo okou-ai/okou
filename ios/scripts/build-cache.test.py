@@ -249,6 +249,35 @@ print(json.dumps({"ContentLength": obj.stat().st_size, "ETag": hashlib.md5(obj.r
         )
         self.assertTrue(downloaded.exists())
 
+    def test_staging_skips_oversized_history_only_when_seeding_a_new_key(self):
+        self.env.update(IOS_CACHE_TARGET="staging", DEPENDENCIES_KEY="")
+        self.seed("compilation")
+        receipt = self.root / "ios-r2-staging-compilation.json"
+        entry = json.loads(receipt.read_text())
+        entry["size"] = 768 * 1024**2 + 1
+        receipt.write_text(json.dumps(entry))
+        downloaded = self.root / "bucket/staging-compilation.downloaded"
+        next_key = "compiler-toolchain-next"
+
+        hits = self.restore(SKIP_RESTORE_ON_HIT="true", COMPILATION_KEY=next_key)
+        self.assertFalse(downloaded.exists())
+        self.assertEqual(hits["compilation-hit"], "false")
+        self.assertEqual(hits["compilation-matched-key"], "")
+        self.assertEqual(json.loads(receipt.read_text()), entry)
+
+        # Observe the GET before the fixture's synthetic size fails verification.
+        self.restore(COMPILATION_KEY=next_key)
+        self.assertTrue(downloaded.exists())
+        downloaded.unlink()
+        self.age("compilation", 8)
+        self.restore(SKIP_RESTORE_ON_HIT="true")
+        self.assertTrue(downloaded.exists())
+        downloaded.unlink()
+        entry["size"] -= 1
+        receipt.write_text(json.dumps(entry))
+        self.restore(SKIP_RESTORE_ON_HIT="true", COMPILATION_KEY=next_key)
+        self.assertTrue(downloaded.exists())
+
     def age(self, kind, days):
         receipt = self.root / f"ios-r2-{self.env['IOS_CACHE_TARGET']}-{kind}.json"
         entry = json.loads(receipt.read_text())
