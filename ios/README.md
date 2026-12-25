@@ -525,20 +525,32 @@ after change detection confirms they are unnecessary. Detection failures,
 cancelled jobs, and unexpectedly skipped jobs fail the gate. Preserve this
 required check and its change-detection contract.
 
-Pure `ios/` pull requests and merge groups skip Turbo TypeScript lint, types,
-formatting, Knip, App/API/CLI and other JavaScript tests, benchmarks, and App/CLI
-preview artifacts, along with the runtime API schema report. Existing
-crates-only TypeScript exemptions remain in place.
-Mixed changes, root files, and workflow changes do not receive this exemption;
-main still builds release artifacts and runs the normal checks. E2E selection
-continues to use Turbo package hashes and CI input detection.
+Non-TypeScript pull requests and merge groups (any combination of `ios/`,
+allowlisted Android native inputs, `crates/`, `desktop/*.swift`, allowlisted
+Markdown documentation — root `*.md`, `mobile/design/`, `docs/` except
+`docs/billing/stripe-contract.md`, `android/`, `ios/`, and
+`.github/scripts/checks/README.md` — and the mobile design-doc audit scripts)
+skip Turbo TypeScript lint, types, formatting, Knip, App/API/CLI and other
+JavaScript tests, and benchmarks. Pure `ios/`, non-generated Android native,
+allowlisted Markdown documentation, and the mobile design-doc audit scripts
+also skip web App preview artifacts, while `crates/` and `desktop/*.swift`
+retain them. Code changes still run runtime API compatibility checks;
+allowlisted Markdown documentation and the mobile design-doc audit scripts skip
+them. TypeScript, generated bindings/fixtures, `docs/billing/stripe-contract.md`,
+unlisted Markdown, non-Markdown root files, and workflow changes do not receive
+these exemptions; main still builds release artifacts and runs the normal
+checks. E2E selection continues to use Turbo package hashes and CI input
+detection.
 
-The repository Security workflow also skips its JavaScript/TypeScript CodeQL
-scan and pnpm audit for pure iOS changes. Semgrep, secret scanning, workflow
-validation, and PR-title checks remain enabled. GitHub-managed Code Quality is
-configured separately and is not controlled by these workflow conditions.
-Detection must succeed before skipped jobs can pass a required gate; failed or
-cancelled jobs remain failures. Desktop and Rust retain their own input filters.
+The repository Security workflow skips pnpm audit whenever Turbo TypeScript
+checks are not needed, and skips its JavaScript/TypeScript CodeQL scan for
+Markdown, the mobile design-doc audit scripts, and known non-JS/TS files under
+native/docs roots. Semgrep, secret scanning, workflow validation (including the
+mobile design specification audit), and PR-title checks remain enabled.
+GitHub-managed Code Quality is configured separately and is not controlled by
+these workflow conditions. Detection must succeed before skipped jobs can pass
+a required gate; failed or cancelled jobs remain failures. Desktop and Rust
+retain their own input filters.
 
 Tests use HTTP-boundary fixtures and a loopback server. The CI build also clears
 the Clerk key and overrides service origins with reserved `.invalid` domains.

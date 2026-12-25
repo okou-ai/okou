@@ -292,9 +292,13 @@ bundled Chrome extension, the Node helper and its Rust dependencies, and
 shared build or cache tooling select two parallel macOS jobs. Unrelated
 changes only run detection and the gate. Manual builds always validate.
 
-Pure Desktop Swift and Android native changes skip Turbo TypeScript checks.
-Generated API bindings, generated Android preview URLs, mixed changes,
-scripts and unknown inputs keep them.
+Desktop Swift, `ios/`, `crates/`, allowlisted Android native inputs, allowlisted
+Markdown documentation (root `*.md`, `mobile/design/`, `docs/` except
+`docs/billing/stripe-contract.md`, `android/`, `ios/`, and
+`.github/scripts/checks/README.md`), the mobile design-doc audit scripts, and
+their combinations skip Turbo TypeScript checks. Generated API bindings,
+generated Android preview URLs, `docs/billing/stripe-contract.md`, TypeScript
+changes, unlisted Markdown or scripts, and unknown inputs keep them.
 Desktop previews still need the web deployment. API compatibility and security
 checks use their own selection rules.
 
