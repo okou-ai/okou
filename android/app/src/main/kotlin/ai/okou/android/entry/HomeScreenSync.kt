@@ -295,8 +295,7 @@ class HomeScreenSync(
                     )
                 }
             }
-            val draftFlagsFlow =
-                composer.uiState.map { it.listDraftFlags() }.distinctUntilChanged()
+            val draftFlagsFlow = composer.uiState.map { it.listDraftFlags() }.distinctUntilChanged()
             var lastShortcutTrigger: ShortcutPublishTrigger? = null
             var lastWidgetInput: WidgetPublishInput? = null
             combine(projectedFlow, foregroundGeneration, draftFlagsFlow) { projected, fg, flags ->
