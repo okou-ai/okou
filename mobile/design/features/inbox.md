@@ -104,6 +104,9 @@ at the end. The bar has no divider or opaque shelf behind it.
     and safe bottom), place the bar inline at the start of the scrolling list
     (`8dp` vertical padding) and anchor Snackbars `8dp` above the safe bottom.
 - **iOS:**
+  - Align the `New Message` icon and text to the leading edge with `16pt`
+    insets when they fit. In a narrow capsule, center them together with at
+    least `8pt` on each side. Keep the gaps between controls unchanged.
   - Uses `44pt` Liquid Glass controls for the `New Message` capsule (tap only;
     no long-press `New project`) and trailing circular `search` button
     (accessible label `Search chats`, opening the Search modal sheet), beside
@@ -522,6 +525,9 @@ actions on the same object and rolling back failed unconfirmed projections.
   archived chats`.
 - Verify the bottom bar: avatar opens Settings, `New Message` fills the middle
   in `Placeholder` grey, and `search` opens Workspace search.
+- On iOS, compare the full-width list with a `320pt` sidebar. Check both gaps
+  against the bottom bar spacing and confirm the full English `New Message`
+  label fits at the default text size in both layouts.
 - Verify Inbox rows: status emoji or quiet `message-circle`, Medium titles only
   while unread, one trailing mark in Web order (working → muted → unread → draft
   → pinned) in `QuietMark`, sky `Running` unread dot, `For you` `hand-heart`,
