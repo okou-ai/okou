@@ -1268,6 +1268,7 @@
       "continue": "Continua",
       "copied": "Copiato!",
       "copy": "Copia",
+      "copyLinkManually": "Copia automatica non riuscita. Copia manualmente il link selezionato.",
       "copyMessage": "Copia messaggio",
       "delete": "Elimina",
       "downloadPdf": "Scarica PDF",

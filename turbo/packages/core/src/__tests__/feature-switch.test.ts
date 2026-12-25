@@ -29,6 +29,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.AuditPermissionSearch,
+    FeatureSwitchKey.ChatExternalLinkCopy,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.LocalCodingAgents,
     FeatureSwitchKey.ChatMediaGallery,

@@ -1256,6 +1256,7 @@
       "continue": "계속",
       "copied": "복사됨!",
       "copy": "복사",
+      "copyLinkManually": "자동으로 복사할 수 없습니다. 선택한 링크를 직접 복사하세요.",
       "copyMessage": "메시지 복사",
       "delete": "삭제",
       "downloadPdf": "PDF 다운로드",

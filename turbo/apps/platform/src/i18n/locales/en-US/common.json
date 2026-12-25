@@ -1259,6 +1259,7 @@
       "continue": "Continue",
       "copied": "Copied!",
       "copy": "Copy",
+      "copyLinkManually": "Could not copy automatically. Copy the selected link manually.",
       "copyMessage": "Copy message",
       "delete": "Delete",
       "downloadPdf": "Download PDF",
