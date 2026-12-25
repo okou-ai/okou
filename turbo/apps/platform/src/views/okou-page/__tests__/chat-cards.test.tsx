@@ -143,7 +143,7 @@ test("chat-cards-002 a reference sentence remains readable above its actionable 
   );
   follows(sentence!, card);
   await waitFor(() => {
-    expect(queryButton("Confirm", card)).toBeEnabled();
+    expect(queryButton("Allow for 1 hour", card)).toBeEnabled();
   });
 });
 test("chat-cards-003 formatted action labels keep their emphasis and cards follow the message order", async () => {
@@ -1009,7 +1009,7 @@ function mockMemberApprovalReceipt(
   });
 }
 
-test("Two requests for the same account keep their durations and confirmations separate across a refresh", async () => {
+test("granting one request for a day leaves another request for the same account unanswered", async () => {
   const account = { ...workAccount(), connectionStatus: "connected" as const };
   const requestId = crypto.randomUUID();
   const prompt = "Continue the release audit";
@@ -1063,11 +1063,7 @@ test("Two requests for the same account keep their durations and confirmations s
     "connector-account-action-card",
   );
   const user = userEvent.setup();
-  await user.click(
-    within(first).getByRole("combobox", { name: "Permission duration" }),
-  );
-  await user.click(await screen.findByRole("option", { name: "24 hours" }));
-
+  await findEnabledButton("Allow for 1 hour", first);
   account.displayName = "Release team";
   context.mocks.ably.trigger("connector:changed", { connectorSlug: "github" });
   await within(first).findByText("Allow Release team?");
@@ -1075,7 +1071,9 @@ test("Two requests for the same account keep their durations and confirmations s
   expect(queryButton("Allow for 1 hour", second)).toBeEnabled();
   expect(grants).toStrictEqual([]);
   expect(sends).toStrictEqual([]);
-  click(await findEnabledButton("Allow for 24 hours", first));
+  await user.click(await findEnabledButton("More options", first));
+  expect(grants).toStrictEqual([]);
+  await user.click(await screen.findByText("Allow for 24 hours"));
   await within(first).findByText("Continuation sent");
   context.mocks.ably.trigger("connectorAccountAccessChanged");
   await findEnabledButton("Continue", second);

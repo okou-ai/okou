@@ -106,7 +106,7 @@ function mockPendingGrant() {
   });
 }
 
-test("changing a tool grant duration updates only copies of that request until explicit approval", async () => {
+test("picking a longer tool grant answers every copy of that request and no other", async () => {
   const requestId = crypto.randomUUID();
   const target = grantTarget();
   const url = memberConfirmationUrl(requestId, RUN_THREAD_ID, target);
@@ -136,28 +136,15 @@ test("changing a tool grant duration updates only copies of that request until e
   });
   const cards = await screen.findAllByTestId("elicitation-action-card");
   expect(cards).toHaveLength(3);
-  const first = within(cards[0]!);
-  const sibling = within(cards[1]!);
   const copy = within(cards[2]!);
-  await findEnabledButton("Allow and continue", cards[0]!);
-  await findEnabledButton("Allow and continue", cards[1]!);
-  click(first.getByLabelText("Permission duration"));
-  click(await screen.findByRole("option", { name: "24 hours" }));
-  expect(copy.getByLabelText("Permission duration")).toHaveTextContent(
-    "24 hours",
-  );
-  click(copy.getByLabelText("Permission duration"));
-  click(await screen.findByRole("option", { name: "7 days" }));
-  expect(first.getByLabelText("Permission duration")).toHaveTextContent(
-    "7 days",
-  );
-  expect(sibling.getByLabelText("Permission duration")).toHaveTextContent(
-    "1 hour",
-  );
+  await findEnabledButton("Allow for 1 hour", cards[0]!);
+  await findEnabledButton("Allow for 1 hour", cards[1]!);
+  click(await findEnabledButton("More options", cards[0]!));
+  const week = await screen.findByText("Allow for 7 days");
   expect(answers).toStrictEqual([]);
   expect(messages).toStrictEqual([]);
 
-  click(await findEnabledButton("Allow and continue", cards[0]!));
+  click(week);
   await copy.findByText("Permissions updated");
   expect(answers).toMatchObject([
     {
@@ -170,6 +157,9 @@ test("changing a tool grant duration updates only copies of that request until e
   expect(messages).toMatchObject([
     { clientEventId: requestId, prompt: "Resume filter creation" },
   ]);
+  await expect(
+    findEnabledButton("Allow for 1 hour", cards[1]!),
+  ).resolves.toBeEnabled();
 });
 
 test("a Gmail draft request shows its scope, saves the selected duration and reports the active grant", async () => {
@@ -224,9 +214,8 @@ test("a Gmail draft request shows its scope, saves the selected duration and rep
   expect(popover).not.toHaveTextContent("google-gmail-mcp");
   expect(popover).not.toHaveTextContent("create_draft");
   await userEvent.keyboard("{Escape}");
-  click(view.getByLabelText("Permission duration"));
-  click(await screen.findByText("24 hours"));
-  click(await findEnabledButton("Allow and continue", card));
+  click(await findEnabledButton("More options", card));
+  click(await screen.findByText("Allow for 24 hours"));
   await view.findByText("Permissions updated");
   await view.findByText("Expires in 24 hours");
   expect(answers).toStrictEqual([
@@ -310,8 +299,8 @@ test.each(grantReceipts)(
   async (choice, label) => {
     const { card } = await reopenGrantReceipt(choice, "plain");
     await within(card).findByText(label);
-    expect(queryButton("Allow and continue", card)).toBeNull();
-    expect(within(card).queryByLabelText("Permission duration")).toBeNull();
+    expect(queryButton("Allow for 1 hour", card)).toBeNull();
+    expect(queryButton("More options", card)).toBeNull();
   },
 );
 
@@ -328,7 +317,7 @@ test.each(
     await within(card).findByText(label);
     expect(screen.getByText(decision)).toBeInTheDocument();
     expect(screen.queryByText(text)).toBeNull();
-    expect(queryButton("Allow and continue", card)).toBeNull();
+    expect(queryButton("Allow for 1 hour", card)).toBeNull();
   },
 );
 
@@ -550,20 +539,12 @@ test("retrying an unconfirmed grant keeps its duration without locking the other
   }
   const mainCard = await cardForThread(main.id);
   const sideCard = await cardForThread(side.id);
-  click(within(mainCard).getByLabelText("Permission duration"));
-  click(await screen.findByRole("option", { name: "24 hours" }));
   click(await findEnabledButton("Deny", mainCard));
   await within(mainCard).findByRole("alert");
-  await findEnabledButton("Allow and continue", sideCard);
-  expect(
-    within(sideCard).getByLabelText("Permission duration"),
-  ).toHaveTextContent("1 hour");
+  await findEnabledButton("Allow for 1 hour", sideCard);
 
   click(await findEnabledButton("Retry", mainCard));
-  await findEnabledButton("Allow and continue", mainCard);
-  expect(
-    within(mainCard).getByLabelText("Permission duration"),
-  ).toHaveTextContent("24 hours");
+  await findEnabledButton("Allow for 1 hour", mainCard);
   expect(answers).toMatchObject([
     { requestId, threadId: main.id, answer: { action: "decline" } },
   ]);
@@ -600,7 +581,7 @@ test("retrying an unconfirmed tool decision refreshes its saved form without rep
   const card = await screen.findByTestId("elicitation-action-card");
   click(await findEnabledButton("Deny", card));
   await within(card).findByRole("alert");
-  expect(queryButton("Allow and continue", card)).toBeNull();
+  expect(queryButton("Allow for 1 hour", card)).toBeNull();
   click(await findEnabledButton("Retry", card));
   click(await findEnabledButton("Tell Okou I declined", card));
   await within(card).findByText("Permission denied");
@@ -648,7 +629,7 @@ test("retrying a grant continuation does not grant permissions twice", async () 
     path: memberConfirmationPath(requestId, threadId, grantTarget()),
   });
   const card = await screen.findByTestId("elicitation-action-card");
-  click(await findEnabledButton("Allow and continue", card));
+  click(await findEnabledButton("Allow for 1 hour", card));
   await within(card).findByText("Permissions allowed, but could not continue.");
   expect(queryButton("Deny", card)).toBeNull();
   click(await findEnabledButton("Retry", card));

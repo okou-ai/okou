@@ -1252,7 +1252,6 @@
   "chat": {
     "actions": {
       "cancel": "取消",
-      "confirm": "確認",
       "continue": "繼續",
       "copied": "已複製！",
       "copy": "複製",
@@ -1269,7 +1268,6 @@
       "pdfGenerationFailed": "無法產生 PDF。",
       "remove": "移除",
       "rename": "重新命名",
-      "saving": "正在儲存…",
       "send": "傳送",
       "shareMessage": "分享訊息",
       "stop": "停止",
@@ -1745,7 +1743,6 @@
       "allowed": "已允許使用 {{account}}",
       "continuationSent": "已傳送繼續請求",
       "continue": "繼續",
-      "continuing": "正在繼續…",
       "customConnector": "自定義連接器",
       "loadFailed": "無法載入這個連接器帳戶。",
       "memberScope": "允許在你的所有對話中使用。",
@@ -1764,7 +1761,6 @@
     "elicitation": {
       "addAnswer": "也可以補充其他答案",
       "allowAction": "一律允許「{{action}}」",
-      "allowAndContinue": "允許並繼續",
       "allowFile": "一律允許存取這份檔案",
       "allowFiles": "一律允許存取這些檔案",
       "allowForwardRecipient": "一律允許僅轉寄給這位收件者",
@@ -2321,10 +2317,9 @@
       "alreadyAllowed": "已允許",
       "alreadyDenied": "已拒絕",
       "checking": "正在檢查權限狀態…",
-      "connectorTitle": "{{connectorName}}權限",
+      "connectorTitle": "{{connectorName}} 權限",
       "denied": "權限被拒絕",
       "deny": "拒絕",
-      "duration": "權限有效期",
       "expired": "已過期",
       "expiresInDays_one": "{{count}} 天后過期",
       "expiresInDays_other": "{{count}} 天后過期",

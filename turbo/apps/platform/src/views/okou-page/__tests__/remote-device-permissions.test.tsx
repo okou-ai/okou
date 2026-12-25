@@ -1009,12 +1009,10 @@ test("a failed Control approval can be retried from the card without granting Ne
   await within(card).findByText(/Run commands/);
   click(await findFastControl("button", "Allow for 1 hour", card));
   await within(card).findByText("Could not save the device change.");
-  click(within(card).getByLabelText("Permission duration"));
-  click(await screen.findByRole("option", { name: "24 hours" }));
-  const retry = await findFastControl("button", "Allow for 24 hours", card);
-  expect(retry).toBeEnabled();
+  click(await findFastControl("button", "More options", card));
+  const day = await findFastControl("menuitem", "Allow for 24 hours");
   expect(requests).toHaveLength(1);
-  click(retry);
+  click(day);
   await within(card).findByText("Device access granted");
   const approval = {
     service: "control",

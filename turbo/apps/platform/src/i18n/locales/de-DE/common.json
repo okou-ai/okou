@@ -1255,7 +1255,6 @@
   "chat": {
     "actions": {
       "cancel": "Abbrechen",
-      "confirm": "Bestätigen",
       "continue": "Weiter",
       "copied": "Kopiert!",
       "copy": "Kopieren",
@@ -1272,7 +1271,6 @@
       "pdfGenerationFailed": "PDF konnte nicht erstellt werden.",
       "remove": "Entfernen",
       "rename": "Umbenennen",
-      "saving": "Speichern...",
       "send": "Senden",
       "shareMessage": "Nachricht teilen",
       "stop": "Stoppen",
@@ -1750,7 +1748,6 @@
       "allowed": "{{account}} ist zugelassen",
       "continuationSent": "Fortsetzung gesendet",
       "continue": "Fortfahren",
-      "continuing": "Wird fortgesetzt…",
       "customConnector": "Benutzerdefinierter Connector",
       "loadFailed": "Dieses Connector-Konto konnte nicht geladen werden.",
       "memberScope": "Zugriff in all deinen Chats erlauben.",
@@ -1769,7 +1766,6 @@
     "elicitation": {
       "addAnswer": "Weitere Antwort hinzufügen",
       "allowAction": "„{{action}}“ immer erlauben",
-      "allowAndContinue": "Erlauben und fortfahren",
       "allowFile": "Zugriff auf diese Datei immer erlauben",
       "allowFiles": "Zugriff auf diese Dateien immer erlauben",
       "allowForwardRecipient": "Weiterleitung nur an diesen Empfänger immer erlauben",
@@ -2340,7 +2336,6 @@
       "connectorTitle": "{{connectorName}}-Berechtigungen",
       "denied": "Zugriff verweigert",
       "deny": "Ablehnen",
-      "duration": "Berechtigungsdauer",
       "expired": "Abgelaufen",
       "expiresInDays_one": "Läuft in {{count}} Tag ab",
       "expiresInDays_other": "Läuft in {{count}} Tagen ab",

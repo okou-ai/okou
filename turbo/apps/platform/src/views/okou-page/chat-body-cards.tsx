@@ -24,20 +24,20 @@ import type { PlanUpgradeSignals } from "../../signals/chat-page/plan-upgrade-bl
 import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
-  applyPermissionAndResumeChat$,
+  answerPermissionRequest$,
   findPermissionInMetadata,
   resolveUserPermissionGrantPolicy,
 } from "../../signals/permission-allow/permission-allow-signals.ts";
 import {
   DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN,
   permissionGrantExpiresInByScope$,
-  setPermissionGrantExpiresIn$,
+  USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS,
 } from "../../signals/permission-allow/permission-grant-expiration.ts";
 import { isActiveUserPermissionGrant } from "../../signals/user-permission-grants.ts";
 import { Reason, detach } from "../../signals/utils.ts";
 import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import { builtinConnectorCurrentConnectionStatus } from "../../signals/okou-page/settings/connectors.ts";
-import { PermissionGrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
+import { AllowDurationButton } from "./components/allow-duration.tsx";
 import { ConnectorCard } from "./components/settings/connector-card.tsx";
 import { useConnectorAccountLabel } from "./components/settings/use-connector-account-label.ts";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
@@ -45,6 +45,7 @@ import { CustomConnectorIcon } from "./components/settings/custom-connector-icon
 import { ArtifactThumbnailImage } from "./artifact-thumbnail.tsx";
 import { AttachmentPreview } from "./attachment-preview.tsx";
 import { publicAttachmentUrl } from "./attachment-url";
+import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-contracts";
 import { Button, Skeleton, cn } from "@okouai/ui";
 import {
@@ -869,7 +870,7 @@ function usePermissionActionState(signals: PermissionSignals) {
   const metadataRead = useLastLoadable(signals.metadata$);
   const metadataState = useLoadableState(signals.metadata$);
   const grantsState = useLoadableState(signals.grants$);
-  const [save, applyGrant] = useLoadableSet(applyPermissionAndResumeChat$);
+  const [save, applyGrant] = useLoadableSet(answerPermissionRequest$);
 
   const readStates = new Set([
     target.state,
@@ -987,29 +988,28 @@ function PermissionActionEditor({
 }) {
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
-  const expirationAvailable = signals.action === "allow";
   const durationScope =
     signals.callbackIds?.clientEventId ??
     `${signals.href}\u0000${signals.expiresIn ?? ""}`;
   const expiresInByScope = useGet(permissionGrantExpiresInByScope$);
-  const setExpiresInForScope = useSet(setPermissionGrantExpiresIn$);
-  const expiresIn =
+  const duration =
     expiresInByScope[durationScope] ??
     signals.expiresIn ??
     DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
 
-  const onClick = () => {
+  const answer = (expiresIn?: UserPermissionGrantExpiresIn) => {
     if (saving || refreshing) {
       return;
     }
     detach(
       applyGrant(
+        durationScope,
         {
           owner: signals.owner,
           metadata,
           permission: signals.permission,
           action: signals.action,
-          ...(expirationAvailable ? { expiresIn } : {}),
+          ...(expiresIn ? { expiresIn } : {}),
         },
         signals,
         viewSignal,
@@ -1017,36 +1017,32 @@ function PermissionActionEditor({
       Reason.DomCallback,
     );
   };
-  return (
-    <>
-      {expirationAvailable && (
-        <PermissionGrantDurationSelect
-          value={expiresIn}
-          onValueChange={(value) => {
-            setExpiresInForScope(durationScope, value);
-          }}
-          disabled={saving}
-          ariaLabel={t(($) => {
-            return $.chat.permissions.duration;
-          })}
-        />
-      )}
-      <button
+  if (signals.action === "deny") {
+    return (
+      <Button
         type="button"
+        variant="neutral"
+        className="px-3"
         disabled={saving || refreshing}
-        onClick={onClick}
-        className="inline-flex h-9 w-full min-w-0 flex-1 items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 text-[0.9375rem] font-medium text-foreground transition-colors hover:bg-state-hover @[640px]:w-auto @[640px]:flex-none"
+        pending={saving}
+        onClick={() => {
+          answer();
+        }}
       >
-        {saving && <Loader2 size={15} className="animate-spin" />}
-        {saving
-          ? t(($) => {
-              return $.chat.actions.saving;
-            })
-          : t(($) => {
-              return $.chat.actions.confirm;
-            })}
-      </button>
-    </>
+        {t(($) => {
+          return $.chat.permissions.deny;
+        })}
+      </Button>
+    );
+  }
+  return (
+    <AllowDurationButton
+      options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
+      value={duration}
+      disabled={saving || refreshing}
+      pending={saving}
+      allow={answer}
+    />
   );
 }
 
@@ -1071,13 +1067,17 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
       permissionName: permissionActionPermissionLabel(signals.permission),
     },
   );
+  // Say what the permission does. Its identifier is only a fallback.
+  const permission =
+    metadata && findPermissionInMetadata(metadata, signals.permission);
+  const description = permission?.description || actionDescription;
   return (
     <PermissionCard
       testId="permission-action-card-shell"
       busy={status.kind === "loading" || status.kind === "saving"}
       icon={metadata?.icon}
       connectorName={metadata?.label ?? signals.connectorSlug}
-      description={actionDescription}
+      description={description}
       detail={
         error ? (
           <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-destructive">
@@ -1101,7 +1101,7 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
         !error && (
           <div
             data-testid="permission-action-card-controls"
-            className="flex min-h-9 w-full shrink-0 flex-row items-center gap-2 @[640px]:w-auto"
+            className="flex min-h-9 w-full shrink-0 flex-row items-center justify-end gap-2 @[640px]:w-auto"
           >
             {status.kind === "loading" ? (
               <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">

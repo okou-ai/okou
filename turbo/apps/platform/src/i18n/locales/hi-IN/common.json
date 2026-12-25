@@ -1255,7 +1255,6 @@
   "chat": {
     "actions": {
       "cancel": "रद्द करें",
-      "confirm": "पुष्टि करें",
       "continue": "जारी रखें",
       "copied": "नकल की गई!",
       "copy": "कॉपी करें",
@@ -1272,7 +1271,6 @@
       "pdfGenerationFailed": "PDF नहीं बनाया जा सका।",
       "remove": "हटाएँ",
       "rename": "नाम बदलें",
-      "saving": "सहेजा जा रहा है...",
       "send": "भेजें",
       "shareMessage": "संदेश साझा करें",
       "stop": "रोकें",
@@ -1750,7 +1748,6 @@
       "allowed": "{{account}} की अनुमति है",
       "continuationSent": "जारी रखने का अनुरोध भेजा गया",
       "continue": "जारी रखें",
-      "continuing": "जारी है…",
       "customConnector": "कस्टम कनेक्टर",
       "loadFailed": "यह कनेक्टर खाता लोड नहीं हो सका।",
       "memberScope": "अपनी सभी चैट में पहुंच की अनुमति दें।",
@@ -1769,7 +1766,6 @@
     "elicitation": {
       "addAnswer": "एक और जवाब जोड़ें",
       "allowAction": "“{{action}}” की हमेशा अनुमति दें",
-      "allowAndContinue": "अनुमति दें और जारी रखें",
       "allowFile": "इस फ़ाइल को ऐक्सेस करने की हमेशा अनुमति दें",
       "allowFiles": "इन फ़ाइलों को ऐक्सेस करने की हमेशा अनुमति दें",
       "allowForwardRecipient": "सिर्फ़ इस पाने वाले को फ़ॉरवर्ड करने की हमेशा अनुमति दें",
@@ -2340,7 +2336,6 @@
       "connectorTitle": "{{connectorName}} अनुमतियाँ",
       "denied": "अनुमति नहीं मिली",
       "deny": "अस्वीकार करना",
-      "duration": "अनुमति अवधि",
       "expired": "खत्म हो चुका",
       "expiresInDays_one": "{{count}} दिन में समाप्त होता है",
       "expiresInDays_other": "{{count}} दिनों में समाप्त हो जाएगा",

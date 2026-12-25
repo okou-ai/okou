@@ -475,26 +475,27 @@ test("wallet-action-card-017 Ordinary and untrusted provider destinations retain
     ),
   ).toBeNull();
 });
-test("wallet-action-card-020 A stopped purchase replaces the approved waiting message and keeps the status control disabled", async () => {
+test("wallet-action-card-020 A stopped purchase replaces the approved waiting message and offers no further action", async () => {
   const remote = wallet({ status: "pending" }, "approved");
   await readConversation(purchase);
   await expect(
     screen.findByText("Approved; waiting to continue"),
   ).resolves.toBeVisible();
-  expect(queryFastControl("button", "Status recorded")).toBeDisabled();
+  expect(screen.getByText("Status recorded")).toBeInTheDocument();
   await watching();
   remote.approval = "stopped";
   change("org_default");
   await expect(
     screen.findByText("Automatic waiting has ended."),
   ).resolves.toBeVisible();
-  expect(queryFastControl("button", "Status recorded")).toBeDisabled();
+  expect(screen.queryByText("Status recorded")).toBeNull();
+  expect(queryFastControl("link", "Review purchase")).toBeNull();
 });
 test("wallet-action-card-009 An expired authorization gives no action or continuation", async () => {
   wallet({ status: "expired" });
   await readConversation(authorization);
-  const terminal = await findFastControl("button", "Authorization expired");
-  expect(terminal).toBeDisabled();
+  await screen.findByText("Authorization expired");
+  expect(queryFastControl("button", "Continue")).toBeNull();
   expect(queryFastControl("link", "Authorize Link wallet")).toBeNull();
   expect(screen.queryByText(continuation)).toBeNull();
 });
@@ -506,9 +507,8 @@ test("wallet-action-card-005 An authorized notification cannot override failed c
   await watching();
   remote.authorization = { status: "failed" };
   change("org_default", "authorized");
-  await expect(
-    findFastControl("button", "Authorization not completed"),
-  ).resolves.toBeDisabled();
+  await screen.findByText("Authorization not completed");
+  expect(queryFastControl("button", "Continue")).toBeNull();
   expect(screen.queryByText("Waiting for authorization")).toBeNull();
   expect(screen.queryByText(continuation)).toBeNull();
 });
@@ -526,12 +526,9 @@ test("wallet-action-card-007 A confirmed continuation remains busy until the own
     const action = await findFastControl("button", "Continue");
     click(action);
     await received.promise;
-    expect(action).toBeDisabled();
-    expect(queryFastControl("button", "Authorized")).toBeNull();
+    expect(action).toHaveAttribute("aria-busy", "true");
     release.resolve();
-    await expect(
-      findFastControl("button", "Authorized"),
-    ).resolves.toBeDisabled();
+    await expect(screen.findByText("Authorized")).resolves.toBeInTheDocument();
   } finally {
     if (!release.settled()) {
       release.resolve();
@@ -548,7 +545,7 @@ test("wallet-action-card-002 Authorization alone leaves the conversation untouch
   const confirm = await findFastControl("button", "Continue");
   expect(screen.queryByText(continuation)).toBeNull();
   click(confirm);
-  await expect(findFastControl("button", "Authorized")).resolves.toBeDisabled();
+  await expect(screen.findByText("Authorized")).resolves.toBeInTheDocument();
   await waitFor(() => {
     return expect(screen.getAllByText(continuation)).toHaveLength(1);
   });
@@ -582,7 +579,7 @@ test("wallet authorization continues once when a newer notification arrives duri
   } finally {
     release.resolve();
   }
-  await expect(findFastControl("button", "Authorized")).resolves.toBeDisabled();
+  await expect(screen.findByText("Authorized")).resolves.toBeInTheDocument();
   await waitFor(() => {
     return expect(screen.getAllByText(continuation)).toHaveLength(1);
   });
@@ -608,9 +605,7 @@ test("wallet-action-card-001 An authorization notification after subscription at
     change("another-organization");
     change("org_default");
     change("org_default");
-    await expect(
-      findFastControl("button", "Authorized"),
-    ).resolves.toBeDisabled();
+    await expect(screen.findByText("Authorized")).resolves.toBeInTheDocument();
     await waitFor(() => {
       return expect(screen.getAllByText(continuation)).toHaveLength(1);
     });
@@ -636,13 +631,13 @@ test("wallet-action-card-019 A new purchase notification after reconnect updates
   expect(queryFastControl("link", "Review purchase")).toBeVisible();
   change("org_default");
   await screen.findByText("Approved; waiting to continue");
-  expect(queryFastControl("button", "Status recorded")).toBeDisabled();
+  expect(screen.getByText("Status recorded")).toBeInTheDocument();
   context.mocks.ably.triggerConnectionState("suspended");
   provider.approval = "continued";
   context.mocks.ably.triggerConnectionState("connected");
   change("org_default");
   await screen.findByText("Purchase request continued");
-  expect(queryFastControl("button", "Status recorded")).toBeDisabled();
+  expect(screen.getByText("Status recorded")).toBeInTheDocument();
 });
 
 test("a bare Link wallet URL ending in an underscore keeps its signature beside CJK punctuation", async () => {

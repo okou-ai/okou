@@ -1,6 +1,7 @@
-import { GrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
-import { accessDurations } from "@okouai/api-contracts/validators/computer-access";
-import { allowDurationMenuLabel } from "../computer-access-duration.ts";
+import {
+  accessDurations,
+  type ComputerAccessDuration,
+} from "@okouai/api-contracts/validators/computer-access";
 import type { remoteApprovalScope } from "@okouai/api-contracts/validators/remote-device-approval";
 import {
   serviceGroupLabel,
@@ -28,7 +29,7 @@ import {
   useSet,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { Check, Laptop } from "lucide-react";
+import { Laptop } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -42,7 +43,9 @@ import {
 import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
+import { AllowDurationButton } from "./components/allow-duration.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
+import { PermissionResult } from "./components/permission-card.tsx";
 
 function RemoteDeviceApprovalStatus({
   unavailable,
@@ -87,19 +90,22 @@ function RemoteDeviceApprovalActions({
   readonly pending: boolean;
   readonly presentation: "inline" | "dialog";
   readonly onCancel: () => void;
-  readonly onConfirm: () => void;
+  readonly onConfirm: (duration: ComputerAccessDuration) => void;
 }) {
   const { t } = useTranslation();
   const duration = useGet(signals.duration$);
-  const select = useSet(signals.selectDuration$);
   const status = useLastResolved(signals.status$);
   const choices = accessDurations(status?.device?.accessDurations);
-  const actionClassName =
-    presentation === "inline" ? "flex-1 @[640px]:flex-none" : undefined;
-  const buttonSize = presentation === "inline" ? "sm" : "default";
+  // Several requests can share a conversation; a dialog holds only one.
+  const variant = presentation === "inline" ? "neutral" : "default";
   if (step !== "save") {
     return (
-      <Button size={buttonSize} className={actionClassName} onClick={onConfirm}>
+      <Button
+        variant={variant}
+        onClick={() => {
+          onConfirm(duration);
+        }}
+      >
         {t(($) => {
           return step === "retry"
             ? $.remoteDevices.retry
@@ -110,21 +116,9 @@ function RemoteDeviceApprovalActions({
   }
   return (
     <>
-      {status?.scope && (
-        <GrantDurationSelect
-          options={choices}
-          value={duration}
-          disabled={pending}
-          onValueChange={select}
-          ariaLabel={t(($) => {
-            return $.authorization.permission.durationLabel;
-          })}
-        />
-      )}
       <Button
-        size={buttonSize}
-        variant="quiet"
-        className={actionClassName}
+        variant={presentation === "inline" ? "quiet" : "neutral"}
+        className={presentation === "inline" ? "px-2" : undefined}
         disabled={pending}
         onClick={onCancel}
       >
@@ -132,15 +126,14 @@ function RemoteDeviceApprovalActions({
           return $.remoteDevices.cancel;
         })}
       </Button>
-      <Button
-        size={buttonSize}
+      <AllowDurationButton
+        variant={variant}
+        options={status?.scope ? choices : [duration]}
+        value={duration}
+        disabled={pending}
         pending={pending}
-        className={actionClassName}
-        disabled={Boolean(status?.scope) && !choices.includes(duration)}
-        onClick={onConfirm}
-      >
-        {allowDurationMenuLabel(duration)}
-      </Button>
+        allow={onConfirm}
+      />
     </>
   );
 }
@@ -211,12 +204,11 @@ function RemoteDeviceApprovalSummary({
                 {title}
               </span>
               {granted && (
-                <span className="flex shrink-0 items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                  <Check size={15} aria-hidden />
+                <PermissionResult allowed>
                   {t(($) => {
                     return $.remoteDevices.approved;
                   })}
-                </span>
+                </PermissionResult>
               )}
             </span>
             {scope && (
@@ -400,8 +392,8 @@ export function RemoteDeviceApprovalCard({
       pending={pending}
       presentation={presentation}
       onCancel={cancel}
-      onConfirm={() => {
-        detach(confirm(next, signal), Reason.DomCallback);
+      onConfirm={(duration) => {
+        detach(confirm(next, duration, signal), Reason.DomCallback);
       }}
     />
   );

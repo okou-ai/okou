@@ -1252,7 +1252,6 @@
   "chat": {
     "actions": {
       "cancel": "取消",
-      "confirm": "确认",
       "continue": "继续",
       "copied": "已复制！",
       "copy": "复制",
@@ -1269,7 +1268,6 @@
       "pdfGenerationFailed": "无法生成 PDF。",
       "remove": "移除",
       "rename": "重命名",
-      "saving": "正在保存…",
       "send": "发送",
       "shareMessage": "分享消息",
       "stop": "停止",
@@ -1745,7 +1743,6 @@
       "allowed": "已允许使用 {{account}}",
       "continuationSent": "已发送继续请求",
       "continue": "继续",
-      "continuing": "正在继续…",
       "customConnector": "自定义连接器",
       "loadFailed": "无法加载这个连接器账户。",
       "memberScope": "允许在你的所有对话中使用。",
@@ -1764,7 +1761,6 @@
     "elicitation": {
       "addAnswer": "还可以补充其他答案",
       "allowAction": "始终允许「{{action}}」",
-      "allowAndContinue": "允许并继续",
       "allowFile": "始终允许访问这份文件",
       "allowFiles": "始终允许访问这些文件",
       "allowForwardRecipient": "始终允许仅转发给这位收件人",
@@ -2321,10 +2317,9 @@
       "alreadyAllowed": "已允许",
       "alreadyDenied": "已拒绝",
       "checking": "正在检查权限状态…",
-      "connectorTitle": "{{connectorName}}权限",
+      "connectorTitle": "{{connectorName}} 权限",
       "denied": "权限被拒绝",
       "deny": "拒绝",
-      "duration": "权限有效期",
       "expired": "已过期",
       "expiresInDays_one": "{{count}} 天后过期",
       "expiresInDays_other": "{{count}} 天后过期",

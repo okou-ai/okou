@@ -1255,7 +1255,6 @@
   "chat": {
     "actions": {
       "cancel": "Cancel",
-      "confirm": "Confirm",
       "continue": "Continue",
       "copied": "Copied!",
       "copy": "Copy",
@@ -1272,7 +1271,6 @@
       "pdfGenerationFailed": "Could not generate PDF.",
       "remove": "Remove",
       "rename": "Rename",
-      "saving": "Saving...",
       "send": "Send",
       "shareMessage": "Share message",
       "stop": "Stop",
@@ -1750,7 +1748,6 @@
       "allowed": "{{account}} allowed",
       "continuationSent": "Continuation sent",
       "continue": "Continue",
-      "continuing": "Continuing…",
       "customConnector": "Custom connector",
       "loadFailed": "Couldn't load this connector account.",
       "memberScope": "Allow across your chats.",
@@ -1769,7 +1766,6 @@
     "elicitation": {
       "addAnswer": "Add another answer",
       "allowAction": "Always allow “{{action}}”",
-      "allowAndContinue": "Allow and continue",
       "allowFile": "Always allow access to this file",
       "allowFiles": "Always allow access to these files",
       "allowForwardRecipient": "Always allow forwarding to this recipient only",
@@ -2340,7 +2336,6 @@
       "connectorTitle": "{{connectorName}} permissions",
       "denied": "Permission denied",
       "deny": "Deny",
-      "duration": "Permission duration",
       "expired": "Expired",
       "expiresInDays_one": "Expires in {{count}} day",
       "expiresInDays_other": "Expires in {{count}} days",

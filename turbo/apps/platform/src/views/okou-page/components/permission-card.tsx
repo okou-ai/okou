@@ -1,4 +1,4 @@
-import { ShieldCheck, X } from "lucide-react";
+import { Ban, Check, ShieldCheck, X } from "lucide-react";
 import {
   cn,
   Button,
@@ -72,7 +72,7 @@ export function PermissionCard({
       <div
         data-testid="permission-action-card"
         aria-busy={busy}
-        className="flex h-full w-full flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center"
+        className="flex h-full w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
       >
         <div className="flex min-w-0 items-center gap-3 @[640px]:flex-1">
           <PermissionIcon icon={icon} />
@@ -111,17 +111,12 @@ export function PermissionDecisionButtons({
   readonly pending?: "deny" | "allow";
   readonly deny: () => void;
   readonly allow: () => void;
-  readonly allowLabel?: string;
+  readonly allowLabel: string;
   /** Broader permissions, each granted as soon as it is picked. */
   readonly allowMenu?: ReactNode;
   readonly denyLabel?: string;
 }) {
   const { t } = useTranslation();
-  const label =
-    allowLabel ??
-    t(($) => {
-      return $.chat.elicitation.allowAndContinue;
-    });
   return (
     <div className="ml-auto flex shrink-0 items-center gap-2 @max-xs:gap-1">
       <Button
@@ -149,29 +144,18 @@ export function PermissionDecisionButtons({
           pending={pending === "allow"}
           onClick={allow}
         >
-          {label}
+          {allowLabel}
         </SplitButton>
       ) : (
         <Button
           type="button"
-          size="sm"
           variant="neutral"
-          aria-label={label}
-          className="h-9 min-w-0 px-3 @max-sm:px-2"
+          className="min-w-0 px-3"
           disabled={disabled}
           pending={pending === "allow"}
           onClick={allow}
         >
-          {allowLabel ?? (
-            <>
-              <span className="hidden @sm:inline">{label}</span>
-              <span className="@sm:hidden">
-                {t(($) => {
-                  return $.chat.permissions.allow;
-                })}
-              </span>
-            </>
-          )}
+          {allowLabel}
         </Button>
       )}
     </div>
@@ -180,19 +164,33 @@ export function PermissionDecisionButtons({
 
 export function PermissionResult({
   allowed,
+  className,
   children,
 }: {
   readonly allowed: boolean;
+  /** Positions the result where its card had the buttons. */
+  readonly className?: string;
   readonly children: ReactNode;
 }) {
   return (
     <span
       role="status"
       className={cn(
-        "text-[0.9375rem] font-medium leading-5",
-        allowed ? "text-green-600" : "text-destructive",
+        "inline-flex min-w-0 shrink-0 items-center gap-1.5 text-sm font-medium leading-5",
+        allowed ? "text-foreground" : "text-muted-foreground",
+        className,
       )}
     >
+      {allowed ? (
+        <Check
+          size={16}
+          className="shrink-0 text-emerald-600 dark:text-emerald-400"
+          aria-hidden
+        />
+      ) : (
+        // Refusing is an answer, not a failure.
+        <Ban size={15} className="shrink-0" aria-hidden />
+      )}
       {children}
     </span>
   );

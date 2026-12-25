@@ -66,14 +66,20 @@ import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
 import { connectorCatalogIcon } from "./components/settings/connector-icons.tsx";
-import { PermissionGrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
+import {
+  DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN,
+  USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS,
+  parseUserPermissionGrantExpiresIn,
+  permissionGrantExpiryText,
+} from "../../signals/permission-allow/permission-grant-expiration.ts";
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
+import { AllowDurationItems } from "./components/allow-duration.tsx";
 import {
   PermissionCard,
   PermissionDecisionButtons,
   PermissionResult,
   ProviderReviewDialog,
 } from "./components/permission-card.tsx";
-import { permissionGrantExpiryText } from "../../signals/permission-allow/permission-grant-expiration.ts";
 import { now } from "../../lib/time.ts";
 import { useCardReceiptLabel } from "./use-card-receipt.ts";
 import { ChatCard } from "./components/chat-card.tsx";
@@ -552,10 +558,7 @@ function ToolGrantCard({
           )
         }
       >
-        <div className="flex w-full min-w-0 items-center gap-2 text-sm @max-xs:gap-1 @max-xs:[&>[role=combobox]]:w-24 @[640px]:w-auto @[640px]:max-w-3/5 @[640px]:shrink-0">
-          {!verify && !decided && (form || loading) && (
-            <GrantDuration grant={grant} disabled={locked} />
-          )}
+        <div className="flex w-full min-w-0 items-center gap-2 text-sm @[640px]:w-auto @[640px]:max-w-3/5 @[640px]:shrink-0">
           {form && !verify ? (
             <GrantActions signals={signals} form={form} />
           ) : answered ? (
@@ -652,7 +655,7 @@ function GrantReceipt({
   }
   const allowed = result === "approved";
   return (
-    <div className="flex min-w-0 flex-col @[640px]:items-end">
+    <div className="ml-auto flex min-w-0 flex-col items-end">
       {/* The callback authorizes a resume. Only Gmail can confirm the forward. */}
       {forward && allowed ? (
         <span role="status" className="text-sm font-medium">
@@ -694,28 +697,6 @@ function GrantExpiry({
     </span>
   ) : (
     fallback
-  );
-}
-
-function GrantDuration({
-  grant,
-  disabled,
-}: {
-  readonly grant: Grant;
-  readonly disabled: boolean;
-}) {
-  const { t } = useTranslation();
-  const duration = useGet(grant.duration$);
-  const selectDuration = useSet(grant.selectDuration$);
-  return (
-    <PermissionGrantDurationSelect
-      value={duration}
-      onValueChange={selectDuration}
-      disabled={disabled}
-      ariaLabel={t(($) => {
-        return $.chat.permissions.duration;
-      })}
-    />
   );
 }
 
@@ -866,7 +847,7 @@ function GrantActions({
   return (
     signals.grant && (
       <ToolGrantButtons
-        grant={signals.grant}
+        form={form}
         busy={busy}
         pending={pending}
         deny={() => {
@@ -887,19 +868,24 @@ function GrantActions({
 }
 
 function ToolGrantButtons({
-  grant,
+  form,
   busy,
   pending,
   deny,
   allow,
 }: {
-  readonly grant: Grant;
+  readonly form: ElicitationFormSignals;
   readonly busy: boolean;
   readonly pending: ElicitationInFlightAction;
   readonly deny: () => void;
   readonly allow: (duration: UserPermissionGrantExpiresIn) => void;
 }) {
-  const duration = useGet(grant.duration$);
+  // The answer being sent, or the last one that failed, keeps its duration.
+  const chosen = useGet(form.draft$).duration;
+  const duration =
+    parseUserPermissionGrantExpiresIn(
+      typeof chosen === "string" ? chosen : null,
+    ) ?? DEFAULT_USER_PERMISSION_GRANT_EXPIRES_IN;
   return (
     <PermissionDecisionButtons
       disabled={busy}
@@ -911,6 +897,14 @@ function ToolGrantButtons({
             : undefined
       }
       deny={deny}
+      allowLabel={allowDurationMenuLabel(duration)}
+      allowMenu={
+        <AllowDurationItems
+          options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
+          value={duration}
+          allow={allow}
+        />
+      }
       allow={() => {
         allow(duration);
       }}

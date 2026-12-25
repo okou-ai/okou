@@ -886,7 +886,7 @@ test("an expired grant becomes unavailable in place when the decision is rejecte
   click(await findEnabledButton("Deny", card));
   await within(card).findByText("Action unavailable");
   expect(screen.getByTestId("elicitation-action-card")).toBe(card);
-  expect(queryButton("Allow and continue", card)).toBeNull();
+  expect(queryButton("Allow for 1 hour", card)).toBeNull();
   expect(queryButton("Deny", card)).toBeNull();
   expect(writes).toBe(1);
   expect(sends).toHaveLength(0);
@@ -975,11 +975,10 @@ test("a tool grant appears before verification and a mismatched tool cannot be a
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
   expect(view.getByText("Create a label")).toBeInTheDocument();
-  expect(view.getByLabelText("Permission duration")).toBeInTheDocument();
-  expect(queryButton("Allow and continue", card)).toBeNull();
+  expect(queryButton("Allow for 1 hour", card)).toBeNull();
   gate.resolve();
   await view.findByText("Action unavailable");
-  expect(queryButton("Allow and continue", card)).toBeNull();
+  expect(queryButton("Allow for 1 hour", card)).toBeNull();
   expect(screen.getByTestId("elicitation-action-card")).toBe(card);
 });
 
@@ -1040,7 +1039,7 @@ test.each(["provider", "okou"] as const)(
     expect(preflights).toBe(0);
     if (source === "okou") {
       await view.findByText("Create a filter");
-      click(await findEnabledButton("Allow and continue", card));
+      click(await findEnabledButton("Allow for 1 hour", card));
     } else {
       await view.findByText("Move this message to trash?");
       await view.findByText("gmail · trash_message · user@example.com");
@@ -1113,18 +1112,15 @@ test("dismissed verification leaves a member approval unanswered and ready to re
   });
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  const duration = view.getByLabelText("Permission duration");
-  click(duration);
-  click(await screen.findByText("24 hours"));
+  expect(queryButton("More options", card)).toBeNull();
   gate.resolve();
-  const allow = await findEnabledButton("Allow and continue", card);
-  expect(view.getByLabelText("Permission duration")).toBe(duration);
-  expect(duration).toHaveTextContent("24 hours");
-  click(allow);
+  click(await findEnabledButton("More options", card));
+  click(await screen.findByText("Allow for 24 hours"));
   await waitFor(() => {
     expect(verifySession).toHaveBeenCalledTimes(1);
   });
-  const retry = await findEnabledButton("Allow and continue", card);
+  // The label keeps the duration that was picked.
+  const retry = await findEnabledButton("Allow for 24 hours", card);
   expect(answers).toStrictEqual([]);
   expect(messages).toStrictEqual([]);
 

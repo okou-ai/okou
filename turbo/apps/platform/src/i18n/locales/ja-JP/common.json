@@ -1252,7 +1252,6 @@
   "chat": {
     "actions": {
       "cancel": "キャンセル",
-      "confirm": "確認する",
       "continue": "続ける",
       "copied": "コピーしました！",
       "copy": "コピー",
@@ -1269,7 +1268,6 @@
       "pdfGenerationFailed": "PDFを生成できませんでした。",
       "remove": "削除",
       "rename": "名前の変更",
-      "saving": "保存中...",
       "send": "送信",
       "shareMessage": "メッセージを共有",
       "stop": "停止",
@@ -1745,7 +1743,6 @@
       "allowed": "{{account}} へのアクセスを許可済み",
       "continuationSent": "続行リクエストを送信しました",
       "continue": "続ける",
-      "continuing": "続行中…",
       "customConnector": "カスタムコネクター",
       "loadFailed": "このコネクターアカウントを読み込めませんでした。",
       "memberScope": "すべてのチャットでアクセスを許可します。",
@@ -1764,7 +1761,6 @@
     "elicitation": {
       "addAnswer": "他の回答も追加できます",
       "allowAction": "「{{action}}」を常に許可",
-      "allowAndContinue": "許可して続行",
       "allowFile": "このファイルへのアクセスを常に許可",
       "allowFiles": "これらのファイルへのアクセスを常に許可",
       "allowForwardRecipient": "この宛先への転送のみを常に許可",
@@ -2324,7 +2320,6 @@
       "connectorTitle": "{{connectorName}} 権限",
       "denied": "許可が拒否されました",
       "deny": "拒否する",
-      "duration": "許可期間",
       "expired": "期限切れ",
       "expiresInDays_one": "{{count}} 日で期限切れになります",
       "expiresInDays_other": "{{count}} 日で期限切れになります",

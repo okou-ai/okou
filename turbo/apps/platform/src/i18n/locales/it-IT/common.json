@@ -1264,7 +1264,6 @@
   "chat": {
     "actions": {
       "cancel": "Annulla",
-      "confirm": "Conferma",
       "continue": "Continua",
       "copied": "Copiato!",
       "copy": "Copia",
@@ -1281,7 +1280,6 @@
       "pdfGenerationFailed": "Impossibile generare il PDF.",
       "remove": "Rimuovi",
       "rename": "Rinomina",
-      "saving": "Salvataggio...",
       "send": "Invia",
       "shareMessage": "Condividi messaggio",
       "stop": "Interrompi",
@@ -1764,7 +1762,6 @@
       "allowed": "Accesso a {{account}} consentito",
       "continuationSent": "Richiesta di continuare inviata",
       "continue": "Continua",
-      "continuing": "Continuazione…",
       "customConnector": "Connettore personalizzato",
       "loadFailed": "Impossibile caricare questo account del connettore.",
       "memberScope": "Consenti l’accesso in tutte le tue chat.",
@@ -1783,7 +1780,6 @@
     "elicitation": {
       "addAnswer": "Aggiungi un’altra risposta",
       "allowAction": "Consenti sempre «{{action}}»",
-      "allowAndContinue": "Consenti e continua",
       "allowFile": "Consenti sempre l’accesso a questo file",
       "allowFiles": "Consenti sempre l’accesso a questi file",
       "allowForwardRecipient": "Consenti sempre l’inoltro solo a questo destinatario",
@@ -2368,7 +2364,6 @@
       "connectorTitle": "{{connectorName}} autorizzazioni",
       "denied": "Autorizzazione negata",
       "deny": "Nega",
-      "duration": "Durata del permesso",
       "expired": "Scaduto",
       "expiresInDays_one": "Scade tra {{count}} giorno",
       "expiresInDays_many": "Scade tra {{count}} giorni",

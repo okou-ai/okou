@@ -1252,7 +1252,6 @@
   "chat": {
     "actions": {
       "cancel": "Batal",
-      "confirm": "Konfirmasi",
       "continue": "Lanjutkan",
       "copied": "Disalin!",
       "copy": "Salin",
@@ -1269,7 +1268,6 @@
       "pdfGenerationFailed": "Tidak dapat membuat PDF.",
       "remove": "Hapus",
       "rename": "Ubah nama",
-      "saving": "Menyimpan...",
       "send": "Kirim",
       "shareMessage": "Bagikan pesan",
       "stop": "Hentikan",
@@ -1745,7 +1743,6 @@
       "allowed": "Akses ke {{account}} diizinkan",
       "continuationSent": "Permintaan untuk melanjutkan dikirim",
       "continue": "Lanjutkan",
-      "continuing": "Melanjutkan…",
       "customConnector": "Konektor khusus",
       "loadFailed": "Akun konektor ini tidak dapat dimuat.",
       "memberScope": "Izinkan akses di semua chat Anda.",
@@ -1764,7 +1761,6 @@
     "elicitation": {
       "addAnswer": "Tambahkan jawaban lain",
       "allowAction": "Selalu izinkan “{{action}}”",
-      "allowAndContinue": "Izinkan dan lanjutkan",
       "allowFile": "Selalu izinkan akses ke file ini",
       "allowFiles": "Selalu izinkan akses ke file-file ini",
       "allowForwardRecipient": "Selalu izinkan penerusan hanya kepada penerima ini",
@@ -2324,7 +2320,6 @@
       "connectorTitle": "Izin {{connectorName}}",
       "denied": "Izin ditolak",
       "deny": "Tolak",
-      "duration": "Durasi izin",
       "expired": "Kedaluwarsa",
       "expiresInDays_one": "Kedaluwarsa dalam {{count}} hari",
       "expiresInDays_other": "Kedaluwarsa dalam {{count}} hari",
