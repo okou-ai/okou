@@ -56,11 +56,7 @@ struct ViewerView<Navigation: View>: View {
       input: session.input, paused: session.shortcutStatus == .paused,
       fullScreen: directory.fullScreen, canPan: session.canPan, hand: $session.hand,
       focus: { session.surface?.focus() }, toggleFullScreen: directory.toggleFullScreen,
-      disconnect: {
-        session.stop()
-        session.error = "This session has ended. Input stays on this Mac."
-        if directory.fullScreen { directory.toggleFullScreen() }
-      }, navigation: navigation, panel: panel)
+      disconnect: directory.disconnect, navigation: navigation, panel: panel)
   }
 
   private func panel(_ item: ViewerPanel) -> some View {

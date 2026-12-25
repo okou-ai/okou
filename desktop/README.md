@@ -47,8 +47,8 @@ or to Dashboard when the last shell ends.
 **Desktop** opens in view-only mode. Choose **Take control** to send input.
 The computer name opens details. The **Desktop** menu switches back to Dashboard
 or Terminal, ending the desktop session. Choose **Stop control** to keep
-watching without sending input, or **Disconnect** to end the stream. Reconnecting
-starts in view-only mode.
+watching without sending input, or **Disconnect** to end the stream and return to
+the same computer’s **Dashboard**. Reconnecting starts in view-only mode.
 
 **Shortcuts** sets the destination while controlling the focused desktop.
 The remote computer is selected by default and receives shortcuts including

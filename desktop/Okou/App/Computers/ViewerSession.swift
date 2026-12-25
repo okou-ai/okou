@@ -22,7 +22,7 @@ final class ViewerSession {
   let computer: RemoteComputer
   private let client: ComputerClient
   private(set) var input: ComputerInput?
-  var error: String?
+  private(set) var error: String?
   enum ShortcutStatus { case paused, local, remote, partial }
   var shortcutStatus: ShortcutStatus = .paused
   var limitedShortcuts = false
