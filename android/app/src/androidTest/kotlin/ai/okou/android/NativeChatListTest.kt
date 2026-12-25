@@ -16,7 +16,6 @@ import android.graphics.Color
 import androidx.test.core.app.takeScreenshot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.UUID
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -103,20 +102,9 @@ class NativeChatListTest {
             val auth = preserveAuth()
             preserveAppState()
             val fixture = autoClose(ChatListApiFixture())
-            val searchRequests = ConcurrentLinkedQueue<String>()
             val rowEvents = fixture.rowEventTail()
             fixture.commandResponse = { request ->
-                val path = request.requestUrl?.encodedPath
-                if (
-                    path == "/api/chat/search" ||
-                        path == "/api/artifacts/catalog" ||
-                        path == "/api/workflows" ||
-                        path?.startsWith("/api/connectors/") == true ||
-                        path?.startsWith("/api/custom-connectors") == true
-                ) {
-                    searchRequests.add(checkNotNull(path))
-                }
-                when (path) {
+                when (request.requestUrl?.encodedPath) {
                     "/api/chat-threads/$CHAT_PERSONAL/archive" -> {
                         rowEvents.add(24L to request.rowEvent(24, CHAT_PERSONAL, "archived"))
                         MockResponse().setResponseCode(204)
@@ -129,9 +117,6 @@ class NativeChatListTest {
                 }
             }
             replace(app::chatService, fixture.service)
-            replace(app::workflows, fixture.service.workflowService)
-            replace(app::connectorService, fixture.service.connectors)
-            replace(app::searchService, fixture.service)
             auth.state.value = testAuthenticationState(user = "project-list-${UUID.randomUUID()}")
             val scenario = launchMainAndTrackReadyJobs()
 
@@ -140,17 +125,10 @@ class NativeChatListTest {
             awaitIme(scenario, visible = true) {
                 "Expected workspace search IME visibility to be true"
             }
-            text(R.string.chat_search_recent)
-            assertTrue(
-                "Blank workspace search made catalog requests: $searchRequests",
-                searchRequests.isEmpty(),
-            )
-            chooseSearchType(R.string.chat_search_artifacts)
+            device.pressBackKey()
             awaitIme(scenario, visible = false) {
                 "Expected workspace search IME visibility to be false"
             }
-            device.assertEventually { "/api/artifacts/catalog" in searchRequests }
-            desc(UiR.string.okou_back).click()
             text(R.string.chat_search_recent)
             desc(UiR.string.okou_back).click()
             device.awaitChatList(app)

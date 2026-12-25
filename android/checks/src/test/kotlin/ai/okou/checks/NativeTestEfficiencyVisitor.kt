@@ -110,8 +110,7 @@ internal class NativeTestEfficiencyVisitor(
                 }
         }
         if (!isScreenCaptureFile) {
-            val access =
-                expression.getQualifiedExpressionForSelector() as? KtDotQualifiedExpression
+            val access = expression.getQualifiedExpressionForSelector() as? KtDotQualifiedExpression
             val receiver = access?.receiverExpression?.let(KtPsiUtil::deparenthesize)
             if (receiver.lastSimpleName() == "ScreenCapture") {
                 report(
