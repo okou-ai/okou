@@ -291,6 +291,8 @@ open class TestOkouApplication : OkouApplication() {
             override val artifacts = (fixture ?: canonical.value).artifacts
             override val conversationSharing = fixture?.conversationSharing
             override val conversationRunUsage = fixture?.conversationRunUsage
+            override val responseFeedback =
+                if (fixture == null) chats.responseFeedback else createResponseFeedback(identity)
             override val forYou = forYouService
             override val workflowService = workflows
             override val connectors = connectorService

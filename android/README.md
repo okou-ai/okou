@@ -1418,6 +1418,16 @@ keeps its version code. Use a newer commit on `main` for a subsequent upload.
 Manual APKs retain the website signing identity and use the same version rules
 as automatic releases.
 
+### Reply ratings
+
+Android keeps only the current rating per reply in local DataStore, scoped to
+the account, workspace and conversation. Ratings do not sync across devices.
+Production APK and Play builds use the public PostHog project key from the
+repository variable `POSTHOG_KEY`. Each successful change sends one best-effort
+`chat_response_feedback_changed` event, including any submitted reasons and
+comment. These details stay out of local storage. Debug builds, nonproduction
+API origins and builds without a key skip reporting.
+
 ### Crash reporting
 
 Provision the Android project `android` in the `okou` Sentry organization and

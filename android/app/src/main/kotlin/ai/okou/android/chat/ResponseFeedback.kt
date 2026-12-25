@@ -9,8 +9,6 @@ import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.api.generated.ChatResponseFeedbackRating as Rating
-import ai.okou.android.api.generated.ChatResponseFeedbackRequestReasonsItem as Reason
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -79,8 +77,8 @@ internal fun ReplyFeedbackButtons(
     val glyph = LocalOkouColors.current.placeholder
     val dimmed = state.readPhase == ChatReadPhase.Failed || state.pending != null
     Row {
-        for (rating in Rating.entries) {
-            val up = rating == Rating.UP
+        for (rating in ResponseRating.entries) {
+            val up = rating == ResponseRating.UP
             val checked = state.ratings[runId] == rating
             val label =
                 stringResource(
@@ -139,15 +137,15 @@ internal fun ReplyFeedbackButtons(
     }
 }
 
-private val Reason.label: Int
+private val ResponseReason.label: Int
     get() =
         when (this) {
-            Reason.INACCURATE -> R.string.response_feedback_inaccurate
-            Reason.INSTRUCTIONS -> R.string.response_feedback_instructions
-            Reason.INCOMPLETE -> R.string.response_feedback_incomplete
-            Reason.FORMATTING -> R.string.response_feedback_formatting
-            Reason.SLOW -> R.string.response_feedback_slow
-            Reason.OTHER -> R.string.response_feedback_other
+            ResponseReason.INACCURATE -> R.string.response_feedback_inaccurate
+            ResponseReason.INSTRUCTIONS -> R.string.response_feedback_instructions
+            ResponseReason.INCOMPLETE -> R.string.response_feedback_incomplete
+            ResponseReason.FORMATTING -> R.string.response_feedback_formatting
+            ResponseReason.SLOW -> R.string.response_feedback_slow
+            ResponseReason.OTHER -> R.string.response_feedback_other
         }
 
 @Composable
@@ -198,7 +196,7 @@ internal fun ResponseFeedbackSheet(
                     Modifier.padding(horizontal = 4.dp),
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (reason in Reason.entries) {
+                    for (reason in ResponseReason.entries) {
                         OkouFilterChip(
                             selected = reason in draft.reasons,
                             onClick = { model.toggle(reason) },
