@@ -251,6 +251,7 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : ActivityComposeFixtu
                 val draftState = rememberTextFieldState("Draft note")
                 CompositionLocalProvider(LocalInputModeManager provides input) {
                     Column(Modifier.fillMaxSize()) {
+                        Button(onClick = {}) { Text("Anchor") }
                         ConversationToolbarActions(
                             threadId = CHAT_PERSONAL,
                             actionState = actionState,
