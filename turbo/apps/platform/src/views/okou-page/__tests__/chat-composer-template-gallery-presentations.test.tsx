@@ -169,13 +169,22 @@ test("presentation tabs filter the available designs and keep import in All", as
       expect.stringContaining("/in-motion-v1/ambient-tide-hover-v2.mp4"),
     );
   });
-  click(getAction("tab", "In Motion", tray));
+  const viewport = () => {
+    return getAction("button", "Tide", tray).closest<HTMLElement>(
+      '[data-slot="scroll-area-viewport"]',
+    )!;
+  };
+  getAction("tab", "All", tray).focus();
+  viewport().scrollTop = 180;
+  fireEvent.scroll(viewport());
+  await userEvent.keyboard("{ArrowRight}");
   await waitFor(() => {
     expect(getAction("tab", "In Motion", tray)).toHaveAttribute(
       "aria-selected",
       "true",
     );
   });
+  expect(viewport().scrollTop).toBe(0);
   for (const title of [
     "Tide",
     "Soundings",
