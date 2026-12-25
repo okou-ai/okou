@@ -92,8 +92,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
     }
 
     private class FakeDocumentContinuation : ConversationDocumentContinuation {
-        val sentDocuments = mutableListOf<Pair<String, String>>()
-        val sentPlain = mutableListOf<Pair<String, String>>()
+        val documentIds = mutableListOf<String>()
 
         override fun recorded(threadId: String, actionId: String): FollowupDelivery? = null
 
@@ -103,7 +102,6 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
             prompt: String,
             sortEventId: String,
         ): FollowupDelivery {
-            sentPlain += actionId to prompt
             return FollowupDelivery.Sent
         }
 
@@ -114,7 +112,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
             userMessage: SendRequestVariant1UserMessage,
             sortEventId: String,
         ): FollowupDelivery {
-            sentDocuments += actionId to prompt
+            documentIds += actionId
             return FollowupDelivery.Sent
         }
 
@@ -126,7 +124,6 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
 
     private class FakeConfirmationClient(
         private val pendingPayload: McpElicitationPayload,
-        private val source: ElicitationConfirmationSource,
     ) : ElicitationConfirmationClient {
         var reverifyCount = 0
         var answerCount = 0
@@ -137,7 +134,11 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
             threadId: String,
             requestId: String,
         ): ElicitationConfirmationForm<McpElicitationPayload> =
-            ElicitationConfirmationForm.Pending(pendingPayload, "token-1", source)
+            ElicitationConfirmationForm.Pending(
+                pendingPayload,
+                "token-1",
+                ElicitationConfirmationSource.Okou,
+            )
 
         override suspend fun reverify() {
             reverifyCount++
@@ -432,10 +433,50 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         compose.onAllNodesWithText("GitHub Renamed").onFirst().assertIsDisplayed()
     }
 
+    private val continuation = FakeDocumentContinuation()
+    private lateinit var builtInRef: ConversationBuiltInCards
+
+    private fun setCards(
+        confirmations: ElicitationConfirmationClient? = null,
+        approval: ConversationApprovalPresentation? = null,
+        withOptions: Boolean = false,
+        content: @Composable () -> Unit,
+    ) = compose.setContent {
+        val scope = rememberCoroutineScope()
+        val cards =
+            remember(scope) {
+                val history = MutableStateFlow(ConversationUiState())
+                val overlays = ConversationOverlayCoordinator(scope)
+                val options =
+                    if (withOptions) {
+                        OptionsActionModel(continuation, history, {}, { throw it }, scope)
+                    } else null
+                ConversationBuiltInCards(
+                    overlays = overlays,
+                    elicitationActions =
+                        ElicitationActionModel(
+                            continuation,
+                            history,
+                            {},
+                            { throw it },
+                            scope,
+                            confirmations,
+                        ),
+                    optionsActions = options,
+                    approvalPresentation = approval,
+                )
+            }
+        builtInRef = cards
+        CompositionLocalProvider(LocalConversationBuiltInCards provides cards) {
+            OkouTheme {
+                content()
+                ConversationOverlayContentHost(cards.overlays)
+            }
+        }
+    }
+
     @Test
     fun builtInOptionsAndMemberConfirmationWorkThroughPureBoundaryFakes() {
-        val continuation = FakeDocumentContinuation()
-        val history = MutableStateFlow(ConversationUiState())
         val optionsJson =
             """{"title":"Pick cadence","options":[{"id":"daily","label":"Daily","preview":"Run daily"},{"id":"weekly","label":"Weekly","preview":"Run weekly"}],"actions":[{"type":"confirm","label":"Confirm"}]}"""
         val optionsRequest = checkNotNull(parseOptionsFence(optionsJson, threadId, "msg-opt/0", 0))
@@ -452,8 +493,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         val grantAction =
             classifyBuiltInConversationActionUrl(grantUrl, ConversationActionContext(threadId))
                 as ConversationActionBlock.Elicitation
-        val confirmations =
-            FakeConfirmationClient(authoritativePayload, ElicitationConfirmationSource.Okou)
+        val confirmations = FakeConfirmationClient(authoritativePayload)
         val approvalPresentation =
             object : ConversationApprovalPresentation {
                 @Composable
@@ -477,37 +517,10 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
                 }
             }
 
-        compose.setContent {
-            val scope = rememberCoroutineScope()
-            val builtIn =
-                remember(scope) {
-                    val overlays = ConversationOverlayCoordinator(scope)
-                    val optionsModel =
-                        OptionsActionModel(continuation, history, {}, { throw it }, scope)
-                    val elicitationModel =
-                        ElicitationActionModel(
-                            continuation = continuation,
-                            history = history,
-                            onAccepted = {},
-                            onSessionFailure = { throw it },
-                            scope = scope,
-                            memberConfirmations = confirmations,
-                        )
-                    ConversationBuiltInCards(
-                        overlays = overlays,
-                        elicitationActions = elicitationModel,
-                        optionsActions = optionsModel,
-                        approvalPresentation = approvalPresentation,
-                    )
-                }
-            CompositionLocalProvider(LocalConversationBuiltInCards provides builtIn) {
-                OkouTheme {
-                    Column(Modifier.width(360.dp)) {
-                        OptionsActionCard(optionsRequest)
-                        ElicitationActionCard(grantAction.request)
-                    }
-                    ConversationOverlayContentHost(builtIn.overlays)
-                }
+        setCards(confirmations, approvalPresentation, withOptions = true) {
+            Column(Modifier.width(360.dp)) {
+                OptionsActionCard(optionsRequest)
+                ElicitationActionCard(grantAction.request)
             }
         }
 
@@ -516,8 +529,8 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         compose.onNode(selector).performClick()
         compose.onNode(hasText("Weekly")).assertIsDisplayed().performClick()
         compose.onNodeWithTag("options-action-confirm").performClick()
-        compose.waitUntil(5_000) { continuation.sentDocuments.isNotEmpty() }
-        assertEquals(optionsRequest.requestId, continuation.sentDocuments.first().first)
+        compose.waitUntil(5_000) { continuation.documentIds.isNotEmpty() }
+        assertEquals(optionsRequest.requestId, continuation.documentIds.first())
 
         val allowLabel = compose.activity.getString(R.string.elicitation_allow)
         compose.waitUntil(5_000) {
@@ -537,8 +550,6 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
 
     @Test
     fun builtInElicitationFormUsesCoreUiDateClearControlsWithoutFeatureBrowser() {
-        val continuation = FakeDocumentContinuation()
-        val history = MutableStateFlow(ConversationUiState())
         val formJson =
             """{"v":1,"title":"Schedule","message":"Pick a date","requestedSchema":{"type":"object","properties":{"day":{"type":"string","format":"date","title":"Launch day","default":"2026-12-25"}},"required":[]}}"""
         val formUrl =
@@ -546,34 +557,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         val formAction =
             classifyBuiltInConversationActionUrl(formUrl, ConversationActionContext(threadId))
                 as ConversationActionBlock.Elicitation
-        lateinit var builtInRef: ConversationBuiltInCards
-
-        compose.setContent {
-            val scope = rememberCoroutineScope()
-            val builtIn =
-                remember(scope) {
-                    val overlays = ConversationOverlayCoordinator(scope)
-                    val elicitationModel =
-                        ElicitationActionModel(
-                            continuation = continuation,
-                            history = history,
-                            onAccepted = {},
-                            onSessionFailure = { throw it },
-                            scope = scope,
-                        )
-                    ConversationBuiltInCards(
-                        overlays = overlays,
-                        elicitationActions = elicitationModel,
-                    )
-                }
-            builtInRef = builtIn
-            CompositionLocalProvider(LocalConversationBuiltInCards provides builtIn) {
-                OkouTheme {
-                    ElicitationActionCard(formAction.request)
-                    ConversationOverlayContentHost(builtIn.overlays)
-                }
-            }
-        }
+        setCards { ElicitationActionCard(formAction.request) }
 
         val openCard =
             hasTestTag("elicitation-action-card") and

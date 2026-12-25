@@ -19,6 +19,12 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
     private val sampleInvitation =
         WorkspaceInvitation("inv-1", "org-invited", "Invited Team", "org:member")
 
+    private fun SessionUiState.assertPicker(auth: TestAuthentication) {
+        assertEquals(SessionStage.ChooseWorkspace, stage)
+        assertEquals(auth.available, memberships)
+        assertEquals(listOf(sampleInvitation), invitations)
+    }
+
     private class EntryRead<T> {
         private val reply = CompletableDeferred<T>()
         var attempts = 0
@@ -88,10 +94,7 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
                     runStep { reads.memberships.succeed(auth.available) }
                 }
 
-                val settled = model.uiState.value
-                assertEquals(SessionStage.ChooseWorkspace, settled.stage)
-                assertEquals(auth.available, settled.memberships)
-                assertEquals(listOf(sampleInvitation), settled.invitations)
+                model.uiState.value.assertPicker(auth)
             }
         }
 
@@ -225,11 +228,8 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
             reads.assertAttempts(1)
 
             advanceAndRun(1L)
-            val settled = model.uiState.value
             reads.assertAttempts(2)
-            assertEquals(SessionStage.ChooseWorkspace, settled.stage)
-            assertEquals(auth.available, settled.memberships)
-            assertEquals(listOf(sampleInvitation), settled.invitations)
+            model.uiState.value.assertPicker(auth)
         }
     }
 
@@ -269,11 +269,9 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
             advanceAndRun(5_999L)
             assertEquals(3, reads.invitations.attempts)
             advanceAndRun(1L)
-            val settled = model.uiState.value
             reads.assertAttempts(4)
-            assertEquals(SessionStage.ChooseWorkspace, settled.stage)
-            assertEquals(auth.available, settled.memberships)
-            assertEquals(listOf(sampleInvitation), settled.invitations)
+            val settled = model.uiState.value
+            settled.assertPicker(auth)
             assertFalse(settled.entryReadFailed)
         }
     }

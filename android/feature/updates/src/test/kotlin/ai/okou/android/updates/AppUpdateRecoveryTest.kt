@@ -10,11 +10,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppUpdateRecoveryTest {
-    private fun MemoryUpdateStore.assertSaves(attempts: Int, completed: Int = attempts) {
-        assertEquals("attempts", attempts, saveAttempts)
-        assertEquals("completed", completed, saves)
-    }
-
     private fun pendingVerification(
         setup: ControlledUpdates.() -> Unit,
     ): Pair<ControlledUpdates, CompletableDeferred<Unit>> {

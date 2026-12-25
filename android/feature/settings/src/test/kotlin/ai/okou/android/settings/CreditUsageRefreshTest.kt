@@ -13,12 +13,13 @@ private fun pageOf(
     page: Int,
     pageSize: Int,
     creditsPerRow: Double = 1.0,
+    idPrefix: String = "",
     timestamp: String = period?.start ?: "2026-12-24T10:00:00Z",
 ): CreditUsageRecordPage {
     val rows =
         ids.drop((page - 1) * pageSize).take(pageSize).map { id ->
             CreditUsageRecordRow(
-                threadId = id,
+                threadId = idPrefix + id,
                 title = "Thread $id",
                 credits = creditsPerRow,
                 tokens = 10.0,
@@ -64,9 +65,10 @@ internal class UsageRecords : CreditUsageService {
         val result =
             pageOf(
                 null,
-                threads.map { "thread-$it" },
+                threads.map { it.toString() },
                 page,
                 pageSize,
+                idPrefix = "thread-",
                 timestamp = "2026-12-13T10:00:00Z",
             )
         beforeResponse(page)

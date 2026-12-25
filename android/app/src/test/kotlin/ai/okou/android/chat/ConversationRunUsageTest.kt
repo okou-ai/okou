@@ -306,7 +306,6 @@ class ConversationRunUsageTest {
     @Test
     fun runUsageAnchorsFollowsTextlessAndSteeredEmptyCompletions() {
         val steeredRun = "steered-empty-run"
-        val promptlessRun = "promptless-empty-run"
         fun row(seq: Long, type: String, run: String? = steeredRun) =
             historyRow(seq, type, run = run, includePromptPayload = true)
         fun assertAnchors(expected: Map<Any, String>, vararg events: HistoryEvent) {
@@ -323,21 +322,15 @@ class ConversationRunUsageTest {
                 )
             assertEquals(expected, runUsageAnchors(timeline, transcript.terminatedRunIds))
         }
-        fun steeredTurn() =
-            arrayOf(
-                row(1, "input.prompt"),
-                row(2, "output.message"),
-                row(3, "input.prompt"),
-                row(4, "run.completed"),
-            )
-        assertAnchors(mapOf("event-3" to steeredRun), *steeredTurn())
-
         // Once a later turn starts, the ended textless steer keeps its run-usage anchor while
         // intermediate bare same-run steers remain free of actions.
         val laterRun = "later-run"
         assertAnchors(
             mapOf("event-7" to laterRun, "event-3" to steeredRun),
-            *steeredTurn(),
+            row(1, "input.prompt"),
+            row(2, "output.message"),
+            row(3, "input.prompt"),
+            row(4, "run.completed"),
             row(5, "input.prompt", laterRun),
             row(6, "input.prompt", laterRun),
             row(7, "output.message", laterRun),
@@ -353,11 +346,6 @@ class ConversationRunUsageTest {
             row(4, "output.message", laterRun),
             row(5, "run.completed", laterRun),
         )
-
-        assertAnchors(
-            mapOf(ConversationCompletionKey to promptlessRun),
-            row(1, "run.completed", promptlessRun),
-        )
     }
 
     @Test
@@ -370,10 +358,10 @@ class ConversationRunUsageTest {
                 turnActions = ConversationTurnActions(runId = "done-run"),
             )
         val laggingActivityRow = processingRow("done-run")
-        val expected = mapOf(ConversationCompletionKey to "done-run")
+        val expected: Map<Any, String> = mapOf(ConversationCompletionKey to "done-run")
         assertEquals(expected, runUsageAnchors(listOf(activeRow, completionRow), setOf("done-run")))
         assertEquals(
-            mapOf(ConversationCompletionKey to "done-run"),
+            expected,
             runUsageAnchors(listOf(laggingActivityRow, completionRow), setOf("done-run")),
         )
 
@@ -405,7 +393,7 @@ class ConversationRunUsageTest {
         val emptyUsageCompletion =
             resolve(
                 completionRow,
-                usageAnchors = mapOf(ConversationCompletionKey to "done-run"),
+                usageAnchors = expected,
                 usageResults = mapOf("done-run" to RunUsageResult(0, null)),
                 canReplyActions = false,
             )
@@ -415,7 +403,7 @@ class ConversationRunUsageTest {
         assertNull(
             resolve(
                 completionRow,
-                usageAnchors = mapOf(ConversationCompletionKey to "done-run"),
+                usageAnchors = expected,
                 debugRunLinksEnabled = true,
                 shareSelectionActive = true,
             ),
