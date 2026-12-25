@@ -1,17 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.api.SignedTransferHttpException
-import ai.okou.android.api.boundedApiRetryDelayMillis
-import ai.okou.android.api.boundedRetryDelayMillis
-import ai.okou.android.api.boundedTransportRetryDelayMillis
 import ai.okou.android.auth.WorkspaceIdentity
 import android.net.Uri
 import java.io.File
-import java.io.InterruptedIOException
-import java.net.SocketException
-import java.net.UnknownHostException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +11,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -230,37 +221,22 @@ internal class AttachmentUploadCoordinator(
                         progress.collect { if (current()) setProgress(key, it) }
                     }
                     try {
-                        var failures = 0
-                        while (current()) {
-                            try {
-                                val reference = slots.withPermit {
-                                    if (!current()) return@launch
-                                    progress.value = 0
-                                    service.uploadChatAttachment(file, staged) { bytes ->
-                                        progress.value =
-                                            if (size == 0L) 100
-                                            else ((bytes.coerceIn(0, size) * 100) / size).toInt()
-                                    }
-                                }
-                                if (current()) {
-                                    val _ =
-                                        updateAttachment(connection, key) {
-                                            it.copy(
-                                                reference =
-                                                    if (staged.voice) voiceReference(reference.id)
-                                                    else reference,
-                                            )
-                                        }
-                                }
-                                break
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                val wait = uploadRetryDelay(error, failures) ?: throw error
-                                failures++
-                                progress.value = null
-                                delay(wait)
+                        val reference = slots.withPermit {
+                            if (!current()) return@launch
+                            progress.value = 0
+                            service.uploadChatAttachment(file, staged) { percent ->
+                                progress.value = percent.coerceIn(0, 100)
                             }
+                        }
+                        if (current()) {
+                            val _ =
+                                updateAttachment(connection, key) {
+                                    it.copy(
+                                        reference =
+                                            if (staged.voice) voiceReference(reference.id)
+                                            else reference,
+                                    )
+                                }
                         }
                     } finally {
                         observer.cancel()
@@ -292,23 +268,5 @@ internal class AttachmentUploadCoordinator(
             }
         jobs[key] = Work(connection, job)
         job.start()
-    }
-
-    private fun uploadRetryDelay(error: Exception, retries: Int): Long? {
-        val status =
-            when (error) {
-                is ApiFailure.Http -> error.status
-                is SignedTransferHttpException -> error.status
-                else -> null
-            }
-        // This upload can be repeated if the server refuses to process it as too early.
-        if (status == 425) return boundedRetryDelayMillis(retries, error)
-        return when (error) {
-            is SignedTransferHttpException -> error.boundedTransportRetryDelayMillis(retries)
-            is InterruptedIOException,
-            is SocketException,
-            is UnknownHostException -> boundedRetryDelayMillis(retries, error)
-            else -> error.boundedApiRetryDelayMillis(retries)
-        }
     }
 }

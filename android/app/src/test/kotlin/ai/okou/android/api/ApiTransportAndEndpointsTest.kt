@@ -224,8 +224,13 @@ class ApiTransportAndEndpointsTest {
                 }
             server.start()
             server.apiClient(callTimeout = 1.seconds).use { api ->
-                SignedTransferClient(callTimeout = 1.seconds, allowLoopbackCleartext = true).use {
-                    transfers ->
+                val client =
+                    SignedTransferClient(
+                        callTimeout = 1.seconds,
+                        allowLoopbackCleartext = true,
+                        readTimeout = 1.seconds,
+                    )
+                client.use { transfers ->
                     val history = async {
                         expectFailure<ApiFailure.Network> {
                             api.historyCatchUp(mapOf(CHAT_PERSONAL to HistoryCursor()))

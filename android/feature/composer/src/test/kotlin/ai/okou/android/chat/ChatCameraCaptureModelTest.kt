@@ -165,7 +165,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                     override suspend fun uploadChatAttachment(
                         file: File,
                         attachment: DraftChatAttachment,
-                        progress: (Long) -> Unit,
+                        progress: (Int) -> Unit,
                     ): ChatAttachmentReference {
                         uploaded += attachment.filename
                         return delegate.uploadChatAttachment(file, attachment, progress)

@@ -2013,9 +2013,12 @@ business API requests compare the source floor without querying release storage.
 API requests do not follow redirects or automatically retry connection/status
 failures, including `503 Retry-After: 0`. A lost response is not remote rollback;
 operation owners decide retry/readback. `SignedTransferClient` owns a separate
-HTTP client without the token provider, cookies or API/client headers. It accepts
-signed HTTPS download/upload URLs, rejects credential-header injection and
-redirects, and supports both explicit-limit byte downloads and stream consumers.
+HTTP client without the token provider, cookies or API/client headers, with
+explicit transfer timeouts (`20 s` connect, `60 s` read/write), a `60 s` idle
+connection pool, and connection-failure recovery that never replays HTTP
+rejections or one-shot bodies. It accepts signed HTTPS download/upload URLs,
+rejects credential-header injection and redirects, and supports both
+explicit-limit byte downloads and stream consumers.
 The chat/Project archive readers use streaming JSON. File/resume owners should add
 their own file APIs with the actual feature.
 
