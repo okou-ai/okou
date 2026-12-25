@@ -72,7 +72,8 @@ const SESSION_HEADERS = Object.freeze({
 
 const CLAUDE_MODEL = "claude-fable-5-1";
 const DEFAULT_PROFILE = "vm0/default";
-const AXIOM_INGEST_URL = "https://api.axiom.co/v1/datasets/:dataset/ingest";
+const AXIOM_INGEST_URL =
+  "https://us-east-1.aws.edge.axiom.co/v1/ingest/:dataset";
 
 const axiomEventsBodySchema = array(record(string(), zUnknown()));
 

@@ -852,10 +852,7 @@ async fn run_in_sandbox_records_storage_manifest_no_work_timing_without_guest_st
         })
         .await;
     let (sink, guard) = crate::run_context_mounts::Sink::start(
-        format!(
-            "{}/v1/datasets/vm0-run-context-test/ingest",
-            axiom.base_url()
-        ),
+        format!("{}/v1/ingest/vm0-run-context-test", axiom.base_url()),
         "test-token".into(),
     )
     .unwrap();
@@ -1120,7 +1117,7 @@ async fn run_in_sandbox_emits_actual_storage_mounts_and_cleanup_paths() {
     let ingest = axiom
         .mock_async(|when, then| {
             when.method(httpmock::Method::POST)
-                .path("/v1/datasets/vm0-run-context-test/ingest")
+                .path("/v1/ingest/vm0-run-context-test")
                 .header("authorization", "Bearer test-token");
             then.respond_with(move |req: &httpmock::HttpMockRequest| {
                 let batch: serde_json::Value = serde_json::from_slice(req.body().as_ref()).unwrap();
@@ -1134,10 +1131,7 @@ async fn run_in_sandbox_emits_actual_storage_mounts_and_cleanup_paths() {
         })
         .await;
     let (sink, guard) = crate::run_context_mounts::Sink::start(
-        format!(
-            "{}/v1/datasets/vm0-run-context-test/ingest",
-            axiom.base_url()
-        ),
+        format!("{}/v1/ingest/vm0-run-context-test", axiom.base_url()),
         "test-token".into(),
     )
     .unwrap();
@@ -1265,7 +1259,7 @@ async fn run_in_sandbox_emits_failed_storage_mounts_on_manifest_error() {
     let ingest = axiom
         .mock_async(|when, then| {
             when.method(httpmock::Method::POST)
-                .path("/v1/datasets/vm0-run-context-test/ingest");
+                .path("/v1/ingest/vm0-run-context-test");
             then.respond_with(move |req: &httpmock::HttpMockRequest| {
                 let batch: serde_json::Value = serde_json::from_slice(req.body().as_ref()).unwrap();
                 captured_ref.lock().unwrap().push(batch);
@@ -1278,10 +1272,7 @@ async fn run_in_sandbox_emits_failed_storage_mounts_on_manifest_error() {
         })
         .await;
     let (sink, guard) = crate::run_context_mounts::Sink::start(
-        format!(
-            "{}/v1/datasets/vm0-run-context-test/ingest",
-            axiom.base_url()
-        ),
+        format!("{}/v1/ingest/vm0-run-context-test", axiom.base_url()),
         "test-token".into(),
     )
     .unwrap();

@@ -1,3 +1,6 @@
+export const AXIOM_EDGE_DOMAIN = "us-east-1.aws.edge.axiom.co";
+export const AXIOM_EDGE_ORIGIN = `https://${AXIOM_EDGE_DOMAIN}`;
+
 interface AxiomRequestDetails {
   readonly origin: string;
   readonly endpoint: string;

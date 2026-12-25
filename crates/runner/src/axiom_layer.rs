@@ -6,14 +6,15 @@
 //!
 //! Uses the workspace reqwest client directly (no axiom-rs) so we don't pull
 //! a second reqwest major into the musl binary. Ingest endpoint:
-//! `POST /v1/datasets/{name}/ingest` with Bearer auth and a JSON-array body —
-//! see <https://axiom.co/docs/restapi/ingest>.
+//! `POST /v1/ingest/{name}` on the regional edge host with Bearer auth and a
+//! JSON-array body — see <https://axiom.co/docs/restapi/ingest>.
 
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use reqwest::Client;
+use runner_network::axiom_ingest::{AXIOM_EDGE_ORIGIN, edge_ingest_url};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -72,7 +73,6 @@ pub(crate) fn error_tail(error: &str) -> Option<&str> {
 /// Max native error sources retained after the top-level error message.
 const ERROR_SOURCE_MAX_DEPTH: usize = 8;
 const TRUNCATION_MARKER: &str = "…[truncated]";
-const DEFAULT_AXIOM_URL: &str = "https://api.axiom.co";
 const SERVICE_NAME: &str = "runner";
 const AXIOM_TOKEN_ENV: &str = "AXIOM_TOKEN_TELEMETRY";
 const AXIOM_SUFFIX_ENV: &str = "AXIOM_DATASET_SUFFIX";
@@ -162,10 +162,10 @@ impl AxiomGuard {
 
 /// Initialize the Axiom layer. Returns `None` when required env is missing —
 /// caller should install a `None` layer in that case (no-op). Production
-/// entry point; always targets `DEFAULT_AXIOM_URL`.
+/// entry point; always targets `AXIOM_EDGE_ORIGIN`.
 pub(crate) fn init(runner_hostname: Option<String>) -> Option<(AxiomLayer, AxiomGuard)> {
     init_from_env_values(
-        DEFAULT_AXIOM_URL,
+        AXIOM_EDGE_ORIGIN,
         std::env::var(AXIOM_TOKEN_ENV).ok(),
         std::env::var(AXIOM_SUFFIX_ENV).ok(),
         runner_hostname,
@@ -186,7 +186,7 @@ fn init_from_env_values(
 /// Core init with an explicit base URL. Exists so module tests can point
 /// at an `httpmock` server without leaking an `AXIOM_URL` override into the
 /// runner's production env surface — production code should always call
-/// [`init`], which hard-codes [`DEFAULT_AXIOM_URL`].
+/// [`init`], which hard-codes [`AXIOM_EDGE_ORIGIN`].
 #[cfg(test)]
 pub(crate) fn init_with_base_url(
     base_url: &str,
@@ -205,11 +205,7 @@ fn init_with_base_url_and_hostname(
     // Shared dataset with TS: turbo/apps/web/src/lib/shared/axiom/datasets.ts
     // DATASETS.WEB_LOGS. APL queries filter by `service == "runner"`.
     let dataset = format!("vm0-web-logs-{suffix}");
-    let ingest_url = format!(
-        "{}/v1/datasets/{}/ingest",
-        base_url.trim_end_matches('/'),
-        dataset,
-    );
+    let ingest_url = edge_ingest_url(base_url, &dataset);
 
     let client = match Client::builder().timeout(HTTP_TIMEOUT).build() {
         Ok(c) => c,

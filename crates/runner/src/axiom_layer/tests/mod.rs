@@ -1,7 +1,7 @@
 //! Tests for the Axiom tracing layer.
 //!
 //! The layer + its dispatcher run for real; only the network boundary is
-//! mocked (`httpmock` stands in for `https://api.axiom.co`). Tests verify
+//! mocked (`httpmock` stands in for `https://us-east-1.aws.edge.axiom.co`). Tests verify
 //! that events flow through the layer → channel → dispatcher → POST
 //! endpoint with the TS-compatible payload shape.
 //!
@@ -162,8 +162,7 @@ async fn capture_axiom_ingest<'a>(server: &'a MockServer) -> (Mock<'a>, Captured
     let responder_capture = captured.clone();
     let mock = server
         .mock_async(move |when, then| {
-            when.method(POST)
-                .path("/v1/datasets/vm0-web-logs-test/ingest");
+            when.method(POST).path("/v1/ingest/vm0-web-logs-test");
             then.respond_with(move |request: &HttpMockRequest| {
                 responder_capture.push_body(request.body_ref());
                 HttpMockResponse::builder().status(200).body("{}").build()
@@ -311,7 +310,7 @@ async fn warn_and_error_events_are_ingested_with_ts_shape() {
     let (ingest, captured) = capture_axiom_ingest(&server).await;
 
     // Use the internal `init_with_base_url` to redirect at the mock server.
-    // `init()` always targets api.axiom.co and can't be pointed elsewhere.
+    // `init()` always targets the Axiom US East 1 edge origin and can't be pointed elsewhere.
     let (layer, guard) = init_with_base_url(&server.base_url(), "test-token", "test")
         .expect("init_with_base_url must succeed");
 
@@ -1053,8 +1052,7 @@ async fn non_success_ingest_response_does_not_hang_shutdown_or_panic() {
     // still complete well within FLUSH_DEADLINE.
     let mock = server
         .mock_async(|when, then| {
-            when.method(POST)
-                .path("/v1/datasets/vm0-web-logs-test/ingest");
+            when.method(POST).path("/v1/ingest/vm0-web-logs-test");
             then.status(500).body("boom");
         })
         .await;

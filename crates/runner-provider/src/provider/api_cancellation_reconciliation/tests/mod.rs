@@ -397,7 +397,7 @@ async fn genuine_failure_is_the_only_axiom_ingested_event_in_an_episode() {
     let ingest = axiom
         .mock_async(move |when, then| {
             when.method(httpmock::Method::POST)
-                .path("/v1/datasets/vm0-web-logs-test/ingest");
+                .path("/v1/ingest/vm0-web-logs-test");
             then.respond_with(move |request: &HttpMockRequest| {
                 let batch: Vec<Value> = serde_json::from_slice(request.body_ref()).unwrap();
                 sink.lock().unwrap().extend(batch);

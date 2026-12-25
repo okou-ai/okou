@@ -26,7 +26,7 @@ fn accepted(n: usize) -> RawHttpAction {
 }
 
 fn rows(request: &str, dataset: &str) -> Vec<Value> {
-    assert!(request.starts_with(&format!("POST /v1/datasets/vm0-{dataset}-dev/ingest ")));
+    assert!(request.starts_with(&format!("POST /v1/ingest/vm0-{dataset}-dev ")));
     assert!(request.contains("Bearer host-only"));
     serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap()
 }
