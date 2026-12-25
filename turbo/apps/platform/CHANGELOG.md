@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1359.3](https://github.com/okou-ai/okou/compare/app-v0.1359.2...app-v0.1359.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **platform:** refine local panel agent lifecycle, subscriptions, and ui primitives ([#59468](https://github.com/okou-ai/okou/issues/59468)) ([8c43267](https://github.com/okou-ai/okou/commit/8c4326756c2ae5c5e90367e6c1c9c13aad624254))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1033.3
+    * @okouai/ui bumped to 1.35.2
+
 ## [0.1359.2](https://github.com/okou-ai/okou/compare/app-v0.1359.1...app-v0.1359.2) (2026-12-25)
 
 

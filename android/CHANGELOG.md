@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.214.3](https://github.com/okou-ai/okou/compare/android-v0.214.2...android-v0.214.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **platform:** refine local panel agent lifecycle, subscriptions, and ui primitives ([#59468](https://github.com/okou-ai/okou/issues/59468)) ([8c43267](https://github.com/okou-ai/okou/commit/8c4326756c2ae5c5e90367e6c1c9c13aad624254))
+
+
+### Performance Improvements
+
+* **android:** defer button pressed fill animation to draw phase ([#59534](https://github.com/okou-ai/okou/issues/59534)) ([7240482](https://github.com/okou-ai/okou/commit/7240482d6f1477e2a83a46efa333913f812a9e92))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.214.2](https://github.com/okou-ai/okou/compare/android-v0.214.1...android-v0.214.2) (2026-12-25)
 
 

@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1033.3](https://github.com/okou-ai/okou/compare/core-v8.1033.2...core-v8.1033.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **platform:** refine local panel agent lifecycle, subscriptions, and ui primitives ([#59468](https://github.com/okou-ai/okou/issues/59468)) ([8c43267](https://github.com/okou-ai/okou/commit/8c4326756c2ae5c5e90367e6c1c9c13aad624254))
+
 ## [8.1033.2](https://github.com/okou-ai/okou/compare/core-v8.1033.1...core-v8.1033.2) (2026-12-25)
 
 
