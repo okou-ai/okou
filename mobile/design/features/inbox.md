@@ -311,9 +311,10 @@ expose icon-only capsules with accessible names:
 
 ### Manage chat
 
-Currently implemented on Android (iOS exposes all chat actions directly in the
-flat native long-press context menu and open-chat `•••` menu without an
-intermediate panel).
+Currently implemented on Android (iOS exposes chat management actions directly
+in the flat native long-press context menu and open-chat `…` menu without an
+intermediate panel, keeping `Delete chat` and `Mark as read` on Inbox row
+swipes and `Move up`/`Move down` in the Inbox context menu).
 
 On Android, both the row menu and
 [conversation More](conversation.md#transcript-and-app-bar) offer `Manage chat`
