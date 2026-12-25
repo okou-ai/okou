@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -47,6 +45,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -94,17 +93,10 @@ class ImageViewerPanRecompositionTest {
         val pull: RecordingPull,
         private val zoomRef: () -> ZoomState,
         val contentCompositions: () -> Int,
-        val lockScopeExecutions: () -> Int,
         val latestPagingActions: () -> List<CustomAccessibilityAction>,
     ) {
         val zoom: ZoomState
             get() = zoomRef()
-    }
-
-    @Composable
-    private fun ZoomLockObserver(zoom: ZoomState, onEvaluate: (Boolean) -> Unit) {
-        val zoomed = rememberIsZoomedState(zoom.zoomable).value
-        SideEffect { onEvaluate(zoomed) }
     }
 
     private fun renderViewer(
@@ -119,7 +111,6 @@ class ImageViewerPanRecompositionTest {
         val bitmaps = List(pageCount) { bitmapProvider() }
         lateinit var activeZoom: ZoomState
         var contentCompositions = 0
-        var lockScopeExecutions = 0
         var latestPagingActions: List<CustomAccessibilityAction> = emptyList()
         compose.setContent {
             MaterialTheme {
@@ -142,7 +133,6 @@ class ImageViewerPanRecompositionTest {
                                 activeZoom = zoom
                                 contentCompositions++
                                 latestPagingActions = pagingActions
-                                ZoomLockObserver(zoom) { lockScopeExecutions++ }
                             }
                             ImageViewerPage(
                                 source = MediaImageSource(fallbackBitmap = bitmaps[index]),
@@ -168,7 +158,6 @@ class ImageViewerPanRecompositionTest {
             pull = pull,
             zoomRef = { activeZoom },
             contentCompositions = { contentCompositions },
-            lockScopeExecutions = { lockScopeExecutions },
             latestPagingActions = { latestPagingActions },
         )
     }
@@ -235,7 +224,6 @@ class ImageViewerPanRecompositionTest {
         val beforeConfig = imageConfig()
         val beforeScaleDescription = stateDescription()
         val beforeContent = harness.contentCompositions()
-        val beforeLocks = harness.lockScopeExecutions()
 
         slowDrag(deltaX = -48f, deltaY = -32f)
         val afterDragOffset = harness.zoom.zoomable.transform.offset
@@ -260,7 +248,6 @@ class ImageViewerPanRecompositionTest {
         assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
 
         assertEquals(beforeContent, harness.contentCompositions())
-        assertEquals(beforeLocks, harness.lockScopeExecutions())
         assertSame(beforeConfig, imageConfig())
         assertEquals("200%", stateDescription())
         assertSame(beforeScaleDescription, stateDescription())
@@ -275,7 +262,7 @@ class ImageViewerPanRecompositionTest {
         compose.waitForIdle()
         assertFalse(harness.zoom.zoomable.isZoomed)
         assertEquals("Fitted to screen", stateDescription())
-        assertTrue(harness.lockScopeExecutions() > beforeLocks)
+        assertTrue(harness.contentCompositions() > beforeContent)
 
         dragDownPreview(distance = 200f)
         assertEquals(listOf(true), harness.pull.releases)
@@ -292,7 +279,6 @@ class ImageViewerPanRecompositionTest {
             val beforeConfig = imageConfig()
             val beforeScaleDescription = stateDescription()
             val beforeContent = harness.contentCompositions()
-            val beforeLocks = harness.lockScopeExecutions()
             val beforePagingActions = harness.latestPagingActions()
             assertEquals(listOf("Next image"), beforePagingActions.map { it.label })
 
@@ -323,7 +309,6 @@ class ImageViewerPanRecompositionTest {
             assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
 
             assertEquals(beforeContent, harness.contentCompositions())
-            assertEquals(beforeLocks, harness.lockScopeExecutions())
             assertSame(beforePagingActions, harness.latestPagingActions())
             assertSame(beforeConfig, imageConfig())
             assertEquals("200%", stateDescription())
@@ -335,6 +320,8 @@ class ImageViewerPanRecompositionTest {
             compose.waitForIdle()
             assertFalse(harness.zoom.zoomable.isZoomed)
             assertEquals("Fitted to screen", stateDescription())
+            assertTrue(harness.contentCompositions() > beforeContent)
+            assertNotSame(beforePagingActions, harness.latestPagingActions())
 
             compose.onNodeWithTag("image_viewer_pager").performTouchInput { swipeLeft() }
             compose.waitForIdle()
@@ -351,7 +338,6 @@ class ImageViewerPanRecompositionTest {
 
             val beforeScaleDescription = stateDescription()
             val beforeContent = harness.contentCompositions()
-            val beforeLocks = harness.lockScopeExecutions()
             val beforePagingActions = harness.latestPagingActions()
             assertTrue(
                 actionLabels().containsAll(listOf("Pan left", "Pan right", "Pan up", "Pan down")),
@@ -398,7 +384,6 @@ class ImageViewerPanRecompositionTest {
             )
 
             assertEquals(beforeContent, harness.contentCompositions())
-            assertEquals(beforeLocks, harness.lockScopeExecutions())
             assertSame(beforePagingActions, harness.latestPagingActions())
             assertEquals("200%", stateDescription())
             assertSame(beforeScaleDescription, stateDescription())
@@ -444,6 +429,10 @@ class ImageViewerPanRecompositionTest {
         assertTrue(harness.zoom.zoomable.isZoomed)
         assertNotEquals("Fitted to screen", stateDescription())
         assertTrue("Fit image" in actionLabels())
+        dragDownPreview(distance = 200f)
+        assertTrue(harness.pull.fractions.isEmpty())
+        assertTrue(harness.pull.releases.isEmpty())
+        assertEquals(0, harness.pager.currentPage)
 
         // Keyboard + reaches maxScale (removing Zoom in), arrow pans while zoomed, - restores
         // Zoom in, and 0 returns to fitted so arrow keys resume paging.
@@ -494,7 +483,6 @@ class ImageViewerPanRecompositionTest {
             val beforeConfig = imageConfig()
             val beforeScaleDescription = stateDescription()
             val beforeContent = harness.contentCompositions()
-            val beforeLocks = harness.lockScopeExecutions()
 
             val offsetAtRelease: Offset
             compose.mainClock.autoAdvance = false
@@ -520,7 +508,6 @@ class ImageViewerPanRecompositionTest {
             assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
 
             assertEquals(beforeContent, harness.contentCompositions())
-            assertEquals(beforeLocks, harness.lockScopeExecutions())
             assertSame(beforeConfig, imageConfig())
             assertEquals("200%", stateDescription())
             assertSame(beforeScaleDescription, stateDescription())
