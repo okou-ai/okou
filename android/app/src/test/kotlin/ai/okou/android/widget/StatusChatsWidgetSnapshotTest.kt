@@ -737,7 +737,7 @@ class StatusChatsWidgetSnapshotTest {
     fun renderCurrentSerializesPastReadWithClearAndReleasesLockOnFailure() = runTest {
         val privateA =
             widgetSnapshot(
-                unreadCount = 1,
+                unreadThreadIds = setOf("t-a"),
                 chats = listOf(widgetRow("t-a", "private-A", 1_000L, ChatState.Unread)),
             )
         store.write(privateA)

@@ -326,11 +326,10 @@ class StatusChatsWidgetOrderingTest {
 
     private fun privateSnapshot(): StatusChatsWidgetSnapshot =
         StatusChatsWidgetSnapshot(
+            version = STATUS_CHATS_SNAPSHOT_VERSION,
             userId = "user-a",
             sessionId = "session-a",
             workspaceId = "org-a",
-            unreadCount = 1,
-            workingCount = 0,
             updatedAtMillis = 1_765_972_800_000L,
             chats =
                 listOf(
@@ -342,6 +341,8 @@ class StatusChatsWidgetOrderingTest {
                         sortAtMillis = 1_765_972_740_000L,
                     ),
                 ),
+            unreadThreadIds = setOf("t-private-a"),
+            workingThreadIds = emptySet(),
         )
 
     private class FirstReadGatedStore(
