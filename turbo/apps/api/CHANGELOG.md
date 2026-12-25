@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.7](https://github.com/okou-ai/okou/compare/api-v3.115.6...api-v3.115.7) (2026-12-25)
+
+
+### Bug Fixes
+
+* **api:** distinguish loop triggers from actual runs ([#59614](https://github.com/okou-ai/okou/issues/59614)) ([a95f3ad](https://github.com/okou-ai/okou/commit/a95f3ada148e43f459db07c339bcd08bb77a79bd))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.3
+    * @okouai/core bumped to 8.1033.5
+    * @okouai/db bumped to 3.53.5
+    * @okouai/pi-agent-runtime bumped to 1.59.61
+
 ## [3.115.6](https://github.com/okou-ai/okou/compare/api-v3.115.5...api-v3.115.6) (2026-12-25)
 
 

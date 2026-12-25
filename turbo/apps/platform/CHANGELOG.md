@@ -14,6 +14,23 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1359.7](https://github.com/okou-ai/okou/compare/app-v0.1359.6...app-v0.1359.7) (2026-12-25)
+
+
+### Bug Fixes
+
+* **api:** distinguish loop triggers from actual runs ([#59614](https://github.com/okou-ai/okou/issues/59614)) ([a95f3ad](https://github.com/okou-ai/okou/commit/a95f3ada148e43f459db07c339bcd08bb77a79bd))
+* **platform:** reject single-operation promise.allsettled calls ([#59619](https://github.com/okou-ai/okou/issues/59619)) ([0b3e091](https://github.com/okou-ai/okou/commit/0b3e091e8c169c5a9e09d9db1a190d9c2f558cd0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.3
+    * @okouai/core bumped to 8.1033.5
+    * @okouai/ui bumped to 1.35.4
+
 ## [0.1359.6](https://github.com/okou-ai/okou/compare/app-v0.1359.5...app-v0.1359.6) (2026-12-25)
 
 

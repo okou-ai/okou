@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.3](https://github.com/okou-ai/okou/compare/okou-node-v1.46.2...okou-node-v1.46.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **okou-node:** remove 15s local-agent hooks polling and isolate accept loop ([#59613](https://github.com/okou-ai/okou/issues/59613)) ([1ce098f](https://github.com/okou-ai/okou/commit/1ce098fea08d0606a1b327d05c36216e88f154bb)) [#59590](https://github.com/okou-ai/okou/issues/59590)
+
 ## [1.46.2](https://github.com/okou-ai/okou/compare/okou-node-v1.46.1...okou-node-v1.46.2) (2026-12-25)
 
 
