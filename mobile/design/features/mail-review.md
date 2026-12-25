@@ -154,6 +154,10 @@ confirmation. Uncertain sends stay locked until a status check resolves them.
   capsule button, and persistent scopes inside an outline `chevron-down` icon
   menu button (accessible label `More actions`), capping the scrollable prompt
   text at `160pt` height and stacking actions vertically when width is tight.
+  If a reviewed send fails, show the server's reason once as
+  [temporary feedback](../shared/state-and-feedback.md#floating-feedback-and-undo)
+  above the actions in the open single or batch sheet. The refreshed draft
+  shows its current status. The batch summary still counts the original attempt.
 
 ## Bounce status and delivery failures
 
@@ -357,6 +361,9 @@ that stops being ready.
 
 ## Verification
 
+- On iOS, verify that a rejected Gmail send shows the reason and that reopening
+  the sheet does not repeat it. If a status check finds `Sent`, show `Sent`
+  without a lingering error. An unresolved send keeps `Check draft status`.
 - Verify Gmail read-timeout manual retry (`Couldn’t load draft`,
   `Gmail took too long to respond.`, primary amber `Try again`, shared in-flight
   `Loading email draft…` state, duplicate-tap prevention, and non-timeout

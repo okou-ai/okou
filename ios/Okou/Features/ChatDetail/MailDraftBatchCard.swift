@@ -296,15 +296,19 @@ private struct MailDraftBatchCard: View {
         }
       }
     } footer: {
-      if let prompt = items.compactMap({ $0.attempt.gmailReview }).first(where: {
-        $0.batchID == store.action.batchID
-      }),
-        let card = store.cards.first(where: { $0.id == prompt.draftID })
-      {
-        GmailSendReviewFooter(prompt: prompt, card: card)
-          .id(prompt.id)
-      } else {
-        footerContent
+      MailDraftFooter(
+        notices: items.compactMap(\.attempt.sendNotice), batchID: store.action.batchID
+      ) {
+        if let prompt = items.compactMap({ $0.attempt.gmailReview }).first(where: {
+          $0.batchID == store.action.batchID
+        }),
+          let card = store.cards.first(where: { $0.id == prompt.draftID })
+        {
+          GmailSendReviewFooter(prompt: prompt, card: card)
+            .id(prompt.id)
+        } else {
+          footerContent
+        }
       }
     }
     // Stream verified headers whenever the sheet opens or the conversation reactivates them.
@@ -484,7 +488,7 @@ private struct MailDraftBatchRow: View {
           await store.loadDetails(id: item.id)
         }
       }
-      if let error = item.attempt.error {
+      if case .inline(let error) = item.attempt.error {
         OkouApprovalStatusRow(message: error, icon: "circle-alert", tone: .destructive)
       }
       rowStatusNotices

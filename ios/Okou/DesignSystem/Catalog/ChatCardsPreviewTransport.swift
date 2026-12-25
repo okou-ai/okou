@@ -39,6 +39,7 @@
         sendBinary(url: url, contentType: "application/zip", data: Self.sampleZipData())
         return
       }
+      if sendGmailFailureIfNeeded(url: url, host: host) { return }
       let json = responseJSON(for: url, host: host)
       sendJSON(url: url, body: json)
     }
@@ -435,10 +436,10 @@
       return "{}"
     }
 
-    private func sendJSON(url: URL, body: String) {
+    private func sendJSON(url: URL, body: String, status: Int = 200) {
       guard
         let response = HTTPURLResponse(
-          url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+          url: url, statusCode: status, httpVersion: "HTTP/1.1",
           headerFields: ["Content-Type": "application/json"])
       else { return }
       client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -524,6 +525,36 @@
       data.append(UInt8((value >> 8) & 0xff))
       data.append(UInt8((value >> 16) & 0xff))
       data.append(UInt8((value >> 24) & 0xff))
+    }
+  }
+
+  extension ChatCardsPreviewTransport {
+    /// Opt-in failures for the three local drafts shown by --gmail-drafts.
+    private func sendGmailFailureIfNeeded(url: URL, host: String) -> Bool {
+      guard request.httpMethod == "POST", url.lastPathComponent == "send-reviewed",
+        ProcessInfo.processInfo.arguments.contains("--gmail-send-failures")
+      else { return false }
+      let id = url.deletingLastPathComponent().lastPathComponent
+      let message: String
+      switch id {
+      case Self.gmailDraftIDs[0]:
+        message = "Gmail could not verify the draft. Review it in Gmail."
+      case Self.gmailDraftIDs[1]:
+        sendJSON(
+          url: url,
+          body: #"{"error":{"code":"CONFLICT","message":"This draft is no longer available"}}"#,
+          status: 409)
+        return true
+      case Self.gmailDraftIDs[2]:
+        // The next status check sees a send completed elsewhere.
+        Self.states.withLock { $0[host, default: [:]][id] = "sent" }
+        message = "This review expired or the message changed. Refresh it before continuing."
+      default:
+        return false
+      }
+      sendJSON(
+        url: url, body: #"{"error":{"code":"BAD_REQUEST","message":"\#(message)"}}"#, status: 400)
+      return true
     }
   }
 #endif
