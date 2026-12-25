@@ -2203,6 +2203,7 @@ class SessionModel(
         if (active && signOutJob == null) {
             pushRegistrar?.onForeground()
             notificationReconciler?.requestReconcile(0L)
+            if (returning) homeScreenSync?.onForeground(this)
         }
         val state = mutable.value
         val snapshot = observed
