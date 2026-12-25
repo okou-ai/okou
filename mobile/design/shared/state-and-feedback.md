@@ -348,9 +348,9 @@ silent.
   - Finished-action feedback expires after `6s` idle while visible, pausing
     during touch interaction, VoiceOver, or backgrounding and restarting after
     presentation handoff or foregrounding.
-  - Direct Archive or Unarchive Undo follows an automatic return from an open
-    chat to the list (reopening the chat with its draft if undone immediately)
-    and announces reversal with one plain `"Undone"` confirmation.
+  - Archiving an open chat returns automatically to the list (with immediate
+    Undo reopening the chat and its draft); both Archive and Unarchive Undo
+    announce reversal with one plain `"Undone"` confirmation.
 
 ## Error copy and formatting
 
