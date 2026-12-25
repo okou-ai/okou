@@ -27,8 +27,11 @@ motion.
 A movement with several parts runs on one progress value that every part reads;
 parallel animations with the same duration still drift apart.
 
-- **New-chat greeting:** Each word animates over `720ms` (`(0.22, 1, 0.36, 1)`)
-  starting `70ms` apart.
+- **New-chat greeting:** Each locale-segmented word unit animates over `720ms`
+  (`(0.22, 1, 0.36, 1)`) starting `70ms` apart (total stagger span capped at
+  `560ms` above 8 segments) on one shared clock while native single-paragraph
+  typography owns layout; drop blur filters below `0.5` units and drop all
+  entrance layers/renderers once settled or under reduced motion.
 - **Working spinner:** A `14`-unit `Running` arc over `28%` of a circle on a
   `20%` track of the same blue, one turn per second (`1s`). All visible
   spinners turn in phase on one shared clock.

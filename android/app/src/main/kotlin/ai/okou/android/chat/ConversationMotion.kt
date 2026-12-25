@@ -7,6 +7,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.rememberReducedMotion
+import android.icu.text.BreakIterator
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -16,11 +17,10 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
@@ -53,25 +54,40 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private val RoomForArrival = tween<IntOffset>(OkouMotion.chromeMillis, easing = OkouMotion.standard)
@@ -568,22 +584,140 @@ internal fun ConversationThinkingMark(frame: LongState?, modifier: Modifier = Mo
 }
 
 // iOS `NewChatGreeting` and Web's greeting words: opacity, an 8dp blur and a 14dp rise over 720 ms
-// (cubic-bezier 0.22, 1, 0.36, 1), each word 70 ms after the one before.
+// (cubic-bezier 0.22, 1, 0.36, 1), each word 70 ms after the one before (stagger span capped at
+// 560 ms so long CJK/Japanese sentences settle promptly).
 private const val GREETING_BLUR_STEP_DP = 0.5f
+private const val GREETING_MAX_STAGGER_SPAN_MILLIS = 560
+private const val GREETING_GLYPH_MARGIN_DP = 4f
 private val GreetingBlurSteps = ceil(OkouMotion.greetingBlur.value / GREETING_BLUR_STEP_DP).toInt()
 
 /**
- * The new-chat greeting, stacked and centred: Okou's avatar over [text], whose words arrive one by
- * one and wrap whole onto centred lines. Reduced motion shows it at rest. TalkBack reads [text] as
+ * Lossless word-level slice of a greeting tagline used solely for per-word entrance timing. Native
+ * typography lays out the full sentence in one `TextMeasurer` pass; [drawnEnd] omits trailing
+ * whitespace so recorded segment layers stay tight around visible glyphs.
+ */
+internal data class GreetingSegment(val start: Int, val end: Int, val drawnEnd: Int)
+
+internal fun greetingStepMillis(segmentCount: Int): Int {
+    if (segmentCount <= 0) return OkouMotion.greetingWordStepMillis
+    val defaultSpan = segmentCount * OkouMotion.greetingWordStepMillis
+    return if (defaultSpan <= GREETING_MAX_STAGGER_SPAN_MILLIS) {
+        OkouMotion.greetingWordStepMillis
+    } else {
+        (GREETING_MAX_STAGGER_SPAN_MILLIS / segmentCount).coerceAtLeast(1)
+    }
+}
+
+internal fun segmentGreeting(text: String, locale: Locale): List<GreetingSegment> {
+    if (text.isEmpty()) return emptyList()
+    val breaks = BreakIterator.getWordInstance(locale)
+    breaks.setText(text)
+    val wordRanges = ArrayList<IntRange>()
+    var start = breaks.first()
+    var end = breaks.next()
+    while (end != BreakIterator.DONE) {
+        if (breaks.ruleStatus >= BreakIterator.WORD_NONE_LIMIT) {
+            wordRanges.add(start until end)
+        }
+        start = end
+        end = breaks.next()
+    }
+    if (wordRanges.isEmpty()) {
+        return listOf(GreetingSegment(0, text.length, trimTrailingWhitespace(text, 0, text.length)))
+    }
+    val segments = ArrayList<GreetingSegment>(wordRanges.size)
+    var segmentStart = 0
+    for (index in wordRanges.indices) {
+        if (index == wordRanges.lastIndex) {
+            segments.add(
+                GreetingSegment(
+                    segmentStart,
+                    text.length,
+                    trimTrailingWhitespace(text, segmentStart, text.length),
+                ),
+            )
+        } else {
+            val gapStart = wordRanges[index].last + 1
+            val gapEnd = wordRanges[index + 1].first
+            if (isCompoundHyphenGap(text, gapStart, gapEnd)) continue
+            var split = gapEnd
+            while (split > gapStart) {
+                val codePoint = Character.codePointBefore(text, split)
+                if (isOpeningPunctuation(codePoint)) {
+                    split -= Character.charCount(codePoint)
+                } else {
+                    break
+                }
+            }
+            segments.add(
+                GreetingSegment(
+                    segmentStart,
+                    split,
+                    trimTrailingWhitespace(text, segmentStart, split),
+                ),
+            )
+            segmentStart = split
+        }
+    }
+    return segments
+}
+
+private fun isCompoundHyphenGap(text: String, gapStart: Int, gapEnd: Int): Boolean =
+    gapEnd - gapStart == 1 &&
+        when (text[gapStart]) {
+            '-',
+            '\u2010',
+            '\u2011' -> true
+            else -> false
+        }
+
+private fun isOpeningPunctuation(codePoint: Int): Boolean {
+    if (codePoint == '¿'.code || codePoint == '¡'.code) return true
+    val type = Character.getType(codePoint)
+    return type == Character.START_PUNCTUATION.toInt() ||
+        type == Character.INITIAL_QUOTE_PUNCTUATION.toInt()
+}
+
+private fun trimTrailingWhitespace(text: String, start: Int, end: Int): Int {
+    var result = end
+    while (result > start) {
+        val codePoint = Character.codePointBefore(text, result)
+        if (Character.isWhitespace(codePoint) || Character.isSpaceChar(codePoint)) {
+            result -= Character.charCount(codePoint)
+        } else {
+            break
+        }
+    }
+    return result
+}
+
+private class GreetingLayoutHolder(var layout: TextLayoutResult? = null)
+
+private class GreetingLayerPiece(
+    val layer: GraphicsLayer,
+    val segmentIndex: Int,
+    val drawX: Float,
+    val drawY: Float,
+)
+
+/**
+ * The new-chat greeting, stacked and centred: Okou's avatar over [text], laid out as one native
+ * centered heading paragraph whose locale-segmented words arrive one by one. Reduced motion and
+ * settled greetings skip segmentation and layers, drawing [text] directly. TalkBack reads [text] as
  * one sentence.
  */
 @Composable
 internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
     val reduced = rememberReducedMotion()
-    val words = remember(text) { text.split(' ').filter { it.isNotEmpty() } }
-    val totalMillis = OkouMotion.greetingWordMillis + words.size * OkouMotion.greetingWordStepMillis
-    val elapsed = remember { Animatable(if (reduced) totalMillis.toFloat() else 0f) }
+    val locale = LocalConfiguration.current.locales[0]
     var finished by remember { mutableStateOf(reduced) }
+    val segments =
+        remember(text, locale, reduced, finished) {
+            if (reduced || finished) emptyList() else segmentGreeting(text, locale)
+        }
+    val stepMillis = greetingStepMillis(segments.size)
+    val totalMillis = OkouMotion.greetingWordMillis + segments.size * stepMillis
+    val elapsed = remember { Animatable(if (reduced) totalMillis.toFloat() else 0f) }
     LaunchedEffect(reduced, totalMillis) {
         if (reduced) {
             finished = true
@@ -605,6 +739,18 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
                 emptyArray()
             }
         }
+    val baseStyle = MaterialTheme.typography.titleLarge
+    val greetingStyle =
+        remember(baseStyle) {
+            baseStyle.copy(
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                lineBreak = LineBreak.Heading,
+            )
+        }
+    val inkColor = MaterialTheme.colorScheme.onSurface
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    val layoutHolder = remember { GreetingLayoutHolder() }
     val playback = if (reduced) null else rememberReplyAvatarPlayback()
     Column(
         modifier,
@@ -616,28 +762,143 @@ internal fun ConversationGreeting(text: String, modifier: Modifier = Modifier) {
             Modifier.greetingEntrance(elapsed, 0, finished, blurEffects),
             playback = playback,
         )
-        FlowRow(
-            // Read as the one line of text it was before the words were split for the entrance.
-            Modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(OkouSpace.two),
-        ) {
-            for ((index, word) in words.withIndex()) {
-                Text(
-                    word,
-                    Modifier.greetingEntrance(
-                        elapsed,
-                        (index + 1) * OkouMotion.greetingWordStepMillis,
-                        finished,
-                        blurEffects,
-                    ),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+        Layout(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clearAndSetSemantics { this.text = AnnotatedString(text) }
+                    .drawWithCache {
+                        val layout = layoutHolder.layout
+                        if (layout == null || text.isEmpty()) {
+                            return@drawWithCache onDrawBehind {}
+                        }
+                        if (finished || reduced || segments.isEmpty()) {
+                            return@drawWithCache onDrawBehind { drawText(layout, color = inkColor) }
+                        }
+                        val blurPadPx =
+                            if (blurEffects.isNotEmpty()) {
+                                ceil(OkouMotion.greetingBlur.toPx() * 1.5f).toInt()
+                            } else {
+                                0
+                            }
+                        val verticalMarginPx = GREETING_GLYPH_MARGIN_DP.dp.toPx()
+                        val risePx = OkouMotion.greetingRise.toPx()
+                        val pieces = ArrayList<GreetingLayerPiece>(segments.size)
+                        for (segmentIndex in segments.indices) {
+                            val segment = segments[segmentIndex]
+                            if (segment.drawnEnd <= segment.start) continue
+                            val firstLine = layout.getLineForOffset(segment.start)
+                            val lastLine = layout.getLineForOffset(segment.drawnEnd - 1)
+                            for (line in firstLine..lastLine) {
+                                val pieceStart = maxOf(segment.start, layout.getLineStart(line))
+                                val lineEnd = layout.getLineEnd(line, visibleEnd = true)
+                                val pieceEnd =
+                                    trimTrailingWhitespace(
+                                        text,
+                                        pieceStart,
+                                        minOf(segment.drawnEnd, lineEnd),
+                                    )
+                                if (pieceEnd <= pieceStart) continue
+                                val clipPath = layout.getPathForRange(pieceStart, pieceEnd)
+                                val bounds = clipPath.getBounds()
+                                if (bounds.width <= 0f || bounds.height <= 0f) continue
+                                val clipTop =
+                                    if (line == 0) bounds.top - verticalMarginPx else bounds.top
+                                val clipBottom =
+                                    if (line == layout.lineCount - 1) {
+                                        bounds.bottom + verticalMarginPx
+                                    } else {
+                                        bounds.bottom
+                                    }
+                                if (clipTop < bounds.top) {
+                                    clipPath.addRect(
+                                        Rect(bounds.left, clipTop, bounds.right, bounds.top),
+                                    )
+                                }
+                                if (clipBottom > bounds.bottom) {
+                                    clipPath.addRect(
+                                        Rect(bounds.left, bounds.bottom, bounds.right, clipBottom),
+                                    )
+                                }
+                                val layerLeft = floor(bounds.left) - blurPadPx
+                                val layerTop = floor(clipTop) - blurPadPx
+                                val layerRight = ceil(bounds.right) + blurPadPx
+                                val layerBottom = ceil(clipBottom) + blurPadPx
+                                val layerWidth = (layerRight - layerLeft).toInt().coerceAtLeast(1)
+                                val layerHeight = (layerBottom - layerTop).toInt().coerceAtLeast(1)
+                                val layer = obtainGraphicsLayer()
+                                layer.record(size = IntSize(layerWidth, layerHeight)) {
+                                    translate(-layerLeft, -layerTop) {
+                                        clipPath(clipPath) { drawText(layout, color = inkColor) }
+                                    }
+                                }
+                                pieces.add(
+                                    GreetingLayerPiece(
+                                        layer = layer,
+                                        segmentIndex = segmentIndex,
+                                        drawX = layerLeft,
+                                        drawY = layerTop,
+                                    ),
+                                )
+                            }
+                        }
+                        onDrawBehind {
+                            val now = elapsed.value
+                            for (i in pieces.indices) {
+                                val piece = pieces[i]
+                                val delayMillis = (piece.segmentIndex + 1) * stepMillis
+                                val raw =
+                                    ((now - delayMillis) / OkouMotion.greetingWordMillis).coerceIn(
+                                        0f,
+                                        1f,
+                                    )
+                                val entered = OkouMotion.greetingWordEasing.transform(raw)
+                                if (entered <= 0f) continue
+                                val layer = piece.layer
+                                layer.alpha = entered
+                                layer.translationY = (1f - entered) * risePx
+                                layer.renderEffect = greetingBlurEffect(entered, blurEffects)
+                                translate(piece.drawX, piece.drawY) { drawLayer(layer) }
+                            }
+                        }
+                    },
+        ) { _, constraints ->
+            val measureConstraints =
+                if (constraints.hasBoundedWidth) {
+                    Constraints(minWidth = constraints.maxWidth, maxWidth = constraints.maxWidth)
+                } else {
+                    Constraints(maxWidth = constraints.maxWidth)
+                }
+            val measured =
+                measurer.measure(
+                    text = text,
+                    style = greetingStyle,
+                    constraints = measureConstraints,
                 )
-            }
+            layoutHolder.layout = measured
+            val width =
+                if (constraints.hasBoundedWidth) constraints.maxWidth else measured.size.width
+            layout(
+                width = constraints.constrainWidth(width),
+                height = constraints.constrainHeight(measured.size.height),
+            ) {}
         }
     }
+}
+
+private fun Density.greetingBlurEffect(
+    entered: Float,
+    blurEffects: Array<BlurEffect?>,
+): BlurEffect? {
+    if (blurEffects.isEmpty() || entered <= 0f) return null
+    val blurDp = (1f - entered) * OkouMotion.greetingBlur.value
+    if (blurDp < GREETING_BLUR_STEP_DP) return null
+    val bucket =
+        ((blurDp / GREETING_BLUR_STEP_DP).roundToInt() - 1).coerceIn(0, blurEffects.lastIndex)
+    return blurEffects[bucket]
+        ?: run {
+            val radiusPx = ((bucket + 1) * GREETING_BLUR_STEP_DP).dp.toPx()
+            BlurEffect(radiusPx, radiusPx, TileMode.Decal).also { blurEffects[bucket] = it }
+        }
 }
 
 private fun Modifier.greetingEntrance(
@@ -652,21 +913,6 @@ private fun Modifier.greetingEntrance(
         val entered = OkouMotion.greetingWordEasing.transform(raw)
         alpha = entered
         translationY = (1f - entered) * OkouMotion.greetingRise.toPx()
-        val blurDp = (1f - entered) * OkouMotion.greetingBlur.value
-        renderEffect =
-            if (blurEffects.isNotEmpty() && entered > 0f && blurDp >= GREETING_BLUR_STEP_DP) {
-                val bucket =
-                    ((blurDp / GREETING_BLUR_STEP_DP).roundToInt() - 1).coerceIn(
-                        0,
-                        blurEffects.lastIndex,
-                    )
-                blurEffects[bucket]
-                    ?: run {
-                        val radiusPx = ((bucket + 1) * GREETING_BLUR_STEP_DP).dp.toPx()
-                        BlurEffect(radiusPx, radiusPx, TileMode.Decal).also {
-                            blurEffects[bucket] = it
-                        }
-                    }
-            } else null
+        renderEffect = greetingBlurEffect(entered, blurEffects)
     }
 }
