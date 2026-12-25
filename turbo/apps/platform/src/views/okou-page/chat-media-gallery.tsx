@@ -217,6 +217,7 @@ function GalleryQuoteButton({
       label={item.label}
       url={item.url}
       thumbnail={thumbnail ?? src}
+      besideExpand={Boolean(src)}
     />
   );
 }
@@ -309,7 +310,7 @@ function MediaFrame({
             className={cn(
               "grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70",
               item.kind === "image" &&
-                "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-focus-visible/media:opacity-100",
+                "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-hover/quote:opacity-100 group-focus-visible/media:opacity-100",
             )}
           >
             <Expand size={16} />
