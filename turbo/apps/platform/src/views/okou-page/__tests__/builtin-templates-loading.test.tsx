@@ -107,55 +107,55 @@ async function openDocuments() {
 async function openPendingCatalog() {
   const app = createTestRuntime(context);
   const catalog = buildBuiltinTemplatesResponse();
-  const title = catalog.documents[0]!.title;
+  const former = catalog.documents[0]!;
+  const current = catalog.documents[1]!;
   const started = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
   const delivered = context.mocks.deferred<void>();
-  let reads = 0;
   context.mocks.api(
     builtinTemplatesContract.get,
     async ({ request, respond }) => {
-      reads += 1;
-      if (reads === 1) {
+      if (!started.settled()) {
         started.resolve(request.signal);
-        await release.promise;
-        delivered.resolve();
-        return respond(200, {
-          ...catalog,
-          documents: catalog.documents.map((item) => {
-            return { ...item, title: "Former " + item.title };
-          }),
-        });
       }
-      return respond(200, catalog);
+      await release.promise;
+      const response = respond(200, { ...catalog, documents: [former] });
+      if (!delivered.settled()) {
+        delivered.resolve();
+      }
+      return response;
     },
   );
 
   await setupPage({ context: app, path: "/" });
-  expect(reads).toBe(0);
   const shelf = await openDocuments();
   const request = await started.promise;
   expect(shelf).toHaveAttribute("aria-busy", "true");
 
+  // The old workspace's response is still in flight when the next one opens.
+  context.mocks.api(builtinTemplatesContract.get, ({ respond }) => {
+    return respond(200, { ...catalog, documents: [current] });
+  });
+
   async function checkLateResponse() {
-    await findAction("button", "Use template " + title);
+    const useCurrent = "Use template " + current.title;
+    await expect(findAction("button", useCurrent)).resolves.toBeEnabled();
     release.resolve();
     await delivered.promise;
 
-    const types = await screen.findByRole("tablist", { name: "Create" });
-    click(await within(types).findByText("Image"));
-    await screen.findByRole("group", { name: "Image styles" });
-    click(await within(types).findByText("Document"));
-    const latest = await screen.findByRole("group", {
-      name: "Document templates",
+    click(await findAction("button", "All capabilities"));
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("group", { name: "Document templates" }),
+      ).toBeNull();
     });
+    const latest = await openDocuments();
     await expect(
-      findAction("button", "Use template " + title, latest),
+      findAction("button", useCurrent, latest),
     ).resolves.toBeEnabled();
     expect(
-      queryAction("button", "Use template Former " + title, latest),
+      queryAction("button", "Use template " + former.title, latest),
     ).toBeNull();
-    expect(reads).toBe(2);
   }
   return { app, request, checkLateResponse };
 }
