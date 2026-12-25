@@ -19,9 +19,11 @@ previews free of active links. Long press selects text.
   as plain text until a clear boundary arrives (whitespace, unmatched closing
   delimiter, table pipe, supported inline HTML tag, or finalized persistence)
   while promoting closed Markdown links and closed emphasis wrappers
-  immediately. On iOS, Markdown links parse directly while streaming, while
-  unclosed `html-preview` fences and streaming elicitation, mail-batch, and
-  one-run Gmail attachment card promotions stay deferred until settled.
+  immediately. On iOS, Markdown links parse directly while streaming; unclosed
+  `html-preview` fences render the `96`-unit placeholder and trusted streaming
+  elicitation links render a non-interactive `Loading request…` (`file-text`)
+  placeholder card while deferring form parsing and resolution, whereas
+  mail-batch and one-run Gmail attachment links stay unpromoted until settled.
 - **Chat & message links:** On Android, render inline chat links as transparent
   `OnSurface` inline chips with a `16dp` `message-circle` icon and `4dp` gap,
   wrapping naturally, jumping to the target chat, run, or message anchor, and

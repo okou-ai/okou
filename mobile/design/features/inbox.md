@@ -290,7 +290,8 @@ expose icon-only capsules with accessible names:
     `Preview unavailable` / `Open the chat to try again.`) over a flat native
     context menu headed by the chat title in fixed order: `Pin chat`/`Unpin
     chat`, `Share chat` (when this chat is currently open), `Move up`/`Move
-    down` (when pinned with neighboring pins), `Rename`, `Move to project`,
+    down` (when pinned in the `Chats` filter, disabling unavailable boundary
+    directions), `Rename`, `Move to project`,
     inline `Status` submenu, `Mute chat`/`Unmute chat`, `Mark as unread` (when
     unmuted), divider, `Archive chat`/`Unarchive chat`. `Delete chat` lives on
     the trailing swipe action rather than in the context menu, and `Mark as
