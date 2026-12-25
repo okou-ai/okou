@@ -42,9 +42,14 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
 
   private func updatePages(_ coordinator: Coordinator, environment: EnvironmentValues) {
     coordinator.list.rootView = AnyView(list().environment(\.self, environment))
-    coordinator.forYou.rootView = AnyView(forYou().environment(\.self, environment))
+    // A growing sidebar temporarily leaves part of the live detail outside its
+    // destination frame. Keep the content centered in the visible width.
+    let edges: Edge.Set = sidebar.isSplit ? .horizontal : []
+    coordinator.forYou.rootView = AnyView(
+      forYou().ignoresSafeArea(.container, edges: edges).environment(\.self, environment))
     coordinator.chat.content.rootView = AnyView(
       chat()
+        .ignoresSafeArea(.container, edges: edges)
         .environment(\.workspaceChatPresentation, coordinator.presentation)
         .environment(\.self, environment))
   }

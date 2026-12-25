@@ -43,8 +43,8 @@ final class WorkspaceSplitViewController: UISplitViewController {
     let link = secondary.follow(primary.view, in: view)
     if visible { show(.primary) } else { hide(.primary) }
     guard let link else { return }
-    let coordinated = transitionCoordinator?.animate(alongsideTransition: nil) {
-      [weak secondary] _ in
+    let transition = transitionCoordinator
+    let coordinated = transition?.animate(alongsideTransition: nil) { [weak secondary] _ in
       secondary?.finish(link)
     }
     if coordinated != true { secondary.finish(link) }
@@ -94,26 +94,28 @@ private final class WorkspaceDetailColumn: UIViewController {
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    if tracking == nil { navigation.view.frame = view.bounds }
+    // UIKit installs the destination bounds before the first presentation frame.
+    place(width: tracking == nil ? view.bounds.width : navigation.view.bounds.width)
+  }
+
+  private func place(width: CGFloat) {
+    let rtl = view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    UIView.performWithoutAnimation {
+      navigation.view.frame = CGRect(
+        x: rtl ? 0 : view.bounds.width - width, y: 0, width: width, height: view.bounds.height)
+    }
   }
 
   func follow(_ sidebar: UIView, in workspace: UIView) -> UIUpdateLink? {
     guard view.window != nil, !UIAccessibility.isReduceMotionEnabled else { return nil }
     tracking?.isEnabled = false
+    view.backgroundColor = navigation.topViewController?.view.backgroundColor
     let link = UIUpdateLink(view: view) { [weak self, weak sidebar, weak workspace] _, _ in
       guard let self, let root = workspace?.layer.presentation(),
-        let column = sidebar?.layer.presentation(), let parent = self.view.layer.presentation()
+        let column = sidebar?.layer.presentation()
       else { return }
       let visible = root.convert(column.bounds, from: column).intersection(root.bounds)
-      let rtl = self.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
-      let available = root.bounds.inset(
-        by: UIEdgeInsets(
-          top: 0, left: rtl ? 0 : visible.width, bottom: 0, right: rtl ? visible.width : 0))
-      let frame = parent.convert(available, from: root)
-      UIView.performWithoutAnimation {
-        self.navigation.view.frame = CGRect(
-          x: frame.minX, y: 0, width: frame.width, height: self.view.bounds.height)
-      }
+      self.place(width: root.bounds.width - visible.width)
     }
     tracking = link
     link.requiresContinuousUpdates = true
