@@ -1,5 +1,12 @@
 # Changelog
 
+## [11.63.0](https://github.com/okou-ai/okou/compare/cli-v11.62.22...cli-v11.63.0) (2026-12-25)
+
+
+### Features
+
+* **remote:** wire svc:local-agent ls, read, and approvals to okou remote ([#59592](https://github.com/okou-ai/okou/issues/59592)) ([9544a37](https://github.com/okou-ai/okou/commit/9544a3747f207019e1ad2e2a2acbc412af1c5b79))
+
 ## [11.62.22](https://github.com/okou-ai/okou/compare/cli-v11.62.21...cli-v11.62.22) (2026-12-25)
 
 

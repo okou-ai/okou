@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.47.0](https://github.com/okou-ai/okou/compare/okou-node-v1.46.3...okou-node-v1.47.0) (2026-12-25)
+
+
+### Features
+
+* **remote:** wire svc:local-agent ls, read, and approvals to okou remote ([#59592](https://github.com/okou-ai/okou/issues/59592)) ([9544a37](https://github.com/okou-ai/okou/commit/9544a3747f207019e1ad2e2a2acbc412af1c5b79))
+
 ## [1.46.3](https://github.com/okou-ai/okou/compare/okou-node-v1.46.2...okou-node-v1.46.3) (2026-12-25)
 
 

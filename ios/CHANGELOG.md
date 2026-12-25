@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.131.5](https://github.com/okou-ai/okou/compare/ios-v0.131.4...ios-v0.131.5) (2026-12-25)
+
+
+### Bug Fixes
+
+* **chat:** simplify gmail approval cards across clients ([#59544](https://github.com/okou-ai/okou/issues/59544)) ([fb8ae1e](https://github.com/okou-ai/okou/commit/fb8ae1e5ec5bcf6d80fccebdd19ee20649d616b0))
+
 ## [0.131.4](https://github.com/okou-ai/okou/compare/ios-v0.131.3...ios-v0.131.4) (2026-12-25)
 
 

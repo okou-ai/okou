@@ -3711,7 +3711,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node"
-version = "1.46.3"
+version = "1.47.0"
 dependencies = [
  "ably-subscriber",
  "aws-lc-rs",
@@ -3765,7 +3765,7 @@ dependencies = [
 
 [[package]]
 name = "okou-node-android"
-version = "0.2.11"
+version = "0.2.12"
 dependencies = [
  "iroh",
  "jni 0.22.5",
@@ -4407,7 +4407,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.286.6"
+version = "0.286.7"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4499,7 +4499,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.39.0"
+version = "0.39.1"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4571,7 +4571,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.24.6"
+version = "0.24.7"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4607,7 +4607,7 @@ dependencies = [
 
 [[package]]
 name = "runner-network"
-version = "0.16.0"
+version = "0.16.1"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4640,7 +4640,7 @@ dependencies = [
 
 [[package]]
 name = "runner-provider"
-version = "0.31.8"
+version = "0.31.9"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4687,7 +4687,7 @@ dependencies = [
 
 [[package]]
 name = "runner-remote"
-version = "0.38.0"
+version = "0.38.1"
 dependencies = [
  "ably-subscriber",
  "api-contracts",
@@ -4799,7 +4799,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.38.0"
+version = "0.38.1"
 dependencies = [
  "api-contracts",
  "async-trait",
