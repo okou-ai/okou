@@ -454,6 +454,33 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.settled { it.followup == FollowupState.Sent }
             assertNull(model.currentEntry(request)?.editor)
         }
+
+    @Test
+    fun fractionalDateStepValidationRejectsMismatchBeforeApplyAndSubmitsRoundedStep() =
+        modelTest { api, model, _ ->
+            val dateField =
+                browserInputField("date", FieldKind.DATE_TIME, InputType.DATE, label = "Date") {
+                    it.copy(min = "2026-01-01", step = "1.5")
+                }
+            api.response = browserInputResponse(dateField)
+            model.openEditor()
+
+            model.edit(request, "date", BrowserFieldEdit.Text("2026-01-04"))
+            model.submit(request)
+            val invalid = checkNotNull(model.currentEntry(request)?.editor)
+            assertEquals(setOf("date"), invalid.invalidFields)
+            assertEquals(1, invalid.validationAttempt)
+            assertEquals(0, api.requestCount("/apply"))
+
+            model.edit(request, "date", BrowserFieldEdit.Text("2026-01-03"))
+            api.apply = { api.jsonState(ActionState.SUCCEEDED) }
+            model.submit(request)
+            model.settled { it.followup == FollowupState.Sent }
+            val appliedBody =
+                api.requests.single { it.path.orEmpty().endsWith("/apply") }.body.readUtf8()
+            assertTrue(appliedBody.contains(""""value":"2026-01-03""""))
+            assertNull(model.currentEntry(request)?.editor)
+        }
 }
 
 private val nameField = browserInputField("name", FieldKind.TEXT, InputType.TEXT, label = "Name")
