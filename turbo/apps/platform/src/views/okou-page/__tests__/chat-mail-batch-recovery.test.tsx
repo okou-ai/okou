@@ -4,7 +4,7 @@ import {
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { mockNow } from "../../../lib/time.ts";
@@ -191,6 +191,27 @@ function selection(panel: HTMLElement, number: number) {
     name: `Select Proposal ${String(number)}`,
   });
 }
+
+test("a blocked session store still allows review and honors a denied draft", async () => {
+  const { panel } = await reviewBatch("standalone");
+  const unavailable = vi
+    .spyOn(window, "sessionStorage", "get")
+    .mockImplementation(() => {
+      throw new DOMException("Storage disabled", "SecurityError");
+    });
+  try {
+    await confirmSelection(panel, [1, 2, 3]);
+    await answerReview(1, "Allow and continue");
+    await answerReview(2, "Deny");
+    await answerReview(3, "Allow and continue");
+    await findBatchStatus(panel, first, "Sent");
+    await findBatchStatus(panel, third, "Sent");
+    await within(panel).findByText("2 completed · 0 failed · 1 skipped");
+    expect(selection(panel, 2)).not.toBeChecked();
+  } finally {
+    unavailable.mockRestore();
+  }
+});
 
 test.each(routes)(
   "%s preserves exclusions before confirmation and resumes only the remaining reviewed draft",

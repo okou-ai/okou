@@ -254,7 +254,7 @@ function alreadyApplied(previous: DraftSnapshot | null, next: DraftSnapshot) {
 
 interface PendingDraftWrite {
   readonly signal: AbortSignal;
-  readonly promise: Promise<void>;
+  readonly readers: Set<() => void>;
 }
 
 interface DraftSyncState {
@@ -360,7 +360,16 @@ function createDraftOpen(
         // before comparing. A failed write still needs the server snapshot.
         const pending = get(pendingWrite$);
         if (pending && !pending.signal.aborted) {
-          await Promise.allSettled([pending.promise]);
+          const ready = createDeferredPromise<void>(signal);
+          const resume = () => {
+            if (!ready.settled()) {
+              ready.resolve();
+            }
+          };
+          pending.readers.add(resume);
+          await ready.promise.finally(() => {
+            pending.readers.delete(resume);
+          });
           signal.throwIfAborted();
         }
         const local = get(snapshot$);
@@ -567,7 +576,7 @@ function createLiveDraft(
 
 /** Each workspace or thread draft owns its own debounce and cancellation state. */
 export function createDraftSync(draft: DraftSignals, threadId: string | null) {
-  const sending$ = state(false);
+  const sending$ = state<Set<(canSave: boolean) => void> | null>(null);
   const pendingWrite$ = state<PendingDraftWrite | null>(null);
   const dirty$ = state(false);
   const changes$ = state(0);
@@ -648,14 +657,16 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
         if (action === "save" && (get(sending$) || changes !== get(changes$))) {
           return;
         }
-        const pending = {
-          signal,
-          promise: set(publish$, body, action, changes, signal),
-        };
+        // A change notification only needs the writer to release the
+        // snapshot. The save caller alone owns its success or failure.
+        const pending = { signal, readers: new Set<() => void>() };
         set(pendingWrite$, pending);
-        return pending.promise.finally(() => {
+        return set(publish$, body, action, changes, signal).finally(() => {
           if (get(pendingWrite$) === pending) {
             set(pendingWrite$, null);
+          }
+          for (const resume of pending.readers) {
+            resume();
           }
         });
       }
@@ -692,7 +703,9 @@ export function createDraftSync(draft: DraftSignals, threadId: string | null) {
       set(dirty$, true);
     }),
     hasUnsavedChanges$: computed((get) => {
-      return get(dirty$) || get(sending$) || get(pendingWrite$) !== null;
+      return (
+        get(dirty$) || get(sending$) !== null || get(pendingWrite$) !== null
+      );
     }),
     ...writes,
   };
@@ -707,7 +720,7 @@ function scheduleDraftWrites({
   write$: Command<Promise<void>, ["save" | "clear", AbortSignal]>;
   changes$: State<number>;
   dirty$: State<boolean>;
-  sending$: State<boolean>;
+  sending$: State<Set<(canSave: boolean) => void> | null>;
 }) {
   const reset$ = resetSignal();
   const debouncedWrite$ = debounceCommand(write$, 500);
@@ -735,71 +748,88 @@ function scheduleDraftWrites({
   return {
     queueDraftSync$: command(async ({ get, set }, signal: AbortSignal) => {
       signal.throwIfAborted();
-      set(changes$, (v) => {
-        return v + 1;
-      });
+      const revision = get(changes$) + 1;
+      set(changes$, revision);
       set(dirty$, true);
       const features = await get(featureSwitches$);
       signal.throwIfAborted();
       if (features[FeatureSwitchKey.RealtimeDrafts]) {
-        if (!get(sending$)) {
+        const sending = get(sending$);
+        if (sending) {
+          // Each edit owns its own write. Only the latest one can resume
+          // when the previous document is released by the send command.
+          const ready = createDeferredPromise<boolean>(signal);
+          const resume = (canSave: boolean) => {
+            if (!ready.settled()) {
+              ready.resolve(canSave);
+            }
+          };
+          sending.add(resume);
+          const canSave = await ready.promise.finally(() => {
+            sending.delete(resume);
+          });
+          signal.throwIfAborted();
+          if (!canSave) {
+            return;
+          }
+        }
+        if (revision === get(changes$)) {
           await set(saveLiveDraft$, signal);
         }
         return;
       }
       return set(debouncedWrite$, "save", set(reset$, signal));
     }),
-    cancelDraftSync$: command(({ set }) => {
+    cancelDraftSync$: command(({ get, set }) => {
       set(changes$, (v) => {
         return v + 1;
       });
-      set(sending$, true);
+      for (const resume of get(sending$) ?? []) {
+        resume(false);
+      }
+      set(sending$, new Set());
       set(dirty$, true);
       set(reset$);
     }),
     flushDraftClear$: command(
       async ({ get, set }, sent: Promise<void>, signal: AbortSignal) => {
         const boundary = get(changes$);
-        if (!(await get(featureSwitches$))[FeatureSwitchKey.RealtimeDrafts]) {
-          set(sending$, false);
+        const sending = get(sending$);
+        let canSave = false;
+        using _sending = {
+          [Symbol.dispose]() {
+            if (get(sending$) !== sending) {
+              return;
+            }
+            set(sending$, null);
+            if (signal.aborted || (canSave && get(changes$) === boundary)) {
+              set(dirty$, false);
+            }
+            for (const resume of sending ?? []) {
+              resume(canSave && !signal.aborted);
+            }
+          },
+        };
+        const features = await get(featureSwitches$);
+        signal.throwIfAborted();
+        if (!features[FeatureSwitchKey.RealtimeDrafts]) {
+          set(sending$, null);
           set(dirty$, false);
-          signal.throwIfAborted();
           set(reset$);
           return set(write$, "clear", signal);
         }
-        // Never coalesce a send receipt with a trailing keystroke. Text entered
-        // during delivery belongs to the next document if the send succeeded.
-        const [result] = await Promise.allSettled([sent]);
-        if (signal.aborted) {
-          set(sending$, false);
-          set(dirty$, false);
+        // A rejected send leaves the same draft epoch available. Once
+        // accepted, a failed clear must keep the draft dirty and block
+        // writes against the previous epoch until reconciliation.
+        canSave = true;
+        await sent.finally(() => {
           signal.throwIfAborted();
-        }
-        if (result.status === "fulfilled") {
-          const [reset] = await Promise.allSettled([
-            set(write$, "clear", signal),
-          ]);
-          if (signal.aborted) {
-            set(sending$, false);
-            set(dirty$, false);
-            signal.throwIfAborted();
-          }
-          set(sending$, false);
-          if (reset.status === "rejected") {
-            throw reset.reason;
-          }
-        } else {
-          set(sending$, false);
-          set(dirty$, false);
-        }
+        });
         signal.throwIfAborted();
-        if (get(changes$) !== boundary) {
-          set(dirty$, true);
-          await set(saveLiveDraft$, signal);
-        }
-        if (result.status === "rejected") {
-          throw result.reason;
-        }
+        canSave = false;
+        await set(write$, "clear", signal);
+        signal.throwIfAborted();
+        canSave = true;
       },
     ),
   };

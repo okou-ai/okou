@@ -11,7 +11,7 @@ import { apiClient$ } from "../api-client.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 import { requiredAttachmentSource$ } from "../attachment-download-source.ts";
 import { eventBodyPlan } from "./parse-body-blocks.ts";
-import { onRef } from "../utils.ts";
+import { onRef, throwIfAbort } from "../utils.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { hasMermaidNodes, mermaidRuntime$ } from "../mermaid-diagram.ts";
 
@@ -56,22 +56,18 @@ const requestPdfFilename$ = command(
     eventIds: readonly string[],
     signal: AbortSignal,
   ): Promise<string> => {
-    const [name] = await Promise.allSettled([
-      accept(
-        get(apiClient$)(chatThreadPdfFilenameContract).generate({
-          params: { threadId: threadId },
-          body: { eventIds: [...eventIds] },
-          fetchOptions: { signal: signal },
-        }),
-        [200],
-        signal,
-        { showErrorToast: false },
-      ),
-    ]);
+    const name = await accept(
+      get(apiClient$)(chatThreadPdfFilenameContract).generate({
+        params: { threadId },
+        body: { eventIds: [...eventIds] },
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+      { showErrorToast: false },
+    );
     signal.throwIfAborted();
-    return name.status === "fulfilled" && name.value.body
-      ? `${name.value.body}.pdf`
-      : "okou-message.pdf";
+    return name.body ? `${name.body}.pdf` : "okou-message.pdf";
   },
 );
 
@@ -140,11 +136,20 @@ export const generateMessagePdf$ = command(
       signal,
     );
     const fileContent = set(generatePdfContent$, input, signal);
-    const [name, blob] = await Promise.all([filename, fileContent]);
+    // Filename generation is optional. A failed render must never produce
+    // a download, and cancellation of either operation ends this click.
+    const [name, content] = await Promise.allSettled([filename, fileContent]);
     signal.throwIfAborted();
+    if (content.status === "rejected") {
+      throw content.reason;
+    }
+    if (name.status === "rejected") {
+      throwIfAbort(name.reason);
+    }
+    const blob = content.value;
     const transferFocus = document.activeElement === input.trigger;
     return {
-      filename: name,
+      filename: name.status === "fulfilled" ? name.value : "okou-message.pdf",
       // Acquire the URL only when the download link commits. Each attachment
       // gets its own resource, including a React Strict Mode reattachment.
       ref: (element) => {

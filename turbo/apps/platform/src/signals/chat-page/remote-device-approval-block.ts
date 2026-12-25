@@ -309,7 +309,7 @@ function createRemoteDeviceApprovalSignals(
           );
         }
         set(invalidateRemoteDeviceDirectory$);
-        await Promise.allSettled([get(remoteDeviceDirectory$)]);
+        await get(remoteDeviceDirectory$);
         signal.throwIfAborted();
       }
       await set(continueTask$, signal);
