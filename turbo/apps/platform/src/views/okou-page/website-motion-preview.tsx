@@ -1,4 +1,3 @@
-import { cn } from "@okouai/ui";
 import { useSet } from "ccstate-react";
 import type { TemplatePreviewEvents } from "./template-card.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
@@ -51,34 +50,36 @@ export function TemplateCoverImage({
         loading="lazy"
         className="h-full w-full object-cover"
       />
-      {previewVideoUrl && (
-        <video
-          key={previewVideoUrl}
-          data-ambient={ambient ? "" : undefined}
-          data-preview-url={previewVideoUrl}
-          muted
-          playsInline
-          loop
-          preload="none"
-          aria-hidden
-          disablePictureInPicture
-          onPlaying={(event) => {
-            if (!event.currentTarget.paused) {
-              event.currentTarget.dataset.playing = "";
-            }
-          }}
-          onError={(event) => {
-            delete event.currentTarget.dataset.playing;
-            delete event.currentTarget.dataset.active;
-          }}
-          className={cn(
-            "pointer-events-none absolute inset-0 size-full object-cover opacity-0 data-[playing]:opacity-100 motion-reduce:hidden",
-            ambient
-              ? "hidden data-[active]:block"
-              : "motion-safe:transition-opacity motion-safe:duration-200",
-          )}
-        />
-      )}
+      {previewVideoUrl &&
+        (ambient ? (
+          <span
+            data-ambient-slot=""
+            data-preview-url={previewVideoUrl}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+          />
+        ) : (
+          <video
+            key={previewVideoUrl}
+            data-preview-url={previewVideoUrl}
+            muted
+            playsInline
+            loop
+            preload="none"
+            aria-hidden
+            disablePictureInPicture
+            onPlaying={(event) => {
+              if (!event.currentTarget.paused) {
+                event.currentTarget.dataset.playing = "";
+              }
+            }}
+            onError={(event) => {
+              delete event.currentTarget.dataset.playing;
+              delete event.currentTarget.dataset.active;
+            }}
+            className="pointer-events-none absolute inset-0 size-full object-cover opacity-0 data-[playing]:opacity-100 motion-reduce:hidden motion-safe:transition-opacity motion-safe:duration-200"
+          />
+        ))}
     </>
   );
 }

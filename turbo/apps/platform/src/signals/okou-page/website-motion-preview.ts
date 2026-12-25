@@ -161,7 +161,51 @@ export const bindWebsitePreviews$ = onRef(
 const resetHover$ = resetSignal();
 const resetFocus$ = resetSignal();
 type PreviewInput = "hover" | "focus";
+const AMBIENT_SLOT = "[data-ambient-slot][data-preview-url]";
 const AMBIENT_CLIP = "video[data-ambient]";
+const AMBIENT_VIDEO_CLASS =
+  "pointer-events-none absolute inset-0 size-full object-cover opacity-0 data-[playing]:opacity-100 motion-reduce:hidden";
+
+function unmountAmbientVideo(video: HTMLVideoElement) {
+  pause(video);
+  video.removeAttribute("src");
+  video.remove();
+}
+
+function releaseAmbientInput(video: HTMLVideoElement, input: PreviewInput) {
+  delete video.dataset[input];
+  if (video.dataset.hover === undefined && video.dataset.focus === undefined) {
+    unmountAmbientVideo(video);
+  }
+}
+
+function mountAmbientVideo(slot: HTMLElement, url: string): HTMLVideoElement {
+  const existing = slot.querySelector<HTMLVideoElement>(AMBIENT_CLIP);
+  if (existing) {
+    return existing;
+  }
+  const video = document.createElement("video");
+  video.dataset.ambient = "";
+  video.dataset.previewUrl = url;
+  video.muted = true;
+  video.playsInline = true;
+  video.loop = true;
+  video.preload = "none";
+  video.setAttribute("aria-hidden", "true");
+  video.disablePictureInPicture = true;
+  video.className = AMBIENT_VIDEO_CLASS;
+  video.addEventListener("playing", () => {
+    if (!video.paused) {
+      video.dataset.playing = "";
+    }
+  });
+  video.addEventListener("error", () => {
+    delete slot.dataset.previewUrl;
+    unmountAmbientVideo(video);
+  });
+  slot.replaceChildren(video);
+  return video;
+}
 
 export const startAmbientClip$ = command(
   async (
@@ -171,9 +215,9 @@ export const startAmbientClip$ = command(
     pageSignal: AbortSignal,
   ) => {
     pageSignal.throwIfAborted();
-    const video = tile.querySelector<HTMLVideoElement>(AMBIENT_CLIP);
+    const slot = tile.querySelector<HTMLElement>(AMBIENT_SLOT);
     if (
-      !video?.dataset.previewUrl ||
+      !slot?.dataset.previewUrl ||
       document.hidden ||
       window.matchMedia(REDUCED_MOTION).matches
     ) {
@@ -185,8 +229,24 @@ export const startAmbientClip$ = command(
     );
     await delay(IN_VITEST ? 0 : 200, { signal });
     signal.throwIfAborted();
-    if (video.isConnected && video.dataset.previewUrl) {
+    if (!slot.isConnected || !slot.dataset.previewUrl) {
+      return;
+    }
+    const video = mountAmbientVideo(slot, slot.dataset.previewUrl);
+    video.dataset[input] = "";
+    signal.addEventListener(
+      "abort",
+      () => {
+        releaseAmbientInput(video, input);
+      },
+      { once: true },
+    );
+    if (video.paused && !video.error && video.dataset.previewUrl) {
       await playPreview(video, video.dataset.previewUrl);
+      if (video.dataset.previewUrl === undefined) {
+        delete slot.dataset.previewUrl;
+        unmountAmbientVideo(video);
+      }
     }
   },
 );
@@ -196,27 +256,28 @@ export const stopAmbientClip$ = command(
     set(input === "hover" ? resetHover$ : resetFocus$);
     const video = tile.querySelector<HTMLVideoElement>(AMBIENT_CLIP);
     if (video) {
-      pause(video);
+      releaseAmbientInput(video, input);
     }
   },
 );
 
+function unmountAllAmbientClips() {
+  for (const video of document.querySelectorAll<HTMLVideoElement>(
+    AMBIENT_CLIP,
+  )) {
+    unmountAmbientVideo(video);
+  }
+}
+
 export const setupAmbientClips$ = command(({ set }, signal: AbortSignal) => {
-  const pauseClips = () => {
-    for (const video of document.querySelectorAll<HTMLVideoElement>(
-      `${AMBIENT_CLIP}[data-active]`,
-    )) {
-      pause(video);
-    }
-  };
   const stop = () => {
     set(resetHover$);
     set(resetFocus$);
-    pauseClips();
+    unmountAllAmbientClips();
   };
   document.addEventListener("visibilitychange", stop, { signal });
   window
     .matchMedia(REDUCED_MOTION)
     .addEventListener("change", stop, { signal });
-  signal.addEventListener("abort", pauseClips, { once: true });
+  signal.addEventListener("abort", unmountAllAmbientClips, { once: true });
 });
