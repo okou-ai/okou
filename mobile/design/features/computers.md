@@ -70,16 +70,27 @@ gets local controls. The active workspace is implicit.
   resets the cutoff from now. Going online grants no access. Keep revocation
   available while identifying this phone and afterwards. Offer new access
   durations only for other devices. Explain that file and LAN access are
-  unavailable on this phone.
+  unavailable on this phone. Omit the local Android version row.
 - Ask for notification permission on activation. Background sessions show
-  status, cutoff and **Go offline** in a private notification. Dismissing
-  that notification ends its session on systems that allow it. Disabling
-  notifications for Okou or for **This phone** also ends the session. The
-  detail only explains that Okou keeps running when switching apps or locking
-  the screen. If the notification cannot be shown, offer an explicit in-app
+  status, cutoff and **Go offline** in a private notification. Explain that
+  dismissing it takes this phone offline immediately. While starting, show
+  **Cancel** and explain that dismissal cancels the start. Dismissal on
+  supported systems and blocking notifications for Okou or **This phone**
+  end the session. If the notification cannot be shown, offer an explicit in-app
   session that ends when the last window leaves the foreground. If this
   choice needs a slot confirmation, the sheet explains that leaving the
   app or locking the screen takes the phone offline.
+- Only when online with a background session and Android explicitly reports
+  a background restriction, replace the usual background note below the
+  controls with **Background activity restricted**. Explain the risk of
+  disconnection. **Open settings** opens Okou's app info. **Not now** folds
+  the warning into **Background activity · Restricted** in **Connection** for
+  this session, including pauses and reconnects. That row opens a sheet
+  recommending **Optimized** first. Mention **Unrestricted** and its battery
+  cost only for recurring disconnects. Leave device-wide Battery Saver alone.
+  Recheck on return. Keep the previous presentation if still restricted and
+  remove both entry points otherwise. Never restart or extend a session or
+  change access as a result of visiting settings.
 - Going offline needs no confirmation. It retains the link and slot. The
   inline **Unlink** action in the offline slot note opens the same destructive
   confirmation as the overflow menu. Keep a failed removal retryable. Remove
@@ -449,6 +460,10 @@ iOS, outdated computers surface the Help card message
 - On Android, open a cached phone before its local identity resolves. Verify
   revocation stays available and grant durations appear only if the phone
   turns out to be another device.
+- Verify the notification explains dismissal while starting, online and
+  reconnecting. Check the restriction warning, **Not now**, the settings
+  sheet and return with and without a restriction. Check that the warning
+  and row are absent while paused, reconnecting, in-app only or offline.
 - On Android, remove this phone from another client with the unlink dialog open.
   Verify that a failed refresh keeps **Go online** available without the old
   management actions. Reconnect on the same page and check that revocation,

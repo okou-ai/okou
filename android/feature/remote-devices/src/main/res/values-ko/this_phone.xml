@@ -45,4 +45,18 @@
     <string name="phone_permissions">접근 권한</string>
     <string name="phone_rename">휴대전화 이름 변경</string>
     <string name="phone_name">휴대전화 이름</string>
+    <string name="phone_in_use">온라인 · 사용 중</string>
+    <string name="phone_dismiss_cancel">이 알림을 닫으면 연결이 취소됩니다</string>
+    <string name="phone_dismiss_stop">이 알림을 닫으면 즉시 오프라인으로 전환됩니다</string>
+    <string name="phone_reconnect_note">네트워크가 복구되면 다시 연결을 시도합니다. 이 휴대전화에서 언제든지 오프라인으로 전환할 수 있습니다.</string>
+    <string name="phone_notification_note">언제든지 알림에서 이 휴대전화를 오프라인으로 전환할 수 있습니다.</string>
+    <string name="phone_restriction_title">백그라운드 활동 제한됨</string>
+    <string name="phone_restriction_body">화면을 잠그거나 앱을 전환하면 연결이 끊어질 수 있습니다. ‘앱 배터리 사용량’에서 Okou의 제한을 해제할 수 있습니다.</string>
+    <string name="phone_not_now">나중에</string>
+    <string name="phone_open_settings">설정 열기</string>
+    <string name="phone_background_activity">백그라운드 활동</string>
+    <string name="phone_restricted">제한됨</string>
+    <string name="phone_battery_help">‘앱 배터리 사용량’에서 ‘최적화’를 선택하세요. 화면을 잠글 때 연결이 계속 자주 끊기면 ‘제한 없음’을 사용해 보세요.</string>
+    <string name="phone_battery_cost">‘제한 없음’을 선택하면 배터리 사용량이 늘어날 수 있습니다. 휴대전화의 절전 모드를 끌 필요는 없습니다.</string>
+    <string name="phone_battery_path">설정 → 앱 → Okou → 앱 배터리 사용량으로 이동하세요.</string>
 </resources>

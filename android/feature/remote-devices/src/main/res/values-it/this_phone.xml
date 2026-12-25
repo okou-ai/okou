@@ -45,4 +45,18 @@
     <string name="phone_permissions">Autorizzazioni</string>
     <string name="phone_rename">Rinomina telefono</string>
     <string name="phone_name">Nome del telefono</string>
+    <string name="phone_in_use">Online · In uso</string>
+    <string name="phone_dismiss_cancel">Chiudere la notifica annulla la connessione</string>
+    <string name="phone_dismiss_stop">Chiudere la notifica disconnette subito il telefono</string>
+    <string name="phone_reconnect_note">Okou proverà a riconnettersi quando la rete sarà di nuovo disponibile. Puoi disconnetterti in qualsiasi momento.</string>
+    <string name="phone_notification_note">Puoi disconnettere il telefono in qualsiasi momento dalla notifica.</string>
+    <string name="phone_restriction_title">Attività in background limitata</string>
+    <string name="phone_restriction_body">La connessione potrebbe interrompersi se blocchi lo schermo o cambi app. Puoi rimuovere la limitazione per Okou in «Utilizzo batteria app».</string>
+    <string name="phone_not_now">Non ora</string>
+    <string name="phone_open_settings">Apri impostazioni</string>
+    <string name="phone_background_activity">Attività in background</string>
+    <string name="phone_restricted">Limitata</string>
+    <string name="phone_battery_help">Scegli «Ottimizzata» in «Utilizzo batteria app». Se la connessione continua a interrompersi spesso quando blocchi lo schermo, prova «Senza restrizioni».</string>
+    <string name="phone_battery_cost">«Senza restrizioni» può aumentare il consumo di batteria. Puoi lasciare attivo il risparmio energetico del telefono.</string>
+    <string name="phone_battery_path">Vai a Impostazioni → App → Okou → Utilizzo batteria app.</string>
 </resources>

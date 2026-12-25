@@ -130,6 +130,7 @@
       "okou_ic_volunteer_activism": "hand-heart"
     },
     "feature/remote-devices": {
+      "okou_ic_battery_medium": "battery-medium",
       "okou_ic_cloud": "cloud",
       "okou_ic_desktop_windows": "monitor",
       "okou_ic_keyboard": "keyboard"

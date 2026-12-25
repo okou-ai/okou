@@ -539,11 +539,9 @@ fun ComputerDetailHost(
                                     )
                                 },
                             )
-                        }
+                        } else if (phone != null) PhoneAccessNotice()
 
-                        if (phone != null) {
-                            PhoneSystem(showAccessNotice = controlPolicy == null && !networkOn)
-                        } else
+                        if (phone == null)
                             ComputerConnectionDetails(
                                 device = device,
                                 presence = presence,

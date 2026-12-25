@@ -45,4 +45,18 @@
     <string name="phone_permissions">アクセス権限</string>
     <string name="phone_rename">端末名を変更</string>
     <string name="phone_name">端末名</string>
+    <string name="phone_in_use">オンライン · 使用中</string>
+    <string name="phone_dismiss_cancel">この通知を消すと接続をキャンセルします</string>
+    <string name="phone_dismiss_stop">この通知を消すとすぐにオフラインになります</string>
+    <string name="phone_reconnect_note">ネットワークが復旧すると再接続を試みます。いつでもこのスマートフォンでオフラインにできます。</string>
+    <string name="phone_notification_note">通知からいつでもこのスマートフォンをオフラインにできます。</string>
+    <string name="phone_restriction_title">バックグラウンドでの動作が制限されています</string>
+    <string name="phone_restriction_body">画面をロックしたりアプリを切り替えたりすると、接続が切れることがあります。「アプリのバッテリー使用量」で Okou の制限を解除できます。</string>
+    <string name="phone_not_now">今はしない</string>
+    <string name="phone_open_settings">設定を開く</string>
+    <string name="phone_background_activity">バックグラウンドでの動作</string>
+    <string name="phone_restricted">制限あり</string>
+    <string name="phone_battery_help">「アプリのバッテリー使用量」で「最適化」を選択してください。画面をロックしたときに接続が頻繁に切れる場合は「制限なし」をお試しください。</string>
+    <string name="phone_battery_cost">「制限なし」にするとバッテリー消費量が増えることがあります。端末のバッテリー セーバーをオフにする必要はありません。</string>
+    <string name="phone_battery_path">「設定」→「アプリ」→「Okou」→「アプリのバッテリー使用量」を開いてください。</string>
 </resources>

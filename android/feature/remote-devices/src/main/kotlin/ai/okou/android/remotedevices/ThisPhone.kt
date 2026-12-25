@@ -65,6 +65,9 @@ class ThisPhone(
     internal var inBackgroundMode by mutableStateOf(false)
         private set
 
+    // Pausing releases the notification but keeps this session's choice.
+    internal var backgroundTipDismissed by mutableStateOf(false)
+
     private var preparing = false
     private var startup: Job? = null
     private var expiry: Job? = null
@@ -194,6 +197,7 @@ class ThisPhone(
     private fun finish() {
         expiry?.cancel()
         deadline = null
+        backgroundTipDismissed = false
         promoting = false
         releaseNotification()
     }

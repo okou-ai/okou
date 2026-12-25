@@ -45,4 +45,18 @@
     <string name="phone_permissions">Permissões</string>
     <string name="phone_rename">Renomear celular</string>
     <string name="phone_name">Nome do celular</string>
+    <string name="phone_in_use">Online · Em uso</string>
+    <string name="phone_dismiss_cancel">Dispensar a notificação cancela a conexão</string>
+    <string name="phone_dismiss_stop">Dispensar a notificação desconecta o celular imediatamente</string>
+    <string name="phone_reconnect_note">O Okou tentará se reconectar quando a rede voltar. Você pode ficar offline a qualquer momento.</string>
+    <string name="phone_notification_note">Você pode deixar este celular offline a qualquer momento pela notificação.</string>
+    <string name="phone_restriction_title">Atividade em segundo plano restrita</string>
+    <string name="phone_restriction_body">A conexão pode cair ao bloquear a tela ou trocar de app. Você pode remover a restrição do Okou em “Uso da bateria pelo app”.</string>
+    <string name="phone_not_now">Agora não</string>
+    <string name="phone_open_settings">Abrir configurações</string>
+    <string name="phone_background_activity">Atividade em segundo plano</string>
+    <string name="phone_restricted">Restrita</string>
+    <string name="phone_battery_help">Selecione “Otimizado” em “Uso da bateria pelo app”. Se a conexão ainda cair com frequência ao bloquear a tela, tente “Sem restrições”.</string>
+    <string name="phone_battery_cost">“Sem restrições” pode aumentar o consumo de bateria. Não é preciso desativar a economia de bateria do celular.</string>
+    <string name="phone_battery_path">Acesse Configurações → Apps → Okou → Uso da bateria pelo app.</string>
 </resources>

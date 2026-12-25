@@ -45,4 +45,18 @@
     <string name="phone_permissions">Permissions</string>
     <string name="phone_rename">Rename phone</string>
     <string name="phone_name">Phone name</string>
+    <string name="phone_in_use">Online · In use</string>
+    <string name="phone_dismiss_cancel">Dismiss this notification to cancel going online</string>
+    <string name="phone_dismiss_stop">Dismiss this notification to go offline now</string>
+    <string name="phone_reconnect_note">Okou will try to reconnect when the network returns. You can go offline at any time.</string>
+    <string name="phone_notification_note">You can go offline at any time from the notification.</string>
+    <string name="phone_restriction_title">Background activity restricted</string>
+    <string name="phone_restriction_body">Locking the screen or switching apps may disconnect this phone. You can lift the restriction on Okou in App battery usage.</string>
+    <string name="phone_not_now">Not now</string>
+    <string name="phone_open_settings">Open settings</string>
+    <string name="phone_background_activity">Background activity</string>
+    <string name="phone_restricted">Restricted</string>
+    <string name="phone_battery_help">Choose Optimized in App battery usage. If the connection still drops often when you lock the screen, try Unrestricted.</string>
+    <string name="phone_battery_cost">Unrestricted may use more battery. You can leave Battery Saver on for the rest of your phone.</string>
+    <string name="phone_battery_path">Go to Settings → Apps → Okou → App battery usage.</string>
 </resources>

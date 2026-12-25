@@ -45,4 +45,18 @@
     <string name="phone_permissions">Berechtigungen</string>
     <string name="phone_rename">Smartphone umbenennen</string>
     <string name="phone_name">Name des Smartphones</string>
+    <string name="phone_in_use">Online · In Verwendung</string>
+    <string name="phone_dismiss_cancel">Schließen bricht den Verbindungsaufbau ab</string>
+    <string name="phone_dismiss_stop">Schließen schaltet das Telefon sofort offline</string>
+    <string name="phone_reconnect_note">Sobald das Netzwerk wieder verfügbar ist, versucht Okou, die Verbindung wiederherzustellen. Du kannst jederzeit offline gehen.</string>
+    <string name="phone_notification_note">Über die Benachrichtigung kannst du dieses Telefon jederzeit offline schalten.</string>
+    <string name="phone_restriction_title">Hintergrundaktivität eingeschränkt</string>
+    <string name="phone_restriction_body">Beim Sperren des Bildschirms oder Wechseln der App kann die Verbindung abbrechen. Unter „Akkunutzung der App“ kannst du die Einschränkung für Okou aufheben.</string>
+    <string name="phone_not_now">Jetzt nicht</string>
+    <string name="phone_open_settings">Einstellungen öffnen</string>
+    <string name="phone_background_activity">Hintergrundaktivität</string>
+    <string name="phone_restricted">Eingeschränkt</string>
+    <string name="phone_battery_help">Wähle unter „Akkunutzung der App“ die Option „Optimiert“. Falls die Verbindung bei gesperrtem Bildschirm weiterhin häufig abbricht, probiere „Uneingeschränkt“ aus.</string>
+    <string name="phone_battery_cost">„Uneingeschränkt“ kann den Akkuverbrauch erhöhen. Der Energiesparmodus des Telefons kann aktiviert bleiben.</string>
+    <string name="phone_battery_path">Öffne Einstellungen → Apps → Okou → Akkunutzung der App.</string>
 </resources>

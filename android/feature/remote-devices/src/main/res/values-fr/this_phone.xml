@@ -45,4 +45,18 @@
     <string name="phone_permissions">Autorisations</string>
     <string name="phone_rename">Renommer le téléphone</string>
     <string name="phone_name">Nom du téléphone</string>
+    <string name="phone_in_use">En ligne · En cours d’utilisation</string>
+    <string name="phone_dismiss_cancel">Fermer cette notification annule la connexion</string>
+    <string name="phone_dismiss_stop">Fermer cette notification déconnecte le téléphone</string>
+    <string name="phone_reconnect_note">Okou tentera de se reconnecter dès le retour du réseau. Vous pouvez vous déconnecter à tout moment.</string>
+    <string name="phone_notification_note">Vous pouvez déconnecter ce téléphone à tout moment depuis la notification.</string>
+    <string name="phone_restriction_title">Activité en arrière-plan limitée</string>
+    <string name="phone_restriction_body">Le verrouillage de l’écran ou le changement d’application peut interrompre la connexion. Vous pouvez lever la restriction pour Okou dans « Utilisation de la batterie par l’application ».</string>
+    <string name="phone_not_now">Pas maintenant</string>
+    <string name="phone_open_settings">Ouvrir les paramètres</string>
+    <string name="phone_background_activity">Activité en arrière-plan</string>
+    <string name="phone_restricted">Limitée</string>
+    <string name="phone_battery_help">Dans « Utilisation de la batterie par l’application », choisissez « Optimisée ». Si la connexion se coupe encore souvent quand l’écran est verrouillé, essayez « Sans restriction ».</string>
+    <string name="phone_battery_cost">« Sans restriction » peut augmenter la consommation de batterie. Vous pouvez laisser l’économiseur de batterie du téléphone activé.</string>
+    <string name="phone_battery_path">Ouvrez Paramètres → Applications → Okou → Utilisation de la batterie par l’application.</string>
 </resources>

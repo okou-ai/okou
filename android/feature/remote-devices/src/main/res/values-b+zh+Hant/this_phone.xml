@@ -45,4 +45,18 @@
     <string name="phone_permissions">存取權限</string>
     <string name="phone_rename">重新命名手機</string>
     <string name="phone_name">手機名稱</string>
+    <string name="phone_in_use">已上線 · 有連線正在使用</string>
+    <string name="phone_dismiss_cancel">關閉此通知將取消上線</string>
+    <string name="phone_dismiss_stop">關閉此通知將立即離線</string>
+    <string name="phone_reconnect_note">網路恢復後會嘗試重新連線。你可以隨時在這台手機上離線。</string>
+    <string name="phone_notification_note">你可以隨時透過通知讓這台手機離線。</string>
+    <string name="phone_restriction_title">背景執行受限</string>
+    <string name="phone_restriction_body">鎖定螢幕或切換應用程式後，連線可能中斷。可在「應用程式電池用量」中解除對 Okou 的限制。</string>
+    <string name="phone_not_now">暫不處理</string>
+    <string name="phone_open_settings">前往設定</string>
+    <string name="phone_background_activity">背景執行</string>
+    <string name="phone_restricted">受限</string>
+    <string name="phone_battery_help">請在「應用程式電池用量」中選取「最佳化」。如果鎖定螢幕後仍經常斷線，可以試試「不受限制」。</string>
+    <string name="phone_battery_cost">「不受限制」可能增加耗電量。無須關閉整台手機的省電模式。</string>
+    <string name="phone_battery_path">請前往「設定」→「應用程式」→「Okou」→「應用程式電池用量」。</string>
 </resources>

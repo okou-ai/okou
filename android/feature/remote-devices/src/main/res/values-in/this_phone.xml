@@ -45,4 +45,18 @@
     <string name="phone_permissions">Izin</string>
     <string name="phone_rename">Ganti nama ponsel</string>
     <string name="phone_name">Nama ponsel</string>
+    <string name="phone_in_use">Online · Sedang digunakan</string>
+    <string name="phone_dismiss_cancel">Menutup notifikasi ini membatalkan koneksi</string>
+    <string name="phone_dismiss_stop">Menutup notifikasi ini langsung membuat ponsel offline</string>
+    <string name="phone_reconnect_note">Okou akan mencoba terhubung kembali saat jaringan tersedia. Anda bisa beralih ke offline kapan saja.</string>
+    <string name="phone_notification_note">Anda bisa membuat ponsel ini offline kapan saja melalui notifikasi.</string>
+    <string name="phone_restriction_title">Aktivitas latar belakang dibatasi</string>
+    <string name="phone_restriction_body">Koneksi bisa terputus saat layar dikunci atau Anda beralih aplikasi. Hapus batasan untuk Okou di Penggunaan baterai aplikasi.</string>
+    <string name="phone_not_now">Nanti saja</string>
+    <string name="phone_open_settings">Buka setelan</string>
+    <string name="phone_background_activity">Aktivitas latar belakang</string>
+    <string name="phone_restricted">Dibatasi</string>
+    <string name="phone_battery_help">Pilih Dioptimalkan di Penggunaan baterai aplikasi. Jika koneksi masih sering terputus saat layar dikunci, coba Tidak dibatasi.</string>
+    <string name="phone_battery_cost">Tidak dibatasi dapat meningkatkan penggunaan baterai. Anda tidak perlu menonaktifkan Penghemat Baterai ponsel.</string>
+    <string name="phone_battery_path">Buka Setelan → Aplikasi → Okou → Penggunaan baterai aplikasi.</string>
 </resources>

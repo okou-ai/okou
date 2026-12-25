@@ -1048,7 +1048,7 @@ class AndroidNodeHostControllerTest {
         controller.close()
     }
 
-    private class TestNotification(
+    internal class TestNotification(
         override var visible: Boolean = true,
         val ready: CompletableDeferred<Boolean> = CompletableDeferred(true),
     ) : PhoneNotification {

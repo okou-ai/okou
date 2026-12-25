@@ -146,7 +146,10 @@ class PhoneHostService : Service() {
         connection = binding
         owner = phone
         stopAction = UUID.randomUUID().toString()
-        display(AndroidNodeHostStatus.Starting, checkNotNull(phone.deadline))
+        display(
+            AndroidNodeHostState(status = AndroidNodeHostStatus.Starting),
+            checkNotNull(phone.deadline),
+        )
     }
 
     internal fun show(
@@ -160,7 +163,7 @@ class PhoneHostService : Service() {
             return
         }
         try {
-            display(state.status, deadline)
+            display(state, deadline)
         } catch (_: SecurityException) {
             lost(binding)
         } catch (_: IllegalStateException) {
@@ -168,7 +171,16 @@ class PhoneHostService : Service() {
         }
     }
 
-    private fun display(status: AndroidNodeHostStatus, deadline: Long) {
+    private fun display(state: AndroidNodeHostState, deadline: Long) {
+        val starting =
+            state.status == AndroidNodeHostStatus.Starting ||
+                state.status == AndroidNodeHostStatus.Connecting
+        val status =
+            if (state.status == AndroidNodeHostStatus.Online && state.activeSessions > 0)
+                R.string.phone_in_use
+            else state.status.phoneLabel()
+        val warning =
+            getString(if (starting) R.string.phone_dismiss_cancel else R.string.phone_dismiss_stop)
         val stop =
             PendingIntent.getService(
                 this,
@@ -179,10 +191,10 @@ class PhoneHostService : Service() {
         val notification =
             NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(UiR.drawable.okou_ic_smartphone)
-                .setContentTitle(
-                    getString(R.string.phone_title) + " · " + getString(status.phoneLabel()),
-                )
-                .setContentText(getString(R.string.phone_until, phoneTime(deadline)))
+                .setContentTitle(getString(R.string.phone_title) + " · " + getString(status))
+                .setSubText(getString(R.string.phone_until, phoneTime(deadline)))
+                .setContentText(warning)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(warning))
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -190,7 +202,11 @@ class PhoneHostService : Service() {
                 // Android 14+ lets users dismiss even an ongoing foreground notification.
                 .setDeleteIntent(stop)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .addAction(0, getString(R.string.phone_stop), stop)
+                .addAction(
+                    0,
+                    getString(if (starting) UiR.string.settings_cancel else R.string.phone_stop),
+                    stop,
+                )
         packageManager.getLaunchIntentForPackage(packageName)?.let {
             notification.setContentIntent(
                 PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE),

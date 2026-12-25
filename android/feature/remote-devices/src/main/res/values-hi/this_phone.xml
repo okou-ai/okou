@@ -45,4 +45,18 @@
     <string name="phone_permissions">अनुमतियाँ</string>
     <string name="phone_rename">फ़ोन का नाम बदलें</string>
     <string name="phone_name">फ़ोन का नाम</string>
+    <string name="phone_in_use">ऑनलाइन · इस्तेमाल में है</string>
+    <string name="phone_dismiss_cancel">यह सूचना हटाने पर कनेक्शन रद्द हो जाएगा</string>
+    <string name="phone_dismiss_stop">यह सूचना हटाने पर फ़ोन तुरंत ऑफ़लाइन हो जाएगा</string>
+    <string name="phone_reconnect_note">नेटवर्क वापस आने पर Okou फिर से कनेक्ट करने की कोशिश करेगा। आप कभी भी ऑफ़लाइन हो सकते हैं।</string>
+    <string name="phone_notification_note">आप सूचना से कभी भी इस फ़ोन को ऑफ़लाइन कर सकते हैं।</string>
+    <string name="phone_restriction_title">बैकग्राउंड गतिविधि पर पाबंदी है</string>
+    <string name="phone_restriction_body">स्क्रीन लॉक करने या ऐप्लिकेशन बदलने पर कनेक्शन टूट सकता है। ‘ऐप्लिकेशन की बैटरी का इस्तेमाल’ में Okou पर लगी पाबंदी हटा सकते हैं।</string>
+    <string name="phone_not_now">अभी नहीं</string>
+    <string name="phone_open_settings">सेटिंग खोलें</string>
+    <string name="phone_background_activity">बैकग्राउंड गतिविधि</string>
+    <string name="phone_restricted">पाबंदी लगी है</string>
+    <string name="phone_battery_help">‘ऐप्लिकेशन की बैटरी का इस्तेमाल’ में ‘ऑप्टिमाइज़ किया गया’ चुनें। अगर स्क्रीन लॉक करने पर अब भी कनेक्शन बार-बार टूटता है, तो ‘बिना पाबंदी के’ आज़माएँ।</string>
+    <string name="phone_battery_cost">‘बिना पाबंदी के’ चुनने से बैटरी की खपत बढ़ सकती है। पूरे फ़ोन का बैटरी सेवर बंद करने की ज़रूरत नहीं है।</string>
+    <string name="phone_battery_path">सेटिंग → ऐप्लिकेशन → Okou → ऐप्लिकेशन की बैटरी का इस्तेमाल पर जाएँ।</string>
 </resources>

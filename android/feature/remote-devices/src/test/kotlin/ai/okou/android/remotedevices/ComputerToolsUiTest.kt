@@ -7,10 +7,14 @@ import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.state.ComputersDirectoryScope
 import ai.okou.android.state.ComputersDirectoryState
+import android.app.ActivityManager
 import android.content.ClipData
 import android.os.PersistableBundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,6 +35,7 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 internal fun ComposeContentTestRule.setOkouContent(
@@ -128,6 +133,83 @@ internal class ComputerToolsUiTest {
     }
 
     @Test
+    fun backgroundRestrictionFollowsAndroidAndDismissalLastsOneSession() {
+        val engine = AndroidNodeHostControllerTest.FakeHostEngine()
+        val phone = testPhone(AndroidNodeHostControllerTest.FakeHostApi(), engine)
+        val activity = compose.activity
+        val manager = shadowOf(checkNotNull(activity.getSystemService(ActivityManager::class.java)))
+        val warning = compose.onNodeWithText("Background activity restricted")
+        val row = compose.onNodeWithText("Background activity")
+        fun event(value: EmbeddedHostEvent) {
+            compose.runOnIdle { runBlocking { engine.sendEvent(value) } }
+        }
+        fun returnFromSettings(restricted: Boolean) {
+            val intent = checkNotNull(shadowOf(activity).nextStartedActivity)
+            assertEquals(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, intent.action)
+            assertEquals("package:${activity.packageName}", intent.dataString)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+            manager.setBackgroundRestricted(restricted)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+        try {
+            manager.setBackgroundRestricted(true)
+            compose.runOnUiThread { phone.prepare() }
+            compose.setOkouContent {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PhoneConnection(phone.uiState(), true, {}, {})
+                }
+            }
+            warning.assertDoesNotExist()
+            compose.runOnIdle { phone.start(AndroidNodeHostControllerTest.TestNotification()) }
+            warning.assertDoesNotExist()
+            event(EmbeddedHostEvent.Ready)
+            warning.assertExists()
+            row.assertDoesNotExist()
+            val cutoff = compose.runOnIdle { checkNotNull(phone.deadline) }
+            compose.onNodeWithText("Open settings").performScrollTo().performClick()
+            returnFromSettings(true)
+            warning.assertExists()
+            compose.onNodeWithText("Not now").performScrollTo().performClick()
+            warning.assertDoesNotExist()
+            row.assertExists()
+            event(EmbeddedHostEvent.Offline)
+            row.assertDoesNotExist()
+            warning.assertDoesNotExist()
+            event(EmbeddedHostEvent.Ready)
+            row.assertExists()
+            compose.runOnIdle { phone.pause() }
+            row.assertDoesNotExist()
+            compose.runOnIdle { phone.start(AndroidNodeHostControllerTest.TestNotification()) }
+            event(EmbeddedHostEvent.Ready)
+            warning.assertDoesNotExist()
+            row.performScrollTo().performClick()
+            compose.onNodeWithText("Choose Optimized", substring = true).assertExists()
+            compose.onNodeWithText("Open settings").performClick()
+            returnFromSettings(false)
+            warning.assertDoesNotExist()
+            row.assertDoesNotExist()
+            compose
+                .onNodeWithText("Okou will run in the background", substring = true)
+                .assertExists()
+            compose.runOnIdle {
+                assertEquals(cutoff, phone.deadline)
+                phone.stop()
+            }
+            manager.setBackgroundRestricted(true)
+            compose.runOnIdle { phone.start(null) }
+            event(EmbeddedHostEvent.Ready)
+            warning.assertDoesNotExist()
+            row.assertDoesNotExist()
+            compose.runOnIdle { phone.stop() }
+            compose.runOnIdle { phone.start(AndroidNodeHostControllerTest.TestNotification()) }
+            event(EmbeddedHostEvent.Ready)
+            warning.assertExists()
+        } finally {
+            compose.runOnUiThread { phone.close() }
+        }
+    }
+
+    @Test
     fun phoneDetailConfirmsBeforeRegistrationAndUnlinksThroughOfflineNote() {
         val api = AndroidNodeHostControllerTest.FakeHostApi()
         val engine = AndroidNodeHostControllerTest.FakeHostEngine()
@@ -160,6 +242,7 @@ internal class ComputerToolsUiTest {
                     { deleted = it },
                 )
             }
+            compose.onNodeWithText("System").assertDoesNotExist()
             compose.onNodeWithText("Go online").performClick()
             compose.onNodeWithText("Bring this phone online").assertExists()
             compose.onNodeWithText("30 minutes").performScrollTo().performClick()

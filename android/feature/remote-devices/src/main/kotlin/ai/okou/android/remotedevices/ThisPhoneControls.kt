@@ -162,32 +162,35 @@ internal fun PhoneActions(
                 pending = true,
             )
         paused || active -> {
-            val primary: @Composable (Modifier) -> Unit = { modifier ->
+            val toggle: @Composable (Modifier) -> Unit = { modifier ->
                 OkouActionButton(
-                    stringResource(if (paused) R.string.phone_resume else R.string.phone_stop),
-                    if (paused) goOnline else ({ phone.stop() }),
+                    stringResource(if (paused) R.string.phone_resume else R.string.phone_pause),
+                    if (paused) goOnline else phone::pause,
                     modifier,
                     enabled = !paused || canStart,
+                    treatment =
+                        if (paused) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
                 )
             }
-            val secondary: @Composable (Modifier) -> Unit = { modifier ->
+            val stop: @Composable (Modifier) -> Unit = { modifier ->
                 OkouActionButton(
-                    stringResource(if (paused) R.string.phone_stop else R.string.phone_pause),
-                    { if (paused) phone.stop() else phone.pause() },
+                    stringResource(R.string.phone_stop),
+                    { phone.stop() },
                     modifier,
-                    treatment = OkouActionTreatment.Outline,
+                    treatment =
+                        if (paused) OkouActionTreatment.Outline else OkouActionTreatment.Primary,
                 )
             }
             if (settingsDetailsStacked()) {
-                primary(Modifier.fillMaxWidth())
-                secondary(Modifier.fillMaxWidth())
+                toggle(Modifier.fillMaxWidth())
+                stop(Modifier.fillMaxWidth())
             } else {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm),
                 ) {
-                    primary(Modifier.weight(1f))
-                    secondary(Modifier.weight(1f))
+                    toggle(Modifier.weight(1f))
+                    stop(Modifier.weight(1f))
                 }
             }
         }
@@ -292,7 +295,9 @@ private fun phoneMessage(state: PhoneUiState): Int? {
                 null ->
                     when {
                         state.status == AndroidNodeHostStatus.Paused -> R.string.phone_pause_note
-                        phone.deadline != null && !phone.promoting ->
+                        state.status == AndroidNodeHostStatus.Offline ->
+                            R.string.phone_reconnect_note
+                        state.status == AndroidNodeHostStatus.Online ->
                             if (phone.inBackgroundMode) R.string.phone_background
                             else R.string.phone_visible_only
                         link.linkedId == null && state.status == AndroidNodeHostStatus.Idle ->
@@ -326,6 +331,40 @@ internal fun PhoneConnection(
     val title = stringResource(if (time == null) R.string.phone_duration else R.string.phone_cutoff)
     var choosing by remember(phone, time) { mutableStateOf(false) }
     val editable = enabled && !phone.promoting && state.status != AndroidNodeHostStatus.Stopping
+    val restricted = state.backgroundRestricted()
+    if (restricted && !phone.backgroundTipDismissed) {
+        PhoneBackgroundWarning { phone.backgroundTipDismissed = true }
+    } else {
+        val note = if (restricted) R.string.phone_notification_note else phoneMessage(state)
+        val showSlot =
+            link is PhoneLink.Linked &&
+                time == null &&
+                state.status != AndroidNodeHostStatus.Stopping
+        if (note != null || showSlot)
+            Column(
+                Modifier.padding(horizontal = OkouListDefaults.RowEdge),
+                verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
+            ) {
+                if (note != null) PhoneNote(note)
+                when {
+                    link.retryUnlink && state.status != AndroidNodeHostStatus.Stopping ->
+                        OkouActionButton(
+                            stringResource(UiR.string.okou_retry),
+                            onRetryUnlink,
+                            enabled = enabled,
+                            treatment = OkouActionTreatment.Outline,
+                        )
+                    link == PhoneLink.Corrupt ->
+                        OkouActionButton(
+                            stringResource(R.string.phone_unlink),
+                            onUnlink,
+                            enabled = enabled,
+                            treatment = OkouActionTreatment.Outline,
+                        )
+                    showSlot -> SlotNote(enabled, onUnlink)
+                }
+            }
+    }
     SettingsSection(stringResource(R.string.computers_connection_details)) {
         SettingsGroup {
             SettingsRow(
@@ -342,30 +381,9 @@ internal fun PhoneConnection(
                 leading = { SettingsIcon(UiR.drawable.okou_ic_link) },
                 value = state.activeSessions.toString(),
             )
-        }
-        Column(
-            Modifier.padding(horizontal = OkouListDefaults.RowEdge),
-            verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
-        ) {
-            phoneMessage(state)?.let { PhoneNote(it) }
-            when {
-                link.retryUnlink && state.status != AndroidNodeHostStatus.Stopping ->
-                    OkouActionButton(
-                        stringResource(UiR.string.okou_retry),
-                        onRetryUnlink,
-                        enabled = enabled,
-                        treatment = OkouActionTreatment.Outline,
-                    )
-                link == PhoneLink.Corrupt ->
-                    OkouActionButton(
-                        stringResource(R.string.phone_unlink),
-                        onUnlink,
-                        enabled = enabled,
-                        treatment = OkouActionTreatment.Outline,
-                    )
-                link is PhoneLink.Linked &&
-                    time == null &&
-                    state.status != AndroidNodeHostStatus.Stopping -> SlotNote(enabled, onUnlink)
+            if (restricted && phone.backgroundTipDismissed) {
+                SettingsDivider()
+                PhoneBackgroundRow()
             }
         }
     }
@@ -405,29 +423,15 @@ private fun SlotNote(enabled: Boolean, onUnlink: () -> Unit) {
 }
 
 @Composable
-internal fun PhoneSystem(showAccessNotice: Boolean) {
-    if (showAccessNotice) {
-        SettingsSection(stringResource(R.string.computers_agent_access)) {
-            SettingsGroup {
-                Text(
-                    stringResource(R.string.phone_handlers),
-                    Modifier.fillMaxWidth().padding(OkouListDefaults.RowEdge),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+internal fun PhoneAccessNotice() {
+    SettingsSection(stringResource(R.string.computers_agent_access)) {
+        SettingsGroup {
+            Text(
+                stringResource(R.string.phone_handlers),
+                Modifier.fillMaxWidth().padding(OkouListDefaults.RowEdge),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-    }
-    SettingsGroup {
-        SettingsRow(
-            title = stringResource(R.string.computers_system),
-            leading = { SettingsIcon(UiR.drawable.okou_ic_smartphone) },
-            value =
-                stringResource(
-                    R.string.computers_software_version,
-                    "Android",
-                    Build.VERSION.RELEASE,
-                ),
-        )
     }
 }
