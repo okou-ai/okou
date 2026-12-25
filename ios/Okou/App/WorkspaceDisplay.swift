@@ -8,6 +8,7 @@ struct WorkspaceDisplay {
   var division: CGRect?
   var cameraClearance: CGFloat = 0
   #if DEBUG || STAGING
+    static let isSizePreview = ProcessInfo.processInfo.arguments.contains("--workspace-sizes")
     var previewInsets = UIEdgeInsets.zero
   #endif
 
@@ -38,7 +39,7 @@ struct WorkspaceDisplayReader: ViewModifier {
 
   func body(content: Content) -> some View {
     #if DEBUG || STAGING
-      if ProcessInfo.processInfo.arguments.contains("--workspace-sizes") {
+      if WorkspaceDisplay.isSizePreview {
         WorkspaceSizePreview { content }
       } else {
         measured(content)

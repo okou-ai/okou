@@ -26,6 +26,7 @@
 
       var display: WorkspaceDisplay {
         var display = WorkspaceDisplay(regular: self != .closed && self != .split)
+        display.previewInsets.bottom = 34
         if self != .tall && self != .laptop {
           display.barEdge = self == .split ? .leading : .trailing
           display.cameraClearance = self == .closed ? 174 : 124

@@ -82,6 +82,15 @@ final class WorkspaceChatHostingController: UIViewController {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+  private var editorBottom: NSLayoutYAxisAnchor {
+    #if DEBUG || STAGING
+      // The preview scales the entire canvas into the space above the keyboard.
+      // The device keyboard guide uses unscaled coordinates inside that canvas.
+      if WorkspaceDisplay.isSizePreview { return view.bottomAnchor }
+    #endif
+    return view.keyboardLayoutGuide.topAnchor
+  }
+
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = UIColor(OkouColor.background)
@@ -94,7 +103,7 @@ final class WorkspaceChatHostingController: UIViewController {
       content.view.topAnchor.constraint(equalTo: view.topAnchor),
       content.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
       content.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      content.view.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+      content.view.bottomAnchor.constraint(equalTo: editorBottom)
     ])
     content.didMove(toParent: self)
   }
