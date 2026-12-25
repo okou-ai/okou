@@ -59,4 +59,5 @@ export enum FeatureSwitchKey {
   ChatMediaGallery = "chatMediaGallery",
   ChatRunActivity = "chatRunActivity",
   RunEstimate = "runEstimate",
+  FullBleedPresentationPreview = "fullBleedPresentationPreview",
 }

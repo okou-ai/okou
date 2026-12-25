@@ -211,6 +211,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Render static HTML, CSS, and SVG blocks in chat replies and Markdown reports, including PDF exports.",
     enabled: true,
   },
+  [FeatureSwitchKey.FullBleedPresentationPreview]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Fill the available preview area with Office presentation slides across shared pages, preview dialogs, and the chat sidebar.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.SlashActions]: {
     maintainer: "tongx@okou.ai",
     description:

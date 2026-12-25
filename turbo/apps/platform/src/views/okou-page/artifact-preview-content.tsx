@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn } from "@okouai/ui";
 import {
   useLastResolved,
@@ -17,6 +18,7 @@ import {
 import { hostedArtifactReferrerPolicy } from "../../lib/platform-host.ts";
 import { artifactVideoFrameRef$ } from "../../signals/artifact-video-frame.ts";
 import type { ArtifactRef } from "../../signals/chat-page/thread-panel.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import type { MarkdownPreviewTreeComputed } from "../../signals/markdown-preview-tree.ts";
 import type { TextPreviewComputed } from "../../signals/text-preview.ts";
 import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
@@ -34,7 +36,10 @@ import {
 import { ArtifactImageNavigationRegion } from "./artifact-image-navigation-region.tsx";
 import { AutoFocusedArtifactIframe } from "./auto-focused-artifact-iframe.tsx";
 import { OfficeDocumentPreview } from "./office-document-preview.tsx";
-import { isOfficeFilePreview } from "./office-file-preview.ts";
+import {
+  isOfficeFilePreview,
+  officeFilePreviewKind,
+} from "./office-file-preview.ts";
 import { PresentationArtifactViewport } from "./presentation-artifact-viewport.tsx";
 import { ZoomableArtifactImageCanvas } from "./zoomable-image-canvas.tsx";
 
@@ -42,7 +47,6 @@ type Surface = "dialog" | "sidebar";
 
 interface PreviewProps {
   surface: Surface;
-  flushOffice?: boolean;
   filename: string;
   fullscreen: boolean;
   url: string;
@@ -728,12 +732,13 @@ function DocumentFrame({
 }) {
   const dialog = surface === "dialog";
   return (
-    <Stage surface={surface} flush={dialog && flush} scrollable={false}>
+    <Stage surface={surface} flush={flush} scrollable={false}>
       <div
         className={cn(
           "flex h-full min-h-0 w-full flex-1 overflow-hidden",
           (!dialog || !pdf) && "bg-background",
-          (!dialog || (!pdf && !flush)) &&
+          !flush &&
+            (!dialog || !pdf) &&
             "rounded-xl border border-border/70 shadow-sm",
         )}
         data-testid={
@@ -765,7 +770,7 @@ function PdfBody({
   // Remount on URL changes so iframe navigation doesn't add a second Back step.
   // Hide Chromium's side rail, keeping explicit open parameters in the dialog.
   return (
-    <DocumentFrame surface={surface} flush={fullscreen} pdf>
+    <DocumentFrame surface={surface} flush={dialog && fullscreen} pdf>
       {src === null ? (
         <Spinner surface={surface} />
       ) : (
@@ -792,15 +797,21 @@ function PdfBody({
 
 function OfficeBody({
   surface,
-  flushOffice = false,
   filename,
   url,
   fullscreen,
   src,
   shareUrl,
 }: PreviewProps & { src: string | null; shareUrl: string | null | undefined }) {
+  const features = useLastResolved(featureSwitches$);
+  const fullBleedPresentation =
+    officeFilePreviewKind(filename) === "presentation" &&
+    features?.[FeatureSwitchKey.FullBleedPresentationPreview] === true;
   return (
-    <DocumentFrame surface={surface} flush={fullscreen || flushOffice}>
+    <DocumentFrame
+      surface={surface}
+      flush={(surface === "dialog" && fullscreen) || fullBleedPresentation}
+    >
       <OfficeDocumentPreview
         resourceUrl={shareUrl === undefined ? null : (shareUrl ?? src)}
         filename={filename}

@@ -3,7 +3,10 @@ import { screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import previewStyles from "../../shared-artifact-page/__tests__/artifact-preview-fixture.css?inline";
 import {
   click,
   setupPage,
@@ -76,6 +79,43 @@ test.each([
     expect(frame.closest("[inert]")).toBeNull();
     frame.focus();
     expect(frame).toHaveFocus();
+  },
+);
+test.each([false, true])(
+  "sidebar PPTX preview follows the fullBleedPresentationPreview switch enabled=%s",
+  async (enabled) => {
+    const styles = document.createElement("style");
+    styles.textContent = previewStyles;
+    document.head.append(styles);
+    context.signal.addEventListener(
+      "abort",
+      () => {
+        styles.remove();
+      },
+      { once: true },
+    );
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, {
+        enabled: enabled ? [FeatureSwitchKey.FullBleedPresentationPreview] : [],
+      });
+    });
+    const url = "https://cdn.okou.io/artifacts/field/outputs/brief.pptx";
+    await conversation(context, {
+      chatEvents: [assistantRow("[Generated brief](" + url + ")")],
+    });
+    click(await findAction("link", "Generated brief"));
+    const sidebar = await screen.findByTestId("artifact-sidebar");
+    const frame = await within(sidebar).findByTitle("brief.pptx preview");
+    const stage = within(sidebar).getByTestId("artifact-sidebar-stage");
+    const content = stage.firstElementChild;
+    expect.assert(content);
+    expect(content).toContainElement(frame);
+    await waitFor(() => {
+      expect(getComputedStyle(content).maxWidth).toBe(
+        enabled ? "none" : "900px",
+      );
+      expect(getComputedStyle(stage).padding === "0px").toBe(enabled);
+    });
   },
 );
 test("chat-navigation-artifact-sidebar-007 the embedded thumbnail transforms the public image but opens its original", async () => {

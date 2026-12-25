@@ -1107,34 +1107,57 @@ test("shared-artifact-deletion-008 withdraws Delete when an owner becomes a read
   await expect(findNamedButton("Share")).resolves.toBeEnabled();
 });
 
-test("a shared PPTX fills the space below the toolbar before entering fullscreen", async () => {
-  const styles = document.createElement("style");
-  styles.textContent = previewStyles;
-  document.head.append(styles);
-  context.signal.addEventListener(
-    "abort",
-    () => {
-      styles.remove();
-    },
-    { once: true },
-  );
-  await openFullscreenArtifact(
-    "Field guide.pptx",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    "https://media.example.test/guide.pptx",
-  );
-  const frame = await screen.findByTitle("Field guide.pptx preview");
-  expect(screen.getByRole("main")).toContainElement(frame);
-  expect(getNamedButton("Enter fullscreen")).toBeEnabled();
-  const stage = screen.getByTestId("artifact-dialog-stage");
-  const content = stage.firstElementChild;
-  expect.assert(content);
-  expect(content).toContainElement(frame);
-  expect(getComputedStyle(content).maxWidth).toBe("none");
-  expect(getComputedStyle(stage).padding).toBe("0px");
-});
+test.each([false, true])(
+  "shared PPTX preview follows the fullBleedPresentationPreview switch enabled=%s",
+  async (enabled) => {
+    const styles = document.createElement("style");
+    styles.textContent = previewStyles;
+    document.head.append(styles);
+    context.signal.addEventListener(
+      "abort",
+      () => {
+        styles.remove();
+      },
+      { once: true },
+    );
+    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+      return respond(200, {
+        enabled: enabled ? [FeatureSwitchKey.FullBleedPresentationPreview] : [],
+      });
+    });
+    context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+      return respond(200, {
+        target: { kind: "file", id: "70000000-0000-4000-8000-000000000041" },
+        filename: "Field guide.pptx",
+        contentType:
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        url: "https://media.example.test/guide.pptx",
+        downloadUrl: "https://media.example.test/guide.pptx",
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+    });
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: "/artifacts/field024ab.pptx",
+    });
+    const frame = await screen.findByTitle("Field guide.pptx preview");
+    expect(screen.getByRole("main")).toContainElement(frame);
+    expect(getNamedButton("Enter fullscreen")).toBeEnabled();
+    const stage = screen.getByTestId("artifact-dialog-stage");
+    const content = stage.firstElementChild;
+    expect.assert(content);
+    expect(content).toContainElement(frame);
+    await waitFor(() => {
+      expect(getComputedStyle(content).maxWidth).toBe(
+        enabled ? "none" : "900px",
+      );
+      expect(getComputedStyle(stage).padding === "0px").toBe(enabled);
+    });
+  },
+);
 
-test("a shared DOCX keeps the framed reading layout before entering fullscreen", async () => {
+test("a shared DOCX keeps the framed reading layout even when fullBleedPresentationPreview is enabled", async () => {
   const styles = document.createElement("style");
   styles.textContent = previewStyles;
   document.head.append(styles);
@@ -1145,11 +1168,27 @@ test("a shared DOCX keeps the framed reading layout before entering fullscreen",
     },
     { once: true },
   );
-  await openFullscreenArtifact(
-    "Field notes.docx",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "https://media.example.test/notes.docx",
-  );
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [FeatureSwitchKey.FullBleedPresentationPreview],
+    });
+  });
+  context.mocks.api(artifactReferencesContract.resolve, ({ respond }) => {
+    return respond(200, {
+      target: { kind: "file", id: "70000000-0000-4000-8000-000000000042" },
+      filename: "Field notes.docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      url: "https://media.example.test/notes.docx",
+      downloadUrl: "https://media.example.test/notes.docx",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: "/artifacts/field024ab.docx",
+  });
   const frame = await screen.findByTitle("Field notes.docx preview");
   expect(screen.getByRole("main")).toContainElement(frame);
   const stage = screen.getByTestId("artifact-dialog-stage");

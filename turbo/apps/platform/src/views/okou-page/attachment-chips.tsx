@@ -198,7 +198,6 @@ function ArtifactDialogGenericFileBody({
 
 interface ArtifactPreviewBodyProps {
   artifact: ChatThreadArtifactFile | undefined;
-  flushOffice?: boolean;
   focusHtmlOnMount?: boolean;
   fullscreen: boolean;
   imageCanvasSignals: ZoomableImageCanvasSignals;
@@ -218,7 +217,6 @@ export function ArtifactPreviewBody(props: ArtifactPreviewBodyProps) {
 
 function DialogPreview({
   artifact,
-  flushOffice = false,
   focusHtmlOnMount = true,
   fullscreen,
   imageCanvasSignals,
@@ -241,7 +239,6 @@ function DialogPreview({
       filename={filename}
       artifactKind={artifact?.artifactKind}
       fullscreen={fullscreen}
-      flushOffice={flushOffice}
       focusHtmlOnMount={focusHtmlOnMount}
       imageCanvasSignals={imageCanvasSignals}
       imageNavigation={imageNavigation}
