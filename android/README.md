@@ -832,8 +832,8 @@ runs `:feature:artifacts:testDebugUnitTest`, `:feature:banking:testDebugUnitTest
 feature test-count checks. The parallel `lint` job verifies the generated palette with pinned Node
 and pnpm, runs the parallel source checks with JDK 21 and the Android SDK, then runs Debug lint for
 the app and all Android libraries. All three jobs must pass when Android checks are selected.
-CI also runs six `app-jvm-tests` shards on separate runners with two test JVMs each.
-All six run the same command with different shard indices.
+CI also runs four `app-jvm-tests` shards on separate 8-core runners with four test JVMs each.
+All four run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
 The local commands above run the full suites by default. See
 [test runtime and CI sharding](../docs/android/android-testing.md#test-runtime-and-ci-sharding)
