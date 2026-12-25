@@ -10,6 +10,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -19,10 +20,12 @@ internal class WorkspaceWorkflowHubTeardownTest : WorkflowRootTestFixture() {
     fun searchDeepLinkWhileEditingWorkflowClearsStaleEditAndUnblocksSearch() {
         openEditInstructions()
         desc("Workflow instructions").performTextReplacement("Draft edit before search deep link.")
+        val catalogReadsBeforeDeepLink = catalogReadCount()
 
         val request = AppEntryRequest(action = AppEntryAction.Search)
         compose.runOnIdle { app.appEntries.submit(request) }
         waitForTag("chat_search_query")
+        assertEquals(catalogReadsBeforeDeepLink, catalogReadCount())
         tag("chat_search_query").assertIsEnabled().performTextInput("Personal")
 
         tag("search_type_Workflows").scrollAndClick()
@@ -67,8 +70,10 @@ internal class WorkspaceWorkflowHubTeardownTest : WorkflowRootTestFixture() {
         val originalQualifiers = RuntimeEnvironment.getQualifiers()
         try {
             openWorkflowDetail()
+            val catalogReadsBeforeUse = catalogReadCount()
             tag("workflow_use").performClick()
             waitForTag("message_input")
+            assertEquals(catalogReadsBeforeUse, catalogReadCount())
 
             tag("workspace_search_entry").performClick()
             tag("search_type_Workflows").scrollAndClick()
@@ -99,4 +104,9 @@ internal class WorkspaceWorkflowHubTeardownTest : WorkflowRootTestFixture() {
             RuntimeEnvironment.setQualifiers(originalQualifiers)
         }
     }
+
+    private fun catalogReadCount(): Int =
+        app.fixture.requests.count {
+            it.method == "GET" && it.requestUrl?.encodedPath == "/api/workflows"
+        }
 }

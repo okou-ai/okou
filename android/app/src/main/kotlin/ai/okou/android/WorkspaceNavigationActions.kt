@@ -95,13 +95,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         models.workflows?.let {
             if (open) {
                 it.select(selectedId, route.tab)
-            } else if (!retainCurrentVisit && selectedId == null) {
-                it.select(null)
+                it.visibilityChanged(true, retainCurrentVisit = retainCurrentVisit)
+            } else {
+                it.visibilityChanged(false, retainCurrentVisit = retainCurrentVisit)
+                if (!retainCurrentVisit && selectedId == null) {
+                    it.select(null)
+                }
             }
-            it.visibilityChanged(
-                open,
-                retainCurrentVisit = retainCurrentVisit,
-            )
         }
     }
 
