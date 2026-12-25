@@ -142,13 +142,13 @@ test("the next step saves the selected industry after the first page closes", as
   newcomer();
   const saved = mockOnboardingDraft(context);
   await setupPage({ context, path: "/onboarding" });
-  click(await screen.findByText("Marketing & content"));
+  click(await screen.findByText("Design & creative"));
   click(getAction("button", "Continue"));
   await screen.findByRole("heading", { name: "Connect a work tool" });
   await waitFor(() => {
     expect(saved()).toMatchObject({
       step: "sources",
-      answers: { industry: "marketing" },
+      answers: { industry: "design" },
     });
   });
 });

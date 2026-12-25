@@ -113,7 +113,7 @@ test("a pending work-tool catalog cannot redirect a member who left the industry
   const release = context.mocks.deferred<void>();
   unconnectedGmail(release.promise);
   await setupPage({ context, path: "/onboarding" });
-  click(await screen.findByText("Marketing & content"));
+  click(await screen.findByText("Design & creative"));
   click(getAction("button", "Continue"));
   window.history.pushState(null, "", "/onboarding?prompt=Review+my+brief");
   window.dispatchEvent(new PopStateEvent("popstate"));
