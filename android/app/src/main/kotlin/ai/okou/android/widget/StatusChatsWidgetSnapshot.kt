@@ -20,7 +20,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 
-internal const val STATUS_CHATS_SNAPSHOT_VERSION = 2
+internal const val STATUS_CHATS_SNAPSHOT_VERSION = 3
 internal const val WIDGET_AUTH_READY_TIMEOUT_MS = 5_000L
 
 @Serializable
