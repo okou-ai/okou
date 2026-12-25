@@ -1287,6 +1287,11 @@ export const startCustomConnectorOAuth2$ = command(
               signal,
             )
           : [];
+      if (additionalScopes === null) {
+        return badRequestMessage(
+          "Unable to verify the Feishu app credentials. Ask a workspace administrator to check the bot configuration.",
+        );
+      }
       prepared = prepareCustomOAuthStart(connector, args, additionalScopes);
     } else if (automaticOAuth && args.automaticOAuthClient) {
       const featureContext = await get(

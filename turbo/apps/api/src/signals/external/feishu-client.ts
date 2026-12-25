@@ -547,29 +547,6 @@ const feishuAppScopesResponse = feishuResponseSchema.extend({
   }),
 });
 
-const readFeishuAppScopes$ = command(
-  async ({ set }, installationId: string, signal: AbortSignal) => {
-    const context = await set(
-      loadFeishuInstallationContext$,
-      { installationId, useWriteDb: true },
-      signal,
-    );
-    const response = fetch(
-      `${context.apiOrigin}/open-apis/application/v6/applications/me?lang=zh_cn`,
-      {
-        headers: { authorization: `Bearer ${context.token}` },
-        signal,
-      },
-    );
-    const result = parseFeishuApiResponse(
-      feishuAppScopesResponse,
-      await readJson(response, context.providerName),
-      "Feishu app scope lookup failed",
-    );
-    return result.data.app;
-  },
-);
-
 // An unconfigured scope makes Feishu reject the entire OAuth request (20027).
 // Use the app identity only to read its own configuration, never meeting content.
 export const loadFeishuMinutesOAuthScopes$ = command(
@@ -577,20 +554,43 @@ export const loadFeishuMinutesOAuthScopes$ = command(
     { set },
     args: { readonly installationId: string; readonly appId: string },
     signal: AbortSignal,
-  ): Promise<readonly string[]> => {
-    const lookupSignal = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
-    const lookup = await settle(
-      set(readFeishuAppScopes$, args.installationId, lookupSignal),
+  ): Promise<readonly string[] | null> => {
+    const installation = await settle(
+      set(
+        loadFeishuInstallationContext$,
+        { installationId: args.installationId, useWriteDb: true },
+        signal,
+      ),
       signal,
     );
-    if (!lookup.ok || lookup.value.app_id !== args.appId) {
+    if (!installation.ok) {
+      if (installation.error instanceof FeishuApiError) {
+        return null;
+      }
+      throw installation.error;
+    }
+
+    // Only scope discovery is optional. A missing grant never adds a scope.
+    const { apiOrigin, token, providerName } = installation.value;
+    const response = fetch(
+      `${apiOrigin}/open-apis/application/v6/applications/me?lang=zh_cn`,
+      {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+      },
+    );
+    const lookup = await settle(readJson(response, providerName), signal);
+    const result = lookup.ok
+      ? feishuAppScopesResponse.safeParse(lookup.value).data
+      : undefined;
+    if (result?.code !== 0 || result.data.app.app_id !== args.appId) {
       L.warn(
         "Cannot verify Feishu Minutes permissions, requesting base scopes only",
         { installationId: args.installationId },
       );
       return [];
     }
-    const { scopes } = lookup.value;
+    const { scopes } = result.data.app;
     return FEISHU_MINUTES_OAUTH_SCOPES.filter((name) => {
       return scopes.some((entry) => {
         return entry.scope === name && entry.token_types.includes("user");

@@ -34,7 +34,7 @@ import { boolean, object, string } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { connectedConnectorsRoutes } from "../connected-connectors";
 import { customConnectorsRoutes } from "../custom-connectors";
@@ -438,6 +438,16 @@ function browserConnectClient() {
   );
 }
 
+function messageLinkInput(link: URL) {
+  return {
+    installationId: link.searchParams.get("installationId") ?? "",
+    openId: link.searchParams.get("openId") ?? "",
+    chatId: link.searchParams.get("chatId") ?? "",
+    ts: Number(link.searchParams.get("ts")),
+    sig: link.searchParams.get("sig") ?? "",
+  };
+}
+
 async function connectFromMessageLink(platform: Platform) {
   useSeparateOrigins();
   const bot = await installFeishuBot(platform);
@@ -466,13 +476,7 @@ async function connectFromMessageLink(platform: Platform) {
   const connected = await accept(
     browserConnectClient().connectFromApp({
       headers: await signIn(bot.admin),
-      body: {
-        installationId: link.searchParams.get("installationId") ?? "",
-        openId: link.searchParams.get("openId") ?? "",
-        chatId: link.searchParams.get("chatId") ?? "",
-        ts: Number(link.searchParams.get("ts")),
-        sig: link.searchParams.get("sig") ?? "",
-      },
+      body: messageLinkInput(link),
     }),
     [200],
   );
@@ -966,6 +970,44 @@ async function assertDisconnectAndRemoveInstallation(platform: Platform) {
 }
 
 describe("feishu integration", () => {
+  it("stops before user consent when Feishu rejects the app credentials during tenant token renewal", async () => {
+    const { bot, member } = await installBotWithMember("feishu");
+    // The bot sends a ten-minute link just before its two-hour token expires.
+    mockNow(now() + 115 * 60 * 1000);
+    const messages = captureBotMessages("feishu");
+    const delivered = await sendDirectMessage(bot, {
+      openId: `ou_${randomUUID()}`,
+      tenantKey: `tenant_${randomUUID()}`,
+    });
+    expect(delivered.status).toBe(200);
+    const messageInput = messageLinkInput(connectLinkIn(messages));
+    mockNow(now() + 5 * 60 * 1000);
+    server.use(
+      http.post(
+        `${FEISHU_API}/open-apis/auth/v3/tenant_access_token/internal`,
+        () => {
+          return HttpResponse.json({ code: 10_014, msg: "app secret invalid" });
+        },
+      ),
+    );
+    const link = new URL(await memberConnectUrl("feishu", member));
+    const result = await accept(
+      oauthClient().connect({
+        query: { state: link.searchParams.get("state") ?? "" },
+      }),
+      [400],
+    );
+    expect(result.body.error).toContain("Feishu app credentials");
+    const browser = await accept(
+      browserConnectClient().connectFromApp({
+        headers: await signIn(member),
+        body: messageInput,
+      }),
+      [400],
+    );
+    expect(browser.body.error.message).toBe(result.body.error);
+  });
+
   it("offers Minutes user permissions in setup and requests only the ones enabled for this app on reconnect", async () => {
     const { bot, member } = await installBotWithMember("feishu");
     const status = await readStatus(bot.admin);
