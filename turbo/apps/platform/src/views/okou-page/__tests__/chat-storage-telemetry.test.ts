@@ -16,9 +16,9 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { chatListAuth } from "./chat-list-test-helpers.ts";
 import { RUN_PATH, RUN_THREAD_ID } from "./chat-run-test-fixtures.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
-const { clientOptions, sink } = vi.hoisted(() => {
+const { clientOptionsByToken, sink } = vi.hoisted(() => {
   return {
-    clientOptions: vi.fn<(options: Record<string, unknown>) => void>(),
+    clientOptionsByToken: new Map<string, Record<string, unknown>>(),
     sink: vi.fn<
       (_dataset: string, events: Record<string, unknown>[]) => void
     >(),
@@ -28,7 +28,9 @@ vi.mock("@axiomhq/js", () => {
   return {
     Axiom: class {
       constructor(options: Record<string, unknown>) {
-        clientOptions(options);
+        if (typeof options.token === "string") {
+          clientOptionsByToken.set(options.token, options);
+        }
       }
       ingest = sink;
       async flush() {}
@@ -67,9 +69,9 @@ test("indexeddb-client-001 Opening a workspace emits a successful duration witho
       }),
     }),
   );
-  expect(clientOptions).toHaveBeenCalledWith(
-    expect.objectContaining({ edge: "us-east-1.aws.edge.axiom.co" }),
-  );
+  expect(
+    clientOptionsByToken.get(settings.env.VITE_AXIOM_CLIENT_TELEMETRY_TOKEN),
+  ).toMatchObject({ edge: "us-east-1.aws.edge.axiom.co" });
   expect(JSON.stringify(events)).not.toMatch(/chat-list-(?:user|org)-789/u);
 });
 
