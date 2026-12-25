@@ -62,16 +62,14 @@ class ConnectorPermissionBatchRetryTest {
 
     private fun batchReq(
         permissions: List<Permission> = listOf(github, slack),
-        prompt: String? = "Continue",
-        duration: Dur = Dur.Day,
     ) =
         ConnectorConversationRequest(
             threadId,
-            prompt,
+            "Continue",
             ConnectorConversationAction.Permissions(
                 permissions,
                 allow = true,
-                duration = duration,
+                duration = Dur.Day,
                 batch = permissions.size > 1,
             ),
         )
@@ -136,6 +134,17 @@ class ConnectorPermissionBatchRetryTest {
                 catalogReads(slug) - (before?.catalog(slug) ?: 0),
             )
             assertEquals("$slug grants", expected, grantReads(slug) - (before?.grants(slug) ?: 0))
+        }
+
+        fun assertBatchReads(
+            github: Int,
+            slack: Int,
+            linear: Int? = null,
+            before: EndpointCounts? = null,
+        ) {
+            assertReads("github", github, before)
+            if (linear != null) assertReads("linear", linear, before)
+            assertReads("slack", slack, before)
         }
 
         fun snapshot(): EndpointCounts =
@@ -325,6 +334,8 @@ class ConnectorPermissionBatchRetryTest {
             retryAfterSeconds?.let { setHeader("Retry-After", it) }
         }
 
+    private fun retryImmediately() = statusResponse(503, retryAfterSeconds = 0)
+
     private suspend fun ConnectorPolicyApprovalStore.awaitPhase(id: String, phase: Phase) =
         entries.first { it[id]?.phase == phase }.getValue(id)
 
@@ -376,13 +387,12 @@ class ConnectorPermissionBatchRetryTest {
         val id = cardId(1)
         val request = batchReq()
         env.api.onGrants = { slug, attempt ->
-            if (slug == "slack" && attempt == 2) statusResponse(503, retryAfterSeconds = 0)
-            else null
+            if (slug == "slack" && attempt == 2) retryImmediately() else null
         }
 
         holdSlack(
             env,
-            statusResponse(503, retryAfterSeconds = 0),
+            retryImmediately(),
             trigger = { env.policy.activate(id, request) },
             whileHeld = {
                 val reading = env.policy.entries.value.getValue(id)
@@ -398,8 +408,7 @@ class ConnectorPermissionBatchRetryTest {
         assertTrue(env.api.writes.isEmpty())
         assertTrue(env.continuation.accepted.isEmpty())
 
-        env.api.assertReads("github", 1)
-        env.api.assertReads("slack", 3)
+        env.api.assertBatchReads(github = 1, slack = 3)
     }
 
     @Test
@@ -437,8 +446,7 @@ class ConnectorPermissionBatchRetryTest {
         runCurrent()
         assertEquals(Phase.Reading, env.policy.entries.value[id]?.phase)
         assertNull(env.policy.entries.value[id]?.review)
-        env.api.assertReads("github", 1)
-        env.api.assertReads("slack", 2)
+        env.api.assertBatchReads(github = 1, slack = 2)
 
         // Second retry uses default 3s backoff when Retry-After is absent.
         advanceAndRun(2_999)
@@ -451,8 +459,7 @@ class ConnectorPermissionBatchRetryTest {
         env.policy.confirmPolicy(id, failed)
         runCurrent()
 
-        env.api.assertReads("github", 1)
-        env.api.assertReads("slack", 3)
+        env.api.assertBatchReads(github = 1, slack = 3)
         assertTrue(env.api.writes.isEmpty())
         assertTrue(env.continuation.accepted.isEmpty())
     }
@@ -464,8 +471,7 @@ class ConnectorPermissionBatchRetryTest {
         val immediate = env.policy.awaitPhase(immediateId, Phase.Unavailable)
         assertNull(immediate.review)
         assertNull(immediate.chosenDuration)
-        env.api.assertReads("github", 1)
-        env.api.assertReads("slack", 1)
+        env.api.assertBatchReads(github = 1, slack = 1)
         env.policy.deactivate(immediateId)
         runCurrent()
 
@@ -476,17 +482,12 @@ class ConnectorPermissionBatchRetryTest {
             if (slug == "slack" && attempt == before.grants("slack") + 2) statusResponse(404)
             else null
         }
-        holdSlack(
-            env,
-            statusResponse(503, retryAfterSeconds = 0),
-            after = before,
-        ) {
+        holdSlack(env, retryImmediately(), after = before) {
             env.policy.activate(retry404Id, batchReq())
         }
         val retry404 = env.policy.awaitPhase(retry404Id, Phase.Unavailable)
         assertNull(retry404.review)
-        env.api.assertReads("github", 1, before)
-        env.api.assertReads("slack", 2, before)
+        env.api.assertBatchReads(github = 1, slack = 2, before = before)
     }
 
     @Test
@@ -504,8 +505,7 @@ class ConnectorPermissionBatchRetryTest {
 
         // Cancelled read does not retry even after backoff elapses.
         advanceAndRun(10_000)
-        env.api.assertReads("github", 1)
-        env.api.assertReads("slack", 1)
+        env.api.assertBatchReads(github = 1, slack = 1)
 
         // Revoke github without notification; a fresh operation must not reuse cancelled state.
         env.api.setGrant("github", "repo:read", "deny")
@@ -513,8 +513,7 @@ class ConnectorPermissionBatchRetryTest {
         val ready = env.policy.awaitPhase(id, Phase.Ready)
         assertEquals(setOf(github, slack), ready.permissionsNeedingChange)
         assertEquals(false, ready.permissions.single { it.permission == github }.allowed)
-        env.api.assertReads("github", 2)
-        env.api.assertReads("slack", 2)
+        env.api.assertBatchReads(github = 2, slack = 2)
     }
 
     @Test
@@ -545,9 +544,7 @@ class ConnectorPermissionBatchRetryTest {
         assertEquals(setOf(github, slack), scopedReady.permissionsNeedingChange)
         assertEquals(false, scopedReady.permissions.single { it.permission == github }.allowed)
         assertEquals(true, scopedReady.permissions.single { it.permission == linear }.allowed)
-        env.api.assertReads("github", 2)
-        env.api.assertReads("linear", 1)
-        env.api.assertReads("slack", 2)
+        env.api.assertBatchReads(github = 2, slack = 2, linear = 1)
         env.policy.deactivate(scopedId)
         runCurrent()
 
@@ -573,9 +570,7 @@ class ConnectorPermissionBatchRetryTest {
         advanceAndRun(5_000)
         val broadReady = env.policy.awaitPhase(broadId, Phase.Ready)
         assertEquals(setOf(github, linear, slack), broadReady.permissionsNeedingChange)
-        env.api.assertReads("github", 2, beforeBroad)
-        env.api.assertReads("linear", 2, beforeBroad)
-        env.api.assertReads("slack", 2, beforeBroad)
+        env.api.assertBatchReads(github = 2, slack = 2, linear = 2, before = beforeBroad)
     }
 
     @Test
@@ -595,8 +590,7 @@ class ConnectorPermissionBatchRetryTest {
         val expiredReady = env.policy.awaitPhase(expiredId, Phase.Ready)
         assertEquals(setOf(github), expiredReady.permissionsNeedingChange)
         assertNull(expiredReady.permissions.single { it.permission == github }.grant)
-        env.api.assertReads("github", 2)
-        env.api.assertReads("slack", 2)
+        env.api.assertBatchReads(github = 2, slack = 2)
         env.policy.deactivate(expiredId)
         runCurrent()
 
@@ -606,11 +600,7 @@ class ConnectorPermissionBatchRetryTest {
         val now2 = env.clock.now()
         val renewedExpiry = now2 + 1.hours
         env.api.setGrant("github", "repo:read", "allow", expiresAt = now2 + 1.seconds)
-        holdSlack(
-            env,
-            statusResponse(503),
-            after = beforeRenewed,
-        ) {
+        holdSlack(env, statusResponse(503), after = beforeRenewed) {
             env.policy.activate(renewedId, batchReq())
         }
         env.api.setGrant("github", "repo:read", "allow", expiresAt = renewedExpiry)
@@ -622,8 +612,7 @@ class ConnectorPermissionBatchRetryTest {
             renewedExpiry,
             renewedReady.permissions.single { it.permission == github }.grant?.expiresAt,
         )
-        env.api.assertReads("github", 2, beforeRenewed)
-        env.api.assertReads("slack", 2, beforeRenewed)
+        env.api.assertBatchReads(github = 2, slack = 2, before = beforeRenewed)
     }
 
     @Test
@@ -645,7 +634,7 @@ class ConnectorPermissionBatchRetryTest {
         }
 
         try {
-            holdSlack(env, statusResponse(503, retryAfterSeconds = 0), completedSlugs) {
+            holdSlack(env, retryImmediately(), completedSlugs) {
                 env.policy.activate(id, batchReq(permissions))
                 allFourInFlight.await()
                 assertEquals(4, env.api.maxConcurrentReads.get())
@@ -667,11 +656,10 @@ class ConnectorPermissionBatchRetryTest {
     @Test
     fun partialWriteRecheckAndRetryFollowupStartFreshAndReuseOnRetry() = withBatchEnv { env ->
         val id = cardId(11)
-        val request = batchReq(duration = Dur.Day)
+        val request = batchReq()
         env.policy.activate(id, request)
         val ready = env.policy.awaitPhase(id, Phase.Ready)
-        env.api.assertReads("github", 1)
-        env.api.assertReads("slack", 1)
+        env.api.assertBatchReads(github = 1, slack = 1)
 
         // First confirm writes github, fails slack write, and locks selectedDuration.
         env.api.onWrite = { slug -> if (slug == "slack") statusResponse(503) else null }
@@ -686,35 +674,25 @@ class ConnectorPermissionBatchRetryTest {
         // github when slack hits a late 503 during the recheck itself.
         env.api.onWrite = null
         val beforeRecheck = env.api.snapshot()
-        holdSlack(
-            env,
-            statusResponse(503, retryAfterSeconds = 0),
-            after = beforeRecheck,
-        ) {
+        holdSlack(env, retryImmediately(), after = beforeRecheck) {
             env.policy.confirmPolicy(id, applyFailed)
         }
         val followupFailed =
             env.policy.entries.first { it[id]?.followup == FollowupState.Failed }.getValue(id)
         runCurrent()
         assertEquals(Phase.Applied, followupFailed.phase)
-        env.api.assertReads("github", 1, beforeRecheck)
-        env.api.assertReads("slack", 2, beforeRecheck)
+        env.api.assertBatchReads(github = 1, slack = 2, before = beforeRecheck)
         assertEquals(listOf("github", "slack", "slack"), env.api.writes.toList())
 
         // Follow-up retry also starts fresh and avoids replaying github on its own late 503.
         env.continuation.rejectSend = false
         val beforeFollowup = env.api.snapshot()
-        holdSlack(
-            env,
-            statusResponse(503, retryAfterSeconds = 0),
-            after = beforeFollowup,
-        ) {
+        holdSlack(env, retryImmediately(), after = beforeFollowup) {
             env.policy.retryFollowup(id)
         }
         val sent = env.policy.entries.first { it[id]?.followup == FollowupState.Sent }.getValue(id)
         assertEquals(Phase.Applied, sent.phase)
-        env.api.assertReads("github", 1, beforeFollowup)
-        env.api.assertReads("slack", 2, beforeFollowup)
+        env.api.assertBatchReads(github = 1, slack = 2, before = beforeFollowup)
         assertEquals(listOf("github", "slack", "slack"), env.api.writes.toList())
         assertEquals(listOf(id), env.continuation.accepted)
     }
@@ -751,7 +729,7 @@ class ConnectorPermissionBatchRetryTest {
                     if (!releaseSlack.await(5, TimeUnit.SECONDS)) {
                         MockResponse().setResponseCode(504)
                     } else {
-                        statusResponse(503, retryAfterSeconds = 0)
+                        retryImmediately()
                     }
                 }
                 else -> null
@@ -786,8 +764,6 @@ class ConnectorPermissionBatchRetryTest {
         assertEquals(setOf(github, slack), ready.permissionsNeedingChange)
         assertEquals(false, ready.permissions.single { it.permission == github }.allowed)
         assertEquals(true, ready.permissions.single { it.permission == linear }.allowed)
-        env.api.assertReads("github", 2)
-        env.api.assertReads("linear", 1)
-        env.api.assertReads("slack", 2)
+        env.api.assertBatchReads(github = 2, slack = 2, linear = 1)
     }
 }

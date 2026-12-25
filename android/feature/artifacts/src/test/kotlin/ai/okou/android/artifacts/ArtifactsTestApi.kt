@@ -64,6 +64,55 @@ internal class ArtifactCatalogOwners {
     }
 }
 
+internal class RecordingResourceCache(private val trackRelated: Boolean) :
+    ArtifactCatalogCache, Closeable {
+    val relatedSaved = Channel<ConfirmedRelatedChats?>(Channel.UNLIMITED)
+    val workflowSaved = Channel<ConfirmedWorkflowResources?>(Channel.UNLIMITED)
+    private var storedRelated: ConfirmedRelatedChats? = null
+    var storedWorkflows: ConfirmedWorkflowResources? = null
+        private set
+
+    override suspend fun loadArtifactCatalog(threadId: String) = null
+
+    override suspend fun saveArtifactCatalog(
+        threadId: String,
+        snapshot: ConfirmedArtifactCatalog,
+        appendedTo: ConfirmedArtifactCatalog?,
+    ) = Unit
+
+    override suspend fun deleteArtifactCatalog(threadId: String?) = Unit
+
+    override suspend fun invalidateArtifactCatalogs(ids: Set<String>) = Unit
+
+    override suspend fun loadRelatedResources(threadId: String) = storedRelated
+
+    override suspend fun saveRelatedResources(
+        threadId: String,
+        data: ConfirmedRelatedChats?,
+    ) {
+        if (!trackRelated) return
+        storedRelated = data
+        check(relatedSaved.trySend(data).isSuccess)
+    }
+
+    override suspend fun loadWorkflowResources(threadId: String) = storedWorkflows
+
+    override suspend fun saveWorkflowResources(
+        threadId: String,
+        data: ConfirmedWorkflowResources?,
+    ) {
+        storedWorkflows = data
+        check(workflowSaved.trySend(data).isSuccess)
+    }
+
+    override suspend fun deleteRelatedResources(threadId: String?) = Unit
+
+    override fun close() {
+        relatedSaved.close()
+        workflowSaved.close()
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun withArtifactCatalogModel(
     wallMillis: () -> Long = System::currentTimeMillis,

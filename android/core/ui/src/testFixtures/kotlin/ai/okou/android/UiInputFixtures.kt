@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.web.AuthenticatedWebOpener
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -85,5 +86,48 @@ class RecordingClipboard(private val currentTimeMillis: () -> Long = { 0L }) : C
         lastWriteTimeMillis = currentTimeMillis()
         rejection?.let { throw it }
         entry = clipEntry
+    }
+}
+
+/**
+ * Capture the idle glyph before clicking. Sample both sides of the deadline from the actual write.
+ */
+class CopyConfirmationPixels(
+    private val label: String,
+    private val advanceUntil: (Long) -> Unit,
+    private val pixels: () -> IntArray,
+) {
+    private val idle = pixels().copyOf()
+
+    fun assertIdle() = expect(idle, "expected the idle copy glyph")
+
+    private fun expect(expected: IntArray, message: String) {
+        if (!pixels().contentEquals(expected)) throw AssertionError("$label: $message")
+    }
+
+    fun assertInterval(copiedAt: Long, copyAgain: (() -> Long)? = null) {
+        val confirmed = pixels().copyOf()
+        if (confirmed.contentEquals(idle))
+            throw AssertionError("$label: copy did not change the glyph")
+        val duration = OkouMotion.confirmationMillis.toLong()
+        val margin = 100L
+        var deadline = copiedAt + duration
+        if (copyAgain != null) {
+            advanceUntil(copiedAt + duration / 2)
+            expect(confirmed, "confirmation disappeared before the second copy")
+            val second = copyAgain()
+            if (second >= deadline) {
+                throw AssertionError(
+                    "$label: second copy at $second missed the first deadline $deadline",
+                )
+            }
+            advanceUntil(deadline + margin)
+            expect(confirmed, "the first deadline cleared a renewed confirmation")
+            deadline = second + duration
+        }
+        advanceUntil(deadline - margin)
+        expect(confirmed, "confirmation cleared before $deadline")
+        advanceUntil(deadline + margin)
+        expect(idle, "confirmation remained after $deadline")
     }
 }

@@ -342,44 +342,33 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             advanceAndSettle(100)
             assertTrue(playback.elapsedNanos > beforeHandoff)
 
-            // Active scroll pauses ticks and resumes where it left off.
+            fun ReplyAvatarPlayback.checkPause(reason: String, resume: () -> Unit): Long {
+                val paused = elapsedNanos
+                advanceAndSettle(1_000)
+                assertEquals("Playback advanced during $reason", paused, elapsedNanos)
+                updateState(resume)
+                advanceAndSettle(100)
+                assertTrue(
+                    "Expected resume after $reason: $paused -> $elapsedNanos",
+                    elapsedNanos > paused,
+                )
+                return paused
+            }
+
             updateState { scrolling.value = true }
-            val pausedScroll = playback.elapsedNanos
-            advanceAndSettle(1_000)
-            assertEquals(pausedScroll, playback.elapsedNanos)
-            updateState { scrolling.value = false }
-            advanceAndSettle(100)
-            val message = "Expected scroll resume: $pausedScroll -> ${playback.elapsedNanos}"
-            assertTrue(message, playback.elapsedNanos > pausedScroll)
+            val pausedScroll = playback.checkPause("scroll") { scrolling.value = false }
             assertTrue(playback.elapsedNanos < pausedScroll + 500_000_000L)
 
-            // Activity stop (CREATED) pauses ticks and resumes on STARTED.
             updateState { lifecycle.currentState = Lifecycle.State.CREATED }
-            val pausedStop = playback.elapsedNanos
-            advanceAndSettle(1_000)
-            assertEquals(pausedStop, playback.elapsedNanos)
-            updateState { lifecycle.currentState = Lifecycle.State.STARTED }
-            advanceAndSettle(100)
-            assertTrue(playback.elapsedNanos > pausedStop)
+            playback.checkPause("stop") { lifecycle.currentState = Lifecycle.State.STARTED }
 
-            // Removing all visible hosts pauses ticks and resumes when visible again.
             updateState { showReplacement.value = false }
-            val pausedOffscreen = playback.elapsedNanos
-            advanceAndSettle(1_000)
-            assertEquals(pausedOffscreen, playback.elapsedNanos)
-            updateState { showPrimary.value = true }
-            advanceAndSettle(100)
-            assertTrue(playback.elapsedNanos > pausedOffscreen)
+            playback.checkPause("offscreen") { showPrimary.value = true }
 
-            // Back-stacked NavDisplay underlays pause even while lifecycle remains STARTED.
+            // Back-stacked underlays pause even while the lifecycle remains STARTED.
             updateState { interactive.value = false }
-            val pausedUnderlay = greetingPlayback.elapsedNanos
-            assertTrue(pausedUnderlay > 0L)
-            advanceAndSettle(1_000)
-            assertEquals(pausedUnderlay, greetingPlayback.elapsedNanos)
-            updateState { interactive.value = true }
-            advanceAndSettle(100)
-            assertTrue(greetingPlayback.elapsedNanos > pausedUnderlay)
+            assertTrue(greetingPlayback.elapsedNanos > 0L)
+            greetingPlayback.checkPause("underlay") { interactive.value = true }
 
             // Reduced motion resets playback to the rest pose and stops ticking.
             updateState { reduced.value = true }

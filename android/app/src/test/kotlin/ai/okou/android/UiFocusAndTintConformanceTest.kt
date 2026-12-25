@@ -45,6 +45,13 @@ private const val MARK_TOLERANCE = 3.01f / 255f
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
+    private val unreadIndicators =
+        Indicators(
+            threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.UNREAD),
+            unreadAt = mapOf(ACTION_COLOR_CHAT_A to ACTION_COLOR_DATE),
+        )
+    private val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
+
     @get:Rule
     override val compose =
         createAndroidComposeRule<ComponentActivity>(
@@ -511,14 +518,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     private fun assertProjectBadgeCutouts(direction: LayoutDirection) {
         val child =
             testConfirmedChat(ACTION_COLOR_CHAT_A, "Child", ACTION_COLOR_PROJECT, ACTION_COLOR_DATE)
-        val unreadIndicators =
-            Indicators(
-                threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.UNREAD),
-                unreadAt = mapOf(ACTION_COLOR_CHAT_A to ACTION_COLOR_DATE),
-            )
         val runningIndicators =
             Indicators(mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE), emptyMap())
-        val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
         var indicators by mutableStateOf(unreadIndicators)
         val animationScale = mutableFloatStateOf(1f)
         val expansion = projectExpansion()
@@ -678,12 +679,6 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val thread = chat(ACTION_COLOR_CHAT_A, "Live status chat")
         val workingIndicators =
             Indicators(mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.ACTIVE), emptyMap())
-        val unreadIndicators =
-            Indicators(
-                threads = mapOf(ACTION_COLOR_CHAT_A to IndicatorsThreadsValue.UNREAD),
-                unreadAt = mapOf(ACTION_COLOR_CHAT_A to ACTION_COLOR_DATE),
-            )
-        val clearIndicators = Indicators(threads = emptyMap(), unreadAt = emptyMap())
         var indicators by mutableStateOf(workingIndicators)
         var forYouUnread by mutableLongStateOf(1L)
         val animationScale = mutableFloatStateOf(1f)

@@ -1297,31 +1297,25 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             add(promptEvent(seq, runLive, "Live prompt"))
         }
         val liveEventId = eventId(99)
-        val ownerJob = SupervisorJob()
-        val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
         val runUsageService = ConversationRunUsageService { _, runIds ->
             runIds.associateWith { runId ->
                 val credits = if (runId == runLatestSettled) 12L else 7L
                 SettledRunUsage(CanonicalInteger1, credits, CHAT_DATE, emptyList())
             }
         }
-        val model =
-            ConversationHistoryModel(
-                service = staticHistoryService(events),
-                cache = InMemoryConversationHistoryCache(),
-                parentScope = scope,
-                authorized = { true },
-                onFailure = {},
-                onRead = {},
-                dispatcher = Dispatchers.Main.immediate,
-                runUsageService = runUsageService,
-            )
-        val find = CountingMarkdownFind()
-        val animationScale = mutableFloatStateOf(1f)
-        val codeReading = ConversationCodeReading(mutableStateOf(null))
-        lateinit var interaction: ConversationInteraction
-        try {
+        withStaticHistory(events, runUsageService) { model ->
+            val find = CountingMarkdownFind()
+            val animationScale = mutableFloatStateOf(1f)
+            val codeReading = ConversationCodeReading(mutableStateOf(null))
+            lateinit var interaction: ConversationInteraction
             compose.runWithManualClock {
+                fun awaitFrame(ready: () -> Boolean) =
+                    compose.waitUntil(5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        compose.mainClock.advanceTimeByFrame()
+                        ready()
+                    }
+
                 compose.runOnUiThread { model.open(chat) }
                 compose.setOkouContent {
                     val routeInteraction = rememberConversationInteraction(CHAT_PERSONAL, 0, null)
@@ -1344,9 +1338,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                         }
                     }
                 }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                awaitFrame {
                     hasAny(hasText("Settled reply 6")) &&
                         hasAny(hasText("Live prompt")) &&
                         hasAny(hasText("12")) &&
@@ -1377,9 +1369,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     }
                     shadowOf(Looper.getMainLooper())
                         .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
-                    compose.waitUntil(5_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        compose.mainClock.advanceTimeByFrame()
+                    awaitFrame {
                         if (expectedText != null) hasAny(hasText(expectedText, substring = true))
                         else
                             compose.runOnUiThread {
@@ -1428,15 +1418,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 val usageButton = hasContentDescription("Credit usage") and hasText("12")
                 assertEquals(1, nodeCount(usageButton))
                 node(usageButton).performClick()
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                awaitFrame {
                     hasAny(hasText("Credit usage"))
                 }
                 compose.runOnUiThread { interaction.usageRunId = null }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                awaitFrame {
                     !hasAny(hasText("Credit usage"))
                 }
                 assertEquals(
@@ -1446,9 +1432,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
                 // Scrolled-up reading position stays anchored while new text streams in below.
                 tag("conversation").performScrollToIndex(6)
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                awaitFrame {
                     hasAny(hasTestTag("message_${eventId(11)}"))
                 }
                 val anchorBoundsBefore = tag("message_${eventId(11)}").bounds()
@@ -1460,12 +1444,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 compose.mainClock.advanceTimeByFrame()
             }
-        } finally {
-            compose.runOnUiThread {
-                model.close()
-                ownerJob.cancel()
-            }
-            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 

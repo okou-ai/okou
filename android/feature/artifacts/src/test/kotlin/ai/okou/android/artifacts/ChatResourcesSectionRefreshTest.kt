@@ -5,7 +5,6 @@ import ai.okou.android.api.ApiFailure
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
@@ -87,7 +86,7 @@ class ChatResourcesSectionRefreshTest {
     @Test fun relatedChatReportsOnlyTheFinalFailure() = checkRelatedChatRefresh(recover = false)
 
     private fun checkRelatedChatRefresh(recover: Boolean) =
-        withConfirmedSections { api, model, changes, _, _ ->
+        withConfirmedSections { api, model, changes, _ ->
             val catalog = model.observeCatalog(chat)
             val failures = recordFailures(catalog) { it.relatedChats.refreshFailure?.order }
             val rounds = RefreshRounds(api)
@@ -148,7 +147,7 @@ class ChatResourcesSectionRefreshTest {
 
     @Test
     fun relatedChatPartialSuccessPreservesUpdatedSourceAcrossFollowUpAndFinalFailure() =
-        withConfirmedSections { api, model, changes, _, _ ->
+        withConfirmedSections { api, model, changes, _ ->
             val catalog = model.observeCatalog(chat)
             val failures = recordFailures(catalog) { it.relatedChats.refreshFailure?.order }
             val rounds = RefreshRounds(api)
@@ -196,7 +195,7 @@ class ChatResourcesSectionRefreshTest {
 
     @Test
     fun relatedChatPartialSuccessOnFinalRoundPreservesWorkingSourceAndSurfacesOneFailure() =
-        withConfirmedSections { api, model, changes, _, _ ->
+        withConfirmedSections { api, model, changes, _ ->
             val catalog = model.observeCatalog(chat)
             val failures = recordFailures(catalog) { it.relatedChats.refreshFailure?.order }
             val childrenAttempts = AtomicInteger()
@@ -237,8 +236,7 @@ class ChatResourcesSectionRefreshTest {
             api,
             model,
             changes,
-            relatedSaved,
-            _ ->
+            cache ->
             val catalog = model.observeCatalog(chat)
             val childrenRequests = AtomicInteger()
             val communicationsRequests = AtomicInteger()
@@ -271,7 +269,7 @@ class ChatResourcesSectionRefreshTest {
                 val denied = catalog.first {
                     it.relatedChats.failure == RelatedChatReadFailure.AccessLost
                 }
-                assertNull(relatedSaved.receive())
+                assertNull(cache.relatedSaved.receive())
                 runCurrent()
                 assertNull(denied.relatedChats.confirmed)
                 assertNull(denied.relatedChats.refreshFailure)
@@ -290,7 +288,7 @@ class ChatResourcesSectionRefreshTest {
     @Test fun workflowReportsOnlyTheFinalFailure() = checkWorkflowRefresh(recover = false)
 
     private fun checkWorkflowRefresh(recover: Boolean) =
-        withConfirmedSections { api, model, changes, _, _ ->
+        withConfirmedSections { api, model, changes, _ ->
             val catalog = model.observeCatalog(chat)
             val failures = recordFailures(catalog) { it.workflows.refreshFailure?.order }
             val rounds = RefreshRounds(api)
@@ -345,8 +343,7 @@ class ChatResourcesSectionRefreshTest {
             api,
             model,
             changes,
-            _,
-            workflowSaved ->
+            cache ->
             val catalog = model.observeCatalog(chat)
             val requests = AtomicInteger()
             val started = CompletableDeferred<Unit>()
@@ -368,7 +365,7 @@ class ChatResourcesSectionRefreshTest {
                 )
                 release.countDown()
                 val denied = catalog.first { it.workflows.denied }
-                assertNull(workflowSaved.receive())
+                assertNull(cache.workflowSaved.receive())
                 runCurrent()
                 assertNull(denied.workflows.confirmed)
                 assertFalse(denied.workflows.failed)
@@ -439,52 +436,11 @@ class ChatResourcesSectionRefreshTest {
                 ArtifactsTestApi,
                 ArtifactCatalogModel,
                 MutableSharedFlow<ArtifactCatalogChanges>,
-                Channel<ConfirmedRelatedChats?>,
-                Channel<ConfirmedWorkflowResources?>,
+                RecordingResourceCache,
             ) -> Unit,
     ) {
         val changes = MutableSharedFlow<ArtifactCatalogChanges>()
-        val relatedSaved = Channel<ConfirmedRelatedChats?>(Channel.UNLIMITED)
-        val workflowSaved = Channel<ConfirmedWorkflowResources?>(Channel.UNLIMITED)
-        var storedRelated: ConfirmedRelatedChats? = null
-        var storedWorkflows: ConfirmedWorkflowResources? = null
-        val cache =
-            object : ArtifactCatalogCache {
-                override suspend fun loadArtifactCatalog(threadId: String) = null
-
-                override suspend fun saveArtifactCatalog(
-                    threadId: String,
-                    snapshot: ConfirmedArtifactCatalog,
-                    appendedTo: ConfirmedArtifactCatalog?,
-                ) = Unit
-
-                override suspend fun deleteArtifactCatalog(threadId: String?) = Unit
-
-                override suspend fun invalidateArtifactCatalogs(ids: Set<String>) = Unit
-
-                override suspend fun loadRelatedResources(threadId: String) = storedRelated
-
-                override suspend fun saveRelatedResources(
-                    threadId: String,
-                    data: ConfirmedRelatedChats?,
-                ) {
-                    storedRelated = data
-                    check(relatedSaved.trySend(data).isSuccess)
-                }
-
-                override suspend fun loadWorkflowResources(threadId: String) = storedWorkflows
-
-                override suspend fun saveWorkflowResources(
-                    threadId: String,
-                    data: ConfirmedWorkflowResources?,
-                ) {
-                    storedWorkflows = data
-                    check(workflowSaved.trySend(data).isSuccess)
-                }
-
-                override suspend fun deleteRelatedResources(threadId: String?) = Unit
-            }
-        try {
+        RecordingResourceCache(trackRelated = true).use { cache ->
             withArtifactCatalogModel(
                 catalogChanges = changes,
                 cache = cache,
@@ -505,14 +461,11 @@ class ChatResourcesSectionRefreshTest {
                         it.workflows.confirmed != null &&
                         !it.workflows.checking
                 }
-                assertNotNull(relatedSaved.receive())
-                assertNotNull(workflowSaved.receive())
+                assertNotNull(cache.relatedSaved.receive())
+                assertNotNull(cache.workflowSaved.receive())
                 runCurrent()
-                block(api, model, changes, relatedSaved, workflowSaved)
+                block(api, model, changes, cache)
             }
-        } finally {
-            relatedSaved.close()
-            workflowSaved.close()
         }
     }
 }

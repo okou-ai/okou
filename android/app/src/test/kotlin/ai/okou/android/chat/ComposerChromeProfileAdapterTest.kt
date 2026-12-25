@@ -24,37 +24,6 @@ internal class ComposerChromeProfileAdapterTest {
     private val work = ComputerChromeProfile(CHAT_EVENT, "Work")
     private val personal = ComputerChromeProfile(CHAT_PERSONAL, "Personal")
 
-    private class FakeDirectory(var readDevices: suspend () -> List<RemoteDeviceItem>) :
-        RemoteDeviceDirectoryService {
-        override suspend fun listDevices(): List<RemoteDeviceItem> = readDevices()
-
-        override suspend fun releases() = RemoteDeviceReleasesInfo()
-
-        override suspend fun hostPresence(hostId: String) =
-            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online)
-
-        override suspend fun orgMembers(): List<WorkspaceMemberSummary> = emptyList()
-
-        override suspend fun cloudComputersUsage() = CloudComputersUsage(0, 0, 0)
-
-        override suspend fun setServiceAccess(
-            deviceId: String,
-            target: RemoteDeviceAccessTarget,
-            choice: RemoteDevicePolicyChoice,
-        ) = Unit
-
-        override suspend fun setSharing(
-            deviceId: String,
-            audience: RemoteDeviceSharingAudience,
-        ) = Unit
-
-        override suspend fun renameDevice(deviceId: String, displayName: String) = displayName
-
-        override suspend fun deleteDevice(deviceId: String) = Unit
-
-        override suspend fun updateDevice(deviceId: String, currentVersion: String) = Unit
-    }
-
     private fun allowedDevice(
         id: String = MentionDeviceId,
         host: String = id,
@@ -143,7 +112,17 @@ internal class ComposerChromeProfileAdapterTest {
             val adapter =
                 composerChromeProfiles(
                     switches = switches,
-                    computers = FakeDirectory(devices),
+                    computers =
+                        StubDirectoryService(
+                            devices = emptyList(),
+                            listHandler = devices,
+                            hostPresenceHandler = {
+                                RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online)
+                            },
+                            releases = RemoteDeviceReleasesInfo(),
+                            members = emptyList(),
+                            usage = CloudComputersUsage(0, 0, 0),
+                        ),
                     discovery = ChromeProfileDiscovery(discover),
                     invalidations = invalidations,
                     authorized = authorized::get,

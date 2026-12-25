@@ -642,42 +642,39 @@ internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestF
     @Test
     fun wildcardAndNullProviderTypeReuseTypeProbeAndPreserveWildcardPrecedence() =
         check { _, store, _ ->
-            val compatAuthority = "com.external.receive.reuse.wildcard.ok"
-            val compatUri = Uri.parse("content://$compatAuthority/sticker")
-            val compatProvider = AttachmentMetadataProvider("image/*", "sticker", 64L)
-            registerStubProvider(compatAuthority, compatProvider)
-            val compatPartition =
-                partitionReceivedClipData(app, clip("image/webp", ClipData.Item(compatUri)))
-            val compatResolved =
-                store.readAttachmentMetadataSources(compatPartition.attachments).single().second
-            assertEquals("image/webp", compatResolved.attachment.contentType)
-            assertEquals("sticker.webp", compatResolved.attachment.filename)
-            assertFalse(compatResolved.sniffStagedImage)
-            compatProvider.assertReads(types = 1, streams = 1, queries = 1)
+            suspend fun resolve(
+                suffix: String,
+                name: String,
+                providerType: String?,
+                clipType: String?,
+            ) = run {
+                val authority = "com.external.receive.reuse.$suffix"
+                val uri = Uri.parse("content://$authority/$name")
+                val provider = AttachmentMetadataProvider(providerType, name, 64L)
+                registerStubProvider(authority, provider)
+                val incoming =
+                    if (clipType == null) ClipData.newRawUri(name, uri)
+                    else clip(clipType, ClipData.Item(uri))
+                val partition = partitionReceivedClipData(app, incoming)
+                val result =
+                    store.readAttachmentMetadataSources(partition.attachments).single().second
+                provider.assertReads(types = 1, streams = 1, queries = 1)
+                result
+            }
 
-            val mismatchAuthority = "com.external.receive.reuse.wildcard.mismatch"
-            val mismatchUri = Uri.parse("content://$mismatchAuthority/capture.pdf")
-            val mismatchProvider = AttachmentMetadataProvider("image/*", "capture.pdf", 64L)
-            registerStubProvider(mismatchAuthority, mismatchProvider)
-            val mismatchPartition =
-                partitionReceivedClipData(app, clip("text/plain", ClipData.Item(mismatchUri)))
-            val mismatchResolved =
-                store.readAttachmentMetadataSources(mismatchPartition.attachments).single().second
-            assertEquals("application/octet-stream", mismatchResolved.attachment.contentType)
-            assertEquals("capture.pdf", mismatchResolved.attachment.filename)
-            assertTrue(mismatchResolved.sniffStagedImage)
-            mismatchProvider.assertReads(types = 1, streams = 1, queries = 1)
+            val compatible = resolve("wildcard.ok", "sticker", "image/*", "image/webp")
+            assertEquals("image/webp", compatible.attachment.contentType)
+            assertEquals("sticker.webp", compatible.attachment.filename)
+            assertFalse(compatible.sniffStagedImage)
 
-            val nullAuthority = "com.external.receive.reuse.nulltype"
-            val nullUri = Uri.parse("content://$nullAuthority/raw")
-            val nullProvider = AttachmentMetadataProvider(null, "raw", 64L)
-            registerStubProvider(nullAuthority, nullProvider)
-            val nullPartition = partitionReceivedClipData(app, ClipData.newRawUri("raw", nullUri))
-            val nullResolved =
-                store.readAttachmentMetadataSources(nullPartition.attachments).single().second
-            assertEquals("application/octet-stream", nullResolved.attachment.contentType)
-            assertTrue(nullResolved.sniffStagedImage)
-            nullProvider.assertReads(types = 1, streams = 1, queries = 1)
+            val mismatch = resolve("wildcard.mismatch", "capture.pdf", "image/*", "text/plain")
+            assertEquals("application/octet-stream", mismatch.attachment.contentType)
+            assertEquals("capture.pdf", mismatch.attachment.filename)
+            assertTrue(mismatch.sniffStagedImage)
+
+            val untyped = resolve("nulltype", "raw", null, null)
+            assertEquals("application/octet-stream", untyped.attachment.contentType)
+            assertTrue(untyped.sniffStagedImage)
         }
 
     @Test

@@ -910,46 +910,31 @@ class CustomConnectorConversationModelTest {
             model.closeAuthorization()
             assertNull(model.authorizing.value)
 
-            // Missing target (404) during managed verification settles as AuthorizationIncomplete.
+            suspend fun checkStatus(
+                status: Int,
+                expected: ConnectorProblem,
+                verifySession: (() -> Unit)? = null,
+            ) {
+                api.failGetStatus = status
+                assertTrue(model.openAuthorization(id, entry))
+                customAuth.state.first { it != null }
+                customAuth.submitValues(mapOf("api_token" to "secret-value"))
+                val result = customAuth.state.first { it != null && !it.busy && it.problem != null }
+                if (verifySession != null) scope.runCurrent()
+                assertNull("HTTP $status", result?.step)
+                assertEquals("HTTP $status", expected, result?.problem)
+                verifySession?.invoke()
+                assertEquals(listReadsAfterOpen, api.listReadCount.get())
+                model.closeAuthorization()
+                assertNull(model.authorizing.value)
+            }
+
             api.getResponseIdOverride = null
-            api.failGetStatus = 404
-            assertTrue(model.openAuthorization(id, entry))
-            customAuth.state.first { it != null }
-            customAuth.submitValues(mapOf("api_token" to "secret-value"))
-            val incomplete = customAuth.state.first { it != null && !it.busy && it.problem != null }
-            assertNull(incomplete?.step)
-            assertEquals(ConnectorProblem.AuthorizationIncomplete, incomplete?.problem)
-            assertEquals(listReadsAfterOpen, api.listReadCount.get())
-            model.closeAuthorization()
-            assertNull(model.authorizing.value)
-
-            // Denied target (403) clears reconciling as Failed without reporting session failure.
-            api.failGetStatus = 403
-            assertTrue(model.openAuthorization(id, entry))
-            customAuth.state.first { it != null }
-            customAuth.submitValues(mapOf("api_token" to "secret-value"))
-            val denied = customAuth.state.first { it != null && !it.busy && it.problem != null }
-            scope.runCurrent()
-            assertNull(denied?.step)
-            assertEquals(ConnectorProblem.Failed, denied?.problem)
-            assertTrue(sessionFailures.isEmpty())
-            assertEquals(listReadsAfterOpen, api.listReadCount.get())
-            model.closeAuthorization()
-            assertNull(model.authorizing.value)
-
-            // Stronger session failure (401) during managed verification reports session failure.
-            api.failGetStatus = 401
-            assertTrue(model.openAuthorization(id, entry))
-            customAuth.state.first { it != null }
-            customAuth.submitValues(mapOf("api_token" to "secret-value"))
-            val failed = customAuth.state.first { it != null && !it.busy && it.problem != null }
-            scope.runCurrent()
-            assertNull(failed?.step)
-            assertEquals(ConnectorProblem.Failed, failed?.problem)
-            assertEquals(401, (sessionFailures.single() as? ApiFailure.Http)?.status)
-            assertEquals(listReadsAfterOpen, api.listReadCount.get())
-            model.closeAuthorization()
-            assertNull(model.authorizing.value)
+            checkStatus(404, ConnectorProblem.AuthorizationIncomplete)
+            checkStatus(403, ConnectorProblem.Failed) { assertTrue(sessionFailures.isEmpty()) }
+            checkStatus(401, ConnectorProblem.Failed) {
+                assertEquals(401, (sessionFailures.single() as? ApiFailure.Http)?.status)
+            }
         }
     }
 
