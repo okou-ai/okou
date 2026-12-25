@@ -12,6 +12,7 @@ class WorkspaceLogoTest {
                 "   🚀 — okou" to "O",
                 "🎉 + 123 Labs" to "1",
                 "💬 字节" to "字",
+                "𠮷田" to "𠮷",
                 "한국 팀" to "한",
                 "e\u0301lan" to "E\u0301",
                 "𐐨 Studio" to "𐐀",

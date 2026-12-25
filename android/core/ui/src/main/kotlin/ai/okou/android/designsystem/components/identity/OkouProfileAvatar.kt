@@ -71,6 +71,6 @@ fun OkouProfileAvatar(
 
 private const val ProfileInitialRatio = 0.36f
 
-/** The account initial: the first letter of the name, else of the email. */
+/** The account initial: the first grapheme of the name, else of the email. */
 fun okouAccountInitial(name: String?, email: String?): String? =
-    (name?.trim()?.firstOrNull() ?: email?.trim()?.firstOrNull())?.uppercaseChar()?.toString()
+    okouAvatarInitial(name) ?: okouAvatarInitial(email)
