@@ -57,10 +57,8 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         openFullCode()
         desc("Copy code").performClick()
         val notice = awaitAnyMatch(hasText("Code copied"))
-        advance(4_700)
-        notice.assertIsDisplayed()
-        advance(650)
-        notice.assertDoesNotExist()
+        advanceAndExpect(4_700) { notice.assertIsDisplayed() }
+        advanceAndExpect(650) { notice.assertDoesNotExist() }
         assertClipboard(source)
     }
 
@@ -154,12 +152,10 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Full code")
         query.assertDoesNotExist()
         assertEquals(offset, fullSource.horizontalOffset(), 1f)
-        back()
-        awaitText("Showing 12 / 18 lines")
+        compose.pressBackAndExpect { awaitText("Showing 12 / 18 lines") }
         query.assertDoesNotExist()
         compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
-        back()
-        query.assertTextContains("release")
+        compose.pressBackAndExpect { query.assertTextContains("release") }
     }
 
     @Test
@@ -207,11 +203,9 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val offset = axis().value()
         emit(4, "val item81 = 81")
         awaitText("val item81 = 81", partial = true)
-        compose.waitForIdle()
-        assertEquals(offset, axis().value(), 1f)
+        compose.expectAfterIdle { assertEquals(offset, axis().value(), 1f) }
         emit(0, "The next reply is ready.", "51385000-0000-4000-8000-000000000004")
-        clickBack()
-        awaitText("The next reply is ready.")
+        clickBackAndExpect { awaitText("The next reply is ready.") }
         awaitText("Showing 12 / 81 lines")
         compose.waitUntil(10_000) { preview.horizontalOffset() == previewOffset }
     }
@@ -227,8 +221,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         text("View full code").focus().assertIsFocused().press(Key.Enter)
         awaitText("Full code")
         awaitText("entry 13", partial = true)
-        clickBack()
-        waitExists(hasText("View full code") and isFocused(), 8_000)
+        clickBackAndExpect { waitExists(hasText("View full code") and isFocused(), 8_000) }
     }
 
     @Test
@@ -239,8 +232,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         val viewer =
             hasTestTag("artifact_image_transform") and hasContentDescription("Mermaid diagram")
         awaitMatch(viewer, 8_000).assertIsDisplayed()
-        clickBack()
-        waitExists(diagram and isFocused(), 8_000)
+        clickBackAndExpect { waitExists(diagram and isFocused(), 8_000) }
         node(viewer).assertDoesNotExist()
     }
 
@@ -321,8 +313,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                 failure,
             )
         }
-        back()
-        awaitText(fixture.prompt)
+        compose.pressBackAndExpect { awaitText(fixture.prompt) }
         assertDisplayed(desc(fixture.second), text("Notes.txt"))
     }
 
@@ -441,8 +432,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             }
             awaitText("0 selected")
             onIdle { assertNull(ready.composer.draftPreviewVisit) }
-            back()
-            waitExists(thumbnail)
+            compose.pressBackAndExpect { waitExists(thumbnail) }
             tag("artifact_image_transform").assertDoesNotExist()
             node(thumbnail).clickAndExpect { awaitSentImage(gallery.first) }
             tag("artifact_preview_title").assertTextEquals(gallery.first)

@@ -436,8 +436,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             val secondId = model.uiState.value.draft(target)!!.feedbackBlocks[1].id
             tag("composer_quote_remove_q-1").performClick()
             waitMainIdle(5_000) { model.uiState.value.draft(target)?.feedbackBlocks?.size == 1 }
-            compose.waitForIdle()
-            tag("composer_quote_count").assertDoesNotExist()
+            compose.expectAfterIdle { tag("composer_quote_count").assertDoesNotExist() }
             tag("composer_quote_remove_$secondId").performClick()
             waitMainIdle(5_000) { !model.uiState.value.hasFeedback(target) }
             compose.waitForIdle()

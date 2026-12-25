@@ -646,8 +646,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                     compose.onAllNodes(saveNotice).assertCountEquals(1)
                 }
                 openModelPicker()
-                requestGate.release.countDown()
-                waitSingleNotice(saveFailure, inPicker)
+                requestGate.release.signalAndAwait { waitSingleNotice(saveFailure, inPicker) }
                 waitExists(hasTestTag("chat-model-speed") and hasText("Standard"))
                 assertModel("GPT 5.6 Sol")
                 assertEffort("High")
@@ -663,8 +662,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 awaitConversation { requests.size == 4 }
                 assertEquals("fast", requests.elementAt(3).str("codexServiceTier"))
                 closeModelPicker()
-                releaseUncertainSave.countDown()
-                waitSingleNotice(unconfirmed, inFeedback)
+                releaseUncertainSave.signalAndAwait { waitSingleNotice(unconfirmed, inFeedback) }
                 text("Try again").gone()
                 waitGone(saveNotice)
                 openModelPicker()
@@ -798,8 +796,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 captureOwners()
                 assertTrue(catalogGate.started.await(5, TimeUnit.SECONDS))
                 tag("chat-model-list").gone()
-                catalogGate.release.countDown()
-                waitExists(modelRow("Claude Sonnet 5"))
+                catalogGate.release.signalAndAwait { waitExists(modelRow("Claude Sonnet 5")) }
                 tag("chat-model-list").performClick()
                 val claude = hasText("Claude Sonnet 5") and isSelectable()
                 waitExists(claude and isFocused())
@@ -1063,8 +1060,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             tag("chat_${pending.threadId}").gone()
             text("New Message").performClick()
             messageText(pending.eventId, prompt).shown()
-            create.countDown()
-            awaitConversation { app.fixture.inputs.size == 1 }
+            create.signalAndAwait { awaitConversation { app.fixture.inputs.size == 1 } }
             assertSending(pending.eventId)
             val sendingBody = messageText(pending.eventId, prompt).bounds()
             app.sendGate.countDown()
@@ -1232,8 +1228,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         input().assertIsEnabled().performTextInput("Original **message** 👋")
         sendButton().assertIsEnabled()
         captureOwners()
-        clickBack()
-        desc("Chats").assertExists()
+        clickBackAndExpect { desc("Chats").assertExists() }
         text("New Message").clickAndExpect { input().assertTextContains("Original **message** 👋") }
         val checkGate = LatchGate()
         val historyResponse = CountDownLatch(1)
@@ -1264,8 +1259,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 messageText(event, "Original **message** 👋").isDisplayed()
             }
             input().performTextInput("Newer draft 你好")
-            app.sendGate.countDown()
-            awaitConversation { checkGate.started.count == 0L }
+            app.sendGate.signalAndAwait { awaitConversation { checkGate.started.count == 0L } }
             assertSending(event)
             compose
                 .onAllNodesWithText("Original **message** 👋", useUnmergedTree = true)

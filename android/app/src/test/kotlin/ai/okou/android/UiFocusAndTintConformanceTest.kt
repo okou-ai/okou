@@ -601,49 +601,36 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         compose.runWithManualClock {
             // Option A2 expand: badge exits smoothly early across the closed 60% of the fold.
             toggle(expand = true)
-            advance(32)
-            assertMidFlightBadge("expanding unread")
-            advance(160)
-            assertNoBadge("unread gone before disclosure settles")
+            advanceAndExpect(32) { assertMidFlightBadge("expanding unread") }
+            advanceAndExpect(160) { assertNoBadge("unread gone before disclosure settles") }
             advance(800)
 
             // Option A2 collapse: badge stays hidden early while the cover is open, then scales in.
             toggle(expand = false)
-            advance(32)
-            assertNoBadge("unread still hidden early in collapse")
-            advance(128)
-            assertMidFlightBadge("collapsing unread")
+            advanceAndExpect(32) { assertNoBadge("unread still hidden early in collapse") }
+            advanceAndExpect(128) { assertMidFlightBadge("collapsing unread") }
             // Mid-flight interruption reverses cleanly back to hidden and then settles on collapse.
             toggle(expand = true)
-            advance(160)
-            assertNoBadge("interrupted collapse reversed to hidden")
+            advanceAndExpect(160) { assertNoBadge("interrupted collapse reversed to hidden") }
             toggle(expand = false)
-            advance(1_000)
-            assertBadgeFrame()
+            advanceAndExpect(1_000) { assertBadgeFrame() }
 
             // Collapsed status transition animates over press (150 ms) and settles cleanly.
             compose.runOnUiThread { indicators = runningIndicators }
             compose.mainClock.advanceTimeUntil(128) {
                 !hasAny(hasTestTag("project_unread_badge"), useUnmergedTree = true)
             }
-            advance(64)
-            assertMidFlightBadge("unread to running")
-            advance(160)
-            assertBadgeFrame()
+            advanceAndExpect(64) { assertMidFlightBadge("unread to running") }
+            advanceAndExpect(160) { assertBadgeFrame() }
 
             // Running badge follows the same A2 fold curve on expand and collapse.
             toggle(expand = true)
-            advance(32)
-            assertMidFlightBadge("expanding running")
-            advance(1_000)
-            assertNoBadge("expanded running")
+            advanceAndExpect(32) { assertMidFlightBadge("expanding running") }
+            advanceAndExpect(1_000) { assertNoBadge("expanded running") }
             toggle(expand = false)
-            advance(32)
-            assertNoBadge("running still hidden early in collapse")
-            advance(128)
-            assertMidFlightBadge("collapsing running")
-            advance(1_000)
-            assertBadgeFrame()
+            advanceAndExpect(32) { assertNoBadge("running still hidden early in collapse") }
+            advanceAndExpect(128) { assertMidFlightBadge("collapsing running") }
+            advanceAndExpect(1_000) { assertBadgeFrame() }
 
             // Clearing activity while expanded must not flash the old badge on the next collapse.
             toggle(expand = true)
@@ -652,10 +639,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             advanceFrame()
             advanceFrame()
             toggle(expand = false)
-            advance(160)
-            assertNoBadge("cleared activity mid-collapse")
-            advance(1_000)
-            assertNoBadge("cleared activity settled")
+            advanceAndExpect(160) { assertNoBadge("cleared activity mid-collapse") }
+            advanceAndExpect(1_000) { assertNoBadge("cleared activity settled") }
 
             // Reduced motion settles status and fold badge transitions immediately.
             compose.runOnUiThread {

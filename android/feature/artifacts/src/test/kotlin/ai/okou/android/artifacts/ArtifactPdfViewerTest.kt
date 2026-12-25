@@ -492,8 +492,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
             { localSource(file) },
             "Dispose Race PDF",
             opener = { _, _ ->
-                started.complete(Unit)
-                gate.await()
+                started.signalAndAwait { gate.await() }
             },
             visible = { mounted.value },
         )

@@ -90,8 +90,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             advance(96)
             val during = neighbor.bounds().top
             assertTrue(during < original && during > outgoingBounds.top)
-            advance(200)
-            assertEquals(outgoingBounds.top, neighbor.bounds().top)
+            advanceAndExpect(200) { assertEquals(outgoingBounds.top, neighbor.bounds().top) }
             outgoing.assertDoesNotExist()
         }
     }
@@ -184,11 +183,9 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
         empty.assertDoesNotExist()
         compose.runWithManualClock {
             chatNode(MENU_CHAT_A).swipeRight()
-            advance(64)
-            empty.assertDoesNotExist()
+            advanceAndExpect(64) { empty.assertDoesNotExist() }
             // The row leaves over the inbox's 250 ms; the empty state follows it.
-            advance(300)
-            assertMissingThenDisplayed(chatNode(MENU_CHAT_A), empty)
+            advanceAndExpect(300) { assertMissingThenDisplayed(chatNode(MENU_CHAT_A), empty) }
         }
     }
 
@@ -284,12 +281,10 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 moveTo(centerLeft + Offset((8 + FULL_DRAG_DP).dp.toPx(), 0f))
             }
             compose.waitForIdle()
-            advance(48)
-            assertTrue(chatNode(MENU_CHAT_A).bounds().left > restingStart)
+            advanceAndExpect(48) { assertTrue(chatNode(MENU_CHAT_A).bounds().left > restingStart) }
             chatNode(MENU_CHAT_A).performTouchInput { up() }
             compose.waitForIdle()
-            advance(32)
-            chatNode(MENU_CHAT_A).assertDoesNotExist()
+            advanceAndExpect(32) { chatNode(MENU_CHAT_A).assertDoesNotExist() }
             assertEquals(target, boundsOf(MENU_CHAT_B).top)
         }
     }
@@ -359,8 +354,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                     returningStart > restingStart && returningStart < releaseStart,
                 )
                 assertEquals(neighborTop, neighbor.bounds().top)
-                advance(200)
-                assertEquals(restingStart, row.bounds().left)
+                advanceAndExpect(200) { assertEquals(restingStart, row.bounds().left) }
                 assertEquals(neighborTop, neighbor.bounds().top)
             }
             uiState.update { withUpdates(pendingRowActions = emptyMap()) }
@@ -397,8 +391,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             header.performTouchInput { up() }
             if (animationScale == 0f) {
                 compose.waitForIdle()
-                advance(32)
-                assertEquals(listOf(MENU_PROJECT), destinations)
+                advanceAndExpect(32) { assertEquals(listOf(MENU_PROJECT), destinations) }
                 assertEquals(restingStart, header.bounds().left)
             } else {
                 advance(96)
@@ -408,8 +401,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                     "Expected smooth return: $releaseStart -> $returningStart -> $restingStart",
                     returningStart > restingStart && returningStart < releaseStart,
                 )
-                advance(200)
-                assertEquals(restingStart, header.bounds().left)
+                advanceAndExpect(200) { assertEquals(restingStart, header.bounds().left) }
             }
         }
     }
@@ -431,8 +423,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             val during = boundsOf(MENU_CHAT_B).top
             assertTrue("Expected a move: $start -> $during -> $target", during in target..start)
             assertTrue("Expected a move: $start -> $during -> $target", during != start)
-            advance(200)
-            chatNode(MENU_CHAT_A).assertDoesNotExist()
+            advanceAndExpect(200) { chatNode(MENU_CHAT_A).assertDoesNotExist() }
             assertEquals(target, boundsOf(MENU_CHAT_B).top)
         }
     }

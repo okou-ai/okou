@@ -187,8 +187,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             assertDisplayed(text("JSON"), partialText("\"status\": \"ok\""))
             desc(str(UiR.string.conversation_code_copy)).performClick()
             assertClipboardText("{\n  \"status\": \"ok\"\n}")
-            clickBack()
-            compose.waitForIdle()
+            clickBackAndExpect { compose.waitForIdle() }
             // CSV opens structured table reader with Copy table and flips to unavailable when
             // removed.
             tapAttachment("metrics.csv", scroll = true)
@@ -308,8 +307,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             assertTrue(expandHost.expanded)
             desc(collapseLabel).clickAndExpect { waitDesc(expandLabel) }
             assertFalse(expandHost.expanded)
-            clickBack()
-            compose.waitForIdle()
+            clickBackAndExpect { compose.waitForIdle() }
             assertNull(model.draftPreviewVisit)
         }
     }
@@ -502,8 +500,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         text(shareDenied).assertDoesNotExist()
         performCustomAction(second, str(MediaR.string.artifact_image_previous_page))
         waitImage("first-share.png")
-        compose.waitForIdle()
-        text(shareDenied).assertDoesNotExist()
+        compose.expectAfterIdle { text(shareDenied).assertDoesNotExist() }
     }
 
     @Test
@@ -655,8 +652,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val unreadableFile =
             object : File(temporary.root, "disappeared-note.txt") {
                 override fun isFile(): Boolean {
-                    checkStarted.countDown()
-                    releaseCheck.await(5, TimeUnit.SECONDS)
+                    checkStarted.signalAndAwait { releaseCheck.await(5, TimeUnit.SECONDS) }
                     return false
                 }
             }
@@ -667,10 +663,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                 docItem("slow-unreadable", "disappeared-note.txt", unreadableFile, size = 32L)
             }
             compose.waitUntil(5_000) { checkStarted.count == 0L }
-            compose.waitForIdle()
-            assertMissing(desc(moreActions), text(previewUnavailable))
-            releaseCheck.countDown()
-            waitText(previewUnavailable)
+            compose.expectAfterIdle { assertMissing(desc(moreActions), text(previewUnavailable)) }
+            releaseCheck.signalAndAwait { waitText(previewUnavailable) }
             desc(moreActions).assertDoesNotExist()
         }
     }
@@ -686,8 +680,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             object : File(backingFile.path) {
                 override fun isFile(): Boolean {
                     if (blockCheck.get()) {
-                        checkStarted.countDown()
-                        releaseCheck.await(5, TimeUnit.SECONDS)
+                        checkStarted.signalAndAwait { releaseCheck.await(5, TimeUnit.SECONDS) }
                     }
                     return super.isFile()
                 }

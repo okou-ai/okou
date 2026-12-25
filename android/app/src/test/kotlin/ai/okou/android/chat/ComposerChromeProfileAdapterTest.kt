@@ -179,13 +179,11 @@ internal class ComposerChromeProfileAdapterTest {
                 assertTrue(available.isCurrent())
 
                 // First 1-minute wake-up still precedes expiry.
-                advanceAndRun(60_000)
-                assertTrue(available.isCurrent())
+                expectAfter(60_000) { assertTrue(available.isCurrent()) }
                 assertEquals(available, states.last())
 
                 // Reaching the exact expiry invalidates both the flow and the synchronous guard.
-                advanceAndRun(30_000)
-                assertFalse(available.isCurrent())
+                expectAfter(30_000) { assertFalse(available.isCurrent()) }
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
             }
@@ -205,8 +203,7 @@ internal class ComposerChromeProfileAdapterTest {
                 assertTrue(discovery.started.isCompleted)
                 assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
 
-                advanceAndRun(30_000)
-                assertTrue(discovery.cancelled.isCompleted)
+                expectAfter(30_000) { assertTrue(discovery.cancelled.isCompleted) }
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
             }
@@ -223,8 +220,7 @@ internal class ComposerChromeProfileAdapterTest {
 
                 // Unrelated realtime changes must keep the active request alive.
                 assertTrue(invalidations.tryEmit(ChatChanges(templates = true)))
-                runCurrent()
-                assertFalse(discovery.cancelled.isCompleted)
+                expectCurrent { assertFalse(discovery.cancelled.isCompleted) }
                 assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
 
                 // Turning off the feature switch cancels the active discovery immediately.
@@ -245,8 +241,7 @@ internal class ComposerChromeProfileAdapterTest {
                 assertTrue(available.isCurrent())
 
                 assertTrue(invalidations.tryEmit(ChatChanges(resync = true)))
-                runCurrent()
-                assertFalse(available.isCurrent())
+                expectCurrent { assertFalse(available.isCurrent()) }
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
             }
@@ -408,8 +403,7 @@ internal class ComposerChromeProfileAdapterTest {
                     .collect(midDirectoryStates::add)
             }
             try {
-                runCurrent()
-                assertEquals(callsBeforeRetiredEntry + 1, directoryCalls.get())
+                expectCurrent { assertEquals(callsBeforeRetiredEntry + 1, directoryCalls.get()) }
                 requestCurrent.set(false)
                 runStep { directoryGate.complete(Unit) }
 
@@ -458,8 +452,7 @@ internal class ComposerChromeProfileAdapterTest {
                 assertEquals(listOf(upperWork, sameName), available.profiles)
                 assertTrue(available.isCurrent())
 
-                advanceAndRun(30_000)
-                assertFalse(available.isCurrent())
+                expectAfter(30_000) { assertFalse(available.isCurrent()) }
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
             }

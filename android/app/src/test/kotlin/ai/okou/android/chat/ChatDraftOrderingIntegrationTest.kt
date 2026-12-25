@@ -302,8 +302,7 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                 syncStarted.complete(Unit)
             }
             listService.chatSnapshotRead = {
-                rebaseStarted.complete(Unit)
-                rebaseAfterSend.await()
+                rebaseStarted.signalAndAwait { rebaseAfterSend.await() }
             }
             compose.runOnUiThread { chats.refreshList() }
             waitMainIdle("in-flight sync started") { syncStarted.isCompleted }
@@ -343,8 +342,7 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
             val rebaseDuringClear = CompletableDeferred<ChatSnapshot>()
             listService.prepareClearRebase()
             listService.chatSnapshotRead = {
-                secondRebaseStarted.complete(Unit)
-                rebaseDuringClear.await()
+                secondRebaseStarted.signalAndAwait { rebaseDuringClear.await() }
             }
             compose.runOnUiThread { chats.refreshList() }
             waitMainIdle("second rebase started") { secondRebaseStarted.isCompleted }

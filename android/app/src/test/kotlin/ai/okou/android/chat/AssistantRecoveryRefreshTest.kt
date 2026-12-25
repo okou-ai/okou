@@ -709,8 +709,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 f.remote.model = "replacement"
                 val thread = checkNotNull(f.history.uiState.value.thread)
                 f.history.open(thread.copy(selectedModel = "replacement"))
-                release.countDown()
-                delivered.await()
+                release.signalAndAwait { delivered.await() }
                 staleReadJob.join()
                 val replaced =
                     f.recovery.uiState.first {

@@ -45,8 +45,7 @@ internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
         get() = compose.activity.application as AuthenticatedWebRoutingApplication
 
     private fun awaitChatList(expectedChat: String = "Personal chat") {
-        app.fixtureReady.countDown()
-        waitExists(hasText(expectedChat))
+        app.fixtureReady.signalAndAwait { waitExists(hasText(expectedChat)) }
     }
 
     @Test

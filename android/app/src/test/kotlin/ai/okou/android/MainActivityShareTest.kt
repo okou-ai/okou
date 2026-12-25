@@ -229,8 +229,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             waitMainIdle(5_000) {
                 scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.text == largeText
             }
-            compose.waitForIdle()
-            assertComposerSelectionEnd(largeText.length)
+            compose.expectAfterIdle { assertComposerSelectionEnd(largeText.length) }
         }
     }
 
@@ -282,8 +281,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             waitMainNode(hasContentDescription("Attachment count 1"), 5_000)
             desc("Attachment count 1").clickAndExpect { assertDisplayed("Done") }
             desc("note.txt").clickAndExpect { waitMainIdle(5_000) { !hasAny(hasText("Done")) } }
-            clickBack()
-            waitMainText("Done", timeoutMillis = 5_000)
+            clickBackAndExpect { waitMainText("Done", timeoutMillis = 5_000) }
             desc("note.txt").assertIsDisplayed()
         }
     }

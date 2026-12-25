@@ -437,8 +437,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
             view.canGoBackOverride = true
             view.installedClient?.onPageFinished(view, destination.toString())
         }
-        compose.waitForIdle()
-        assertEquals(1, view.clearHistoryCalls)
+        compose.expectAfterIdle { assertEquals(1, view.clearHistoryCalls) }
         assertFalse(view.canGoBackOverride)
         onIdleApply {
             view.canGoBackOverride = true

@@ -229,8 +229,7 @@ class ConnectorConversationModelTest {
                             sibling.phase == Phase.Ready && !sibling.needsPolicyChange
                         } == true
                 }
-            runCurrent()
-            assertEquals(Phase.ApplyFailed, model.entries.value[firstId]?.phase)
+            expectCurrent { assertEquals(Phase.ApplyFailed, model.entries.value[firstId]?.phase) }
             assertEquals(true, settled.getValue(siblingId).permissions.single().allowed)
             fixture.failPermissionReads = true
             realtime.emit(ChatChanges(connectorPermissions = true))
@@ -792,8 +791,7 @@ class ConnectorConversationReceiptTest {
                 assertEquals(2, fixture.firewallReads.size)
             }
             val settled = env.policy.entries.awaitConnectorEntry(id) { it.phase != Phase.Applying }
-            runCurrent()
-            assertEquals(Phase.Applied, settled.phase)
+            expectCurrent { assertEquals(Phase.Applied, settled.phase) }
             assertEquals(Followup.Revoked, settled.followup)
             assertTrue(settled.permissions.all { it.allowed == true })
             // Recheck the batch only if a second write still needs to be made.
@@ -975,8 +973,7 @@ class ConnectorConversationAuthorizationTest {
             server.dispatcher =
                 object : Dispatcher() {
                     override fun dispatch(request: RecordedRequest): MockResponse {
-                        started.countDown()
-                        gate.await(5, TimeUnit.SECONDS)
+                        started.signalAndAwait { gate.await(5, TimeUnit.SECONDS) }
                         return MockResponse().setResponseCode(503)
                     }
                 }

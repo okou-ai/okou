@@ -27,8 +27,7 @@ class ConversationRunUsageTest {
         store.invalidate()
         val initial = showRun(store, "selected")
         repeat(1_000) { store.invalidate("other-$it") }
-        runCurrent()
-        assertEquals(listOf("selected"), reads)
+        expectCurrent { assertEquals(listOf("selected"), reads) }
         assertEquals(initial.revision, showRun(store, "other-0").revision)
         assertEquals(initial.revision, showRun(store, "other-999").revision)
         store.close()
@@ -50,8 +49,7 @@ class ConversationRunUsageTest {
             store.hide(viewport)
             store.invalidate(chat)
         }
-        runCurrent()
-        assertEquals(chats, reads)
+        expectCurrent { assertEquals(chats, reads) }
 
         settled = true
         val retained = chats[chats.lastIndex - 1]

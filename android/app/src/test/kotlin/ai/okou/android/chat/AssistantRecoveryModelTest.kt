@@ -274,8 +274,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
         withGate(
             install = { entered, release ->
                 remote.reset = {
-                    entered.complete(Unit)
-                    release.await()
+                    entered.signalAndAwait { release.await() }
                     outcomeResponse("reset")
                 }
             },
@@ -340,8 +339,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                         request.requestUrl?.encodedPath == "/api/me/3rd-party-subscriptions" &&
                             hold.getAndSet(false)
                     ) {
-                        entered.complete(Unit)
-                        release.await()
+                        entered.signalAndAwait { release.await() }
                     }
                     previous(request)
                 }
@@ -734,8 +732,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             withRecovery(directory = restartDirectory, sharedApi = api) { f ->
                 f.composer.uiState.first { it.sync(target) == ComposerSync.Saved }
                 advanceTimeBy(60_000)
-                runCurrent()
-                assertNull(f.entry.pending)
+                expectCurrent { assertNull(f.entry.pending) }
                 assertEquals(ResetOutcome.RESET, f.entry.recovery?.outcome)
                 assertEquals("Draft across restart", f.entry.text)
                 assertTrue(f.composer.uiState.value.messagesFor(CHAT_PERSONAL).isEmpty())

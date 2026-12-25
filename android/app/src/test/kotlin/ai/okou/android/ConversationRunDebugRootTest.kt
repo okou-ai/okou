@@ -228,8 +228,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         assertMissing(tag("conversation_reply_actions"), more)
         desc("Close").clickAndExpect { waitExists(moreButtonMatcher) }
         // Turning off _debug in Developer options -> Feature switches updates the conversation.
-        clickBack()
-        waitDesc("Settings")
+        clickBackAndExpect { waitDesc("Settings") }
         compose.openChatListSettings()
         awaitAndClickText("Developer options", scroll = true)
         awaitAndClickText("Feature switches", scroll = true)
@@ -404,8 +403,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         }
 
     private fun openPersonalChat(expected: SemanticsMatcher) {
-        app.fixtureReady.countDown()
-        awaitAndClickText("Personal chat")
+        app.fixtureReady.signalAndAwait { awaitAndClickText("Personal chat") }
         waitExists(expected)
     }
 

@@ -64,8 +64,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 val card = tag("conversation_handoff")
                 card.assertIsDisplayed().assertHasNoClickAction()
                 val height = card.bounds().height
-                approve.countDown()
-                compose.waitForCardText("Approved · Continuing")
+                approve.signalAndAwait { compose.waitForCardText("Approved · Continuing") }
                 assertEquals(height, card.bounds().height)
                 compose.openApproval("conversation_handoff")
                 compose.onApprovalText("Approved · Continuing").assertIsDisplayed()
@@ -159,8 +158,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 compose.waitForCardText("Checking request…")
                 text("Open in Link").assertIsNotEnabled()
                 compose.onApprovalText("Couldn’t check authorization.").assertDoesNotExist()
-                releaseRefresh.countDown()
-                compose.waitForCardText("Approved · Continuing")
+                releaseRefresh.signalAndAwait { compose.waitForCardText("Approved · Continuing") }
             }
         }
     }

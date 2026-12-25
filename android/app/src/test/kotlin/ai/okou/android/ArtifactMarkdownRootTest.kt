@@ -39,8 +39,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         val expand = desc("Expand image viewer")
         expand.clickAndExpect { desc("Collapse image viewer").assertIsDisplayed() }
         assertTrue(viewport.bounds().width > paneWidth)
-        back()
-        assertDisplayed(expand, viewer)
+        compose.pressBackAndExpect { assertDisplayed(expand, viewer) }
         assertEquals(paneWidth, viewport.bounds().width)
         PredictiveBackGesture(compose).apply {
             assertSlides(desc("Back to artifact preview"))
@@ -315,8 +314,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val bottom = range().maxValue()
         assertTrue(bottom > 0f)
         document.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, bottom)) }
-        compose.waitForIdle()
-        assertEquals(bottom, range().value(), 0f)
+        compose.expectAfterIdle { assertEquals(bottom, range().value(), 0f) }
         val original = end.displayedBounds()
         val pager = tag("image_viewer_pager")
         end.performTouchInput { swipeLeft() }
@@ -417,8 +415,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         desc("Expand code viewer").clickAndExpect { assertTrue(viewer.bounds().width > pane.width) }
         desc("Collapse code viewer").clickAndExpect { assertEquals(pane, viewer.bounds()) }
         assertEquals(selection, full.selectionRange())
-        back()
-        waitExists(hasText("View full code") and isFocused())
+        compose.pressBackAndExpect { waitExists(hasText("View full code") and isFocused()) }
         assertEquals(origin, open.bounds())
     }
 
@@ -473,8 +470,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         awaitText("Checklist", partial = true)
         val checklist = activateLink("Checklist", 1)
         awaitText("Check the release notes")
-        back()
-        awaitText("Checklist", partial = true)
+        compose.pressBackAndExpect { awaitText("Checklist", partial = true) }
         checklist.assertIsFocused()
         val paragraph = partialText("same chat").performScrollTo()
         val original = paragraph.bounds()
@@ -569,8 +565,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             assertTrue(range().maxValue() > 0f)
             // Inward drag scrolls the block and stays on the document.
             scroll.performTouchInput { swipeLeft() }
-            compose.waitForIdle()
-            assertDisplayed("Swipe here")
+            compose.expectAfterIdle { assertDisplayed("Swipe here") }
             assertTrue(range().value() > 0f)
             // Dragging/flinging across the far edge and start edge stays on the document.
             assertEdgeSwipeStays(range().maxValue() - 20f, range().maxValue()) {

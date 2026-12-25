@@ -94,8 +94,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 reopened.visible(SettingsDestination.Overview)
                 read.started.await()
                 assertNull(reopened.uiState.value.conversationOptions.value?.debug)
-                read.release.complete(Unit)
-                reopened.awaitDebug(false)
+                read.release.signalAndAwait { reopened.awaitDebug(false) }
             }
         }
 
@@ -116,8 +115,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             read.started.await()
             assertNull(second.uiState.value.conversationOptions.value?.debug)
 
-            read.release.complete(Unit)
-            second.awaitDebug(false)
+            read.release.signalAndAwait { second.awaitDebug(false) }
         }
     }
 

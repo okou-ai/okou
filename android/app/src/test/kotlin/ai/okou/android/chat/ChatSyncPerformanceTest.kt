@@ -276,17 +276,14 @@ class ChatSyncPerformanceTest {
             model.toggle("project-a")
             model.toggle("project-b")
             assertEquals(setOf("project-a", "project-b"), model.state.value.expandedIds)
-            runCurrent()
-            assertEquals(2, preferences.writeAttempts)
+            expectCurrent { assertEquals(2, preferences.writeAttempts) }
 
             model.toggle("project-a")
             assertEquals(setOf("project-b"), model.state.value.expandedIds)
-            advanceAndRun(2_999)
-            assertEquals(2, preferences.writeAttempts)
+            expectAfter(2_999) { assertEquals(2, preferences.writeAttempts) }
 
             preferences.rejectWrites = false
-            advanceAndRun(1)
-            assertEquals(4, preferences.writeAttempts)
+            expectAfter(1) { assertEquals(4, preferences.writeAttempts) }
             assertEquals(setOf("project-b"), model.state.value.expandedIds)
             assertEquals(setOf("project-b"), store.observe(identity).first())
         }
@@ -297,15 +294,12 @@ class ChatSyncPerformanceTest {
             model.toggle("project-a")
             val optimistic = model.state.value
             runCurrent()
-            advanceAndRun(5_999)
-            assertEquals(2, preferences.writeAttempts)
+            expectAfter(5_999) { assertEquals(2, preferences.writeAttempts) }
             assertEquals(optimistic, model.state.value)
-            advanceAndRun(1)
-            assertEquals(3, preferences.writeAttempts)
+            expectAfter(1) { assertEquals(3, preferences.writeAttempts) }
             assertEquals(optimistic, model.state.value)
             assertEquals(emptySet<String>(), store.observe(identity).first())
-            advanceAndRun(12_000)
-            assertEquals(3, preferences.writeAttempts)
+            expectAfter(12_000) { assertEquals(3, preferences.writeAttempts) }
 
             preferences.rejectWrites = false
             runStep { model.toggle("project-a") }
@@ -322,8 +316,7 @@ class ChatSyncPerformanceTest {
             assertEquals(setOf("project-a"), model.state.value.expandedIds)
             model.toggle("project-a")
             assertEquals(emptySet<String>(), model.state.value.expandedIds)
-            runCurrent()
-            assertEquals(1, preferences.writeAttempts)
+            expectCurrent { assertEquals(1, preferences.writeAttempts) }
 
             runStep { write.complete(Unit) }
             assertEquals(2, preferences.writeAttempts)
@@ -339,14 +332,12 @@ class ChatSyncPerformanceTest {
             model ->
             runCurrent()
             runStep { preferences.rejectReads.value = true }
-            advanceAndRun(3_000)
-            assertEquals(2, preferences.readAttempts)
+            expectAfter(3_000) { assertEquals(2, preferences.readAttempts) }
             assertEquals(setOf("project-a"), model.state.value.expandedIds)
 
             preferences.rejectReads.value = false
             store.setExpanded(identity, "project-b", true)
-            advanceAndRun(3_000)
-            assertEquals(3, preferences.readAttempts)
+            expectAfter(3_000) { assertEquals(3, preferences.readAttempts) }
             assertEquals(setOf("project-a", "project-b"), model.state.value.expandedIds)
         }
 
@@ -354,8 +345,7 @@ class ChatSyncPerformanceTest {
     fun anExhaustedReadPreservesTheVisibleChoicesUntilAPostSaveReadSucceeds() =
         withPreferencesModel(rejectReads = true) { preferences, store, model ->
             runCurrent()
-            advanceAndRun(6_000)
-            assertEquals(3, preferences.readAttempts)
+            expectAfter(6_000) { assertEquals(3, preferences.readAttempts) }
             assertEquals(null, model.state.value.expandedIds)
 
             preferences.rejectReads.value = false

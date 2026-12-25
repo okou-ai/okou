@@ -67,11 +67,9 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             show(Page(0, "Batch"), Page(1, "Sent email"))
             text("Sent email").assertExists()
             show(Page(0, "Batch"))
-            advance(32)
-            unmergedText("Sent email").assertExists()
+            advanceAndExpect(32) { unmergedText("Sent email").assertExists() }
             unmergedText("Draft").assertDoesNotExist()
-            advance(480)
-            unmergedText("Sent email").assertDoesNotExist()
+            advanceAndExpect(480) { unmergedText("Sent email").assertDoesNotExist() }
             val _ = text("Batch").assertExists()
         }
     }
@@ -103,12 +101,10 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 childDetail.value = true
             }
             pumpFrames(1)
-            advance(48)
-            text("Outer Detail").assertExists()
+            advanceAndExpect(48) { text("Outer Detail").assertExists() }
             assertMissing("Child A", "Child B")
             assertEquals(0, innerTransitions)
-            advance(480)
-            text("Outer Detail").assertExists()
+            advanceAndExpect(480) { text("Outer Detail").assertExists() }
             assertEquals(0, innerTransitions)
         }
     }
@@ -144,11 +140,9 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         compose.runWithManualClock {
             // Reversible navigation retains saved state across mid-flight and settled return.
             toggle.performClick()
-            advance(48)
-            assertMissing("Count 1")
+            advanceAndExpect(48) { assertMissing("Count 1") }
             toggle.performClick()
-            advance(480)
-            text("Count 1").assertExists()
+            advanceAndExpect(480) { text("Count 1").assertExists() }
             roundTrip()
             text("Count 1").assertExists()
             // Closing a page evicts its saved state once the exiting layer detaches.
@@ -219,8 +213,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val message =
                 "Expected pop opaque exiting detail right of ${settled.center}, saw $moving"
             assertTrue(message, moving.center > settled.center && moving.strength > 0.98f)
-            advance(480)
-            assertSettled(isDetail = false)
+            advanceAndExpect(480) { assertSettled(isDetail = false) }
         }
     }
 
@@ -251,8 +244,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 motion.scaleFactor = 0f
                 sharing.value = false
             }
-            advance(32)
-            assertEquals(Color.Red, pixels("viewport").center())
+            advanceAndExpect(32) { assertEquals(Color.Red, pixels("viewport").center()) }
             assertEquals(bounds, actions.bounds())
             tag("share actions").assertDoesNotExist()
         }
@@ -287,8 +279,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         val workflows = tag("search_type_Workflows").performScrollTo()
         compose.runWithManualClock {
             workflows.performClick()
-            advance(32)
-            workflows.assertIsSelected()
+            advanceAndExpect(32) { workflows.assertIsSelected() }
             assertTrue(pixels("viewport").center().green in 0.02f..0.4f)
             val initialMeasurements = compose.runOnIdle { measurements }
             advance(48)
@@ -296,8 +287,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             assertEquals(initialMeasurements, compose.runOnIdle { measurements })
             assertEquals(fieldBounds, field.bounds())
             field.performTextReplacement("release")
-            advance(32)
-            assertEquals(Color.Red, pixels("viewport").center())
+            advanceAndExpect(32) { assertEquals(Color.Red, pixels("viewport").center()) }
             val artifacts = tag("search_type_Artifacts")
             compose.runOnIdle {
                 motion.scaleFactor = 0f
@@ -305,8 +295,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 // The held clock does not deliver a write made outside of composition by itself.
                 Snapshot.sendApplyNotifications()
             }
-            advance(32)
-            artifacts.assertIsSelected()
+            advanceAndExpect(32) { artifacts.assertIsSelected() }
             assertEquals(Color.Blue, pixels("viewport").center())
         }
     }

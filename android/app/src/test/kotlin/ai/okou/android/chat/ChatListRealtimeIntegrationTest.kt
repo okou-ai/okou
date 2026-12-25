@@ -234,21 +234,17 @@ internal class ChatListRealtimeIntegrationTest : ChatListWorkspaceTestFixture() 
             val start = testScheduler.currentTime
             refreshAll(model)
             runStep { realtime.invalidate(ChatChanges(list = true, indicators = true)) }
-            advanceAndRun(2_999)
-            assertEquals(listOf(start), projectAttempts)
+            expectAfter(2_999) { assertEquals(listOf(start), projectAttempts) }
             assertEquals(listOf(start), indicatorAttempts)
             model.assertPhases(indicators = Phase.Loading, projects = Phase.Loading)
             assertEquals(confirmed.projects, model.state.projects)
             assertEquals(confirmed.threads, model.state.threads)
             assertEquals(unread, model.state.displayUnreadAt)
-            advanceAndRun(1)
-            assertEquals(listOf(start, start + 3_000), indicatorAttempts)
+            expectAfter(1) { assertEquals(listOf(start, start + 3_000), indicatorAttempts) }
             assertEquals(listOf(start), projectAttempts)
-            advanceAndRun(2_000)
-            assertEquals(listOf(start, start + 5_000), projectAttempts)
+            expectAfter(2_000) { assertEquals(listOf(start, start + 5_000), projectAttempts) }
             model.assertPhases(indicators = Phase.Loading, projects = Phase.Ready)
-            advanceAndRun(1_000)
-            assertEquals(Phase.Loading, model.state.indicatorsPhase)
+            expectAfter(1_000) { assertEquals(Phase.Loading, model.state.indicatorsPhase) }
             assertEquals(unread, model.state.displayUnreadAt)
             advanceAndRun(9_000)
             assertEquals(listOf(0L, 3_000L, 6_000L, 12_000L), indicatorAttempts.map { it - start })

@@ -110,8 +110,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 "Expected exiting code viewer to keep sliding right past $expanded, saw $exitingCode"
             assertTrue(message, exitingCode.left > expanded.left)
             val finishing = listRow.pixels()
-            advance(250)
-            assertEquals(listBounds, list.bounds())
+            advanceAndExpect(250) { assertEquals(listBounds, list.bounds()) }
             val settled = listRow.pixels()
             assertTrue(
                 "Expected the returning list to be visible beneath the exit layer",
@@ -411,8 +410,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
 
     private fun openHubSummarySource(awaitBody: Boolean = false): Pair<ArtifactApiFixture, String> {
         val fixture = ArtifactApiFixture(app.fixture).apply { install() }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         awaitSource()

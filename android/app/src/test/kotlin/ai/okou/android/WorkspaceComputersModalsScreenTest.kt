@@ -142,8 +142,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             }
         compose.runWithManualClock {
             clickBack()
-            advance(64)
-            text("Computers").assertExists()
+            advanceAndExpect(64) { text("Computers").assertExists() }
             for ((label, color) in colors) {
                 text(label).assertDoesNotExist()
                 unmergedText(label).assertTextColor(color)
@@ -209,8 +208,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             .performClick()
         tag("computer-setup").assertDoesNotExist()
         assertDisplayed(tag("computer-detail"), partialText("Screen Recording and Accessibility"))
-        clickBack()
-        tag(computerRowKey("dev-owned")).assertIsDisplayed()
+        clickBackAndExpect { tag(computerRowKey("dev-owned")).assertIsDisplayed() }
     }
 
     @Test
@@ -291,8 +289,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             tag("computer-rename-input").performTextInput(" Draft")
             compose.waitForIdle()
             secondRenameGate.complete("Studio Pro 2")
-            compose.waitForIdle()
-            tag("computer-rename-input").assertIsDisplayed()
+            compose.expectAfterIdle { tag("computer-rename-input").assertIsDisplayed() }
             tag("computer-rename-input").assertTextContains("Studio Pro 2 Draft")
             // Saving the final edit closes the dialog and restores focus to the menu it came from.
             text("Save").clickAndSettle()
@@ -356,8 +353,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         compose.activityRule.scenario.recreate()
         attachDetail(model)
         text("Saving…").assertIsNotEnabled()
-        reply.complete(Unit)
-        tag("computer-sharing-sheet").assertDoesNotExist()
+        reply.signalAndAwait { tag("computer-sharing-sheet").assertDoesNotExist() }
         assertEquals(listOf(RemoteDeviceSharingAudience.Members(listOf("user-2"))), writes)
     }
 
@@ -640,8 +636,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 hasAny(hasTestTag(activeCloudChatRowKey(CHAT_PERSONAL)))
             }
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).clickAndSettle()
-            clickBack()
-            compose.waitForIdle()
+            clickBackAndExpect { compose.waitForIdle() }
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertDisplayedAndFocused()
             // Opening the active cloud chat then navigating to an unrelated new chat
             // clears the Computers return chat key instead of replaying stale focus later.
@@ -652,8 +647,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             setPendingEntry(WorkspaceAppEntry(request, inbox))
             compose.waitForIdle()
             setPendingEntry(null)
-            clickBack()
-            compose.waitForIdle()
+            clickBackAndExpect { compose.waitForIdle() }
             tag("workspace_search_entry").assertIsDisplayed().clickAndSettle()
             tag("search_type_Computers").performScrollTo().clickAndSettle()
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsNotFocused()

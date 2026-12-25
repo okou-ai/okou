@@ -5,6 +5,8 @@ package ai.okou.android.auth
 import ai.okou.android.TestAuthentication
 import ai.okou.android.advanceAndRun
 import ai.okou.android.api.*
+import ai.okou.android.expectAfter
+import ai.okou.android.expectCurrent
 import ai.okou.android.runStep
 import ai.okou.android.testAuthenticationState
 import kotlinx.coroutines.CancellationException
@@ -119,12 +121,10 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
                 delay(150L)
                 listOf(sampleInvitation)
             }
-            runCurrent()
-            assertEquals(-1L, membershipsStartedAt)
+            expectCurrent { assertEquals(-1L, membershipsStartedAt) }
             assertEquals(-1L, invitationsStartedAt)
 
-            advanceAndRun(50L)
-            assertEquals(50L, membershipsStartedAt)
+            expectAfter(50L) { assertEquals(50L, membershipsStartedAt) }
             assertEquals(50L, invitationsStartedAt)
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
 
@@ -154,8 +154,7 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
                 originalSelect(session, workspaceId)
             }
             check(auth) { model, _ ->
-                runCurrent()
-                assertTrue(reads.invitations.attempts > 0)
+                expectCurrent { assertTrue(reads.invitations.attempts > 0) }
                 runStep { reads.memberships.succeed(listOf(single)) }
                 assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
                 assertEquals(0, selectCalls)
@@ -193,8 +192,7 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
             error("Should not auto-create while a pending invitation is present")
         }
         check(auth) { model, _ ->
-            runCurrent()
-            assertTrue(reads.invitations.attempts > 0)
+            expectCurrent { assertTrue(reads.invitations.attempts > 0) }
             runStep { reads.memberships.succeed(emptyList()) }
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
             assertEquals(0, createCalls)
@@ -224,11 +222,9 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
             assertTrue(reads.invitations.cancelled)
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
 
-            advanceAndRun(999L)
-            reads.assertAttempts(1)
+            expectAfter(999L) { reads.assertAttempts(1) }
 
-            advanceAndRun(1L)
-            reads.assertAttempts(2)
+            expectAfter(1L) { reads.assertAttempts(2) }
             model.uiState.value.assertPicker(auth)
         }
     }
@@ -251,25 +247,19 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
             assertTrue(reads.memberships.cancelled)
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
 
-            advanceAndRun(2_999L)
-            assertEquals(1, reads.invitations.attempts)
-            advanceAndRun(1L)
-            assertEquals(2, reads.invitations.attempts)
+            expectAfter(2_999L) { assertEquals(1, reads.invitations.attempts) }
+            expectAfter(1L) { assertEquals(2, reads.invitations.attempts) }
             assertEquals(SessionStage.LoadingWorkspace, model.uiState.value.stage)
 
-            advanceAndRun(2_999L)
-            assertEquals(2, reads.invitations.attempts)
-            advanceAndRun(1L)
-            assertEquals(3, reads.invitations.attempts)
+            expectAfter(2_999L) { assertEquals(2, reads.invitations.attempts) }
+            expectAfter(1L) { assertEquals(3, reads.invitations.attempts) }
             val unavailable = model.uiState.value
             assertEquals(SessionStage.Unavailable, unavailable.stage)
             assertTrue(unavailable.entryReadFailed)
             assertTrue(unavailable.retrying)
 
-            advanceAndRun(5_999L)
-            assertEquals(3, reads.invitations.attempts)
-            advanceAndRun(1L)
-            reads.assertAttempts(4)
+            expectAfter(5_999L) { assertEquals(3, reads.invitations.attempts) }
+            expectAfter(1L) { reads.assertAttempts(4) }
             val settled = model.uiState.value
             settled.assertPicker(auth)
             assertFalse(settled.entryReadFailed)
@@ -288,8 +278,7 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
             assertTrue(reads.memberships.cancelled)
             assertEquals(SessionStage.AccessRemoved, model.uiState.value.stage)
 
-            advanceAndRun(48_000L)
-            reads.assertAttempts(1)
+            expectAfter(48_000L) { reads.assertAttempts(1) }
         }
     }
 
@@ -312,8 +301,7 @@ class SessionInitialEntryReadTest : SessionModelTestFixture() {
                 assertTrue(reads.invitations.cancelled)
                 verifySettled(model)
 
-                advanceAndRun(48_000L)
-                assertEquals(1, reads.invitations.attempts)
+                expectAfter(48_000L) { assertEquals(1, reads.invitations.attempts) }
                 verifySettled(model)
             }
         }

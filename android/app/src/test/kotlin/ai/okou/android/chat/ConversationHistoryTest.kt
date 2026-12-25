@@ -617,8 +617,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             assertEquals(expected, attempts.map { it - start })
             assertEquals(HistoryPhase.Loading, model.state.phase)
             model.endVisit(visit)
-            advanceAndRun(96_000)
-            assertEquals(9, attempts.size)
+            expectAfter(96_000) { assertEquals(9, attempts.size) }
             assertNull(model.state.readRound)
         }
     }
@@ -1091,8 +1090,7 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                 onThreadDetail = { id ->
                     if (id == CHAT_PERSONAL)
                         withContext(NonCancellable) {
-                            detailStarted.complete(Unit)
-                            requestGate.release.await()
+                            detailStarted.signalAndAwait { requestGate.release.await() }
                             throw httpError(404, "CHAT_THREAD_NOT_FOUND")
                         }
                     ThreadDetail(CHAT_DATE)
@@ -1349,8 +1347,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             val first = model.openVisit()
             model.uiState.first { it.source == ChatListSource.Cache }
             assertEquals(HISTORY_RUN, model.output.target.value?.runId)
-            held.complete(Unit)
-            model.awaitPhase(HistoryPhase.Ready)
+            held.signalAndAwait { model.awaitPhase(HistoryPhase.Ready) }
             assertEquals(HISTORY_RUN, model.output.target.value?.runId)
             val second = model.beginCurrentVisit()
             val target = model.output.target.value
@@ -1521,13 +1518,10 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             runStep { visit.confirmDisplayed(expected) }
             assertEquals(1, service.markCount)
             assertNull(visit.pendingAutomaticRead)
-            advanceAndRun(2_999)
-            assertEquals(1, service.markCount)
-            advanceAndRun(1)
-            assertEquals(2, service.markCount)
+            expectAfter(2_999) { assertEquals(1, service.markCount) }
+            expectAfter(1) { assertEquals(2, service.markCount) }
             preceding = explicit
-            advanceAndRun(3_000)
-            assertEquals(2, service.markCount)
+            expectAfter(3_000) { assertEquals(2, service.markCount) }
             assertNull(visit.pendingAutomaticRead)
             assertEquals(HistoryReadState.Idle, visit.readState.value)
         }
@@ -1576,8 +1570,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(0, publications)
             assertEquals(HistoryReadState.Idle, next.readState.value)
 
-            firstGate.release.complete(Unit)
-            nextGate.started.await()
+            firstGate.release.signalAndAwait { nextGate.started.await() }
             assertEquals(1, publications)
             assertEquals(2, service.markCount)
             assertEquals(HistoryReadState.Pending, next.readState.value)
@@ -1610,23 +1603,18 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             assertEquals(1, detailAttempts)
             assertEquals(ChatReadPhase.Loading, model.state.detailPhase)
 
-            advanceAndRun(1_999)
-            assertEquals(1, detailAttempts)
-            advanceAndRun(1)
-            assertEquals(2, detailAttempts)
+            expectAfter(1_999) { assertEquals(1, detailAttempts) }
+            expectAfter(1) { assertEquals(2, detailAttempts) }
 
-            advanceAndRun(2_999)
-            assertEquals(2, detailAttempts)
-            advanceAndRun(1)
-            assertEquals(3, detailAttempts)
+            expectAfter(2_999) { assertEquals(2, detailAttempts) }
+            expectAfter(1) { assertEquals(3, detailAttempts) }
             assertEquals(ChatReadPhase.Ready, model.state.detailPhase)
             assertEquals(CHAT_DATE, model.state.detail?.lastReadAt)
 
             denyDetail = true
             model.refresh()
             model.awaitPhase(HistoryPhase.Missing)
-            advanceAndRun(5_000)
-            assertEquals(4, detailAttempts)
+            expectAfter(5_000) { assertEquals(4, detailAttempts) }
             assertEquals(HistoryPhase.Missing, model.state.phase)
         }
     }

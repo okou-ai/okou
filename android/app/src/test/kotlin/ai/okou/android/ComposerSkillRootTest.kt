@@ -131,8 +131,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             input().performClick().performTextInput("/rev")
             val row = awaitLabel("Workflow")
             val bounds = row.bounds()
-            gate.release.countDown()
-            waitExists(hasText("Workspace skill"))
+            gate.release.signalAndAwait { waitExists(hasText("Workspace skill")) }
             assertEquals(bounds, row.bounds())
             assertTrue(bounds.top < text("Workspace skill").bounds().top)
             input().performTextReplacement("/re")
@@ -180,8 +179,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             val workflow = awaitLabel("Workflow")
             val height = popup.bounds().height
             val bounds = workflow.bounds()
-            gate.release.countDown()
-            waitGone(hasText("Personal skill"))
+            gate.release.signalAndAwait { waitGone(hasText("Personal skill")) }
             assertMissing("Workspace skill", "/review-new")
             assertEquals(height, popup.bounds().height)
             assertEquals(bounds, workflow.bounds())
@@ -245,8 +243,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
                 awaitConversation { catalog.started.count == 0L }
                 waitExists(hasText("Workspace skill"))
                 input().press(Key.DirectionDown)
-                catalog.release.countDown()
-                waitExists(hasText(expectedLabel))
+                catalog.release.signalAndAwait { waitExists(hasText(expectedLabel)) }
                 input().press(Key.Enter)
                 awaitConversation {
                     model.uiState.value.mentions(target).singleOrNull()?.target == workspace
@@ -298,8 +295,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         awaitTagNode(search).performClick().performTextReplacement("missing")
         waitExists(hasText("No matching workflows or skills"))
         text("Workspace skill").assertDoesNotExist()
-        tag(search).performTextReplacement("review")
-        waitExists(hasText("Workflow"))
+        tag(search).replaceTextAndExpect("review") { waitExists(hasText("Workflow")) }
         val list = hasScrollToIndexAction() and hasAnyAncestor(isDialog())
         node(list).performScrollToNode(hasText("Personal skill"))
         text("Personal skill").clickAndExpect { tag(search).assertDoesNotExist() }
@@ -331,8 +327,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             val rows =
                 listOf("/review", "/review-pr").map { awaitMatch(hasText(it) and hasClickAction()) }
             val before = rows.map { it.bounds() }
-            gate.release.countDown()
-            waitExists(hasText("Workflows") and popup)
+            gate.release.signalAndAwait { waitExists(hasText("Workflows") and popup) }
             assertEquals(before, rows.map { it.bounds() })
             input().performTextReplacement("Use /other")
             waitExists(hasText("No matching workflows"))
@@ -383,8 +378,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             awaitConversation { request.started.count == 0L }
             input().performTextReplacement("/other")
             onIdle { model.selectDestination(newChat, DraftSendDestination()) }
-            request.release.countDown()
-            awaitConversation { finished.count == 0L }
+            request.release.signalAndAwait { awaitConversation { finished.count == 0L } }
             waitExists(hasText("No matching workflows"))
             input().performTextReplacement("/rev")
             waitExists(hasText("/review") and hasClickAction())

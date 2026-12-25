@@ -164,8 +164,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         waitGone(hasTestTag("model-picker"))
         node(failure and inTag("conversation_feedback")).assertIsDisplayed()
         compose.onAllNodes(failure).assertCountEquals(1)
-        advance(3_500)
-        assertMissingThenDisplayed(node(failure), tag("chat_composer"))
+        advanceAndExpect(3_500) { assertMissingThenDisplayed(node(failure), tag("chat_composer")) }
     }
 
     @Test
@@ -206,8 +205,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             waitExists(saveFailure and inModelPicker)
             compose.runWithManualClock {
                 dismissByDragHandle()
-                advance(500)
-                assertMissing(tag("model-picker"))
+                advanceAndExpect(500) { assertMissing(tag("model-picker")) }
                 node(saveFailure and inTag("conversation_feedback")).assertIsDisplayed()
                 compose.onAllNodes(saveFailure).assertCountEquals(1)
             }

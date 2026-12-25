@@ -150,8 +150,7 @@ class ApiClientTest {
         val entered = CompletableDeferred<Unit>()
         val token = CompletableDeferred<String>()
         client {
-            entered.complete(Unit)
-            token.await()
+            entered.signalAndAwait { token.await() }
         }
             .use { api ->
                 val request = async { api.organization() }
@@ -202,8 +201,7 @@ class ApiClientTest {
         val received = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
         dispatchWith {
-            received.complete(Unit)
-            release.await()
+            received.signalAndAwait { release.await() }
             response(organization)
         }
         releaseLatches(release) {
@@ -298,8 +296,7 @@ class ApiClientTest {
         val release = CountDownLatch(1)
         dispatchWith { request ->
             if (request.path == "/api/org") {
-                received.complete(Unit)
-                release.await()
+                received.signalAndAwait { release.await() }
                 response(organization)
             } else {
                 response("invalid", 426)

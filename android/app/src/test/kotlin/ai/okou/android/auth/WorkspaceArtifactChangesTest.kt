@@ -33,8 +33,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             val source = sources.single()
             fixture.removedCatalogIds = setOf(fixture.summary.id)
             source.invalidate(ChatChanges(list = true, messageThreads = setOf(CHAT_PERSONAL)))
-            runCurrent()
-            assertNull(directory.value.reading)
+            expectCurrent { assertNull(directory.value.reading) }
             source.invalidate(ChatChanges(artifactThreads = setOf(CHAT_IN_PROJECT)))
             directory.first { it.page?.items?.isEmpty() == true }
 
@@ -62,8 +61,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                     artifactThreads = setOf(CHAT_IN_PROJECT),
                 ),
             )
-            runCurrent()
-            assertNull(first.value.reading)
+            expectCurrent { assertNull(first.value.reading) }
             assertFalse(first.value.relatedChats.checking)
             source.invalidate(targeted)
             first.first { it.page?.items?.none { item -> item.id == fixture.summary.id } == true }
@@ -95,8 +93,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             workflows.releaseTitle = "Revised checklist"
             val source = sources.single()
             source.invalidate(ChatChanges(workflowThreads = setOf(CHAT_IN_PROJECT)))
-            runCurrent()
-            assertFalse(catalog.value.workflows.checking)
+            expectCurrent { assertFalse(catalog.value.workflows.checking) }
             source.invalidate(ChatChanges(workflowThreads = setOf(CHAT_PERSONAL)))
             catalog.first {
                 it.workflows.confirmed?.items?.singleOrNull()?.title == workflows.releaseTitle
@@ -203,8 +200,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             sharing.linkAvailable = false
             visit.create()
             visit.state.first { it.outcomeUnconfirmed && it.progress == null }
-            runCurrent()
-            assertNull(catalog.value.reading)
+            expectCurrent { assertNull(catalog.value.reading) }
             assertEquals(1, fixture.catalogScopes.size)
 
             fixture.removedCatalogIds = setOf(fixture.summary.id)

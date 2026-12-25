@@ -106,8 +106,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         openMenu("Copy link", awaitButton = true)
         assertDisplayedWithout(error, confirmation)
         assertEquals("previous", clipboardText(clipboard))
-        advance(5_500)
-        assertMissing(error, confirmation)
+        advanceAndExpect(5_500) { assertMissing(error, confirmation) }
         onIdle { shadow.rejection = null }
         assertLinkCopied()
     }
@@ -462,8 +461,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             // background.
             desc("More actions").clickAndExpect { compose.waitUntil(5_000) { reads.get() == 2 } }
             assertConfirmedMenu("Copy link")
-            releaseSecond.countDown()
-            awaitText("Share link")
+            releaseSecond.signalAndAwait { awaitText("Share link") }
             closeArtifactActions()
             // Leaving and reopening the preview keeps confirmed access while revalidating.
             desc("Back to artifacts").performClick()
@@ -471,8 +469,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             compose.waitUntil(5_000) { reads.get() == 3 }
             desc("More actions").clickAndExpect { assertConfirmedMenu("Share link") }
             // Background revocation clears stale actions immediately.
-            releaseThird.countDown()
-            awaitText("Link access is unavailable.")
+            releaseThird.signalAndAwait { awaitText("Link access is unavailable.") }
             assertMissing("Copy link", "Share link")
         }
     }
@@ -513,8 +510,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun openArtifact(fixture: ArtifactApi, title: String) {
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         openArtifactsHub()
         clickAfter(title)
     }

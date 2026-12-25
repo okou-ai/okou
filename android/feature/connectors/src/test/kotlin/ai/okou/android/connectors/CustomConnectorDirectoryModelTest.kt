@@ -397,8 +397,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             val readbackStarted = CompletableDeferred<Unit>()
             withLatch({ gate ->
                 fixture.onAccountListReply = {
-                    readbackStarted.complete(Unit)
-                    gate.await()
+                    readbackStarted.signalAndAwait { gate.await() }
                 }
             }) { readbackGate ->
                 try {

@@ -84,8 +84,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             assertTrue(click())
         }
         waitExists(hasText("Settings") and hasClickAction().not())
-        clickBack()
-        waitTag("conversation")
+        clickBackAndExpect { waitTag("conversation") }
     }
 
     @Test
@@ -125,8 +124,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 editor?.uiState?.value?.canSend(ComposerTarget()) == true
         }
         notice.assertIsDisplayed()
-        advance(5_500)
-        assertSingleNotice()
+        advanceAndExpect(5_500) { assertSingleNotice() }
         assertEquals(cardBounds, card.bounds())
         input.assertTextContains("$prompt\n\n$newer")
         assertAllTrue(fixture.created.isEmpty(), fixture.inputs.isEmpty())
@@ -712,8 +710,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 desc(fileName).clickAndExpect { waitExists(hasText(contents)) }
                 waitIdle { rootApp.notificationTaps.pending.value == null }
 
-                resolveGate.release.countDown()
-                compose.waitForIdle()
+                resolveGate.release.signalAndAwait { compose.waitForIdle() }
                 text(contents).assertIsDisplayed()
                 text(str(UiR.string.history_missing)).assertDoesNotExist()
                 onIdle { assertNotNull(composer.draftPreviewVisit) }

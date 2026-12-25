@@ -499,8 +499,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             val restartedPolicyGate = CountDownLatch(1)
             fixture.detailReplyGate = detailGate
             fixture.onAccountListReply = {
-                firstAccountsStarted.complete(Unit)
-                firstAccountsGate.await()
+                firstAccountsStarted.signalAndAwait { firstAccountsGate.await() }
             }
             try {
                 model.select(Target.Builtin("slack"))
@@ -661,8 +660,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             val captured = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
             fixture.onAccountListReply = {
-                captured.complete(Unit)
-                release.await()
+                captured.signalAndAwait { release.await() }
             }
             try {
                 model.checkAuthorization()

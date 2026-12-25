@@ -65,8 +65,7 @@ class ArtifactCatalogRefreshTest {
                 started.await()
                 repeat(3) { changes.emit(change) }
                 runCurrent()
-                releaseFirst.countDown()
-                following.await()
+                releaseFirst.signalAndAwait { following.await() }
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 assertEquals(ArtifactCatalogRead.Refreshing, catalog.value.reading)
                 assertEquals("confirmed", catalog.value.page?.items?.single()?.id)

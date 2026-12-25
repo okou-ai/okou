@@ -604,8 +604,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         val sendEntered = CountDownLatch(1)
         withComposerModel { fixture, composer ->
             fixture.beforeSendReturn = {
-                sendEntered.countDown()
-                holdSend.await(5, TimeUnit.SECONDS)
+                sendEntered.signalAndAwait { holdSend.await(5, TimeUnit.SECONDS) }
             }
             releaseLatches(holdSend) {
                 compose.runOnUiThread { composer.open(ComposerTarget()) }

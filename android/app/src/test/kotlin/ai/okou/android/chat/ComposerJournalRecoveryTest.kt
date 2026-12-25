@@ -172,8 +172,7 @@ internal class ComposerJournalPersistenceTest : ComposerJournalTestFixture() {
         advanceTimeBy(200)
         assertFalse(file.exists())
         assertEquals("ab", model.entry().text)
-        advanceAndRun(50)
-        assertEquals("ab", savedText())
+        expectAfter(50) { assertEquals("ab", savedText()) }
 
         // A write-only staging file can be replaced but cannot be decoded on the commit path.
         val staging = File(file.path + ".new")
@@ -1543,8 +1542,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
         val service =
             WorkflowService(
                 recent = {
-                    recentRequested.complete(Unit)
-                    recentResponse.await()
+                    recentRequested.signalAndAwait { recentResponse.await() }
                 },
             ) {
                 listOf(releaseWorkflow)
@@ -1651,8 +1649,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
                     ids + reviewWorkflow.id
                 },
             ) {
-                refreshStarted.complete(Unit)
-                refreshResponse.await()
+                refreshStarted.signalAndAwait { refreshResponse.await() }
             }
         withWorkflowCatalog(service, file) { catalog ->
             try {
@@ -1792,8 +1789,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
             catalog.state.first { it.snapshot?.recent == listOf(releaseWorkflow.id) }
             assertEquals(listOf(listOf(releaseWorkflow.id)), writes)
 
-            advanceAndRun(6_000L)
-            assertEquals(listOf(0L), recentAttempts)
+            expectAfter(6_000L) { assertEquals(listOf(0L), recentAttempts) }
             assertEquals(listOf(releaseWorkflow.id), catalog.state.value.snapshot?.recent)
         }
     }
@@ -1817,8 +1813,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
                 reads++
                 when {
                     reads == 1 -> {
-                        firstReadStarted.complete(Unit)
-                        firstReadGate.await()
+                        firstReadStarted.signalAndAwait { firstReadGate.await() }
                     }
                     denyNext -> throw httpError(403)
                     else -> listOf(reviewWorkflow, releaseWorkflow)

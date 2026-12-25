@@ -143,8 +143,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             configure = { it.omittedFromDefaultBrowse = setOf("gmail") },
         ) { fixture, _ ->
             val search = tag(SEARCH_TAG)
-            search.performTextReplacement("gmail")
-            compose.waitTag(GMAIL_TAG)
+            search.replaceTextAndExpect("gmail") { compose.waitTag(GMAIL_TAG) }
             val gmailDetail = node(hasText("Gmail") and inTag("connector-detail"))
             fixture.denyCatalogDetail = true
             withLatch({ fixture.detailReplyGate = it }) {
@@ -153,8 +152,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 gmail.press(Key.Enter)
                 gmail.assertIsSelected().assertIsFocused()
                 gmailDetail.assertIsDisplayed()
-                search.performTextReplacement("calendar")
-                compose.waitTag(CAL_TAG)
+                search.replaceTextAndExpect("calendar") { compose.waitTag(CAL_TAG) }
                 gmail.assertDoesNotExist()
                 gmailDetail.assertIsDisplayed()
                 filter("Connected only", "Meetings")
@@ -405,14 +403,11 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         assertMissing("Enter an account name.")
         val input = tag("connector-input").performClick()
         val save = text("Save")
-        input.performTextReplacement("  工作日历  ")
-        save.assertIsNotEnabled()
-        input.performTextReplacement("   ")
-        save.assertIsNotEnabled()
+        input.replaceTextAndExpect("  工作日历  ") { save.assertIsNotEnabled() }
+        input.replaceTextAndExpect("   ") { save.assertIsNotEnabled() }
         assertDisplayed("Enter an account name.")
         input.assertIsFocused()
-        input.performTextReplacement("x".repeat(256))
-        save.assertIsNotEnabled()
+        input.replaceTextAndExpect("x".repeat(256)) { save.assertIsNotEnabled() }
         assertDisplayed("The account name exceeds the character limit of 255.")
         input.performTextReplacement("  Meeting calendar  ")
         save.clickAndExpect { compose.waitText("Meeting calendar") }

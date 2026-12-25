@@ -45,8 +45,7 @@ class ForYouRootApplication : TestOkouApplication() {
 
     override fun onCreate() {
         feed.beforeSummary = {
-            summaryRequested.countDown()
-            releaseSummary.await()
+            summaryRequested.signalAndAwait { releaseSummary.await() }
         }
         chatService = feed.composer.service
         composerService = feed.composer.service
@@ -654,8 +653,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         val statusReached = CountDownLatch(1)
         val releaseStatus = CountDownLatch(1)
         fixture.beforeInputStatusReturn = {
-            statusReached.countDown()
-            releaseStatus.await()
+            statusReached.signalAndAwait { releaseStatus.await() }
         }
         releaseLatches(releaseStatus) {
             startDirectionDraft()
@@ -958,8 +956,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
             compose.runWithManualClock {
                 entry.performClick()
                 // Keep the reentry window shorter than a fresh skeleton delay.
-                advance(128)
-                skeleton.assertIsDisplayed()
+                advanceAndExpect(128) { skeleton.assertIsDisplayed() }
                 assertEquals(1, fixture.listVisits)
             }
         }
@@ -1023,8 +1020,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         }
         val newer = str(R.string.for_you_chat_failed)
         text(newer).assertDoesNotExist()
-        advance(5_300)
-        assertDisplayedWithout(text(newer), text(confirmation))
+        advanceAndExpect(5_300) { assertDisplayedWithout(text(newer), text(confirmation)) }
     }
 
     @Test

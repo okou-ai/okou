@@ -250,8 +250,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val cache = settingsCache()
         val store = newStore()
         val m = settings(api, store = store, cache = cache)
-        runCurrent()
-        assertEquals(0, fixture.accountReads.get())
+        expectCurrent { assertEquals(0, fixture.accountReads.get()) }
         val accounts = checkNotNull(m.openAccounts().accounts.value)
         val alt = accounts.single { it.id == Acct.alternateAccount }
         assertEquals(listOf(Period.Week), alt.quotas().map { it.period })
@@ -372,8 +371,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         fixture.activationStatus = 400
         m.activate(Acct.alternateAccount)
         val _ = m.await { it.actionFailures.isNotEmpty() }
-        runCurrent()
-        assertEquals("plus", m.accts.value?.first()?.planType)
+        expectCurrent { assertEquals("plus", m.accts.value?.first()?.planType) }
         assertEquals(3, reads)
         assertEquals(listOf(Acct.alternateAccount), fixture.activations)
     }
@@ -499,8 +497,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             // suppressed while the queued billing refresh takes over.
             invalidations.emit(billing)
             nextPackStarted.await()
-            releaseOldBilling.complete(Unit)
-            nextBillingGate.started.await()
+            releaseOldBilling.signalAndAwait { nextBillingGate.started.await() }
             assertNull(balance.state.value.refreshFailure)
             assertFalse(balance.state.value.workspaceCredits.unavailable)
 
@@ -685,8 +682,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             m.defaultModel.state.first {
                 it.options != null && it.record?.lastRefreshMillis != null
             }
-        runCurrent()
-        assertEquals(1, modelReads)
+        expectCurrent { assertEquals(1, modelReads) }
         assertEquals("gpt-test", m.defaultModel.state.value.selectedModel)
 
         catalog = updated
@@ -719,8 +715,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             defaults.showConversation(true)
             assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
             notices.emit(WorkspaceSettingsRealtimeInvalidation(defaultModel = true))
-            runCurrent()
-            assertEquals(2, reads)
+            expectCurrent { assertEquals(2, reads) }
 
             defaults.showConversation(false)
             runStep { defaults.showSettings(Dest.CreditBalance) }
@@ -784,8 +779,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(Acct.alternateAccount, m.ui.switching[ModelAccountProvider.ChatGPT])
             assertEquals(2, accountReads)
 
-            activateGate.release.complete(Unit)
-            read3Completed.await()
+            activateGate.release.signalAndAwait { read3Completed.await() }
             val _ = m.await { it.switching.isEmpty() }
             assertEquals(3, accountReads)
 
@@ -798,8 +792,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertEquals(setOf(Acct.primaryAccount), m.ui.resetting)
             assertEquals(4, accountReads)
 
-            resetGate.release.complete(Unit)
-            read5Completed.await()
+            resetGate.release.signalAndAwait { read5Completed.await() }
             val afterReset = m.await { state ->
                 state.resetting.isEmpty() &&
                     state.accounts.value
@@ -892,8 +885,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         realtimeInvalidations = changes,
                     )
                 val _ = model.openAccounts()
-                runCurrent()
-                assertEquals(1, reads)
+                expectCurrent { assertEquals(1, reads) }
                 invalidate(changes, billing)
                 assertEquals(2, reads)
                 if (!duringRetry) {
@@ -903,8 +895,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                     assertEquals(2, reads)
                 }
                 completeOnExit(retry.release, followUp.release) {
-                    advanceAndRun(3_000L)
-                    assertTrue(retry.started.isCompleted)
+                    expectAfter(3_000L) { assertTrue(retry.started.isCompleted) }
                     assertEquals(3, reads)
                     if (duringRetry) {
                         invalidate(changes, billing, runModels, billing)
@@ -1034,11 +1025,9 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
                     runStep { failingFollowUpGate.release.complete(Unit) }
                 }
-                advanceAndRun(3_000L)
-                assertEquals(10, reads)
+                expectAfter(3_000L) { assertEquals(10, reads) }
                 assertNull(m.accts.refreshFailure)
-                advanceAndRun(3_000L)
-                assertEquals(11, reads)
+                expectAfter(3_000L) { assertEquals(11, reads) }
                 assertTrue(m.accts.unavailable)
                 assertNotNull(m.accts.refreshFailure)
                 assertAllFalse(m.accts.initialFailure, m.accts.refreshing)

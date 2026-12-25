@@ -119,8 +119,7 @@ class ChatResourcesRefreshTest {
                 assertEquals(originalStart, catalog.value.relatedChats.readStart)
                 assertTrue(started.tryReceive().isFailure)
 
-                releaseFirst.countDown()
-                started.awaitPaths(paths)
+                releaseFirst.signalAndAwait { started.awaitPaths(paths) }
                 val followUp = catalog.value.relatedChats
                 assertNotEquals(originalStart, followUp.readStart)
                 assertEquals(emptyList<ChatResource>(), followUp.confirmed?.rows())
@@ -374,8 +373,7 @@ class ChatResourcesRefreshTest {
                 assertEquals("old-first", catalog.value.page?.items?.single()?.id)
                 assertTrue(pages.tryReceive().isFailure)
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
-                release.countDown()
-                assertEquals("new-first", pages.receive())
+                release.signalAndAwait { assertEquals("new-first", pages.receive()) }
                 assertEquals(ArtifactCatalogRead.Refreshing, catalog.value.reading)
                 val expectedList = listOf("old-first", "old-second")
                 assertEquals(expectedList, catalog.value.page?.items?.map { it.id })

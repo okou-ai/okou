@@ -79,8 +79,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                 first.open()
                 second.open()
             }
-            currentApp.readGate.countDown()
-            awaitPhase(first, InstructionsPhase.Ready)
+            currentApp.readGate.signalAndAwait { awaitPhase(first, InstructionsPhase.Ready) }
             compose.runOnIdle {
                 first.edit("Draft from first Activity")
                 assertEquals("Draft from first Activity", second.uiState.value.content)
@@ -126,8 +125,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
             openInstructionsSettings(clickViaSemantics = true)
             text("Cancel").assertExists()
             val editor = currentModel()
-            app.readGate.countDown()
-            awaitState(editor) { !it.busy }
+            app.readGate.signalAndAwait { awaitState(editor) { !it.busy } }
             assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
             tag("instructions_editor")
                 .scrollAndAssertDisplayed()
@@ -144,17 +142,14 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         openInstructionsSettings(verifyDisplayMode = true)
         waitDesc("Loading Instructions…")
         val model = currentModel()
-        app.readGate.countDown()
-        awaitPhase(model, InstructionsPhase.Ready)
+        app.readGate.signalAndAwait { awaitPhase(model, InstructionsPhase.Ready) }
         val input = tag("instructions_editor")
         val save = text("Save")
         val saved = checkNotNull(model.uiState.value.saved).content
         save.assertIsNotEnabled()
         input.scrollAndClick()
-        input.performTextReplacement(saved + " ")
-        save.assertIsEnabled()
-        input.performTextReplacement(saved)
-        save.assertIsNotEnabled()
+        input.replaceTextAndExpect(saved + " ") { save.assertIsEnabled() }
+        input.replaceTextAndExpect(saved) { save.assertIsNotEnabled() }
         input.performTextInputSelection(TextRange.Zero)
         input.performSemanticsAction(SemanticsActions.SetText) { setText ->
             assertTrue(setText(AnnotatedString("Temporary input")))
@@ -262,10 +257,8 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         rejected.assertExists()
         assertEquals(requestCount, app.fixture.requests.size)
         assertEquals(large, input.editableText())
-        compose.pressSystemBack()
-        discard.assertIsDisplayed()
-        compose.pressSystemBack()
-        assertMissing(discard)
+        compose.pressBackAndExpect { discard.assertIsDisplayed() }
+        compose.pressBackAndExpect { assertMissing(discard) }
         assertFocusedSelection(input, TextRange(13))
         text("Cancel").clickAndExpect { discard.assertIsDisplayed() }
         text("Keep editing").clickAndExpect { assertMissing(discard) }
@@ -273,8 +266,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         compose.pressSystemBack()
         discard.clickAndExpect { assertMissing(input) }
         text("Appearance").assertExists()
-        clickBack()
-        desc("Chats").assertExists()
+        clickBackAndExpect { desc("Chats").assertExists() }
     }
 
     @Test
@@ -288,8 +280,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val initialCancel = cancel.bounds()
         val model = currentModel()
         app.fixture.rejectRead = true
-        app.readGate.countDown()
-        awaitRead(model, InstructionsRead.Failed)
+        app.readGate.signalAndAwait { awaitRead(model, InstructionsRead.Failed) }
         val failureNode =
             stringNode(UiR.string.chat_list_first_load_failed)
                 .assertIsDisplayed()
@@ -329,8 +320,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         save.assertIsEnabled()
         assertEquals(initialEditor, input.bounds())
         assertEquals(initialSave, save.bounds())
-        advance(5_500L)
-        assertMissing(feedback)
+        advanceAndExpect(5_500L) { assertMissing(feedback) }
         val reads = requestCount("GET")
         app.fixture.rejectSave = true
         holdSave {
@@ -346,15 +336,13 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
     fun refreshFailureAnnouncesOnceAcrossWindowTransitionsAndReannouncesOnNextRound() {
         openInstructionsSettings()
         val model = currentModel()
-        app.readGate.countDown()
-        awaitRead(model, InstructionsRead.Ready)
+        app.readGate.signalAndAwait { awaitRead(model, InstructionsRead.Ready) }
         app.fixture.rejectRead = true
         refresh(model)
         awaitRead(model, InstructionsRead.RefreshFailed)
         val feedback = stringNode(SettingsR.string.instructions_refresh_failed)
         feedback.assertIsDisplayed()
-        advance(5_500L)
-        assertMissing(feedback)
+        advanceAndExpect(5_500L) { assertMissing(feedback) }
         val readsBeforeResize = requestCount("GET")
         withQualifiers("en-rUS-w900dp-h800dp", recreate = { recreate() }) {
             awaitState(model) { it.read == InstructionsRead.RefreshFailed }
@@ -368,8 +356,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                     model.uiState.value.read == InstructionsRead.RefreshFailed
             }
             feedback.assertIsDisplayed()
-            advance(5_500L)
-            assertMissing(feedback)
+            advanceAndExpect(5_500L) { assertMissing(feedback) }
             val backgroundGate = CountDownLatch(1)
             val reopenGate = CountDownLatch(1)
             try {

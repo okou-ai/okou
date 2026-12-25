@@ -468,8 +468,7 @@ class ArtifactPdfDetectionTest {
                             referenceCalls.get() >= 2 &&
                             state.content is Content.Pdf
                     }
-                runCurrent()
-                assertEquals(Kind.Pdf, collector?.info?.item?.kind)
+                expectCurrent { assertEquals(Kind.Pdf, collector?.info?.item?.kind) }
                 val message = "Expected item.kind to remain Pdf across refresh, saw $observedKinds"
                 assertTrue(message, observedKinds.all { it == Kind.Pdf })
                 assertEquals(1, pdfDownloads.get())

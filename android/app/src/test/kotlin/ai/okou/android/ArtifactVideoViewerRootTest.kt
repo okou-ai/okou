@@ -114,8 +114,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 else -> base(request)
             }
         }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         awaitPosterlessVideos(1)
@@ -354,8 +353,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture).apply { install() }
         app.fixture.historyReply = reply
         interceptCommands { request, base -> extraHandler(request) ?: base(request) }
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         text("Review release copy and assets").performClick()
     }
 
@@ -487,8 +485,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 hasContentDescription("Demo clip.mp4") and inTag("chat-message-attachments")
             waitExists(videoTile)
             assertDisplayed(node(videoTile), text("Voice memo.mp3"))
-            compose.waitForIdle()
-            assertEquals(0, pendingApp.remoteMediaRequests.get())
+            compose.expectAfterIdle { assertEquals(0, pendingApp.remoteMediaRequests.get()) }
             node(videoTile).performClick()
             val videoPlayer = assertLocalPlayer(expectedVideo = true, pendingApp.videoFile)
             swipePager(left = true)
@@ -672,8 +669,7 @@ private fun ArtifactCatalogRootTestFixture.openCatalogVideo(
     fixture: ArtifactApiFixture,
     awaitPlay: Boolean = true,
 ) {
-    app.responseGate.countDown()
-    awaitText(fixture.sourceTitle)
+    app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
     openArtifactsHub()
     selectArtifactFilter("Files")
     clickAfter(fixture.video.title)

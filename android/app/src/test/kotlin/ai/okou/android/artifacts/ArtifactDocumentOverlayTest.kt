@@ -275,8 +275,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             unmergedNode(clickableImage).assertIsNotFocused()
             unmergedNode(clickableImage).performClick()
             text("Checklist").performFirstLinkClick()
-            compose.waitForIdle()
-            assertNull(model.overlay)
+            compose.expectAfterIdle { assertNull(model.overlay) }
         }
     }
 
@@ -442,8 +441,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         setInteractiveContent(interactive = { interactive.value }, lifecycle = lifecycle) {
             observed = rememberReadableFileState(fileState.value)
         }
-        compose.waitForIdle()
-        assertNull(observed)
+        compose.expectAfterIdle { assertNull(observed) }
         // Neighbor pages and STARTED windows still resolve local readability off-main-thread.
         compose.runOnIdle { fileState.value = existing }
         waitIdle(5_000) { observed == LocalFileState.Ready(existing) }
@@ -514,8 +512,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         var failures = 0
         withCheckedActivities(compose.activity.application) {
             launch { failures++ }
-            compose.waitForIdle()
-            assertEquals(1, failures)
+            compose.expectAfterIdle { assertEquals(1, failures) }
             assertFalse(focus.restorePending)
         }
     }
@@ -599,8 +596,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                     }
                     tag("artifact_audio_player").assertDoesNotExist()
                     assertTrue(initial.released)
-                    audioGate.countDown()
-                    waitTag("artifact_audio_player")
+                    audioGate.signalAndAwait { waitTag("artifact_audio_player") }
                     waitIdle { players.current != null }
                     assertEquals(4_500L, compose.runOnIdle { players.current?.currentPosition })
                 }
@@ -630,8 +626,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             val skeleton = tag("artifact_image_loading_skeleton")
             advance(ContentReadFeedbackDelayMillis + 48)
             compose.waitUntil(5_000) { !hasAny(hasTestTag("artifact_image_loading_skeleton")) }
-            advance(ContentReadFeedbackDelayMillis + 48)
-            skeleton.assertDoesNotExist()
+            advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { skeleton.assertDoesNotExist() }
             compose.runWithManualClock {
                 fun updateReadStart(readStartedAt: TimeMark) {
                     compose.runOnIdle {

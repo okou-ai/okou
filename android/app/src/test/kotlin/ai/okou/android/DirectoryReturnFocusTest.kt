@@ -408,8 +408,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         compose.runOnIdle { assertTrue(listHasFocus) }
 
         val token = compose.runOnIdle { host.acquire() }
-        compose.waitForIdle()
-        assertTrue(host.expanded)
+        compose.expectAfterIdle { assertTrue(host.expanded) }
         assertFalse(listHasFocus)
         assertEquals(0.dp, tag("detail_pane").bounds().left)
         assertMissing("List content")

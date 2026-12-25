@@ -491,8 +491,7 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         val input = node(singleWriteIn)
         input.performTextInput("  ")
         text("Europe").assertIsSelected()
-        input.performTextReplacement("Japan")
-        text("Europe").assertIsNotSelected()
+        input.replaceTextAndExpect("Japan") { text("Europe").assertIsNotSelected() }
         input.performTextClearance()
         text("Submit").assertIsNotEnabled()
         text("USA").performClick()
@@ -590,8 +589,7 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         val input = node(hasSetTextAction() and hasContentDescription("Add another answer"))
         input.performTextInput("  Work  ")
         text("Submit").clickAndExpect { text("Select at least 2.").assertExists() }
-        input.performTextReplacement("work")
-        text("Select at least 2.").assertExists()
+        input.replaceTextAndExpect("work") { text("Select at least 2.").assertExists() }
         text("Home").clickAndExpect { assertMissing("Select at least 2.") }
         input.performTextReplacement("  Studio  ")
         text("Submit").clickAndExpect { text("Select at most 2.").assertExists() }

@@ -130,16 +130,14 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val sendStarted = CountDownLatch(1)
         val sendGate = app.sendGate
         app.fixture.beforeCreateReturn = {
-            sendStarted.countDown()
-            sendGate.await()
+            sendStarted.signalAndAwait { sendGate.await() }
         }
         releaseLatches(catalog) {
             app.contextGate.countDown()
             val input = openChat()
             input.performClick().performTextInput("Please run /release-c")
             await("Loading workflows")
-            catalog.countDown()
-            await("/release-check")
+            catalog.signalAndAwait { await("/release-check") }
             assertEquals(1, workflows.catalogReads.size)
             text("/release-check").performClick()
             input.assertIsFocused().assertTextContains("Please run /release-check ")
@@ -185,13 +183,11 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 val input = openChat(personal = true)
                 input.performClick().performTextInput("/")
                 val initialBounds = awaitLabel("/daily-digest", 8_000).bounds()
-                recent.countDown()
-                awaitRecentLoaded()
+                recent.signalAndAwait { awaitRecentLoaded() }
                 assertMissing("Recently used")
                 assertEquals(initialBounds, text("/daily-digest").bounds())
                 input.performTextInput("r")
-                input.performTextReplacement("/")
-                await("Recently used")
+                input.replaceTextAndExpect("/") { await("Recently used") }
                 input.selectNextSuggestion()
                 input.assertTextContains("/review-changes ").assertIsFocused()
                 input.performTextInput("Keep this text")
@@ -215,8 +211,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         awaitRecentLoaded()
         // Grouped rows require a new query after the initial read completes.
         search.performClick().performTextInput("d")
-        search.performTextReplacement("")
-        await("Recently used")
+        search.replaceTextAndExpect("") { await("Recently used") }
         val searchBounds = search.bounds()
         node(inDialog(hasScrollToIndexAction())).performScrollToNode(hasText("/weekly-plan"))
         assertDisplayed("/weekly-plan")
@@ -352,15 +347,12 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val input = openMentionComposer("Personal chat")
         input.performClick().performTextInput("person@example.org")
         node(mentionPopup).assertDoesNotExist()
-        input.performTextReplacement("@personal")
-        waitExists(mentionPersonal, 8_000)
+        input.replaceTextAndExpect("@personal") { waitExists(mentionPersonal, 8_000) }
         input.performTextInputSelection(TextRange(1, 4))
         node(mentionPopup).assertDoesNotExist()
-        input.performTextReplacement("/rel")
-        waitExists(hasText("/release-check"), 8_000)
+        input.replaceTextAndExpect("/rel") { waitExists(hasText("/release-check"), 8_000) }
         node(mentionPopup).assertDoesNotExist()
-        input.performTextReplacement("@pers")
-        waitExists(mentionPersonal, 8_000)
+        input.replaceTextAndExpect("@pers") { waitExists(mentionPersonal, 8_000) }
         tag(POPUP_TAG).assertDoesNotExist()
         text("No messages yet").performTouchInput { click() }
         node(mentionPopup).assertDoesNotExist()
@@ -526,8 +518,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             input.performTextReplacement(updated)
             assertEquals(updated, editor?.uiState?.value?.entry(Target(pending.threadId))?.text)
 
-            listRequestedGate.release.countDown()
-            waitExists(hasText("New conversation"))
+            listRequestedGate.release.signalAndAwait { waitExists(hasText("New conversation")) }
             waitExists(auto and isEnabled(), 8_000)
             input.assertDisplayedAndEnabled().assertTextContains(updated)
             send.assertIsEnabled()

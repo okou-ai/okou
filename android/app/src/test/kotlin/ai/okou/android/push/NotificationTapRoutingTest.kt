@@ -226,8 +226,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             assertNull(app.notificationTaps.pending.value)
             scenario.onActivity { assertNull(extractNotificationDestination(it.intent)) }
             // Back from notification-opened chat returns to workspace list.
-            clickBack()
-            waitMainText("New Message")
+            clickBackAndExpect { waitMainText("New Message") }
 
             // Configuration change (recreate) must not replay the consumed launch tap and must
             // pass Debug SavedStatePolicy verification.
@@ -377,8 +376,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             waitMainIdle { historyGate.started.isCompleted }
             assertDisplayedWithout(partialText("Known reply"), text(missingRun))
 
-            historyGate.release.complete(Unit)
-            waitMainText(missingRun)
+            historyGate.release.signalAndAwait { waitMainText(missingRun) }
             partialText("Known reply").assertIsDisplayed()
         }
     }
@@ -437,8 +435,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             }
             text(missingRun).assertDoesNotExist()
 
-            secondReadGate.release.complete(Unit)
-            waitMainText("Second reply", substring = true)
+            secondReadGate.release.signalAndAwait { waitMainText("Second reply", substring = true) }
             text(missingRun).assertDoesNotExist()
         }
     }

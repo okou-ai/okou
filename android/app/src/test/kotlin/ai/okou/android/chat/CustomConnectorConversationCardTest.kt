@@ -293,8 +293,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
                 }
                 waitAny(hasText("Checking request…", substring = true))
                 partialText("Connected").assertDoesNotExist()
-                gate.countDown()
-                waitAny(hasText("Connected", substring = true))
+                gate.signalAndAwait { waitAny(hasText("Connected", substring = true)) }
                 partialText("Checking request…").assertDoesNotExist()
             }
         }

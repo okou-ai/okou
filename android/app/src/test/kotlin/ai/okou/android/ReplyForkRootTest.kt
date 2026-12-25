@@ -124,8 +124,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         node(fork).assertDoesNotExist()
         val editor = hasTestTag("message_input") and hasSetTextAction()
         node(editor).performTextInput("Keep my notes")
-        app.readDrafts.countDown()
-        waitExists(fork)
+        app.readDrafts.signalAndAwait { waitExists(fork) }
         val card = hasTestTag("chat_input_card")
         val sourceBounds = node(card).bounds()
         clickThrough(node(fork), text("Fork from here"))

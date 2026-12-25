@@ -856,8 +856,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 compose.waitForIdle()
                 compose.mainClock.advanceTimeByFrame()
             }
-            compose.waitForIdle()
-            tag("message_earlier-1").assertExists()
+            compose.expectAfterIdle { tag("message_earlier-1").assertExists() }
             assertEquals(beforeFindExpand, resizeCalls)
         }
     }

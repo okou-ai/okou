@@ -179,22 +179,19 @@ internal class FormAndChoiceControlsTest : ActivityComposeFixture() {
                     save.assertIsNotEnabled()
                     input.performImeAction()
                     save.assertIsNotEnabled()
-                    input.performTextReplacement("Submitted calendar")
-                    save.assertIsEnabled()
+                    input.replaceTextAndExpect("Submitted calendar") { save.assertIsEnabled() }
                     input.performImeAction()
                     compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
                     text("Saving…").assertIsNotEnabled()
                     input.performTextReplacement("工作日历")
                     input.performTextInputSelection(TextRange(0, 2))
-                    releaseRename.countDown()
-                    waitAny(hasText("Save"))
+                    releaseRename.signalAndAwait { waitAny(hasText("Save")) }
                     input
                         .assertTextContains("工作日历")
                         .assertIsFocused()
                         .assertSelection(TextRange(0, 2))
                     save.assertIsEnabled()
-                    input.performTextReplacement("Submitted calendar")
-                    save.assertIsNotEnabled()
+                    input.replaceTextAndExpect("Submitted calendar") { save.assertIsNotEnabled() }
                 }
             } finally {
                 compose.runOnUiThread { store.clear() }

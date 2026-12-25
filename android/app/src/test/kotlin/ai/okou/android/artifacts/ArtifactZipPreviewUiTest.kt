@@ -478,8 +478,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
                 compose.runOnUiThread { compose.mainClock.scheduler.runCurrent() }
             }
             compose.waitUntil(5_000) { model.previewStore.overlays.zipEntryStack.isEmpty() }
-            compose.waitForIdle()
-            assertNull(shadowOf(compose.activity).nextStartedActivity)
+            compose.expectAfterIdle { assertNull(shadowOf(compose.activity).nextStartedActivity) }
             tag("artifact_action_feedback").assertDoesNotExist()
         }
     }

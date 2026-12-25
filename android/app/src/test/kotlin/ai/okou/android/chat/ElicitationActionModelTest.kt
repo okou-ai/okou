@@ -162,8 +162,7 @@ class ElicitationActionModelTest {
             model.closeEditor(form)
             assertEditorClosed(Sending)
         }
-        runCurrent()
-        assertEquals(Sent, entry())
+        expectCurrent { assertEquals(Sent, entry()) }
         assertEquals(form.requestId, api.writes.single().clientEventId)
     }
 

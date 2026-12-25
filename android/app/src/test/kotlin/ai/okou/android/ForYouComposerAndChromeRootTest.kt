@@ -254,8 +254,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             advance(96)
             // Part way, the directions are still leaving while the input is already growing.
             assertExists(option, input)
-            advance(1_000)
-            assertMissing(option, dockWrite)
+            advanceAndExpect(1_000) { assertMissing(option, dockWrite) }
             compose.runOnIdle { forYouModel().closeDirection(FIRST_SUGGESTION) }
             advanceFrame()
             advance(96)
@@ -353,8 +352,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun wideTwoPaneWelcomeUsesCompactConversationTitleWhileForYouKeepsTitleLarge() {
-        application.releaseSummary.countDown()
-        waitExists(hasTestTag("for_you_entry"))
+        application.releaseSummary.signalAndAwait { waitExists(hasTestTag("for_you_entry")) }
         val welcomeTitle = hasText(label(UiR.string.composer_new)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(welcomeTitle, 10_000)
         assertConversationTitleStyle(node(welcomeTitle))

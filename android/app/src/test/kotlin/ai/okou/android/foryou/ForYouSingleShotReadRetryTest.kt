@@ -132,8 +132,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         service.cardsRead = { cards(suggestion("live", "new-")) }
         load(model)
         assertEquals("new-custom", model.state.value.unverifiedChatId)
-        advanceAndRun(6_000)
-        assertEquals(2, service.cardAttempts)
+        expectAfter(6_000) { assertEquals(2, service.cardAttempts) }
         assertEquals(3, service.sourceAttempts["new-custom"])
         assertNull(model.state.value.refreshFailure)
         assertNotNull(model.state.value.notice)
@@ -273,8 +272,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             assertTrue(submissions.isEmpty())
             assertEquals(1, service.cardAttempts)
             assertEquals(2, service.sourceAttempts[chatId])
-            advanceAndRun(6_000)
-            assertEquals(2, service.cardAttempts)
+            expectAfter(6_000) { assertEquals(2, service.cardAttempts) }
             assertEquals(2, service.sourceAttempts[chatId])
             assertEquals(chatId, model.state.value.unverifiedChatId)
 
@@ -768,17 +766,14 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             checkSource(model, CHAT_IN_PROJECT)
             assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
             model.visible(false)
-            advanceAndRun(5_000)
-            assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
+            expectAfter(5_000) { assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT]) }
             // Active Choose action keeps retrying source(id) even if For You hides mid-retry.
             runStep { model.visible(true) }
             val suggestion = model.state.value.current as ForYouCard.Suggestion
             model.act(suggestion.id, Action.Choose(suggestion.content.options.single()))
-            runCurrent()
-            assertEquals(1, service.sourceAttempts[CHAT_PERSONAL])
+            expectCurrent { assertEquals(1, service.sourceAttempts[CHAT_PERSONAL]) }
             model.visible(false)
-            advanceAndRun(3_000)
-            assertEquals(2, service.sourceAttempts[CHAT_PERSONAL])
+            expectAfter(3_000) { assertEquals(2, service.sourceAttempts[CHAT_PERSONAL]) }
             assertEquals(listOf(FIRST_SUGGESTION to "continue"), service.consumedOptions)
             assertTrue(model.state.value.cards.orEmpty().isEmpty())
         }
@@ -1035,8 +1030,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             service.cardsRead = { throw httpError(403) }
             load(model)
             assertEvicted(model.state.value)
-            advanceAndRun(10_000)
-            assertEquals(1, service.markAttempts)
+            expectAfter(10_000) { assertEquals(1, service.markAttempts) }
             // Case 2: late NonCancellable markRead 404 after 403 eviction cannot trigger load().
             seedDeck(service, model, "live", unread = 2L, reopen = true)
             val heldMark404 = CompletableDeferred<Unit>()
@@ -1477,8 +1471,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
             // checking or rejecting it as hidden.
             cancelAll(releaseSend) {
                 model.act("live", Action.OpenDirection)
-                runCurrent()
-                assertTrue(sendStarted.isCompleted)
+                expectCurrent { assertTrue(sendStarted.isCompleted) }
                 assertNull(service.sourceAttempts["hidden-custom"])
                 assertEquals("hidden-custom", model.state.value.direction?.chat?.id)
                 assertTrue(checkNotNull(model.state.value.direction).verified)
@@ -1530,8 +1523,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
                 )
             cancelAll(releaseSend) {
                 model.act("third", Action.OpenDirection)
-                runCurrent()
-                assertTrue(sendStarted.isCompleted)
+                expectCurrent { assertTrue(sendStarted.isCompleted) }
                 checkSource(model, "hidden-custom")
                 assertTrue("hidden-custom" in model.state.value.unavailableSources)
                 assertTrue(checkNotNull(model.state.value.direction).verified)

@@ -44,12 +44,9 @@ internal class ConnectorSetupInstructionsTest : ActivityComposeFixture() {
             val toggle = text("Setup instructions")
             val guide = text("1. Read the guide.\n2. Choose Generate token.")
             guide.assertDoesNotExist()
-            token.performTextReplacement("test-only")
-            submit.assertIsNotEnabled()
-            account.performTextReplacement("   ")
-            submit.assertIsNotEnabled()
-            account.performTextReplacement("1234")
-            submit.assertIsEnabled()
+            token.replaceTextAndExpect("test-only") { submit.assertIsNotEnabled() }
+            account.replaceTextAndExpect("   ") { submit.assertIsNotEnabled() }
+            account.replaceTextAndExpect("1234") { submit.assertIsEnabled() }
             toggle.scrollAndClick()
             guide.scrollAndAssertDisplayed()
             val content = guide.textLayoutResult().layoutInput.text

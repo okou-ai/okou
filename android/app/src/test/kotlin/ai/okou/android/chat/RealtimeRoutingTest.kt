@@ -122,8 +122,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
             history.output.state.first {
                 it.messages.singleOrNull()?.blocks?.singleOrNull()?.text == "Live routed answer"
             }
-            runCurrent()
-            assertEquals(confirmation, history.uiState.value.confirmation)
+            expectCurrent { assertEquals(confirmation, history.uiState.value.confirmation) }
             assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
             assertTrue(paths.isEmpty())
 
@@ -166,8 +165,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         history.uiState.first {
             it.detailPhase == ChatReadPhase.Ready && it.detail?.lastReadAt == CHAT_DATE
         }
-        scope.advanceAndRun(1_000)
-        assertEquals(warmed, warming.state.value)
+        scope.expectAfter(1_000) { assertEquals(warmed, warming.state.value) }
         assertEquals(confirmation, history.uiState.value.confirmation)
         assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
         assertEquals(ChatReadPhase.Ready, model.uiState.value.listPhase)
@@ -183,8 +181,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
                 it.detailPhase == ChatReadPhase.Ready &&
                 it.detail?.lastReadAt == null
         }
-        runCurrent()
-        assertEquals(1, paths.count { it == threadPath })
+        expectCurrent { assertEquals(1, paths.count { it == threadPath }) }
         assertEquals(1, paths.count { it == "$threadPath/event-rows" })
         assertEquals(2, paths.size)
     }
@@ -407,8 +404,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
                             message.blocks.any { block -> block.text == "Message 52" }
                         } == true
                 }
-                runCurrent()
-                assertEquals(2, paths.count { it.endsWith("/event-rows") })
+                expectCurrent { assertEquals(2, paths.count { it.endsWith("/event-rows") }) }
                 assertOnlyThreadPaths(paths)
             }
         }
@@ -419,8 +415,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
         history.invalidate(CHAT_PERSONAL)
         runStep { history.open(thread(CHAT_IN_PROJECT)) }
         history.uiState.first { it.phase == HistoryPhase.Ready }
-        runCurrent()
-        assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
+        expectCurrent { assertEquals(HistoryPhase.Ready, history.uiState.value.phase) }
         // The timeline can finish before the separate detail request reaches the server.
         history.uiState.first { it.detailPhase == ChatReadPhase.Ready }
         assertEquals(1, paths.count { it == "/api/chat-threads/$CHAT_IN_PROJECT" })
@@ -460,8 +455,7 @@ class RealtimeRoutingTest : AppFilesFixture() {
 
             gate.open()
             awaitWarming(revision)
-            runCurrent()
-            assertEquals(1, paths.count { it == "/api/chat/events/catch-up" })
+            expectCurrent { assertEquals(1, paths.count { it == "/api/chat/events/catch-up" }) }
             assertEquals(0, api.readRequests.get())
         }
     }

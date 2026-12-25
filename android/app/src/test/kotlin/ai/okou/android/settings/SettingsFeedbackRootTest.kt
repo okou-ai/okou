@@ -69,8 +69,7 @@ internal abstract class SettingsFeedbackRootFixture : SettingsRootFixture() {
     }
 
     protected fun openSettings() {
-        app.fixtureReady.countDown()
-        waitDesc("Settings")
+        app.fixtureReady.signalAndAwait { waitDesc("Settings") }
         compose.openChatListSettings()
     }
 
@@ -315,8 +314,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         await("Open Credit balance")
         await("2,400")
         text("Open Credit balance").clickAndExpect { await("Credit balance") }
-        clickBack()
-        assertDisplayed("Out of Okou credits")
+        clickBackAndExpect { assertDisplayed("Out of Okou credits") }
     }
 
     @Test
@@ -366,8 +364,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             }
             node(hasContentDescription("Back") and inTag("model-picker")).performClick()
             assertMissing(tag("model-picker"), node(retry))
-            savingGate.release.countDown()
-            awaitMatch(retry).assertIsEnabled()
+            savingGate.release.signalAndAwait { awaitMatch(retry).assertIsEnabled() }
             tag("message_input").assertTextContains("Keep this until I switch models")
         }
     }
@@ -403,13 +400,11 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         val refresh = str(SettingsR.string.settings_accounts_update_failed)
         assertDisplayed(rejected)
         assertMissing(refresh)
-        advance(5_000)
-        assertMissing(rejected, refresh)
+        advanceAndExpect(5_000) { assertMissing(rejected, refresh) }
         clickBack()
         openSection("Subscriptions")
         awaitShown(refresh)
-        advance(5_000)
-        assertMissing(refresh)
+        advanceAndExpect(5_000) { assertMissing(refresh) }
         assertDisplayed(account)
         clickBack()
         app.failAccounts.set(false)
@@ -441,16 +436,13 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             assertDisplayedWithout("Draft to preserve", "Default model")
             openAction.press(Key.Enter)
             await("google-personal@example.com")
-            compose.pressSystemBack()
-            waitExists(hasText("Open Subscriptions") and isFocused())
+            compose.pressBackAndExpect { waitExists(hasText("Open Subscriptions") and isFocused()) }
             assertDisplayed("Draft to preserve")
-            clickBack()
-            waitDesc("Settings")
+            clickBackAndExpect { waitDesc("Settings") }
             compose.openChatListSettings()
             openSection("Subscriptions")
             await("google-personal@example.com")
-            clickBack()
-            assertDisplayed("Default model")
+            clickBackAndExpect { assertDisplayed("Default model") }
             assertMissing(str(SettingsR.string.settings_developer_options))
         }
     }
@@ -487,8 +479,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             else null
         }
         app.transport.setChatHistory(RecoveryApi.input(), RecoveryApi.failure("usage_limit"))
-        app.fixtureReady.countDown()
-        await("Personal chat")
+        app.fixtureReady.signalAndAwait { await("Personal chat") }
         compose.runOnIdle {
             val chats = sessionReady()?.chats
             if (chats != null) chats.refresh()
@@ -565,8 +556,7 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         awaitShown(refresh)
         assertMissing(save)
         failRead.set(false)
-        clickBack()
-        await(str(SettingsR.string.settings_default_model))
+        clickBackAndExpect { await(str(SettingsR.string.settings_default_model)) }
         assertMissing(refresh, save)
         openSection("Developer options")
         waitExists(hasText("5min") and isEnabled())
@@ -591,8 +581,7 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
             text("Push diagnostics").scrollAndAssertDisplayed()
             text("Registration result").scrollAndAssertDisplayed()
             text("Push handling").scrollAndAssertDisplayed()
-            clickBack()
-            waitExists(developerRow and isFocused())
+            clickBackAndExpect { waitExists(developerRow and isFocused()) }
             node(developerRow).assertIsFocused().press(Key.Enter)
             await(commitSha)
             app.settings.enabledFeatureSwitches = emptyList()
@@ -627,11 +616,9 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
             clickThrough(desc("More actions"), text("Reset all"))
             assertDisplayed("Reset all feature switches?")
             text("Cancel").clickAndExpect { assertEquals(0, app.settings.featureResets.get()) }
-            clickBack()
-            assertExists(text("Build commit"), text("Push diagnostics"))
+            clickBackAndExpect { assertExists(text("Build commit"), text("Push diagnostics")) }
             waitExists(hasText("Feature switches") and isFocused())
-            clickBack()
-            waitExists(hasText("Developer options") and isFocused())
+            clickBackAndExpect { waitExists(hasText("Developer options") and isFocused()) }
         }
     }
 

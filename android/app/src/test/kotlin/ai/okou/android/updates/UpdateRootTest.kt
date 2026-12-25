@@ -380,8 +380,7 @@ internal class UpdateRootTest : UpdateRootTestFixture() {
             }
             text("Check versions").focusAndEnter()
             updateDetailText("Checking…").assertIsFocused().assertHasNoClickAction()
-            recheck.complete(Unit)
-            waitForState { it.canDownload }
+            recheck.signalAndAwait { waitForState { it.canDownload } }
             updateDetailText("Download update").assertIsFocused().press(Key.Enter)
             updateDetailText("Preparing…")
                 .assertIsFocused()
@@ -881,8 +880,7 @@ internal class RequiredUpdateRootTest : UpdateRootTestFixture() {
             text("Retry check").assertEnabledAndClick()
             waitForState { it.check == UpdateCheck.Checking }
             text("Checking…").assertIsDisplayed()
-            retryDiscovery.complete(Unit)
-            waitForState { it.canDownload }
+            retryDiscovery.signalAndAwait { waitForState { it.canDownload } }
             val release = checkNotNull(app.updates.state.value.candidate)
             text("Download update").assertEnabledAndClick()
             onIdle { app.fixture.transfer.completeExceptionally(limited) }

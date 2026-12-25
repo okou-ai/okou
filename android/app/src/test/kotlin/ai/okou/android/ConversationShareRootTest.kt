@@ -325,8 +325,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                     updateAndSettle { Settings.Global.putFloat(resolver, setting, scale) }
                     compose.runWithManualClock {
                         linkRow.scrollAndClick()
-                        advance(48)
-                        assertMissing("Copy link")
+                        advanceAndExpect(48) { assertMissing("Copy link") }
                         val enteringLeft = currentAccess.bounds().left
                         advance(300)
                         val settledLeft = currentAccess.bounds().left
@@ -334,13 +333,11 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                         else assertTrue(enteringLeft > settledLeft)
                         text("Only me").assertIsFocused()
                         back.performClick()
-                        advance(48)
-                        currentAccess.assertDoesNotExist()
+                        advanceAndExpect(48) { currentAccess.assertDoesNotExist() }
                         val popLeft = linkRow.bounds().left
                         if (scale == 0f) assertEquals(linkBounds.left, popLeft)
                         else assertTrue(popLeft < linkBounds.left)
-                        advance(300)
-                        assertEquals(linkBounds, linkRow.bounds())
+                        advanceAndExpect(300) { assertEquals(linkBounds, linkRow.bounds()) }
                         back.assertIsFocused()
                     }
                 }
@@ -444,8 +441,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             assertPending("Creating link…")
             create.countDown()
             assertPending("Checking…")
-            readback.countDown()
-            awaitText("Link created")
+            readback.signalAndAwait { awaitText("Link created") }
             assertEquals(listOf(sharing.creates.single().id), sharing.visibilityReads.toList())
         }
     }

@@ -472,8 +472,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
                     true && captureDirCount() == 0
             }
             assertTrue(uploadedNames.isEmpty())
-            refreshGate.complete(Unit)
-            waitMainIdle { uploadedNames.size == 1 }
+            refreshGate.signalAndAwait { waitMainIdle { uploadedNames.size == 1 } }
             val filename = uploadedNames.single()
             desc(filename).assertIsDisplayed()
         }

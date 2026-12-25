@@ -217,8 +217,7 @@ class BrowserUserActionCardTest {
                     ),
                 )
             api.apply = {
-                applyEntered.countDown()
-                assertTrue(releaseApply.await(5, TimeUnit.SECONDS))
+                applyEntered.signalAndAwait { assertTrue(releaseApply.await(5, TimeUnit.SECONDS)) }
                 api.jsonState(ActionState.SUCCEEDED)
             }
             releaseLatches(releaseApply) {
@@ -232,8 +231,7 @@ class BrowserUserActionCardTest {
                 text("Fill & return").assertIsEnabled().performClick()
                 assertTrue(applyEntered.await(5, TimeUnit.SECONDS))
                 waitMatcher(hasText("Filling form…") and inSheet)
-                releaseApply.countDown()
-                waitCardText("Follow-up sent")
+                releaseApply.signalAndAwait { waitCardText("Follow-up sent") }
                 val applyBody =
                     api.requests
                         .last { it.path.orEmpty().endsWith("/apply") }
@@ -261,8 +259,7 @@ class BrowserUserActionCardTest {
         val sending = CountDownLatch(1)
         val reply = CompletableDeferred<Unit>()
         api.continuation.onSend = {
-            sending.countDown()
-            reply.await()
+            sending.signalAndAwait { reply.await() }
             api.continuation.recorded(it.threadId, it.actionId) ?: FollowupDelivery.Sent
         }
         val settled = CountDownLatch(1)
@@ -513,8 +510,7 @@ class BrowserUserActionCardTest {
                 assertTrue(checkEntered.await(5, TimeUnit.SECONDS))
                 assertDisabledFocused("Checking…")
                 api.response = browserInputResponse(state = ActionState.SUCCEEDED)
-                releaseCheck.countDown()
-                waitEnabledText("Continue")
+                releaseCheck.signalAndAwait { waitEnabledText("Continue") }
                 text("Continue").assertIsFocused()
             }
         }
@@ -997,8 +993,7 @@ class BrowserUserActionCardTest {
                         waitLatch(cancelEntered)
                         waitCardText("Canceling request…")
                         compose.onNodeWithTag(sheetTag).assertDoesNotExist()
-                        releaseCancel.countDown()
-                        waitLatch(firstSendEntered)
+                        releaseCancel.signalAndAwait { waitLatch(firstSendEntered) }
                         waitCardText("Sending…")
                         releaseFirstSend.complete(Unit)
                         waitCardText("Couldn’t send the follow-up.")
@@ -1007,8 +1002,7 @@ class BrowserUserActionCardTest {
                         waitLatch(secondSendEntered)
                         assertDisabledFocused("Sending…")
                         failSend.set(false)
-                        releaseSecondSend.complete(Unit)
-                        waitText("Follow-up sent")
+                        releaseSecondSend.signalAndAwait { waitText("Follow-up sent") }
                     }
                 }
             }

@@ -140,8 +140,7 @@ class ChatActionContinuationTest {
         val emissions = mutableListOf<Followup>()
         val plain = state.observeEntry("first", Followup.Idle)
         val plainJob = backgroundScope.launch { plain.collect { emissions += it } }
-        runCurrent()
-        assertEquals(listOf(Followup.Idle), emissions)
+        expectCurrent { assertEquals(listOf(Followup.Idle), emissions) }
 
         runStep { state.value = mapOf("second" to Followup.Sending) }
         assertEquals(listOf(Followup.Idle), emissions)
@@ -158,8 +157,7 @@ class ChatActionContinuationTest {
                 entry.reconcile(snapshot?.transcript?.inputReceipts?.get(actionId))
             }
         val reconciledJob = backgroundScope.launch { withHistory.collect { reconciled += it } }
-        runCurrent()
-        assertEquals(listOf(Followup.Sent), reconciled)
+        expectCurrent { assertEquals(listOf(Followup.Sent), reconciled) }
 
         state.value = state.value + ("second" to Followup.Sent)
         runStep { history.value = historyWithInput(thread, "other-event", Delivery.Rejected) }
@@ -275,8 +273,7 @@ class ChatActionContinuationTest {
             val readStarted = CompletableDeferred<Unit>()
             val readBlocked = CompletableDeferred<InputObservation>()
             api.observe = { _, _ ->
-                readStarted.complete(Unit)
-                readBlocked.await()
+                readStarted.signalAndAwait { readBlocked.await() }
             }
             runStep { model.onChatChanges(ChatChanges(resync = true)) }
             assertTrue(readStarted.isCompleted)

@@ -267,8 +267,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                 assertEquals(Duration.ZERO, dispatch.elapsedNow())
 
                 clock += 1.seconds
-                initialGate.release.countDown()
-                retryGate.started.awaitReady()
+                initialGate.release.signalAndAwait { retryGate.started.awaitReady() }
                 assertEquals(dispatch, model.uiState.value.matches?.entries?.startedAt)
                 assertEquals(1.seconds, dispatch.elapsedNow())
 

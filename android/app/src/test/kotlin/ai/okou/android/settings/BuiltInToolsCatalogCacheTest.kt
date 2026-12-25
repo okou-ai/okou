@@ -637,8 +637,7 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 runStep { tools.chooseImage(choice) }
                 assertEquals(choice, tools.state.value.confirmedImage)
             }
-            runCurrent()
-            assertEquals(3, reads)
+            expectCurrent { assertEquals(3, reads) }
             assertEquals(choice, tools.state.value.displayedImage)
         }
     }

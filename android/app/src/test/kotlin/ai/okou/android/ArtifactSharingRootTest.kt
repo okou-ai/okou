@@ -34,12 +34,10 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             saved.assertDoesNotExist()
             assertEquals(0L, destination.length())
 
-            finishDownload.countDown()
-            waitExists(hasText("File saved"))
+            finishDownload.signalAndAwait { waitExists(hasText("File saved")) }
             tag("artifact_action_feedback").assertIsDisplayed()
             assertEquals(fixture.checklistBody, destination.readText())
-            advance(5_600)
-            saved.assertDoesNotExist()
+            advanceAndExpect(5_600) { saved.assertDoesNotExist() }
             desc("Back to artifacts").performClick()
             text(fixture.checklist.title).performClick()
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
@@ -165,8 +163,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     private fun holdSummaryDownload(started: CountDownLatch, release: CountDownLatch) {
         val url = app.fixture.server.url("/artifact-bytes/summary")
         interceptPath("/api/artifact-references/artifacts2.md/download") { _, _ ->
-            started.countDown()
-            release.waitOrFail()
+            started.signalAndAwait { release.waitOrFail() }
             """{"kind":"file","filename":"summary.md","contentType":"text/markdown","url":"$url"}"""
                 .toJsonResponse()
         }
@@ -192,8 +189,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         assertNotNull("The original share did not launch the chooser", chooser)
         assertChooserSend(checkNotNull(chooser), "text/plain", fixture.filename, fixture.original)
 
-        back()
-        awaitText(fixture.prompt)
+        compose.pressBackAndExpect { awaitText(fixture.prompt) }
         tag("chat-message-attachments").assertIsDisplayed()
     }
 
@@ -212,8 +208,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
             assertDisplayed("Settings")
             finishDownload.countDown()
             waitIdle { ready.chatArtifacts.saveResult.value == null }
-            clickBack()
-            awaitText(fixture.preview)
+            clickBackAndExpect { awaitText(fixture.preview) }
             awaitFileAction("Save file").assertIsEnabled()
             assertEquals(fixture.original, destination.readText())
             assertMissing("File saved")
@@ -512,8 +507,7 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun openFile(title: String) {
-        app.responseGate.countDown()
-        waitTag("workspace_search_entry")
+        app.responseGate.signalAndAwait { waitTag("workspace_search_entry") }
         openArtifactsHub()
         clickAfter(title)
     }

@@ -42,8 +42,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         feedback: Boolean = false,
     ): SemanticsNodeInteraction {
         app.contextGate.countDown()
-        app.sendGate.countDown()
-        waitExists(hasText("Research"))
+        app.sendGate.signalAndAwait { waitExists(hasText("Research")) }
         if (existingChat) {
             text("Research").clickAndExpect { waitTag("chat_$CHAT_IN_PROJECT") }
             tag("chat_$CHAT_IN_PROJECT").performClick()
@@ -311,8 +310,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             awaitConversation { response.started.count == 0L }
             input.performTextInput("l")
             waitExists(artifact)
-            response.release.countDown()
-            awaitConversation { finished.count == 0L }
+            response.release.signalAndAwait { awaitConversation { finished.count == 0L } }
             node(artifact).assertIsDisplayed()
             destination(null)
             waitGone(artifact)
@@ -353,8 +351,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
             input().performClick().performTextReplacement("@wee")
             val current = hasContentDescription("Weekly B, Computer")
             waitExists(current)
-            response.release.countDown()
-            awaitConversation { finished.count == 0L }
+            response.release.signalAndAwait { awaitConversation { finished.count == 0L } }
             desc("Weekly A, Computer").assertDoesNotExist()
             node(current).performClick()
             awaitConversation {

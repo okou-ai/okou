@@ -374,8 +374,7 @@ class BankingActionModelTest {
                     key.clientEventId,
                     FollowupDelivery.Revoked,
                 )
-                requestGate.release.complete(Unit)
-                awaitIdle()
+                requestGate.release.signalAndAwait { awaitIdle() }
 
                 api.continuation.clearRecorded()
                 model.deactivate(key)

@@ -629,8 +629,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         expectVisibleHit("3 / 3", text("Hit link", substring = true, useUnmergedTree = true))
         tag("artifact_find_prev").performClick()
         expectVisibleHit("2 / 3", unmergedText("hit quote"))
-        tag("artifact_find_input").performTextReplacement("absent")
-        waitText("0 / 0")
+        tag("artifact_find_input").replaceTextAndExpect("absent") { waitText("0 / 0") }
         tag("artifact_find_next").assertIsNotEnabled()
         desc("Clear search").clickAndExpect { tag("artifact_find_count").assertDoesNotExist() }
         tag("artifact_text_truncation_notice").assertExists()
@@ -675,10 +674,8 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         val skeleton = text("Loading artifacts")
         compose.runWithManualClock {
             skeleton.assertDoesNotExist()
-            advance(48)
-            skeleton.assertDoesNotExist()
-            advance(100)
-            skeleton.assertIsDisplayed()
+            advanceAndExpect(48) { skeleton.assertDoesNotExist() }
+            advanceAndExpect(100) { skeleton.assertIsDisplayed() }
         }
     }
 

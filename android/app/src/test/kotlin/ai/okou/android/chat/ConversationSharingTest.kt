@@ -63,8 +63,7 @@ class ConversationSharingTest {
                         transcript = transcript(nextPrompt),
                         generation = 1,
                     )
-                runCurrent()
-                assertNull(owner.visit.value)
+                expectCurrent { assertNull(owner.visit.value) }
                 assertTrue(first.state.value.rows.isEmpty())
                 assertTrue(owner.open(CHAT_IN_PROJECT))
                 val current = checkNotNull(owner.visit.value)

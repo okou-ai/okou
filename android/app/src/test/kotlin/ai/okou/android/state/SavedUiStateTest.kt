@@ -113,8 +113,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val noMatches = text("No results")
         val unavailable = text("Couldn’t load")
         noMatches.assertDoesNotExist()
-        advance(280)
-        text("Searching messages…").assertIsDisplayed()
+        advanceAndExpect(280) { text("Searching messages…").assertIsDisplayed() }
         idle { preparation = SearchRead.Failed }
         assertDisplayedWithout(unavailable, noMatches)
         idle { remote = Results("Release", messages = SearchRead.Ready(emptyList())) }
@@ -184,8 +183,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val progress = node(searchProgress)
         val notice = unavailableNotice
         notice.assertDoesNotExist()
-        advance(280)
-        progress.assertIsDisplayed()
+        advanceAndExpect(280) { progress.assertIsDisplayed() }
         assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
         idle { list = list.withUpdates(threadsByRecency = listOf(knownChat, missingChat)) }
         assertDisplayed(text(message.content), progress)
@@ -221,8 +219,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             )
         }
         val progress = node(searchProgress)
-        advance(280)
-        progress.assertIsDisplayed()
+        advanceAndExpect(280) { progress.assertIsDisplayed() }
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
         idle { list = list.withUpdates(confirmedAt = 2, threadsByRecency = listOf(known, indexed)) }
@@ -262,8 +259,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val feedback = text("Searching messages…")
         query.performTextInput("Release")
         compose.waitForIdle()
-        advance(320)
-        feedback.assertIsDisplayed()
+        advanceAndExpect(320) { feedback.assertIsDisplayed() }
         idle { readClock += 320.milliseconds }
         messages.performClick()
         idle { readClock += 160.milliseconds }
@@ -271,10 +267,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         query.assertTextContains("Release")
         messages.assertIsSelected()
         feedback.assertDoesNotExist()
-        advance(64)
-        feedback.assertDoesNotExist()
-        advance(96)
-        feedback.assertIsDisplayed()
+        advanceAndExpect(64) { feedback.assertDoesNotExist() }
+        advanceAndExpect(96) { feedback.assertIsDisplayed() }
     }
 
     @Test

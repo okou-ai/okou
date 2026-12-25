@@ -155,8 +155,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             assertEquals(Lifecycle.State.STARTED, lifecycles[passive])
             assertEquals(false, interactives[passive])
         }
-        compose.waitForIdle()
-        assertActivePage(0)
+        compose.expectAfterIdle { assertActivePage(0) }
         updateAndSettle { runBlocking { pager.scrollToPage(1) } }
         assertActivePage(1)
     }
@@ -483,8 +482,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         fun mountedWebView(): WebView? = compose.runOnIdle {
             compose.activity.window.decorView.allViews.filterIsInstance<WebView>().singleOrNull()
         }
-        compose.waitForIdle()
-        assertNull(mountedWebView())
+        compose.expectAfterIdle { assertNull(mountedWebView()) }
         lifecycle.resume()
         compose.waitUntil(5_000) { mountedWebView() != null }
         val mounted = checkNotNull(mountedWebView())
@@ -601,8 +599,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             showMenu = false
             showDialog = true
         }
-        compose.waitForIdle()
-        dialog.assertIsDisplayed()
+        compose.expectAfterIdle { dialog.assertIsDisplayed() }
         updateAndSettle {
             assertEquals(2, dialogMountCount)
             lifecycle.maxState = Lifecycle.State.STARTED
@@ -784,11 +781,9 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
         copied.assertIsDisplayed()
         lifecycle.pauseAndWait()
-        advance(6_000)
-        copied.assertIsDisplayed()
+        advanceAndExpect(6_000) { copied.assertIsDisplayed() }
         lifecycle.resumeAndWait()
-        advance(5_500)
-        copied.assertDoesNotExist()
+        advanceAndExpect(5_500) { copied.assertDoesNotExist() }
         compose.runOnIdle { assertNull(resultReceipt) }
     }
 

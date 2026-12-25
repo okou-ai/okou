@@ -32,8 +32,7 @@ open class ForYouStartupApplication : FreshWorkspaceAccessApplication() {
         forYouService =
             object : ForYouService by feed.service {
                 override suspend fun cards() = run {
-                    cardsRequested.complete(Unit)
-                    cardsResponse.await()
+                    cardsRequested.signalAndAwait { cardsResponse.await() }
                     feed.service.cards()
                 }
             }
@@ -174,8 +173,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         onIdle { forYouApp.authorizationResponse.complete(Unit) }
         compose.waitUntil(10_000) { forYouApp.listRequested.isCompleted }
         node(hasText(failure) and inTag(hostTag)).assertIsDisplayed()
-        advance(3_500)
-        text(failure).assertDoesNotExist()
+        advanceAndExpect(3_500) { text(failure).assertDoesNotExist() }
     }
 
     @Test

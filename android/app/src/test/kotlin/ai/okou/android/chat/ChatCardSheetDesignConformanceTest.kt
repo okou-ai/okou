@@ -479,8 +479,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         assertTrue(latestDialogHasFlagSecure())
         val submit = node(hasText(submitLabel) and hasClickAction() and inActions)
         submit.assertIsNotEnabled()
-        input.performTextReplacement(secretValue)
-        submit.assertIsEnabled()
+        input.replaceTextAndExpect(secretValue) { submit.assertIsEnabled() }
 
         updateAndSettle { setVisible(false) }
         compose.runOnIdle { setVisible(true) }

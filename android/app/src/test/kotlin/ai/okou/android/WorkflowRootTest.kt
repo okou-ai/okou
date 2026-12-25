@@ -203,8 +203,7 @@ internal abstract class WorkflowRootTestFixture : MainActivityFixture() {
 
     /** From a category: Back shows the search page, and the next one leaves search. */
     protected fun leaveSearchCategory() {
-        back()
-        tag("search_type_All").assertIsSelected()
+        compose.pressBackAndExpect { tag("search_type_All").assertIsSelected() }
         back()
     }
 }
@@ -220,8 +219,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         awaitAnyMatch(actions).assertIsDisplayed()
         val draft = "Review these changes before sending"
         val editor = hasTestTag("message_input") and hasSetTextAction() and isEnabled()
-        awaitAnyMatch(editor).performTextReplacement(draft)
-        waitExists(editor and hasText(draft))
+        awaitAnyMatch(editor).replaceTextAndExpect(draft) { waitExists(editor and hasText(draft)) }
         node(actions).performClick()
         val path = "/api/chat-threads/$CHAT_PERSONAL/workflow-automations"
         assertEquals(0, requestCount(path))
@@ -235,12 +233,10 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         awaitTag("workflow_rule_gmail").assertIsDisplayed()
         tag("workflow_tab_automations").assertIsSelected()
         assertTrue(requestCount("/api/workflows/$WORKFLOW_RELEASE", "GET") > 0)
-        back()
-        awaitTag("chat_automation_list")
+        compose.pressBackAndExpect { awaitTag("chat_automation_list") }
         awaitTag("chat_run_gmail").assertIsDisplayed()
         await { requestCount(path, "GET") >= 2 }
-        back()
-        awaitAnyMatch(actions).assertIsDisplayed()
+        compose.pressBackAndExpect { awaitAnyMatch(actions).assertIsDisplayed() }
         awaitAnyMatch(editor and hasText(draft)).assertIsDisplayed()
     }
 
@@ -383,8 +379,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         assertTrue(diagnostic, resultBounds.height >= with(compose.density) { 48.dp.toPx() })
         row.performTouchInput { click() }
         awaitTag("workflow_detail_title").assertTextContains(app.fixture.releaseTitle)
-        back()
-        waitForTag(rowTag)
+        compose.pressBackAndExpect { waitForTag(rowTag) }
         assertEquals(resultBounds, row.fetchSemanticsNode().boundsInRoot)
         assertEquals(resultUnclippedBounds, row.bounds())
     }
@@ -434,8 +429,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
             awaitText(feedback).assertIsDisplayed()
             assertEquals(saveBounds, save.bounds())
             desc("Dismiss").assertDoesNotExist()
-            advance(5_500L)
-            text(feedback).assertDoesNotExist()
+            advanceAndExpect(5_500L) { text(feedback).assertDoesNotExist() }
             assertEquals(saveBounds, save.assertIsDisplayed().assertIsNotEnabled().bounds())
         }
 
@@ -500,8 +494,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
 
     @Test
     fun pendingWorkflowHandoffKeepsTheDetailPaneInPlace() {
-        app.gate.countDown()
-        waitFor("Personal chat")
+        app.gate.signalAndAwait { waitFor("Personal chat") }
         openWorkflowDetail()
         val requestGate = LatchGate()
         app.fixture.beforeDraftRead = { requestGate.hold() }
@@ -602,8 +595,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         tag("workflow_detail_title").assertIsDisplayed()
         compose.runWithManualClock {
             clickBack()
-            advance(80)
-            unmergedTag("workflow_detail_title").assertExists()
+            advanceAndExpect(80) { unmergedTag("workflow_detail_title").assertExists() }
             unmergedText("Select a workflow").assertDoesNotExist()
             advance(250)
         }
@@ -657,8 +649,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val row = tag("workflow_row_$WORKFLOW_RELEASE")
         row.pressEnter()
         waitForTag("workflow_detail_title")
-        back()
-        row.assertDisplayedAndFocused()
+        compose.pressBackAndExpect { row.assertDisplayedAndFocused() }
     }
 
     @Test
@@ -673,16 +664,14 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         row.pressEnter()
         waitForTag("workflow_detail_title")
         row.assertIsDisplayed().assertIsSelected().assertIsFocused()
-        back()
-        tag("workflow_detail_title").assertDoesNotExist()
+        compose.pressBackAndExpect { tag("workflow_detail_title").assertDoesNotExist() }
         tag("search_type_Workflows").assertIsSelected()
         row.assertDisplayedAndFocused()
         // Back leaves the category for the search page first, then search itself.
         back()
         tag("search_type_All").assertIsDisplayed().assertIsSelected().assertIsFocused()
         row.assertDoesNotExist()
-        back()
-        tag("workspace_search_entry").assertDisplayedAndFocused()
+        compose.pressBackAndExpect { tag("workspace_search_entry").assertDisplayedAndFocused() }
     }
 
     @Test
@@ -700,8 +689,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             workflows.performClick()
             advanceFrame()
             query.assertIsDisplayed()
-            advance(200)
-            loading.assertDoesNotExist()
+            advanceAndExpect(200) { loading.assertDoesNotExist() }
             advance(80)
             val loadingBounds = loading.displayedBounds()
             assertEquals(0.dp, loadingBounds.left)
@@ -846,8 +834,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         // Inside the text button's own 12dp, the label ends on the search bar's edge.
         assertEquals(12f, (newButton.right - newTextBounds.right).value, 1f)
         assertEquals(tag("chat_search_bar").bounds().right.value, newTextBounds.right.value, 1f)
-        app.gate.countDown()
-        waitFor("Release checklist")
+        app.gate.signalAndAwait { waitFor("Release checklist") }
         fun heading(label: String) =
             node(hasText(label) and Matcher.keyIsDefined(SemanticsProperties.Heading))
                 .displayedBounds()
@@ -873,8 +860,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val name = desc("Display name")
         val purpose = desc("Purpose")
         val purposeTop = purpose.bounds().top
-        name.performTextReplacement(" ")
-        assertMissing("Enter a display name.")
+        name.replaceTextAndExpect(" ") { assertMissing("Enter a display name.") }
         name.performImeAction()
         assertDisplayed("Enter a display name.")
         name.assert(Matcher.expectValue(SemanticsProperties.Error, "Enter a display name."))
@@ -916,8 +902,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             "View connections",
         )
         save.assertIsNotEnabled()
-        back()
-        text(discardMessage()).assertIsDisplayed()
+        compose.pressBackAndExpect { text(discardMessage()).assertIsDisplayed() }
         clickThrough(text("Discard"), tag("workflow_toggle_weekday"))
         waitFor("Enabled")
         partialText(" · Shanghai (UTC+8)").assertIsDisplayed()
@@ -930,8 +915,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         val actual =
             requestCount("/api/chat-threads", "POST") + requestCount("/api/chat/events", "POST")
         assertEquals(0, actual)
-        back()
-        tag("workflow_tab_automations").assertIsSelected()
+        compose.pressBackAndExpect { tag("workflow_tab_automations").assertIsSelected() }
         tag("workflow_use").assertIsNotFocused()
         assertDisplayed("Enabled")
         back()
@@ -973,8 +957,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         create.pressEnter()
         awaitTag("message_input")
             .assertTextContains("Help me create a private workflow.", substring = true)
-        back()
-        waitFor("Release follow-up")
+        compose.pressBackAndExpect { waitFor("Release follow-up") }
         create.assertIsFocused()
         query.assertTextContains("follow-up")
         assertMissing("Release checklist")
@@ -993,8 +976,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         assertEquals(automations.bounds().right, before.right)
         use.pressEnter()
         awaitTag("message_input").assertTextContains("/release-review Keep my existing draft")
-        back()
-        automations.assertIsSelected()
+        compose.pressBackAndExpect { automations.assertIsSelected() }
         assertEquals(before, use.assertIsFocused().bounds())
     }
 
@@ -1037,8 +1019,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
 
     @Test
     fun failedDraftReadKeepsFocusOnTheTabTheUserMovedTo() = withHardwareKeyboard {
-        app.gate.countDown()
-        waitFor("Personal chat")
+        app.gate.signalAndAwait { waitFor("Personal chat") }
         openWorkflowDetail()
         app.fixture.disconnectDraftRead = true
         val use = tag("workflow_use")
@@ -1202,8 +1183,7 @@ internal class WorkflowAutomationEditorRootTest : WorkflowRootTestFixture() {
         error.assertIsDisplayed()
         cron.assertTextContains("61 9 * * *")
         save.assertIsEnabled()
-        cron.performTextReplacement("*/7 * * * *")
-        error.assertDoesNotExist()
+        cron.replaceTextAndExpect("*/7 * * * *") { error.assertDoesNotExist() }
     }
 
     @Test
@@ -1860,10 +1840,8 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         val calendar = desc("Calendar ID")
         edit.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
         waitForTag("workflow_save")
-        calendar.performTextReplacement("  primary ")
-        save.assertIsNotEnabled()
-        back()
-        save.assertDoesNotExist()
+        calendar.replaceTextAndExpect("  primary ") { save.assertIsNotEnabled() }
+        compose.pressBackAndExpect { save.assertDoesNotExist() }
         edit.assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
         waitForTag("workflow_save")
         val longestId = "c".repeat(1024)
@@ -1901,8 +1879,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         assertEquals("event_updated", request.eventName())
         ruleNode(ruleId, "Edit").assertIsDisplayed().clickAndExpect { waitForTag("workflow_save") }
         text(updated).assertIsDisplayed()
-        calendar.performTextReplacement(" team@example.test ")
-        save.assertIsNotEnabled()
+        calendar.replaceTextAndExpect(" team@example.test ") { save.assertIsNotEnabled() }
         val editedCalendarId = "new@example.test"
         calendar.performTextReplacement(editedCalendarId)
         save.assertEnabledAndClick()
@@ -1919,8 +1896,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         tag("workflow_toggle_gmail").assertIsEnabled().assertTextContains("Pause")
         text("View connections").focus().assertIsFocused().clickAndExpect { waitFor("Gmail") }
         waitFor("Connect")
-        clickBack()
-        waitFor("Enabled · Needs connection")
+        clickBackAndExpect { waitFor("Enabled · Needs connection") }
         condition.assertIsDisplayed()
         text("View connections").assertIsFocused().clickAndExpect { waitFor("Connect") }
         authorizeGmailAndReturn()
@@ -2018,8 +1994,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         calendar.performTextReplacement("test-calendar")
         awaitText("View connections").clickAndExpect { waitFor("Connect") }
         assertDisplayed(tag("connector-detail"), text("Google Calendar"))
-        clickBack()
-        waitFor("View connections")
+        clickBackAndExpect { waitFor("View connections") }
         calendar.assertTextContains("test-calendar")
         tag("workflow_save").assertIsNotEnabled()
     }
@@ -2059,8 +2034,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         tapUnavailableWorkspaceNotification()
         val failure = str(R.string.auth_switch_workspace_failed)
         assertDisplayed(awaitAnyMatch(hasText(failure) and inTag("connector-detail")), error)
-        clickBack()
-        waitFor("View connections")
+        clickBackAndExpect { waitFor("View connections") }
         text(failure).assertDoesNotExist()
         subject.assertTextContains("Release summary")
         tag("workflow_save").assertIsNotEnabled()
@@ -2084,18 +2058,15 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             val inPermissions = failure and inTag("connector-permissions-screen")
             awaitAnyMatch(inPermissions).assertIsDisplayed()
             advance(2_000)
-            release.countDown()
-            waitForTag("connector-permissions-list")
+            release.signalAndAwait { waitForTag("connector-permissions-list") }
             node(inPermissions).assertIsDisplayed()
-            advance(3_500)
-            node(failure).assertDoesNotExist()
+            advanceAndExpect(3_500) { node(failure).assertDoesNotExist() }
         }
     }
 
     @Test
     fun pendingDraftHandoffSurvivesRecreationAndReturnsToItsOriginatingTab() {
-        app.gate.countDown()
-        waitFor("Personal chat")
+        app.gate.signalAndAwait { waitFor("Personal chat") }
         openWorkflowDetail()
         val instructions = tag("workflow_tab_instructions").assertIsSelected()
         val requestGate = LatchGate()
@@ -2121,8 +2092,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             scenario.moveToState(Lifecycle.State.RESUMED)
         }
         awaitTag("message_input").assertTextContains("/release-review Keep my existing draft")
-        back()
-        instructions.assertIsSelected()
+        compose.pressBackAndExpect { instructions.assertIsSelected() }
     }
 
     @Test
@@ -2136,8 +2106,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         openSearch("Release")
         back()
         assertMissingThenDisplayed(tag("chat_search_query"), tag("message_input"))
-        clickBack()
-        automations.assertIsSelected()
+        clickBackAndExpect { automations.assertIsSelected() }
     }
 
     @Test
@@ -2158,17 +2127,13 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                 }
                 advanceFrame()
                 assertDisplayedWithout(readFeedback, feedback)
-                advance(5_300)
-                assertMissingThenDisplayed(readFeedback, feedback)
-                advance(3_000)
-                feedback.assertIsDisplayed()
+                advanceAndExpect(5_300) { assertMissingThenDisplayed(readFeedback, feedback) }
+                advanceAndExpect(3_000) { feedback.assertIsDisplayed() }
                 val automations = tag("workflow_tab_automations")
                 automations.performClick()
-                advance(250)
-                automations.assertIsSelected()
+                advanceAndExpect(250) { automations.assertIsSelected() }
                 feedback.assertIsDisplayed()
-                advance(2_250)
-                feedback.assertDoesNotExist()
+                advanceAndExpect(2_250) { feedback.assertDoesNotExist() }
             }
         }
 
@@ -2215,8 +2180,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                     history.confirmation != null
             }
             assertDisplayedWithout(awaitTag("conversation"), desc("Chat actions"))
-            sendRecordedGate.release.countDown()
-            waitForChatActions()
+            sendRecordedGate.release.signalAndAwait { waitForChatActions() }
             confirmChatDeletion()
             await { requested.count == 0L }
             tag("workflow_tab_instructions").assertIsSelected()
@@ -2271,8 +2235,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             when {
                 request.method == "DELETE" &&
                     started.get()?.let { path == "/api/chat-threads/$it" } == true -> {
-                    requested.countDown()
-                    releaseDelete.await()
+                    requested.signalAndAwait { releaseDelete.await() }
                     httpStatusResponse(400)
                 }
                 request.method == "GET" &&
@@ -2356,8 +2319,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                 resizeWindow("en-rUS-w412dp-h300dp")
                 waitForTag("workflow_detail_title")
                 tag("workflow_directory").assertDoesNotExist()
-                back()
-                row.assertDisplayedAndFocused()
+                compose.pressBackAndExpect { row.assertDisplayedAndFocused() }
                 waitIdle {
                     currentReadySession()?.workflows?.state?.value?.catalogRefreshing == false
                 }
@@ -2420,8 +2382,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                 waitForTag("workflow_save")
                 resizeWindow("en-rUS-w412dp-h320dp")
                 waitForTag("workflow_save")
-                back()
-                waitForTag(calendarTag)
+                compose.pressBackAndExpect { waitForTag(calendarTag) }
                 calendarEdit.assertDisplayedAndFocused()
                 // Open and cancel an existing Schedule rule after window shrink leaves it
                 // offscreen.
@@ -2433,8 +2394,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                 waitForTag("workflow_save")
                 resizeWindow("en-rUS-w412dp-h300dp")
                 waitForTag("workflow_save")
-                back()
-                waitForTag(scheduleTag)
+                compose.pressBackAndExpect { waitForTag(scheduleTag) }
                 scheduleEdit.assertDisplayedAndFocused()
             }
         }
@@ -2450,8 +2410,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         val nameField = desc("Display name")
         nameField.performClick()
         nameField.performTextReplacement("")
-        back()
-        waitFor("Discard unsaved changes?")
+        compose.pressBackAndExpect { waitFor("Discard unsaved changes?") }
         compose.runWithManualClock {
             text("Discard").performClick()
             advance(48)
@@ -2535,8 +2494,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         unmergedTag("chat_artifact_resources").assertExists()
         gesture.commit()
         waitForTag("chat_artifact_resources")
-        back()
-        waitForTag("conversation")
+        compose.pressBackAndExpect { waitForTag("conversation") }
         back()
         awaitAnyMatch(hasTestTag("workflow_detail_title"))
             .assertIsDisplayed()
@@ -2575,8 +2533,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         assertAutomationsOpen("Release checklist")
         recreate()
         assertAutomationsOpen()
-        back()
-        waitExists(hasTestTag(WorkflowTriggerTag) and isFocused())
+        compose.pressBackAndExpect { waitExists(hasTestTag(WorkflowTriggerTag) and isFocused()) }
         assertEquals(position, source.bounds())
         assertDisplayed("Scheduled run started.")
     }
@@ -2593,8 +2550,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         openSearch("Personal")
         source.pressEnter()
         assertAutomationsOpen()
-        back()
-        tag("chat_search_query").assertTextContains("Personal")
+        compose.pressBackAndExpect { tag("chat_search_query").assertTextContains("Personal") }
         waitExists(hasTestTag(WorkflowTriggerTag) and isFocused())
     }
 
@@ -2655,16 +2611,13 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     fun compactCategoryBackReturnsToTheSearchPageBeforeTheInbox() {
         openHubWithCatalog()
         tag("search_type_Workflows").assertIsSelected()
-        back()
-        tag("search_type_All").assertIsDisplayed().assertIsSelected()
+        compose.pressBackAndExpect { tag("search_type_All").assertIsDisplayed().assertIsSelected() }
         tag("chat_search_query").assertIsDisplayed()
         tag("workflow_row_$WORKFLOW_RELEASE").assertDoesNotExist()
         selectTab("Workflows")
         waitForTag("workflow_row_$WORKFLOW_RELEASE")
-        clickBack()
-        tag("search_type_All").assertIsDisplayed().assertIsSelected()
-        clickBack()
-        tag("workspace_search_entry").assertIsDisplayed()
+        clickBackAndExpect { tag("search_type_All").assertIsDisplayed().assertIsSelected() }
+        clickBackAndExpect { tag("workspace_search_entry").assertIsDisplayed() }
     }
 
     @Test
@@ -2726,8 +2679,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         leaveSearchCategory()
         tag("chat_search").assertDoesNotExist()
         tag("message_input").assertTextContains("/release-review Keep my existing draft")
-        clickBack()
-        tag("workflow_tab_automations").assertIsSelected()
+        clickBackAndExpect { tag("workflow_tab_automations").assertIsSelected() }
     }
 
     @Test
@@ -2742,8 +2694,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         waitForArtifactPreview(fixture.site.title)
         back()
         leaveSearchCategory()
-        clickBack()
-        waitForTag("workflow_detail_title")
+        clickBackAndExpect { waitForTag("workflow_detail_title") }
         back()
         desc("Back to artifact preview").performClick()
         waitForArtifactPreview(fixture.summary.title)
@@ -2813,8 +2764,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
 
     @Test
     fun blankAllHubIssuesZeroRemoteReads() {
-        app.gate.countDown()
-        waitFor("Personal chat")
+        app.gate.signalAndAwait { waitFor("Personal chat") }
         val initialRequests = app.fixture.requests.size
         tag("workspace_search_entry").clickAndExpect { tag("search_type_All").assertIsSelected() }
         advance(400)
@@ -2842,8 +2792,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         text(originalTitle).performTextReplacement(renamed)
         tag("workflow_save").performClick()
         awaitTag("workflow_detail_title").assertTextContains(renamed)
-        back()
-        assertSearchState("All", "launch")
+        compose.pressBackAndExpect { assertSearchState("All", "launch") }
         assertDisplayedWithout(text(renamed), text(originalTitle))
     }
 
@@ -2865,8 +2814,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         text("Keep editing").assertDisplayedAndClick()
         text("Cancel").performClick()
         text("Discard").assertIsDisplayed().clickAndExpect { waitForTag("workflow_detail_title") }
-        back()
-        assertSearchState("All", "launch")
+        compose.pressBackAndExpect { assertSearchState("All", "launch") }
         waitExists(result and isFocused())
     }
 
@@ -2874,8 +2822,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     fun allSearchOpensConnectorDirectlyAndReturnsToQuery() {
         val connectorRow = node(searchForConnector())
         connectorRow.clickAndExpect { waitForTag("connector-detail") }
-        back()
-        assertSearchState("All", "Calendar")
+        compose.pressBackAndExpect { assertSearchState("All", "Calendar") }
         connectorRow.assertIsDisplayed()
     }
 
@@ -2885,15 +2832,13 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         val result = searchForConnector()
         node(result).pressEnter()
         waitForTag("connector-detail")
-        back()
-        assertSearchState("All", "Calendar")
+        compose.pressBackAndExpect { assertSearchState("All", "Calendar") }
         waitExists(result and isFocused())
         selectTab("Connectors")
         val connector = awaitTag("connector-$CONNECTOR_CALENDAR")
         connector.pressEnter()
         waitForTag("connector-detail")
-        back()
-        tag("connector-detail").assertDoesNotExist()
+        compose.pressBackAndExpect { tag("connector-detail").assertDoesNotExist() }
         assertSearchState("Connectors", "Calendar")
         connector.assertDisplayedAndFocused()
     }
@@ -3062,8 +3007,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     fun returningFromWorkflowCreationToNoMatchesFallsBackWithoutStealingSearchFocus() =
         withHardwareKeyboard {
             openWorkflowsHub()
-            app.gate.countDown()
-            waitForTag("workflow_row_$WORKFLOW_RELEASE")
+            app.gate.signalAndAwait { waitForTag("workflow_row_$WORKFLOW_RELEASE") }
             val query = tag("chat_search_query")
             query.performTextInput("checklist")
             text(app.fixture.sharedTitle).assertDoesNotExist()
@@ -3074,8 +3018,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
             compose.runOnIdle { workflows.searchVisibilityChanged(true) }
             waitIdle { workflows.state.value.catalog?.none { it.id == WORKFLOW_RELEASE } == true }
             compose.runOnIdle { workflows.searchVisibilityChanged(false) }
-            back()
-            waitFor("No matching workflows")
+            compose.pressBackAndExpect { waitFor("No matching workflows") }
             tag("workflow_create").assertDoesNotExist()
             tag("search_type_Workflows").assertIsFocused()
             text("Clear search").pressEnter()
@@ -3300,13 +3243,11 @@ internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
         cancel.focus().assertIsFocused()
         help.assertDoesNotExist()
         subject.focus()
-        subject.performTextReplacement(" ")
-        help.assertDoesNotExist()
+        subject.replaceTextAndExpect(" ") { help.assertDoesNotExist() }
         save.assertIsNotEnabled()
         cancel.focus()
         help.assertIsDisplayed().assert(politeLiveRegion)
-        subject.performTextReplacement("Shipping status")
-        help.assertDoesNotExist()
+        subject.replaceTextAndExpect("Shipping status") { help.assertDoesNotExist() }
         save.assertIsEnabled()
     }
 
@@ -3405,8 +3346,7 @@ private fun WorkflowRootTestFixture.useInChat(expectedDraft: String? = null) {
 private fun WorkflowRootTestFixture.authorizeGmailAndReturn() {
     app.connectorFixture.authorizeGmail()
     app.fixture.gmailConnected.set(true)
-    clickBack()
-    await { !hasAny(hasText("View connections")) }
+    clickBackAndExpect { await { !hasAny(hasText("View connections")) } }
 }
 
 private fun WorkflowRootTestFixture.currentReadySession() =

@@ -276,8 +276,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             waitMainTag("message_input")
             waitMainIdle { app.appEntries.pending.value == null }
             scenario.onActivity { assertNull(extractAppEntryRequest(it.intent)) }
-            clickBack()
-            waitMainText("Thread A")
+            clickBackAndExpect { waitMainText("Thread A") }
             scenario.recreate()
             waitMainText("Thread A")
             tag("message_input").assertDoesNotExist()
@@ -292,8 +291,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             text("New Message").clickAndExpect { waitMainTag("message_input") }
             tag("message_input").performTextInput("Keep my draft")
             text("Keep my draft").assertIsDisplayed()
-            clickBack()
-            waitMainText("Thread A")
+            clickBackAndExpect { waitMainText("Thread A") }
             sendNewIntent(entryIntent(AppEntryAction.NewChat))
             waitMainTag("message_input")
             assertDisplayed("Keep my draft")
@@ -525,8 +523,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 delayedThread = defaultThreadB(),
                 beforeEvents = {
                     if (holdResumeRead.get()) {
-                        resumeReadEntered.complete(Unit)
-                        allowResumeEvents.await()
+                        resumeReadEntered.signalAndAwait { allowResumeEvents.await() }
                     }
                 },
                 includeDelayedThread = { includeThreadB.get() },
@@ -806,8 +803,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 text("Rename").clickAndExpect { waitMainText("Save") }
                 assertNotNull(activity.sessionModel().uiState.value.ready?.namePresentation?.editor)
 
-                resolveGate.release.complete(Unit)
-                waitMainText("Answer B", substring = true)
+                resolveGate.release.signalAndAwait { waitMainText("Answer B", substring = true) }
                 assertMissing("Save")
                 assertNull(activity.sessionModel().uiState.value.ready?.namePresentation?.editor)
                 assertNull(app.appEntries.pending.value)

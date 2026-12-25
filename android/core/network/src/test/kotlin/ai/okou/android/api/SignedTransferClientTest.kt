@@ -137,8 +137,7 @@ class SignedTransferClientTest {
         val dispatcher =
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
-                    received.complete(Unit)
-                    release.await()
+                    received.signalAndAwait { release.await() }
                     return MockResponse().setBody("late")
                 }
             }

@@ -96,8 +96,7 @@ class ConversationFindTest {
         assertEquals(event.id, visit.results?.single()?.id)
 
         timeFormats.value = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "HH:mm")
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         commitAndRun(visit, "10:30")
         assertEquals("At 10:30.", visit.results?.single()?.text)
     }
@@ -203,14 +202,12 @@ class ConversationFindTest {
             }
         runCurrent()
         Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, rows, false, null) }
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         first.cancel()
         backgroundScope.launch(dispatcher) {
             visit.search(dispatcher = dispatcher, htmlPreviewEnabled = false)
         }
-        runCurrent()
-        assertEquals(html, visit.results?.single()?.text)
+        expectCurrent { assertEquals(html, visit.results?.single()?.text) }
         val actual = transcript.messages.copyText("Image", null, null, htmlPreviewEnabled = false)
         assertEquals(html, actual)
     }
@@ -314,8 +311,7 @@ class ConversationFindTest {
         runCurrent()
         selection = OptionsText(row.threadId, mapOf(request.requestId to "two"))
         Snapshot.withMutableSnapshot { visit.hydrateSnapshot(transcript, listOf(row), false, null) }
-        runCurrent()
-        assertEquals("Plan Long Hidden detail", visit.results?.single()?.text)
+        expectCurrent { assertEquals("Plan Long Hidden detail", visit.results?.single()?.text) }
         visit.open(checkNotNull(visit.results).single())
         assertEquals(row.id, visit.target?.id)
         assertEquals("1", visit.target?.markdownBlockPath)
@@ -324,8 +320,7 @@ class ConversationFindTest {
         selection = OptionsText(row.threadId)
         visit.returnToResults(InputMode.Touch)
         backgroundScope.launch(dispatcher) { visit.search(dispatcher = dispatcher) { selection } }
-        runCurrent()
-        assertEquals(emptyList<FindResult>(), visit.results)
+        expectCurrent { assertEquals(emptyList<FindResult>(), visit.results) }
         commitAndRun(visit, "First preview")
         assertEquals("Plan Brief First preview", visit.results?.single()?.text)
     }

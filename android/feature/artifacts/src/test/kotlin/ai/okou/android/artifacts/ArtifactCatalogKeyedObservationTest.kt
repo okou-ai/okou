@@ -1290,8 +1290,7 @@ class ArtifactCatalogKeyedObservationTest {
             runCurrent()
             renewGate.awaitEntered()
             setUnavailable(chatA)
-            renewGate.release.countDown()
-            assertNull(inFlight.await())
+            renewGate.release.signalAndAwait { assertNull(inFlight.await()) }
             runCurrent()
             assertMissing("art-video")
             model.setActive(false)

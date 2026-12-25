@@ -265,8 +265,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             var call = 0
             api.preflight = {
                 if (++call == 1) {
-                    entered.complete(Unit)
-                    release.await(5, TimeUnit.SECONDS)
+                    entered.signalAndAwait { release.await(5, TimeUnit.SECONDS) }
                     errorJson("BAD", "Stale", 500)
                 } else api.jsonState()
             }
@@ -284,8 +283,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             val entered = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)
             api.beforeRead = {
-                entered.complete(Unit)
-                release.await(5, TimeUnit.SECONDS)
+                entered.signalAndAwait { release.await(5, TimeUnit.SECONDS) }
             }
             releaseLatches(release) {
                 changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))

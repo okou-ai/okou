@@ -78,8 +78,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             findAction.performClick()
         }
         val query = tag("conversation_find_query")
-        query.performTextReplacement("checklist")
-        waitExists(hasFindMatchCount(1))
+        query.replaceTextAndExpect("checklist") { waitExists(hasFindMatchCount(1)) }
         checkSlide(conversation, "conversation_find", push = true, imeHeight = 0.dp) {
             node(hasText("Launch checklist", substring = true) and hasClickAction()).performClick()
         }
@@ -349,8 +348,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         val fixture = ArtifactApiFixture(app.fixture)
         fixture.install()
         configure()
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         openArtifactsHub()
         awaitText(fixture.summary.title)
         if (filter != null) {

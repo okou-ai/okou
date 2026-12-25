@@ -147,8 +147,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             m.creditBalance.dismissRefreshFailure(personal)
             releaseRole.complete(Unit)
             val failed = m.awaitUnavailableBalances()
-            runCurrent()
-            assertEquals(label, confirmed.usagePack.value, failed.usagePack.value)
+            expectCurrent { assertEquals(label, confirmed.usagePack.value, failed.usagePack.value) }
             assertEquals(label, confirmed.workspaceCredits.value, failed.workspaceCredits.value)
             assertNull(label, m.credit.refreshFailure)
             previousFailure = personal
@@ -184,8 +183,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 val storeOccupied = gate()
                 val pendingWrite = backgroundScope.launch {
                     prefs.edit {
-                        storeOccupied.complete(Unit)
-                        releaseStore.await()
+                        storeOccupied.signalAndAwait { releaseStore.await() }
                     }
                 }
                 storeOccupied.await()
@@ -240,8 +238,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
         val reply = CompletableDeferred<UsagePackCreditsResponse>()
         val m = settings(api, cache = cache, service = api.service.onPack(reply::await)) { time }
         assertEquals(saved, m.openPack().usagePack.value)
-        runCurrent()
-        assertFalse(m.pack.refreshing)
+        expectCurrent { assertFalse(m.pack.refreshing) }
         runStep { m.visible(null) }
         time += 1
         m.visible(Dest.CreditBalance)
@@ -279,18 +276,14 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             assertEquals(listOf(0L), failedAttempts)
             assertTrue(m.pack.refreshing)
             assertFalse(m.pack.unavailable)
-            advanceAndRun(999L)
-            assertEquals(listOf(0L), failedAttempts)
-            advanceAndRun(1L)
-            assertEquals(listOf(0L, 1_000L), failedAttempts)
+            expectAfter(999L) { assertEquals(listOf(0L), failedAttempts) }
+            expectAfter(1L) { assertEquals(listOf(0L, 1_000L), failedAttempts) }
             assertTrue(m.pack.refreshing)
             assertFalse(m.pack.unavailable)
-            advanceAndRun(3_000L)
-            assertEquals(confirmed, m.pack.value)
+            expectAfter(3_000L) { assertEquals(confirmed, m.pack.value) }
             assertFalse(m.pack.refreshing)
             assertTrue(m.pack.unavailable)
-            advanceAndRun(60_000L)
-            assertEquals(listOf(0L, 1_000L, 4_000L), failedAttempts)
+            expectAfter(60_000L) { assertEquals(listOf(0L, 1_000L, 4_000L), failedAttempts) }
         }
 
     @Test
@@ -308,8 +301,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
         advanceTimeBy(500L)
         assertSame(initialRead, m.pack.initialReadStartedAt)
         m.visible(null)
-        advanceAndRun(10_000L)
-        assertEquals(listOf(0L), attempts)
+        expectAfter(10_000L) { assertEquals(listOf(0L), attempts) }
         assertNull(m.pack.initialReadStartedAt)
     }
 
@@ -326,8 +318,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 val service =
                     api.service.onBilling {
                         withContext(NonCancellable) {
-                            oldReadStarted.complete(Unit)
-                            releaseOldRead.await()
+                            oldReadStarted.signalAndAwait { releaseOldRead.await() }
                             api.service.recoveryBilling()
                         }
                     }
@@ -443,8 +434,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
         m.visible(Dest.CreditBalance)
         runStep { firstAttempt.await() }
         assertEquals(listOf(0L), attempts)
-        advanceAndRun(3_000L)
-        assertEquals(listOf(0L, 3_000L), attempts)
+        expectAfter(3_000L) { assertEquals(listOf(0L, 3_000L), attempts) }
         advanceTimeBy(3_000L)
         val _ = m.awaitCredit { it.workspaceCredits.value != null }
         assertEquals(1, roleChecks)
@@ -568,8 +558,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             val retryService =
                 api.service.onPack {
                     if (holdRetry) {
-                        retryStarted.complete(Unit)
-                        releaseRetry.await()
+                        retryStarted.signalAndAwait { releaseRetry.await() }
                     }
                     api.service.usagePackCredits()
                 }

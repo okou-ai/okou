@@ -366,8 +366,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             state.value = ComposerWorkflowState(CatalogSnapshot(listOf(updated), emptyList()))
             skills = ComposerSkills.Loaded(listOf(skill))
         }
-        compose.waitForIdle()
-        assertDisplayed("/deploy-alpha", "Alpha workflow")
+        compose.expectAfterIdle { assertDisplayed("/deploy-alpha", "Alpha workflow") }
         assertMissing("Updated workflow")
         // Outside a sheet, only one row fits. Check the second row in the viewport.
         val results = node(hasScrollToIndexAction())
@@ -388,8 +387,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 ComposerWorkflowState(CatalogSnapshot(listOf(unrelated, latest), emptyList()))
             skills = ComposerSkills.Loaded(listOf(skill.copy(description = "New detail")))
         }
-        compose.waitForIdle()
-        assertDisplayedWithout("Updated workflow", "Latest workflow")
+        compose.expectAfterIdle { assertDisplayedWithout("Updated workflow", "Latest workflow") }
         results.performScrollToIndex(1)
         assertDisplayedWithout("/deploy-now", "New detail")
         compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }

@@ -295,8 +295,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         mountHub(buildModel(screenDirectoryService(listHandler = { directory.await() })))
         compose.waitForIdle()
         directory.complete(List(6) { ownedDevice().copy(id = "dev-$it", displayName = "Mac $it") })
-        compose.waitForIdle()
-        text("My computers").assertIsDisplayed()
+        compose.expectAfterIdle { text("My computers").assertIsDisplayed() }
         tag(computerRowKey("dev-0")).assertIsDisplayed()
     }
 
@@ -326,8 +325,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
     @Test
     fun scopeFilterHidesCloudCardAndShowsSharedEmptyRecovery() {
         mountHub(buildModel(screenDirectoryService(listOf(ownedDevice()))))
-        compose.waitForIdle()
-        tag("cloud-manage-limit").assertDoesNotExist()
+        compose.expectAfterIdle { tag("cloud-manage-limit").assertDoesNotExist() }
         text("Connect").assertExists()
         tag("computers_scope_filter").performClick()
         text("Shared with me").clickAndSettle()
@@ -569,8 +567,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         assertTrue(terminal.bounds().top >= desktop.bounds().bottom)
         // Once its host is known to be away, the session is not offered at all.
         screenPresence.complete(RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline))
-        compose.waitForIdle()
-        desktop.assertDoesNotExist()
+        compose.expectAfterIdle { desktop.assertDoesNotExist() }
         terminal.performClick()
         // A directory without a session backend keeps failed connection recovery in the viewer.
         assertDisplayed(text("Reconnect"), dialogText("Terminal"))
@@ -592,8 +589,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
     fun sharedComputerDetailStrictlyHidesOwnerManagementControls() {
         val model = buildModel(screenDirectoryService(listOf(sharedDevice())))
         mountHub(model, initialComputerId = "dev-shared")
-        compose.waitForIdle()
-        tag("computer-detail").assertIsDisplayed()
+        compose.expectAfterIdle { tag("computer-detail").assertIsDisplayed() }
         compose.onAllNodesWithText("Shared with me").onFirst().assertIsDisplayed()
         assertMissingThenDisplayed(text("Mac permissions"), tag("computer-agent-access-row"))
         text("Connection details").scrollAndAssertDisplayed()
@@ -961,8 +957,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
                 realtimeInvalidations = invalidations,
             )
         mountHub(computers = model)
-        compose.waitForIdle()
-        assertEquals(1, cloudCalls)
+        compose.expectAfterIdle { assertEquals(1, cloudCalls) }
         // Open Mac Alpha detail on phone: catalog is hidden, so cloud invalidations stay idle.
         scrollDirectory(hasTestTag(computerRowKey(devA.id)))
         tag(computerRowKey(devA.id)).performClick()
@@ -973,8 +968,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         // failure snackbar.
         tag("computer-update-button").performClick()
         dialogText("Update").performClick()
-        clickBack()
-        compose.waitForIdle()
+        clickBackAndExpect { compose.waitForIdle() }
         assertEquals(2, cloudCalls)
         updateGate.completeExceptionally(httpError(409, message = "Offline"))
         scrollDirectory(hasTestTag(computerRowKey(devB.id)))

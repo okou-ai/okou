@@ -100,8 +100,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
             // Tapping while the exiting page is still drawing must not trigger exiting controls.
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail"), actions) }
-            advance(480)
-            unmergedTag("detail").assertDoesNotExist()
+            advanceAndExpect(480) { unmergedTag("detail").assertDoesNotExist() }
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
         }

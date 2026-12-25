@@ -295,8 +295,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 )
             } + terminalEvent(21L, "run.completed")
         app.fixture.setHistoryEvents(CHAT_PERSONAL, rows)
-        app.responseGate.countDown()
-        awaitListAndNames()
+        app.responseGate.signalAndAwait { awaitListAndNames() }
         text("Personal chat").clickAndExpect { awaitText("Launch marker", partial = true) }
         clickThrough(desc("Chat actions"), text("Find messages"))
         val query = tag("conversation_find_query")
@@ -308,8 +307,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         targetRow.assertIsDisplayed().clickAndExpect { waitTag("conversation_find_hit") }
         recreateAt("en-rUS-w412dp-h300dp", "conversation")
 
-        clickBack()
-        tag("conversation_find").assertIsDisplayed()
+        clickBackAndExpect { tag("conversation_find").assertIsDisplayed() }
         query.assertTextContains("Launch marker")
         awaitText("Launch marker 01", partial = true)
         targetRow.assertDisplayedAndFocused()
@@ -333,8 +331,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             val relatedRow = text(RELATED_TITLE).assertIsDisplayed()
             relatedRow.clickAndExpect { waitTag("conversation") }
             recreateAt("en-rUS-w412dp-h280dp", "conversation")
-            clickBack()
-            relatedRow.assertDisplayedAndFocused()
+            clickBackAndExpect { relatedRow.assertDisplayedAndFocused() }
         }
 
     @Test
@@ -348,8 +345,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         list.performScrollToKey("related:$CHAT_IN_PROJECT")
         text(RELATED_TITLE).assertIsDisplayed().clickAndExpect { waitTag("conversation") }
         hideRelated.set(true)
-        clickBack()
-        waitGone(hasText(RELATED_TITLE))
+        clickBackAndExpect { waitGone(hasText(RELATED_TITLE)) }
         text(WORKFLOW_TITLE).assertDisplayedAndFocused()
     }
 
@@ -421,8 +417,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                 awaitText(summaryFirstLine, partial = true)
                 val diagnostic = "Expected in-app preview for $label"
                 assertNull(diagnostic, shadowOf(compose.activity).nextStartedActivity)
-                clickBack()
-                awaitText(label)
+                clickBackAndExpect { awaitText(label) }
                 unmergedNode(linkMatcher(label)).assertIsFocused()
             }
             val capabilityUrl = "https://pv-demo.okou.app/"
@@ -451,8 +446,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         fixture.install()
         WorkflowApiFixture(chats = app.fixture).releaseTitle = WORKFLOW_TITLE
         installAutomationAndRelatedHistory(fixture.sourceTitle, hideRelated)
-        app.responseGate.countDown()
-        awaitText(fixture.sourceTitle)
+        app.responseGate.signalAndAwait { awaitText(fixture.sourceTitle) }
         runBlocking {
             val store = workspaceCache
             val checkpoint =
@@ -482,8 +476,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun archivePersonalChatFromInbox(): SemanticsNodeInteraction {
         app.fixture.installArchiveCommands()
-        app.responseGate.countDown()
-        awaitListAndNames()
+        app.responseGate.signalAndAwait { awaitListAndNames() }
         tag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
         text("Archive chat").clickAndExpect { waitExists(hasText("Undo") and isEnabled()) }
         return text("Undo")

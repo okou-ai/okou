@@ -33,8 +33,7 @@ class EmailSubscriptionSettingsTest {
     fun ambiguousHttpWriteRollsBackUntilThePanelReadsNormally() = runChatApiTest { api ->
         val fixture = SettingsApiFixture(api)
         val model = model(api)
-        runCurrent()
-        assertEquals(0, fixture.emailReads.get())
+        expectCurrent { assertEquals(0, fixture.emailReads.get()) }
         assertNull(model.state.value.checked)
 
         model.setOpen(true)
@@ -236,15 +235,12 @@ class EmailSubscriptionSettingsTest {
             val model = model(api, service, otherWorkspace, cache) { 600_002L }
             model.setOpen(true)
             assertEquals(initial, model.state.first { it.read.value != null }.read.value)
-            runCurrent()
-            assertTrue(model.state.value.read.refreshing)
+            expectCurrent { assertTrue(model.state.value.read.refreshing) }
             assertNull(model.state.value.read.refreshFailure)
-            advanceAndRun(5_999)
-            assertEquals(listOf(0L, 3_000L), reads)
+            expectAfter(5_999) { assertEquals(listOf(0L, 3_000L), reads) }
             assertTrue(model.state.value.read.refreshing)
             assertEquals(initial, model.state.value.read.value)
-            advanceAndRun(1)
-            assertEquals(listOf(0L, 3_000L, 6_000L), reads)
+            expectAfter(1) { assertEquals(listOf(0L, 3_000L, 6_000L), reads) }
             assertTrue(model.state.value.read.unavailable)
             assertFalse(model.state.value.read.refreshing)
             assertEquals(initial, model.state.value.read.value)

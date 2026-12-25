@@ -189,8 +189,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                 )
             m.foreground(true)
             m.showConversation(true)
-            advanceAndRun(6_000)
-            assertTrue(m.ui.catalogUnavailable)
+            expectAfter(6_000) { assertTrue(m.ui.catalogUnavailable) }
             assertEquals(3, reads)
             runStep { m.showComposerOptions(true) }
             assertFalse(m.ui.catalogUnavailable)
@@ -268,10 +267,8 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
             runStep { m.showSettings(null) }
             assertEquals(CLAUDE, m.ui.selectedModel)
             assertEquals(listOf(0L, 0L), attempts)
-            advanceAndRun(599_999)
-            assertEquals(2, attempts.size)
-            advanceAndRun(1)
-            assertEquals(600_000L, attempts.last())
+            expectAfter(599_999) { assertEquals(2, attempts.size) }
+            expectAfter(1) { assertEquals(600_000L, attempts.last()) }
             m.foreground(false)
             advanceTimeBy(600_000)
             assertEquals(3, attempts.size)
@@ -488,8 +485,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         m.select(CLAUDE)
         m.select(null)
         assertNull(m.ui.selected)
-        releaseFirst.complete(Unit)
-        last.await()
+        releaseFirst.signalAndAwait { last.await() }
         assertEquals(GPT, m.ui.record?.confirmed?.selectedModel)
         assertNull(m.ui.selected)
         assertFalse(m.ui.fast)
@@ -574,23 +570,18 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         runStep { m.fast(true) }
         assertTrue(m.ui.fast)
         advanceTimeBy(1_000)
-        advanceAndRun(1_000)
-        assertEquals(listOf(0L), writes)
-        advanceAndRun(1_000)
-        assertEquals(listOf(0L, 3_000L), writes)
+        expectAfter(1_000) { assertEquals(listOf(0L), writes) }
+        expectAfter(1_000) { assertEquals(listOf(0L, 3_000L), writes) }
         advanceTimeBy(2_999)
         assertTrue(notices.isEmpty())
-        advanceAndRun(1)
-        assertEquals(listOf(0L, 3_000L, 6_000L), writes)
+        expectAfter(1) { assertEquals(listOf(0L, 3_000L, 6_000L), writes) }
         assertEquals(listOf(0L), reads)
         assertEquals(listOf(Notice.SaveRolledBack), notices)
         m.assertStandardCleared(store, api.identity)
-        advanceAndRun(30_000)
-        assertEquals(listOf(0L, 3_000L, 6_000L), writes)
+        expectAfter(30_000) { assertEquals(listOf(0L, 3_000L, 6_000L), writes) }
         assertEquals(listOf(Notice.SaveRolledBack), notices)
         m.showSettings(null)
-        advanceAndRun(600_000 - currentTime)
-        assertEquals(600_000L, reads.last())
+        expectAfter(600_000 - currentTime) { assertEquals(600_000L, reads.last()) }
         m.assertStandardCleared(store, api.identity)
         m.showSettings(Dest.Overview)
         advanceTimeBy(599_000)
@@ -599,12 +590,10 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         val attemptTimes = listOf(0L, 3_000L, 6_000L, 1_199_000L)
         assertEquals(attemptTimes, writes)
         m.showSettings(null)
-        advanceAndRun(1_000)
-        assertEquals(600_000L, reads.last())
+        expectAfter(1_000) { assertEquals(600_000L, reads.last()) }
         assertTrue(m.ui.fast)
         assertEquals(attemptTimes, writes)
-        advanceAndRun(5_000)
-        assertEquals(1_205_000L, reads.last())
+        expectAfter(5_000) { assertEquals(1_205_000L, reads.last()) }
         assertFalse(m.ui.fast)
         assertNull(store.load(api.identity).confirmed.serviceTier)
         advanceTimeBy(20_000)
@@ -702,12 +691,10 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertTrue(m.ui.catalogUnavailable)
 
         restoreGate.release.complete(Unit)
-        advanceAndRun(599_999)
-        assertAllNull(m.ui.record, m.ui.options)
+        expectAfter(599_999) { assertAllNull(m.ui.record, m.ui.options) }
         assertEquals(1, reads)
 
-        advanceAndRun(1)
-        assertEquals(2, reads)
+        expectAfter(1) { assertEquals(2, reads) }
         assertEquals(GPT, m.ui.selectedModel)
     }
 
@@ -801,8 +788,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         m.foreground(true)
         assertEquals(GPT, m.await { it.record?.lastRefreshMillis != null }.selectedModel)
         m.showSettings(Dest.Overview)
-        advanceAndRun(6_000)
-        assertEquals(4, reads)
+        expectAfter(6_000) { assertEquals(4, reads) }
         repeat(3) { m.invalidateRealtime() }
         runStep { release.complete(Unit) }
         assertEquals(5, reads)
@@ -863,8 +849,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                 assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
                 assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
             }
-            runCurrent()
-            assertEquals("auto", m.ui.selectedModel)
+            expectCurrent { assertEquals("auto", m.ui.selectedModel) }
             assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
             assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
             assertTrue(fixture.writes.isEmpty())
@@ -897,20 +882,16 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
             assertEquals(CLAUDE, m.await { it.options != null }.selected?.id)
             assertTrue(checkNotNull(m.ui.options).choices.any { it.id == GPT })
             m.showConversation(true)
-            advanceAndRun(599_000)
-            assertEquals(1, reads)
+            expectAfter(599_000) { assertEquals(1, reads) }
 
             m.showComposerOptions(true)
-            advanceAndRun(1_000)
-            assertEquals(2, reads)
+            expectAfter(1_000) { assertEquals(2, reads) }
             runStep { release.complete(Unit) }
             assertEquals(CLAUDE, m.ui.selected?.id)
             assertEquals(listOf(CLAUDE), checkNotNull(m.ui.options).choices.map { it.id })
             assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)
-            advanceAndRun(599_999)
-            assertEquals(2, reads)
-            advanceAndRun(1)
-            assertEquals(3, reads)
+            expectAfter(599_999) { assertEquals(2, reads) }
+            expectAfter(1) { assertEquals(3, reads) }
         }
 
     @Test
@@ -990,8 +971,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
                 assertEquals(GPT, m.ui.selectedModel)
                 saveGate.release.complete(Unit)
             }
-            runCurrent()
-            assertAllNull(m.ui.pending, m.ui.saveFeedback)
+            expectCurrent { assertAllNull(m.ui.pending, m.ui.saveFeedback) }
             assertTrue(checkNotNull(m.ui.options).choices.isEmpty())
             assertEquals("auto", m.ui.selectedModel)
             assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
@@ -1031,8 +1011,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertEquals("auto", m.ui.record?.confirmed?.selectedModel)
         assertTrue(m.ui.options?.choices?.isEmpty() == true)
 
-        advanceAndRun(3_000)
-        assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value)
+        expectAfter(3_000) { assertEquals(Notice.SaveRolledBack, m.ui.saveFeedback?.value) }
         assertEquals("auto", m.ui.selectedModel)
         assertEquals("auto", store.load(api.identity).confirmed.selectedModel)
     }

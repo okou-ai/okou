@@ -288,8 +288,7 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
                     object : PushTokenProvider {
                         override suspend fun isAvailable(): Boolean {
                             return if (holdNextCheck.compareAndSet(true, false)) {
-                                firstCheckEntered.complete(Unit)
-                                releaseFirstCheck.await()
+                                firstCheckEntered.signalAndAwait { releaseFirstCheck.await() }
                             } else {
                                 true
                             }

@@ -61,8 +61,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
             withKeyboardProactiveReturn(
                 beforeEnter = { assertTrue(fixture.reads.isEmpty()) },
                 afterReturn = {
-                    clickBack()
-                    desc("Settings").assertIsDisplayed()
+                    clickBackAndExpect { desc("Settings").assertIsDisplayed() }
                 },
             ) {
                 assertDisplayed(title, "These settings apply in “Workspace A”.")
@@ -191,8 +190,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
                 fixture.suggestionsEligible = false
                 confirmFocusedShanghaiTimezone()
                 assertMissing(node(switchMatcher("Suggestions")), node(morning))
-                release.countDown()
-                waitForNode(morning).assertIsFocused()
+                release.signalAndAwait { waitForNode(morning).assertIsFocused() }
             }
         }
     }
@@ -326,8 +324,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
             openProactive()
             waitForNode(switchMatcher("Morning Brief", enabled = true)).performClick().assertIsOn()
             assertTrue(requestGate.started.await(5, TimeUnit.SECONDS))
-            clickBack()
-            waitExists(hasText("Default model") and hasClickAction())
+            clickBackAndExpect { waitExists(hasText("Default model") and hasClickAction()) }
 
             requestGate.release.countDown()
             waitForNode(hasText(str(SettingsR.string.settings_morning_brief_save_failed)))
@@ -366,8 +363,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         val entryBounds = entry.assertIsFocused().bounds()
         entry.press(Key.Enter)
         block()
-        clickBack()
-        entry.assertIsFocused().assertIsDisplayed()
+        clickBackAndExpect { entry.assertIsFocused().assertIsDisplayed() }
         assertEquals(entryBounds, entry.bounds())
         afterReturn()
     }

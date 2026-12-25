@@ -186,8 +186,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                             owner.observePreview(fixture.slides.id).value?.content is
                                 ArtifactContent.HostedWeb
                         }
-                        advance(32)
-                        loading.assertIsDisplayed()
+                        advanceAndExpect(32) { loading.assertIsDisplayed() }
 
                         compose.runOnIdle {
                             val view =
@@ -207,8 +206,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
 
     private fun assertLoadingThenRecovery(loading: SemanticsNodeInteraction, fail: () -> Unit) {
         loading.assertDoesNotExist()
-        advance(ContentReadFeedbackDelayMillis + 48)
-        loading.assertIsDisplayed()
+        advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { loading.assertIsDisplayed() }
         compose.runOnIdle(fail)
         assertDisplayedWithout(text("Workspace recovery"), loading)
     }
@@ -356,18 +354,15 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
         assertEquals(heading.left + 16.dp, turn.bounds().left)
         assertOlderRows()
 
-        query.performTextReplacement("draft Launch")
-        waitSearchText("No matching messages")
+        query.replaceTextAndExpect("draft Launch") { waitSearchText("No matching messages") }
         assertMissing("Only searches loaded messages")
         compose.runOnIdle { assertFalse(visit.position.canScrollForward) }
-        query.performTextReplacement("  LAUNCH  ")
-        waitSearchNode(hasFindMatchCount(4))
+        query.replaceTextAndExpect("  LAUNCH  ") { waitSearchNode(hasFindMatchCount(4)) }
         assertDisplayed("Today", "Yesterday")
         assertOlderRows()
         compose.onAllNodes(hasText("Launch Checklist.txt"))[1].performClick()
         compose.runOnIdle { assertEquals(first, visit.target?.id) }
-        clickBack()
-        assertTrue(closed)
+        clickBackAndExpect { assertTrue(closed) }
     }
 
     @Test
@@ -457,8 +452,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                     shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
                     compose.waitUntil(5_000) { searchGate.started.count == 0L }
                     ime.runConnection { setComposingRegion(0, committed.length) }
-                    searchGate.release.countDown()
-                    waitSearchText(fixture.summary.title)
+                    searchGate.release.signalAndAwait { waitSearchText(fixture.summary.title) }
                     text(fixture.checklist.title).assertDoesNotExist()
                     assertTrue(fixture.catalogQueries.contains("file" to committed))
                     assertTrue(fixture.catalogQueries.none { it.second == "Product" })

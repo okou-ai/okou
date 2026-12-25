@@ -130,8 +130,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
             text(R.string.auth_checking_workspace).assertExists()
             check.press(Key.Enter)
 
-            response.complete(Unit)
-            waitText(R.string.auth_check_failed)
+            response.signalAndAwait { waitText(R.string.auth_check_failed) }
             check.assertIsFocused().assertIsEnabled()
             assertEquals(bounds, check.bounds())
             assertEquals(1, requests.get())
@@ -176,8 +175,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
             compose.waitUntil(5_000) { restartedCheck.isCompleted }
             confirmation.assertIsDisplayed()
 
-            check.complete(Unit)
-            waitText(R.string.auth_check_failed)
+            check.signalAndAwait { waitText(R.string.auth_check_failed) }
             confirmation.assertIsDisplayed()
 
             updateAuth {
@@ -215,8 +213,7 @@ internal class SessionEntryProgressTest : ComposeRuleFixture {
             val title = text(app.getString(R.string.auth_preparing_workspace))
             val bounds = title.displayedBounds()
 
-            advance(250)
-            title.assertIsDisplayed()
+            advanceAndExpect(250) { title.assertIsDisplayed() }
             assertEquals(bounds, title.bounds())
         }
     }

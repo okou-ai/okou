@@ -467,15 +467,13 @@ internal class OkouAppTest : ActivityComposeFixture() {
         val settings = desc("Settings")
         settings.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
         text("Appearance").assertExists()
-        clickBack()
-        settings.assertIsFocused().press(Key.Enter)
+        clickBackAndExpect { settings.assertIsFocused().press(Key.Enter) }
         text("Appearance").assertExists()
         onIdle {
             mode = InputMode.Touch
             update = availableUpdate
         }
-        clickBack()
-        settings.assertIsDisplayed().assertIsNotFocused()
+        clickBackAndExpect { settings.assertIsDisplayed().assertIsNotFocused() }
         settings.assert(stateDesc(str(UiR.string.updates_needed)))
         onIdle { mode = InputMode.Keyboard }
         settings.assertIsNotFocused()
@@ -581,10 +579,8 @@ internal class OkouAppTest : ActivityComposeFixture() {
         appearanceFailure.assertIsDisplayed()
         onIdle { preferences.selectTimezone("Asia/Kathmandu") }
         assertDisplayedWithout(appearanceFailure, timezoneFailure)
-        advance(5_000)
-        assertMissingThenDisplayed(appearanceFailure, timezoneFailure)
-        advance(5_000)
-        timezoneFailure.assertDoesNotExist()
+        advanceAndExpect(5_000) { assertMissingThenDisplayed(appearanceFailure, timezoneFailure) }
+        advanceAndExpect(5_000) { timezoneFailure.assertDoesNotExist() }
     }
 
     @Test
@@ -625,10 +621,8 @@ internal class OkouAppTest : ActivityComposeFixture() {
                     advance(3_000)
                     node(entry).performClick()
                     nextFrameAndSettle()
-                    advance(450)
-                    assertDisplayed(tag("chat-model-list"), notice)
-                    advance(2_100)
-                    notice.assertDoesNotExist()
+                    advanceAndExpect(450) { assertDisplayed(tag("chat-model-list"), notice) }
+                    advanceAndExpect(2_100) { notice.assertDoesNotExist() }
                 }
             }
         }
@@ -675,8 +669,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         tag("conversation").assertDoesNotExist()
         compose.openChatListSettings()
         text("System").assertExists()
-        clickBack()
-        tag("workspace_new_chat").assertExists()
+        clickBackAndExpect { tag("workspace_new_chat").assertExists() }
         onIdle {
             deviceConfiguration.value =
                 Configuration(compose.activity.resources.configuration).apply {
@@ -711,8 +704,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
             assertEquals(draft, semantics[SemanticsProperties.EditableText].text)
             assertEquals(selection, semantics[SemanticsProperties.TextSelectionRange])
         }
-        input.performTextReplacement(draft)
-        input.focus(assertSuccess = false).assertIsFocused()
+        input.replaceTextAndExpect(draft) { input.focus(assertSuccess = false).assertIsFocused() }
         input.performTextInputSelection(selection)
         // Six 24sp lines with 6dp of padding on each side fit under the 160dp cap.
         input.assertHeightIsEqualTo(24.dp * 6 + 12.dp)
@@ -830,8 +822,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         text("Sprache").scrollAndAssertDisplayed()
         text("Zeitzone").scrollAndAssertDisplayed().assertIsEnabled()
         desc("Zurück").assertIsDisplayed().clickAndExpect { desc("Chats").assertIsDisplayed() }
-        advance(304)
-        text("Chats werden geladen…").assertIsDisplayed()
+        advanceAndExpect(304) { text("Chats werden geladen…").assertIsDisplayed() }
         initialListResponse.complete(Unit)
         compose.waitUntil(10_000) {
             compose.onAllNodes(hasText("Chats werden geladen…")).fetchSemanticsNodes().isEmpty()
@@ -866,8 +857,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
             query.performTextInputSelection(TextRange(1, 4))
             onIdle { mode = InputMode.Touch }
             assertEquals(TextRange(1, 4), query.assertIsFocused().selectionRange())
-            clickBack()
-            actions.assertIsDisplayed().assertIsNotFocused()
+            clickBackAndExpect { actions.assertIsDisplayed().assertIsNotFocused() }
             onIdle { mode = InputMode.Keyboard }
             actions.assertIsNotFocused()
         }

@@ -292,8 +292,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         awaitLabel("Credit balance").clickAndExpect { awaitText("860", substring = true) }
         awaitText("2,400", substring = true)
         compose.waitUntil(10_000) { app.orgMembersCompleted.get() >= 1 }
-        compose.waitForIdle()
-        assertMissing("Member balances")
+        compose.expectAfterIdle { assertMissing("Member balances") }
         back()
         awaitText("Credit usage")
 

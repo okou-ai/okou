@@ -133,11 +133,9 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             connectGmail(fixture)
             val input = namingInput()
             val save = sheetButton("Save")
-            input.performTextReplacement("x".repeat(256))
-            save.assertIsNotEnabled()
+            input.replaceTextAndExpect("x".repeat(256)) { save.assertIsNotEnabled() }
             sheetText("The account name exceeds the character limit of 255.").assertIsDisplayed()
-            input.performTextReplacement("")
-            save.assertIsNotEnabled()
+            input.replaceTextAndExpect("") { save.assertIsNotEnabled() }
             assertMissing(
                 "The account name exceeds the character limit of 255.",
                 "Enter an account name.",
@@ -175,8 +173,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             input.assertTextContains("Work")
             save.assertIsEnabled()
             // Matching the confirmed remote name disables Save; changing it re-enables Save.
-            input.performTextReplacement("Remote Billing")
-            save.assertIsNotEnabled()
+            input.replaceTextAndExpect("Remote Billing") { save.assertIsNotEnabled() }
             input.performTextReplacement("Team Billing")
             save.assertIsEnabled().clickAndExpect { assertSavedName(fixture, "Team Billing") }
         }
@@ -220,14 +217,12 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 save.assertIsEnabled()
 
                 // Whitespace around the confirmed name disables Save but does not restore adoption.
-                input.performTextReplacement("  Remote Inbox 2  ")
-                save.assertIsNotEnabled()
+                input.replaceTextAndExpect("  Remote Inbox 2  ") { save.assertIsNotEnabled() }
                 assertRemoteRename("Remote Inbox 3", "  Remote Inbox 2  ")
                 save.assertIsEnabled()
 
                 // Returning to the exact confirmed name restores pristine remote dismissal.
-                input.performTextReplacement("Remote Inbox 3")
-                save.assertIsNotEnabled()
+                input.replaceTextAndExpect("Remote Inbox 3") { save.assertIsNotEnabled() }
                 fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox 4")
                 compose.pauseAndResume(model)
                 assertSavedName(fixture, "Remote Inbox 4")
@@ -287,8 +282,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
             fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox")
             compose.pauseAndResume(model)
             waitAccountDisplayName(model, "Remote Inbox")
-            namingInput().performTextReplacement("")
-            sheetButton("Save").assertIsNotEnabled()
+            namingInput().replaceTextAndExpect("") { sheetButton("Save").assertIsNotEnabled() }
             restoreWithAccountsGate(restoration, fixture) {
                 compose.waitText("Name your Gmail account")
                 sheetText("gmail@example.com").assertIsDisplayed()
@@ -415,8 +409,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 tag("connector-directory").performScrollToKey(targetTag)
                 val row = focusAndOpenRow(targetTag)
                 compose.runOnIdle { viewportHeight = 280.dp }
-                clickBack()
-                row.assertDisplayedAndFocused()
+                clickBackAndExpect { row.assertDisplayedAndFocused() }
             }
         }
 
@@ -431,8 +424,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 waitIdle { model.uiState.value.connected.startedAt == null }
                 fixture.removeAccount(CONNECTOR_SLACK_ACCOUNT)
                 compose.runOnIdle { model.resume() }
-                clickBack()
-                compose.waitGoneTag("connector-slack")
+                clickBackAndExpect { compose.waitGoneTag("connector-slack") }
                 tag("connector-$CONNECTOR_CALENDAR").assertDisplayedAndFocused()
             }
         }

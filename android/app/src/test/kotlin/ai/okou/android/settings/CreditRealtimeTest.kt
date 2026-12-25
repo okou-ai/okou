@@ -177,8 +177,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             if (service.billingReads == 2) throw httpError(503, retryAfter = 1)
         }
         runStep { release.complete(Unit) }
-        advanceAndRun(1_000L)
-        assertFalse(balance.value.showWorkspaceCredits)
+        expectAfter(1_000L) { assertFalse(balance.value.showWorkspaceCredits) }
         assertAllNull(balance.value.workspaceCredits.value, balance.value.orgMembers.value)
         assertEquals(97L, balance.value.usagePack.value?.totalCredits)
         assertEachCount(1, service.billingReads, service.directoryReads)
@@ -201,8 +200,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         // The directory cannot run its queued role check before the billing retry.
         admin = false
         invalidate(resync)
-        advanceAndRun(1_000L)
-        assertFalse(balance.value.showWorkspaceCredits)
+        expectAfter(1_000L) { assertFalse(balance.value.showWorkspaceCredits) }
         assertAllNull(balance.value.workspaceCredits.value, balance.value.memberCredits.value)
         assertEquals(98L, balance.value.usagePack.value?.totalCredits)
         assertEquals(1, service.billingReads)
@@ -223,8 +221,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
         admin = false
         service.awaitDirectory = {}
         invalidate(resync)
-        advanceAndRun(1_000L)
-        assertFalse(balance.value.showWorkspaceCredits)
+        expectAfter(1_000L) { assertFalse(balance.value.showWorkspaceCredits) }
         assertAllNull(balance.value.orgMembers.value, balance.value.memberCredits.value)
         assertEquals(2, service.directoryReads)
     }

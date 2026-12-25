@@ -333,8 +333,7 @@ class OkouDynamicShortcutPublisherTest {
             sync.detach(owner1)
             assertFalse(clearDone.isCompleted)
 
-            allowClearFinish.countDown()
-            awaitJob.join()
+            allowClearFinish.signalAndAwait { awaitJob.join() }
             assertTrue(clearDone.isCompleted)
             assertEquals(1, store.clearCount)
             assertTrue(store.persisted.isEmpty())

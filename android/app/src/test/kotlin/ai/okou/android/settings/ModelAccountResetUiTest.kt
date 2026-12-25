@@ -257,8 +257,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         setLifecycle(Lifecycle.State.STARTED)
         creditNowMillis += 6_000L
         compose.mainClock.advanceTimeBy(6_000L)
-        compose.waitForIdle()
-        assertExpiryStyle(colors, warning = false)
+        compose.expectAfterIdle { assertExpiryStyle(colors, warning = false) }
 
         setLifecycle(Lifecycle.State.RESUMED)
         assertExpiryStyle(colors, warning = true)
@@ -267,8 +266,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         setLifecycle(Lifecycle.State.STARTED)
         creditNowMillis += 24.hours.inWholeMilliseconds
         compose.mainClock.advanceTimeBy(60_000L)
-        compose.waitForIdle()
-        partialText("Expires").assertExists()
+        compose.expectAfterIdle { partialText("Expires").assertExists() }
 
         setLifecycle(Lifecycle.State.RESUMED)
         partialText("Expires").assertDoesNotExist()

@@ -533,8 +533,7 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
             assertTrue(pending.isUnread(CHAT_PERSONAL))
             assertTrue(pending.pendingRowActions.isEmpty())
             source.statusRead = {
-                readbackStarted.complete(Unit)
-                readback.await()
+                readbackStarted.signalAndAwait { readback.await() }
             }
             release(write)
             assertFalse(readbackStarted.isCompleted)

@@ -534,8 +534,7 @@ class CustomConnectorConversationModelTest {
             customAuth.submitValues(
                 mapOf("api_token" to "secret-1", "base_url" to "https://crm.example"),
             )
-            scope.runCurrent()
-            assertEquals(1, api.valuesWriteBodies.size)
+            scope.expectCurrent { assertEquals(1, api.valuesWriteBodies.size) }
 
             // Reopen and verify transient readback failure keeps sheet non-dismissible.
             model.closeAuthorization()
@@ -675,8 +674,7 @@ class CustomConnectorConversationModelTest {
             assertEquals(Phase.Unavailable, settled.phase)
             assertFalse(model.currentCard(id).reuseAccount)
             assertFalse(model.openAuthorization(id, refreshed))
-            scope.runCurrent()
-            assertEquals(1, api.valuesWriteBodies.size)
+            scope.expectCurrent { assertEquals(1, api.valuesWriteBodies.size) }
             assertTrue(sent.isEmpty())
             assertNull(overlay.owner.value)
         }
@@ -851,8 +849,7 @@ class CustomConnectorConversationModelTest {
 
             val readsAfterFailure = api.connectionsReadCount.get()
             scope.advanceTimeBy(35.seconds)
-            scope.runCurrent()
-            assertEquals(readsAfterFailure, api.connectionsReadCount.get())
+            scope.expectCurrent { assertEquals(readsAfterFailure, api.connectionsReadCount.get()) }
 
             model.closeAuthorization()
             assertAllNull(model.authorizing.value, customAuth.state.value)

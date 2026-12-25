@@ -119,8 +119,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     )
             awaitNode(matcher)
             assertEquals(oldPosition, anchor.bounds())
-            advance(224)
-            assertEquals(oldPosition, anchor.bounds())
+            advanceAndExpect(224) { assertEquals(oldPosition, anchor.bounds()) }
         }
     }
 
@@ -195,8 +194,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             val body = text(opening)
             val enteringTop = body.bounds().top
             val firstStatus = footer.bounds()
-            advance(224)
-            assertTrue(enteringTop > body.bounds().top)
+            advanceAndExpect(224) { assertTrue(enteringTop > body.bounds().top) }
             assertEquals(firstStatus, footer.bounds())
 
             val reply = row(2)
@@ -491,8 +489,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             return settled
         }
 
-        advance(300)
-        assertEquals(255, darkestPixel())
+        advanceAndExpect(300) { assertEquals(255, darkestPixel()) }
         compose.runWithManualClock {
             val settled = assertFadeIn("cold")
 
@@ -682,8 +679,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 assertFading("Reversal", stripPixels())
             }
             // Let Compose settle the interrupted transition before comparing the final frame.
-            compose.waitForIdle()
-            assertArrayEquals(shown, stripPixels())
+            compose.expectAfterIdle { assertArrayEquals(shown, stripPixels()) }
             toggle()
             assertArrayEquals(hidden, stripPixels())
 
@@ -721,8 +717,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 waitExists(loading, 8_000)
 
                 compose.runWithManualClock {
-                    releaseThumbnail.countDown()
-                    awaitLoadedByFrame(loaded)
+                    releaseThumbnail.signalAndAwait { awaitLoadedByFrame(loaded) }
                     val firstFrame = container.pixels().buffer.copyOf()
                     advanceAndSettle(300)
                     val settledFrame = container.pixels().buffer
@@ -847,8 +842,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         publish(sequence, realtime = realtime)
         val node = appear(sequence)
         val initial = node.bounds()
-        advance(224)
-        assertEquals(initial, node.bounds())
+        advanceAndExpect(224) { assertEquals(initial, node.bounds()) }
     }
 
     private fun avatarImageViewCount() = compose.runOnIdle {

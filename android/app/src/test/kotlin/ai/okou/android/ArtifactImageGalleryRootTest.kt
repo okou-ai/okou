@@ -347,8 +347,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             fixture.removedCatalogIds = emptySet()
             fixture.beforeCatalog = { request ->
                 if (request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL) {
-                    refreshStarted.countDown()
-                    releaseRefresh.waitOrFail()
+                    refreshStarted.signalAndAwait { releaseRefresh.waitOrFail() }
                 }
             }
             resumeArtifactRoute()
@@ -432,8 +431,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             opened.assertIsFocused()
             val expected = text(if (moveFocus) fixture.checklist.title else fixture.slides.title)
             if (moveFocus) expected.focus().assertIsFocused()
-            releaseRefresh.countDown()
-            waitGone(hasText(opening.title), 8_000)
+            releaseRefresh.signalAndAwait { waitGone(hasText(opening.title), 8_000) }
             expected.assertIsFocused()
         }
     }

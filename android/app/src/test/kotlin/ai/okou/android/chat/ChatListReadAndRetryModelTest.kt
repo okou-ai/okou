@@ -99,10 +99,8 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
             confirm()
             assertReadState(1, unread = false)
             workspaceHistory.endVisit(visit)
-            scope.advanceAndRun(3_000)
-            assertReadState(2, unread = false)
-            scope.advanceAndRun(3_000)
-            assertReadState(3, unread = true)
+            scope.expectAfter(3_000) { assertReadState(2, unread = false) }
+            scope.expectAfter(3_000) { assertReadState(3, unread = true) }
             assertEquals(List(3) { HISTORY_LAST_EVENT }, service.readBoundaries)
             assertFalse(model.uiState.value.hasRowActionFailures)
             service.syncGate.complete(Unit)
@@ -158,8 +156,7 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
         }) {
             visit.confirmDisplayed(cached)
             val _ = visit.readState.first { it == HistoryReadState.Failed }
-            scope.runCurrent()
-            assertReadState(1, unread = true)
+            scope.expectCurrent { assertReadState(1, unread = true) }
 
             // Simulate recomposition seeing unread again with the same cached confirmation.
             confirm()
@@ -206,8 +203,7 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
             firstReceipt.completeExceptionally(
                 httpError(400, "BAD_REQUEST", "Read boundary overlaps a later terminal event"),
             )
-            scope.runCurrent()
-            assertTrue(unread())
+            scope.expectCurrent { assertTrue(unread()) }
             confirm(checkNotNull(synced.confirmation), settle = true)
             assertEquals(listOf(HISTORY_LAST_EVENT, nextTerminalId), service.readBoundaries)
             assertFalse(unread())

@@ -530,15 +530,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         dropRightMidDrag = true
         observedMoves = 0
         swipeWebView(0.8f, 0.2f)
-        compose.waitForIdle()
-        assertEquals(1, settledPage)
+        compose.expectAfterIdle { assertEquals(1, settledPage) }
         assertTrue(observedMoves > 0)
         dropRightMidDrag = false
         canScrollLeft = false
         canScrollRight = true
         webView.performTouchInput { swipeUp() }
-        compose.waitForIdle()
-        assertEquals(1, settledPage)
+        compose.expectAfterIdle { assertEquals(1, settledPage) }
         swipeOutAndReturn(0.2f, 0.8f, target = 0, returnRight = false)
         // Overflowing at right edge: inward swipeRight stays with WebView; fresh swipeLeft hands
         // off to Page 2.
@@ -546,8 +544,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         canScrollRight = false
         observedMoves = 0
         swipeWebView(0.2f, 0.8f)
-        compose.waitForIdle()
-        assertEquals(1, settledPage)
+        compose.expectAfterIdle { assertEquals(1, settledPage) }
         assertTrue(observedMoves > 0)
         swipeWebView(0.8f, 0.2f)
         awaitSettled(2)
@@ -693,8 +690,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 expandPreview(preview, paneWidth)
                 assertPlayerIntact()
 
-                compose.pressSystemBack()
-                desc("Expand preview").assertIsDisplayed()
+                compose.pressBackAndExpect { desc("Expand preview").assertIsDisplayed() }
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.bounds().width)
                 assertPlayerIntact()
@@ -713,8 +709,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     initialWebView.scrollTo(0, 240)
                 }
 
-                compose.pressSystemBack()
-                desc("Expand preview").assertIsDisplayed()
+                compose.pressBackAndExpect { desc("Expand preview").assertIsDisplayed() }
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.bounds().width)
                 compose.runOnIdle {
@@ -722,8 +717,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     assertEquals(240, initialWebView.scrollY)
                 }
 
-                compose.pressSystemBack()
-                assertEquals(1, onBackCount)
+                compose.pressBackAndExpect { assertEquals(1, onBackCount) }
             }
         }
     }

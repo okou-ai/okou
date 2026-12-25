@@ -414,13 +414,11 @@ class ChatListSyncTest {
                 }
             }
         }
-        runCurrent()
-        assertEquals(1, scopeAttempts)
+        expectCurrent { assertEquals(1, scopeAttempts) }
         runStep { active.value = false }
         assertEquals(0L, testScheduler.currentTime - startedAt)
         assertTrue(deferred.await().exceptionOrNull() is CancellationException)
-        advanceAndRun(40_000)
-        assertEquals(1, scopeAttempts)
+        expectAfter(40_000) { assertEquals(1, scopeAttempts) }
     }
 
     @Test

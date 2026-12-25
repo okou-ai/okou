@@ -200,8 +200,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             assertTrue(fixture.originals.isEmpty())
         }
         waitMainIdle("original image request", 8_000) { fixture.originals.isNotEmpty() }
-        back()
-        awaitAnyMatch(image).assertIsDisplayed().assertIsNotFocused()
+        compose.pressBackAndExpect { awaitAnyMatch(image).assertIsDisplayed().assertIsNotFocused() }
         assertEquals(frame, node(image).bounds())
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails)
         assertEquals(listOf(fixture.readyReference), fixture.originals)
@@ -238,8 +237,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         awaitImage("List chart")
         pager.performTouchInput { swipeLeft() }
         awaitImage("Table chart")
-        back()
-        waitExists(first and isFocused())
+        compose.pressBackAndExpect { waitExists(first and isFocused()) }
         val card = hasContentDescription("Preview List chart") and hasClickAction()
         node(card).scrollAndClick()
         awaitImage("List chart")
@@ -253,13 +251,11 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val previousAction = actions.single { it.label == "Previous image" }
         onIdle { assertTrue(previousAction.action()) }
         awaitImage("First chart")
-        back()
-        waitExists(card and isFocused())
+        compose.pressBackAndExpect { waitExists(card and isFocused()) }
         val last = hasContentDescription("Table chart") and hasClickAction()
         node(last).scrollAndClick()
         awaitImage("Table chart")
-        back()
-        waitExists(last and isFocused())
+        compose.pressBackAndExpect { waitExists(last and isFocused()) }
     }
 
     @Test
@@ -346,14 +342,12 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val frame = node(image).bounds()
         fixture.readyReferenceDenied = true
         node(image).clickAndExpect { awaitText("Image unavailable") }
-        back()
-        assertUnavailableStatic(fixture.readyAlt, frame, any = true)
+        compose.pressBackAndExpect { assertUnavailableStatic(fixture.readyAlt, frame, any = true) }
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         assertTrue(fixture.originals.isEmpty())
         val query = openFind(fixture.filename)
         awaitText("No matching messages")
-        query.performTextReplacement(fixture.readyAlt)
-        waitExists(hasFindMatchCount(1))
+        query.replaceTextAndExpect(fixture.readyAlt) { waitExists(hasFindMatchCount(1)) }
     }
 
     @Test
@@ -366,8 +360,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         fixture.deniedExternalFilename = filename
         node(loaded).clickAndExpect { waitExists(viewerImage(filename)) }
         tag("artifact_preview_title").assertTextEquals(filename)
-        back()
-        waitExists(loaded)
+        compose.pressBackAndExpect { waitExists(loaded) }
         assertEquals(frame, node(loaded).bounds())
         assertEquals(listOf(filename), fixture.thumbnails.toList())
         openFind(filename)
@@ -479,8 +472,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             ChatChanges(artifactThreads = setOf(CHAT_PERSONAL)),
         )
         awaitText("No matching messages")
-        query.performTextReplacement(fixture.readyAlt)
-        waitExists(hasFindMatchCount(1))
+        query.replaceTextAndExpect(fixture.readyAlt) { waitExists(hasFindMatchCount(1)) }
     }
 
     @Test
@@ -515,8 +507,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         awaitMatch(link).clickAndExpect { waitExists(viewerImage("staging-baseline.png")) }
         waitMainIdle(8_000) { fixture.earlierReference in fixture.originals }
         assertEquals(listOf(fixture.earlierReference), fixture.originals.toList())
-        back()
-        waitExists(link and isFocused())
+        compose.pressBackAndExpect { waitExists(link and isFocused()) }
     }
 
     @Test

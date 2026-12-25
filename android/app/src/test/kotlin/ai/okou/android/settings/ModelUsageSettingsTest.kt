@@ -126,8 +126,7 @@ class ModelUsageSettingsTest {
                 proceed()
             },
         ) { fixture, model, clock ->
-            runCurrent()
-            assertEquals(0, fixture.modelUsageReads.size)
+            expectCurrent { assertEquals(0, fixture.modelUsageReads.size) }
 
             model.show("Asia/Shanghai")
             val loaded = model.state.first { it.data.value != null }

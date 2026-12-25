@@ -440,8 +440,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             val blockingFile =
                 object : File(temporary.root, "slow.m4a") {
                     override fun isFile(): Boolean {
-                        checkStarted.countDown()
-                        releaseCheck.await(5, TimeUnit.SECONDS)
+                        checkStarted.signalAndAwait { releaseCheck.await(5, TimeUnit.SECONDS) }
                         return true
                     }
 

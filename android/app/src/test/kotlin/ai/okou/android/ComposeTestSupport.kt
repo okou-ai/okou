@@ -291,6 +291,35 @@ internal interface ComposeRuleFixture {
     ) = compose.waitUntil(description, timeoutMillis) { compose.runOnIdle(condition) }
 }
 
+internal inline fun <T> ComposeRuleFixture.advanceAndExpect(millis: Long, expectation: () -> T): T {
+    advance(millis)
+    return expectation()
+}
+
+internal inline fun <T> ComposeRuleFixture.clickBackAndExpect(expectation: () -> T): T {
+    clickBack()
+    return expectation()
+}
+
+internal inline fun <T> AndroidComposeTestRule<*, *>.pressBackAndExpect(expectation: () -> T): T {
+    pressSystemBack()
+    return expectation()
+}
+
+/** Keep the observation on the calling test thread after Compose settles. */
+internal inline fun <T> ComposeTestRule.expectAfterIdle(expectation: () -> T): T {
+    waitForIdle()
+    return expectation()
+}
+
+internal inline fun <T> SemanticsNodeInteraction.replaceTextAndExpect(
+    text: String,
+    expectation: () -> T,
+): T {
+    performTextReplacement(text)
+    return expectation()
+}
+
 // Cache reads resume on Android's paused main looper, outside the Compose test clock.
 internal fun ComposeRuleFixture.waitMainIdle(
     timeoutMillis: Long = 10_000,

@@ -214,8 +214,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 visible = visible.value,
             )
         }
-        advance(300)
-        desc(R.string.history_loading).assertDoesNotExist()
+        advanceAndExpect(300) { desc(R.string.history_loading).assertDoesNotExist() }
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         awaitReadAcknowledgment(model, 1)
         partialText("Native history").assertIsDisplayed()
@@ -223,8 +222,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         fixture.setHistoryEvents(CHAT_IN_PROJECT, rows)
         onIdle { h.refresh() }
         waitIdle { h.uiState.value.confirmation?.cursor?.seqId == 39L }
-        compose.waitForIdle()
-        assertEquals(1, fixture.readRequests.get())
+        compose.expectAfterIdle { assertEquals(1, fixture.readRequests.get()) }
         onIdle {
             val threads = model.list.uiState.value.threads
             h.open(threads.single { it.id == CHAT_PERSONAL })
@@ -236,8 +234,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         setVisible(false)
         onIdle { h.refresh() }
         waitHistoryPhase(model, HistoryPhase.Ready)
-        compose.waitForIdle()
-        assertEquals(2, fixture.readRequests.get())
+        compose.expectAfterIdle { assertEquals(2, fixture.readRequests.get()) }
         setVisible(true)
         awaitReads(3, confirmed = true)
         val beforeBackground = checkNotNull(h.uiState.value.confirmation).revision
@@ -863,8 +860,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         } else {
             val previous = fixture.historyRows
             fixture.historyRows = { request ->
-                requestGate.started.countDown()
-                requestGate.release.await()
+                requestGate.started.signalAndAwait { requestGate.release.await() }
                 previous(request)
             }
         }

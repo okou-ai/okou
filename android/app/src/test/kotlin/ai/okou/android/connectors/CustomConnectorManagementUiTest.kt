@@ -308,8 +308,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             text("No matching connectors").assertDoesNotExist()
             tag("connector-new-custom").assertIsEnabled()
 
-            tag("chat_search_query").performTextReplacement("Billing")
-            compose.waitTag(billing)
+            tag("chat_search_query").replaceTextAndExpect("Billing") { compose.waitTag(billing) }
             assertDisplayedWithout(tag(billing), text("Couldn’t load connectors."))
         }
 
@@ -427,8 +426,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             val actual = singleArrayField(createdPayload, "headerInjections", "valueTemplate")
             assertEquals("Bearer {{secrets.secret}}", actual)
             assertEquals("env", singleArrayField(createdPayload, "queryInjections", "name"))
-            clickBack()
-            compose.waitText("Billing API")
+            clickBackAndExpect { compose.waitText("Billing API") }
         }
     }
 
@@ -438,8 +436,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitTag("connector-new-custom")
             // Start with an active search keyword that matches Gmail; creating Docs MCP clears the
             // stale query so the created connector remains visible in the catalog.
-            tag("chat_search_query").performTextReplacement("Gmail")
-            waitGone(hasText("Slack"))
+            tag("chat_search_query").replaceTextAndExpect("Gmail") { waitGone(hasText("Slack")) }
             openNewCustomEditor()
             // Switch type to MCP -> Automatic authentication defaults automatically.
             compose.selectPopupOption("custom-connector-kind", "MCP · Streamable HTTP")
@@ -488,8 +485,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitGoneTag("custom-connector-editor")
             assertEquals(2, fixture.customUpdateWrites.size)
             // Returning to the catalog shows the created connector (stale search query cleared).
-            clickBack()
-            compose.waitText("Docs MCP")
+            clickBackAndExpect { compose.waitText("Docs MCP") }
         }
 
     @Test

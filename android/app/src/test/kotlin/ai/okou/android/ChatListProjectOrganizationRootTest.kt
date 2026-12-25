@@ -363,8 +363,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 text("Cancel").assertIsNotEnabled()
                 node(createdProject()).assertDoesNotExist()
 
-                releaseWrite.countDown()
-                waitExists(createdProject())
+                releaseWrite.signalAndAwait { waitExists(createdProject()) }
                 node(createdProject())
                     .assertDisplayedAndFocused()
                     .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
@@ -394,14 +393,11 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             val warning = "Project name must be 120 characters or fewer."
             val overlong = "a".repeat(121)
             confirmCreate().assertIsNotEnabled()
-            field.performTextReplacement(overlong)
-            text(warning).assertDoesNotExist()
+            field.replaceTextAndExpect(overlong) { text(warning).assertDoesNotExist() }
             confirmCreate().clickAndExpect { text(warning).assertIsDisplayed() }
             assertEquals(0, writes.get())
-            field.performTextReplacement("Field notes")
-            text(warning).assertDoesNotExist()
-            field.performTextReplacement(overlong)
-            text(warning).assertDoesNotExist()
+            field.replaceTextAndExpect("Field notes") { text(warning).assertDoesNotExist() }
+            field.replaceTextAndExpect(overlong) { text(warning).assertDoesNotExist() }
             field.performTextReplacement("Field notes")
             confirmCreate().performClick()
             waitExists(hasText("Couldn’t create the project. Your name is kept."))
@@ -494,8 +490,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         assertEachCount(1, writes.get(), lookups.get())
         field.assertTextContains("Field notes")
         confirmCreate().assertIsEnabled()
-        field.performTextReplacement("Another draft")
-        field.assertTextContains("Another draft")
+        field.replaceTextAndExpect("Another draft") { field.assertTextContains("Another draft") }
         text("Cancel").clickAndExpect { field.assertDoesNotExist() }
         openCreate().assertTextContains("Another draft")
         field.performTextReplacement("  Field notes  ")

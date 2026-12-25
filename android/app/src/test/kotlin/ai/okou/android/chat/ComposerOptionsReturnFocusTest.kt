@@ -208,8 +208,7 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
                     compose.runOnIdle { mode = returnMode }
                     dismissByDragHandle()
                     waitGone(hasTestTag("connector-sheet"))
-                    compose.waitForIdle()
-                    editor.assertIsNotFocused()
+                    compose.expectAfterIdle { editor.assertIsNotFocused() }
                     if (returnMode == InputMode.Keyboard) {
                         trigger.assertIsFocused()
                     } else {

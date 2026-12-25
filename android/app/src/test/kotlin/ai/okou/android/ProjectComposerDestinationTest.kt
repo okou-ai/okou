@@ -411,8 +411,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         assertDestination("Research")
         input.assertTextContains(prompt)
         send.assertIsNotEnabled()
-        advance(5_500)
-        notice.assertDoesNotExist()
+        advanceAndExpect(5_500) { notice.assertDoesNotExist() }
         send.assertIsNotEnabled()
         hint.assertIsEnabled().performTouchInput { click() }
         text("Outside projects").clickAndExpect { assertDestination(null) }
@@ -592,8 +591,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val share = IncomingShare(text = "Shared question for a separate chat")
         onIdle { current.incomingShares.submit(share) }
         onIdle { assertEquals(share.id, current.incomingShares.pending.value?.id) }
-        current.sendGate.countDown()
-        waitExists(hasSetTextAction() and hasText(share.text))
+        current.sendGate.signalAndAwait { waitExists(hasSetTextAction() and hasText(share.text)) }
         assertNull(current.incomingShares.pending.value)
         assertEquals(CHAT_PROJECT, current.fixture.created.single().str("projectId"))
     }
@@ -633,8 +631,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val editorId = input.assertIsFocused().fetchSemanticsNode().id
         val pendingCard = card.bounds()
         val viewport = tag("conversation").bounds()
-        current.sendGate.countDown()
-        waitExists(hasText("New conversation"))
+        current.sendGate.signalAndAwait { waitExists(hasText("New conversation")) }
         input.assertIsFocused()
         assertEditorPreserved(next, selection, editorId)
         assertEquals(

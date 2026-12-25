@@ -218,8 +218,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         assertNoCard("j0cekeay38.png")
         // Complete URL still at tail while streaming -> must stay plain text
         draft = "Result: $url"
-        compose.waitForIdle()
-        assertNoCard("j0cekeay38.png")
+        compose.expectAfterIdle { assertNoCard("j0cekeay38.png") }
         // Durable persistence replaces streaming message with IDENTICAL text -> must promote
         // immediately
         streaming = false
@@ -728,8 +727,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 linkRestoreKey = savedKey
             }
             waitExists(hasText("Updated reply without inline links."), 5_000)
-            compose.waitForIdle()
-            assertNull(linkRestoreKey)
+            compose.expectAfterIdle { assertNull(linkRestoreKey) }
             if (keyboardMode)
                 unmergedNode(isFocused() and inTag("message_$messageId")).assertIsFocused()
         }

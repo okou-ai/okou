@@ -137,12 +137,10 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
                 sheetText("Allow").focusAndClick()
                 sheetText("Allowing access…").assertIsNotEnabled().assertIsFocused()
                 onClose().assertIsNotEnabled()
-                approveGate.complete(Unit)
-                waitForText("Sending…")
+                approveGate.signalAndAwait { waitForText("Sending…") }
                 sheetText("Sending…").assertIsNotEnabled().assertIsFocused()
                 onClose().assertIsNotEnabled()
-                firstSendGate.complete(Unit)
-                waitForText("Continue")
+                firstSendGate.signalAndAwait { waitForText("Continue") }
                 val followupFailed =
                     compose.activity.getString(
                         UiR.string.conversation_action_access_followup_failed,
@@ -150,8 +148,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
                 sheetText(followupFailed).assertIsDisplayed()
                 sheetText("Continue").assertIsEnabled().assertIsFocused().performClick()
                 sheetText("Sending…").assertIsNotEnabled().assertIsFocused()
-                retrySendGate.complete(Unit)
-                waitForText("Follow-up sent")
+                retrySendGate.signalAndAwait { waitForText("Follow-up sent") }
                 tag("remote_device_batch_sheet").assertDoesNotExist()
                 assertEquals(listOf(RemoteDeviceDuration.HOURS_24), recordedDurations)
             }
