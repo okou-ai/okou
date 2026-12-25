@@ -1252,6 +1252,7 @@
   "chat": {
     "actions": {
       "cancel": "취소",
+      "collapseMessage": "접기",
       "confirm": "확인",
       "continue": "계속",
       "copied": "복사됨!",
@@ -1272,6 +1273,7 @@
       "saving": "저장 중...",
       "send": "전송",
       "shareMessage": "메시지 공유",
+      "showFullMessage": "전체 메시지 보기",
       "stop": "중지",
       "view": "보기"
     },

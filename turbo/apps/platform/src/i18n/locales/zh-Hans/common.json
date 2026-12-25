@@ -1252,6 +1252,7 @@
   "chat": {
     "actions": {
       "cancel": "取消",
+      "collapseMessage": "收起",
       "confirm": "确认",
       "continue": "继续",
       "copied": "已复制！",
@@ -1272,6 +1273,7 @@
       "saving": "正在保存…",
       "send": "发送",
       "shareMessage": "分享消息",
+      "showFullMessage": "展开全文",
       "stop": "停止",
       "view": "查看"
     },

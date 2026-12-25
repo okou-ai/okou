@@ -98,6 +98,7 @@ import {
   SwatchBook,
   ArrowDown,
   ArrowUpRight,
+  ChevronDown,
   ChevronRight,
   Link as LinkIcon,
   Coins,
@@ -6293,13 +6294,90 @@ function UserMessageView({
   );
 }
 
+function FoldableUserMessage({
+  folding,
+  eventId,
+  children,
+}: {
+  folding: ChatPanelSignals["userMessageFolding"];
+  eventId: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const expanded = useGet(folding.expanded$).has(eventId);
+  const toggle = useSet(folding.toggle$);
+  const viewSignal = useViewSignal();
+  // The last line is reserved for the control only when the text overflows.
+  // This container spans the space below the preview, so a short message
+  // gives it zero height even as the pane changes width or fonts load.
+  return (
+    <ChatUserMessageBubble className="overflow-clip px-4 py-3">
+      <div className="relative [--preview:6lh] max-md:[--preview:4lh] [@media(max-height:700px)]:[--preview:3lh]">
+        <div
+          className={
+            expanded
+              ? undefined
+              : "max-h-[calc(var(--preview)+1lh)] overflow-clip"
+          }
+        >
+          {children}
+        </div>
+        <div
+          className={cn(
+            "-mx-4",
+            expanded
+              ? "sticky bottom-0 -mb-3 @container"
+              : "absolute inset-x-0 bottom-0 top-(--preview) [container-type:size]",
+          )}
+        >
+          <div
+            className={cn(
+              "bg-gray-200 px-2 before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:bg-linear-to-t before:from-gray-200 before:to-transparent",
+              expanded
+                ? "relative flex pt-1.5 pb-2.5 before:h-3"
+                : "absolute inset-x-0 bottom-0 hidden before:h-6 [@container(height>2px)]:flex",
+            )}
+          >
+            <Button
+              type="button"
+              variant="quiet"
+              size="xs"
+              className="min-w-0 gap-1 px-2 text-[13px] @max-[10rem]:px-0"
+              aria-expanded={expanded}
+              onClick={() => {
+                detach(toggle(eventId, viewSignal), Reason.DomCallback);
+              }}
+            >
+              <span className="@max-[10rem]:sr-only">
+                {t(($) => {
+                  return expanded
+                    ? $.chat.actions.collapseMessage
+                    : $.chat.actions.showFullMessage;
+                })}
+              </span>
+              <ChevronDown
+                aria-hidden
+                className={expanded ? "rotate-180" : undefined}
+              />
+            </Button>
+          </div>
+        </div>
+      </div>
+    </ChatUserMessageBubble>
+  );
+}
+
 function UserMessageContent({
   threadId,
+  eventId,
+  folding,
   onOpenMedia,
   document,
   leading,
 }: {
   threadId: string;
+  eventId: string;
+  folding: ChatPanelSignals["userMessageFolding"];
   onOpenMedia: (
     entry: Extract<UserMessageRenderPart, { type: "file" }>,
     kind: "image" | "video",
@@ -6308,6 +6386,10 @@ function UserMessageContent({
   /** Sits directly left of the bubble, for example the pending spinner. */
   leading?: ReactNode;
 }) {
+  const foldLongMessages =
+    useLastResolved(featureSwitches$)?.[
+      FeatureSwitchKey.CollapseLongUserMessages
+    ] === true;
   // The render document already contains a validated file part for every
   // attachment. Partition once, preserving order inside each row.
   const media: ReactNode[] = [];
@@ -6378,20 +6460,27 @@ function UserMessageContent({
       attachments
     );
   }
+  const body = (
+    <UserMessageView
+      threadId={threadId}
+      document={document}
+      bodyParts={bodyParts}
+    />
+  );
   return (
     <>
       {attachments}
       <div className="flex w-full items-start justify-end gap-2">
         {leading}
-        <ChatUserMessageBubble>
-          <div className="px-4 py-3">
-            <UserMessageView
-              threadId={threadId}
-              document={document}
-              bodyParts={bodyParts}
-            />
-          </div>
-        </ChatUserMessageBubble>
+        {foldLongMessages ? (
+          <FoldableUserMessage folding={folding} eventId={eventId}>
+            {body}
+          </FoldableUserMessage>
+        ) : (
+          <ChatUserMessageBubble>
+            <div className="px-4 py-3">{body}</div>
+          </ChatUserMessageBubble>
+        )}
       </div>
     </>
   );
@@ -6618,6 +6707,8 @@ function PagedUserMessage({
           {renderDocument ? (
             <>
               <UserMessageContent
+                eventId={event.id}
+                folding={thread.userMessageFolding}
                 threadId={thread.threadId}
                 document={renderDocument}
                 onOpenMedia={({ part, signals }, kind) => {

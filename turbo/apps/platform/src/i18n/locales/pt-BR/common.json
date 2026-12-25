@@ -1264,6 +1264,7 @@
   "chat": {
     "actions": {
       "cancel": "Cancelar",
+      "collapseMessage": "Recolher",
       "confirm": "Confirmar",
       "continue": "Continuar",
       "copied": "Copiado!",
@@ -1284,6 +1285,7 @@
       "saving": "Salvando...",
       "send": "Enviar",
       "shareMessage": "Compartilhar mensagem",
+      "showFullMessage": "Ver mensagem completa",
       "stop": "Parar",
       "view": "Ver"
     },

@@ -224,6 +224,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: true,
   },
+  [FeatureSwitchKey.CollapseLongUserMessages]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Collapse long messages you send in chat and expand them to read the full text.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",
     description:

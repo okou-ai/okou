@@ -1252,6 +1252,7 @@
   "chat": {
     "actions": {
       "cancel": "Batal",
+      "collapseMessage": "Ciutkan",
       "confirm": "Konfirmasi",
       "continue": "Lanjutkan",
       "copied": "Disalin!",
@@ -1272,6 +1273,7 @@
       "saving": "Menyimpan...",
       "send": "Kirim",
       "shareMessage": "Bagikan pesan",
+      "showFullMessage": "Lihat pesan lengkap",
       "stop": "Hentikan",
       "view": "Lihat"
     },

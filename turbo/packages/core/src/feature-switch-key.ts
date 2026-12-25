@@ -46,6 +46,7 @@ export enum FeatureSwitchKey {
   SubscriptionLinkingEntry = "subscriptionLinkingEntry",
   SlashActions = "slashActions",
   ChatReplyModelAvatar = "chatReplyModelAvatar",
+  CollapseLongUserMessages = "collapseLongUserMessages",
   ChatReplyNameLine = "chatReplyNameLine",
   UnarchiveIntegrationReplies = "unarchiveIntegrationReplies",
   CloudBrowserPanel = "cloudBrowserPanel",

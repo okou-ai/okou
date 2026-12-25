@@ -31,6 +31,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.LocalCodingAgents,
+    FeatureSwitchKey.CollapseLongUserMessages,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,

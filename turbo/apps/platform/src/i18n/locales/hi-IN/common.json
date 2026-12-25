@@ -1255,6 +1255,7 @@
   "chat": {
     "actions": {
       "cancel": "रद्द करें",
+      "collapseMessage": "समेटें",
       "confirm": "पुष्टि करें",
       "continue": "जारी रखें",
       "copied": "नकल की गई!",
@@ -1275,6 +1276,7 @@
       "saving": "सहेजा जा रहा है...",
       "send": "भेजें",
       "shareMessage": "संदेश साझा करें",
+      "showFullMessage": "पूरा संदेश दिखाएँ",
       "stop": "रोकें",
       "view": "देखें"
     },

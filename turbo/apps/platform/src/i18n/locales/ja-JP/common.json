@@ -1252,6 +1252,7 @@
   "chat": {
     "actions": {
       "cancel": "キャンセル",
+      "collapseMessage": "折りたたむ",
       "confirm": "確認する",
       "continue": "続ける",
       "copied": "コピーしました！",
@@ -1272,6 +1273,7 @@
       "saving": "保存中...",
       "send": "送信",
       "shareMessage": "メッセージを共有",
+      "showFullMessage": "全文を表示",
       "stop": "停止",
       "view": "見る"
     },

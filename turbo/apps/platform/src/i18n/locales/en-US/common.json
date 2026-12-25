@@ -1255,6 +1255,7 @@
   "chat": {
     "actions": {
       "cancel": "Cancel",
+      "collapseMessage": "Collapse",
       "confirm": "Confirm",
       "continue": "Continue",
       "copied": "Copied!",
@@ -1275,6 +1276,7 @@
       "saving": "Saving...",
       "send": "Send",
       "shareMessage": "Share message",
+      "showFullMessage": "Show full message",
       "stop": "Stop",
       "view": "View"
     },
