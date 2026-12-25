@@ -292,7 +292,12 @@ fun ComputersCatalogBody(
             !hasPendingInput &&
             localState.link.deviceIn(directory) == null
     val connect: () -> Unit = { model?.openComputerSetup() }
-    val sessions = rememberComputerSessions(model, enabled = model != null)
+    val sessions =
+        rememberComputerSessions(
+            model,
+            ComputerSessionOrigin.Catalog,
+            enabled = model != null && workspaceReady,
+        )
     val visibleDevices =
         remember(sections) {
             if (sections == null) emptyList() else sections.mine + sections.shared
@@ -551,6 +556,7 @@ fun ComputersCatalogBody(
                                     device = device,
                                     state = directory,
                                     sessions = sessions.takeIf { model != null },
+                                    sessionsEnabled = workspaceReady,
                                     now = now,
                                     dates = dates,
                                     selected = selectedId == route,
@@ -579,6 +585,7 @@ fun ComputersCatalogBody(
                                     device = device,
                                     state = directory,
                                     sessions = sessions.takeIf { model != null },
+                                    sessionsEnabled = workspaceReady,
                                     now = now,
                                     dates = dates,
                                     selected = selectedId == device.id,
@@ -1119,13 +1126,14 @@ private fun ComputersSectionHeading(
 private fun ComputerCard(
     device: RemoteDeviceItem,
     state: RemoteDeviceDirectoryUiState,
-    sessions: ComputerSessions?,
+    sessions: ComputerViewerState?,
     now: Instant,
     dates: LocalActivityDates,
     selected: Boolean,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     rowModifier: Modifier = Modifier,
+    sessionsEnabled: Boolean = true,
     localState: PhoneUiState? = null,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -1204,7 +1212,7 @@ private fun ComputerCard(
                 OkouRowChevron()
             }
             if (sessions != null) {
-                ComputerSessionActions(device, state, sessions, enabled = true)
+                ComputerSessionActions(device, state, sessions, enabled = sessionsEnabled)
             }
             if (access != null) {
                 Row(

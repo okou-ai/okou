@@ -14,8 +14,16 @@ internal class DesktopPreferences {
     var resolution = CaptureLimit.FullHd
 }
 
-internal class ComputerViewerState {
+internal enum class ComputerSessionOrigin {
+    Catalog,
+    Detail,
+}
+
+internal class ComputerViewerState(
+    val origin: ComputerSessionOrigin = ComputerSessionOrigin.Detail,
+) {
     class Attempt(
+        val deviceId: String,
         val mode: ComputerMode,
         val history: TerminalHistory,
         val desktop: DesktopPreferences,
@@ -34,14 +42,34 @@ internal class ComputerViewerState {
     val page = mutable.asStateFlow()
     private var connection: Job? = null
 
-    fun open(mode: ComputerMode, limit: CaptureLimit? = null) {
-        val previous = page.value?.attempt
+    fun open(deviceId: String, mode: ComputerMode, limit: CaptureLimit? = null) {
+        val previous = page.value?.attempt?.takeIf { it.deviceId == deviceId }
+        val history = previous?.history ?: TerminalHistory()
         val desktop = previous?.desktop ?: DesktopPreferences()
         if (limit != null) desktop.resolution = limit
-        replace(Verifying(Attempt(mode, previous?.history ?: TerminalHistory(), desktop)))
+        replace(Verifying(Attempt(deviceId, mode, history, desktop)))
     }
 
     fun close() = replace(null)
+
+    fun retire(attempt: Attempt) {
+        if (page.value?.attempt === attempt) replace(null)
+    }
+
+    fun fail(attempt: Attempt, reason: ViewerFailure) {
+        val current = page.value ?: return
+        if (current.attempt === attempt && current !is Recovery) {
+            replace(Recovery(attempt, reason))
+        }
+    }
+
+    fun owns(attempt: Attempt, host: String? = null): Boolean =
+        when (val current = page.value) {
+            is Verifying -> current.attempt === attempt
+            is Active -> current.attempt === attempt && (host == null || current.host == host)
+            is Recovery -> false
+            null -> false
+        }
 
     fun back() {
         val live = page.value as? Active
@@ -77,6 +105,10 @@ internal class ComputerViewerState {
             try {
                 run { host ->
                     job.ensureActive()
+                    val current = mutable.value
+                    if (current !is Verifying || current.attempt !== attempt) {
+                        throw CancellationException("Viewer attempt is no longer active")
+                    }
                     mutable.value = Active(attempt, host)
                 }
                 ViewerFailure.Disconnected
@@ -91,6 +123,9 @@ internal class ComputerViewerState {
                 if (connection === job) connection = null
             }
         job.ensureActive()
-        mutable.value = Recovery(attempt, failure)
+        val current = mutable.value
+        if (current?.attempt === attempt && current !is Recovery) {
+            mutable.value = Recovery(attempt, failure)
+        }
     }
 }

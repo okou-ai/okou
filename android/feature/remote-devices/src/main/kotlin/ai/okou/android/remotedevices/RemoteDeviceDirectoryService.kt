@@ -95,7 +95,8 @@ class CanonicalRemoteDeviceDirectoryService(
     private val workspaceResources: RemoteDeviceWorkspaceResources,
 ) : RemoteDeviceDirectoryService {
     private val service = transport.createService<RemoteDevicesApi>()
-    override val sessions = ComputerSessionAccess(transport, service)
+    override val sessions: ComputerSessionAccess =
+        CanonicalComputerSessionAccess(transport, service)
 
     override suspend fun listDevices(): List<RemoteDeviceItem> =
         transport.read(service) { remoteDeviceDirectory(it) }.devices.map { it.toDetailItem() }

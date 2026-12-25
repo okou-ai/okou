@@ -313,7 +313,12 @@ fun ComputerDetailHost(
                     device.id in displayedState.pendingSharingDeviceIds ||
                     device.id in displayedState.pendingRenameDeviceIds ||
                     device.id in displayedState.pendingDeleteDeviceIds)
-        val sessions = rememberComputerSessions(model, actionsEnabled && !changing)
+        val sessions =
+            rememberComputerSessions(
+                model,
+                ComputerSessionOrigin.Detail,
+                actionsEnabled && !changing,
+            )
 
         // iOS `ComputerDetails`: white cards on the grouped ground, with the computer's management
         // in the bar's menu.

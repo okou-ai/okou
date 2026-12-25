@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.*
@@ -19,6 +20,9 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -40,6 +44,8 @@ internal class StubDirectoryService(
     private val renameHandler: (suspend (String, String) -> String)? = null,
     private val deleteHandler: (suspend (String) -> Unit)? = null,
     private val updateHandler: (suspend (String, String) -> Unit)? = null,
+    private val reverifyHandler: (suspend () -> Unit)? = null,
+    override val sessions: ComputerSessionAccess? = null,
 ) : RemoteDeviceDirectoryService {
     var reverifyCalls = 0
     val accessCalls = mutableListOf<RemoteDevicePolicyChoice>()
@@ -61,6 +67,7 @@ internal class StubDirectoryService(
 
     override suspend fun reverify() {
         reverifyCalls++
+        reverifyHandler?.invoke()
     }
 
     override suspend fun setServiceAccess(
@@ -129,6 +136,8 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
             listOf(WorkspaceMemberSummary("user-2", "bob@okou.ai", "Bob", "Lee", "", false)),
         setSharingHandler: (suspend (String, RemoteDeviceSharingAudience) -> Unit)? = null,
         updateHandler: (suspend (String, String) -> Unit)? = null,
+        reverifyHandler: (suspend () -> Unit)? = null,
+        sessions: ComputerSessionAccess? = null,
     ) =
         StubDirectoryService(
             devices = devices,
@@ -139,7 +148,26 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
             members = members,
             setSharingHandler = setSharingHandler,
             updateHandler = updateHandler,
+            reverifyHandler = reverifyHandler,
+            sessions = sessions,
         )
+
+    protected fun canonicalSessionAccess(transport: ApiTransport): ComputerSessionAccess =
+        CanonicalRemoteDeviceDirectoryService(
+                transport = transport,
+                reverify = {},
+                workspaceResources =
+                    object : RemoteDeviceWorkspaceResources {
+                        override suspend fun orgMembers(): List<WorkspaceMemberSummary> =
+                            emptyList()
+
+                        override suspend fun cloudComputersUsage() = CloudComputersUsage(0, 0, 0)
+                    },
+            )
+            .sessions
+
+    protected fun connectHost(body: String): String =
+        Json.parseToJsonElement(body).jsonObject.getValue("connectionId").jsonPrimitive.content
 
     protected fun sharedDevice() =
         ownedDevice().copy(id = "dev-shared", displayName = "Shared Build Mac", sharedWithMe = true)
@@ -351,29 +379,170 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
 
     @Test
     fun aComputersCardStartsItsSessionsInPlace() {
-        val device =
-            ownedDevice()
-                .copy(
-                    supportsTunnelV3 = true,
-                    serviceSessions = true,
-                    connections =
-                        listOf(
-                            ConnectionInfo(
-                                "host-1",
-                                "Studio",
-                                null,
-                                supportsTerminal = true,
-                                supportsRemoteDesktop = true,
+        withMockApiTransport { server, transport ->
+            val filler =
+                (1..11).map { index ->
+                    val label = index.toString().padStart(2, '0')
+                    ownedDevice()
+                        .copy(
+                            id = "dev-$label",
+                            displayName = "Mac $label",
+                            connections =
+                                listOf(ConnectionInfo("filler-$label", "Mac $label", null)),
+                        )
+                }
+            val target =
+                ownedDevice()
+                    .copy(
+                        id = "dev-12",
+                        displayName = "Mac 12",
+                        supportsTunnelV3 = true,
+                        serviceSessions = true,
+                        connections =
+                            listOf(
+                                ConnectionInfo(
+                                    "host-desktop",
+                                    "Studio Desktop",
+                                    null,
+                                    supportsRemoteDesktop = true,
+                                ),
+                                ConnectionInfo(
+                                    "host-terminal",
+                                    "Studio Terminal",
+                                    null,
+                                    supportsTerminal = true,
+                                ),
                             ),
-                        ),
+                    )
+            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Temporary disconnect", 503)) }
+            var reverifyGate: CompletableDeferred<Unit>? = null
+            val service =
+                screenDirectoryService(
+                    devices = filler + target,
+                    reverifyHandler = { reverifyGate?.await() },
+                    sessions = canonicalSessionAccess(transport),
                 )
-        mountHub(buildModel(screenDirectoryService(listOf(device))))
-        compose.waitForIdle()
-        val desktop = text("Desktop").assertDisplayedAndEnabled()
-        val terminal = text("Terminal").assertDisplayedAndEnabled()
-        assertEquals(desktop.bounds().top.value, terminal.bounds().top.value, 1f)
-        terminal.performClick()
-        assertDisplayedWithout(text("Reconnect"), tag("computer-detail"))
+            mountHub(buildModel(service))
+            compose.waitForIdle()
+            scrollDirectory(hasText("Terminal"))
+            tag(computerRowKey("dev-01")).assertDoesNotExist()
+            val desktop = text("Desktop").assertDisplayedAndEnabled()
+            val terminal = text("Terminal").assertDisplayedAndEnabled()
+            assertEquals(desktop.bounds().top.value, terminal.bounds().top.value, 1f)
+
+            fun awaitConnectRecovery(expectedRequests: Int): String {
+                waitMainIdle("connect recovery #$expectedRequests", 5_000) {
+                    hasAny(hasText("Reconnect")) && server.requestCount >= expectedRequests
+                }
+                val request =
+                    server.requireRequest("POST", "/api/node-tunnel/v3/connect?service=control")
+                assertDisplayed(dialogText("Disconnected"), dialogText("Reconnect"))
+                assertMissing(
+                    tag("computer-detail"),
+                    text("You don’t have access to this session."),
+                    text("This computer can’t open this type of session."),
+                )
+                return connectHost(request.body.readUtf8())
+            }
+
+            desktop.performClick()
+            assertEquals("host-desktop", awaitConnectRecovery(expectedRequests = 1))
+            assertEquals(1, service.reverifyCalls)
+
+            dialogText("Reconnect").performClick()
+            assertEquals("host-desktop", awaitConnectRecovery(expectedRequests = 2))
+            assertEquals(2, service.reverifyCalls)
+
+            dialogText("Terminal").performClick()
+            assertEquals("host-terminal", awaitConnectRecovery(expectedRequests = 3))
+            assertEquals(3, service.reverifyCalls)
+
+            val dialogBackMatcher = hasContentDescription("Back") and hasAnyAncestor(isDialog())
+            val dialogBack = node(dialogBackMatcher)
+            dialogBack.performClick()
+            text("Reconnect").assertDoesNotExist()
+            tag("computer-detail").assertDoesNotExist()
+            tag(computerRowKey("dev-12")).assertIsDisplayed()
+            tag(computerRowKey("dev-01")).assertDoesNotExist()
+
+            val gate = CompletableDeferred<Unit>()
+            reverifyGate = gate
+            terminal.performClick()
+            waitMainIdle("reverify call #4", 5_000) {
+                hasAny(dialogBackMatcher) && service.reverifyCalls == 4
+            }
+            dialogBack.performClick()
+            gate.complete(Unit)
+            waitMainIdle("cancelled session cleanup", 5_000) { !hasAny(dialogBackMatcher) }
+            assertEquals(3, server.requestCount)
+            tag(computerRowKey("dev-12")).assertIsDisplayed()
+            tag("computer-detail").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun computerDetailSessionsVerifyAndReconnectBothModesToExpectedHosts() {
+        withMockApiTransport { server, transport ->
+            val device =
+                ownedDevice()
+                    .copy(
+                        supportsTunnelV3 = true,
+                        serviceSessions = true,
+                        connections =
+                            listOf(
+                                ConnectionInfo(
+                                    "host-desktop",
+                                    "Studio Desktop",
+                                    null,
+                                    supportsRemoteDesktop = true,
+                                ),
+                                ConnectionInfo(
+                                    "host-terminal",
+                                    "Studio Terminal",
+                                    null,
+                                    supportsTerminal = true,
+                                ),
+                            ),
+                    )
+            repeat(3) { server.enqueue(errorResponse("UNAVAILABLE", "Temporary disconnect", 503)) }
+            val service =
+                screenDirectoryService(
+                    devices = listOf(device),
+                    sessions = canonicalSessionAccess(transport),
+                )
+            mountHub(buildModel(service), initialComputerId = device.id)
+            tag("computer-detail").assertIsDisplayed()
+
+            fun awaitConnectRecovery(expectedRequests: Int): String {
+                waitMainIdle("connect recovery #$expectedRequests", 5_000) {
+                    hasAny(hasText("Reconnect")) && server.requestCount >= expectedRequests
+                }
+                val request =
+                    server.requireRequest("POST", "/api/node-tunnel/v3/connect?service=control")
+                assertDisplayed(dialogText("Disconnected"), dialogText("Reconnect"))
+                assertMissing(
+                    text("You don’t have access to this session."),
+                    text("This computer can’t open this type of session."),
+                )
+                return connectHost(request.body.readUtf8())
+            }
+
+            text("Desktop").assertDisplayedAndEnabled().performClick()
+            assertEquals("host-desktop", awaitConnectRecovery(expectedRequests = 1))
+            assertEquals(1, service.reverifyCalls)
+
+            dialogText("Reconnect").performClick()
+            assertEquals("host-desktop", awaitConnectRecovery(expectedRequests = 2))
+            assertEquals(2, service.reverifyCalls)
+
+            dialogText("Terminal").performClick()
+            assertEquals("host-terminal", awaitConnectRecovery(expectedRequests = 3))
+            assertEquals(3, service.reverifyCalls)
+
+            node(hasContentDescription("Back") and hasAnyAncestor(isDialog())).performClick()
+            text("Reconnect").assertDoesNotExist()
+            tag("computer-detail").assertIsDisplayed()
+        }
     }
 
     @Test

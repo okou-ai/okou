@@ -33,16 +33,16 @@ internal class ComputerToolsTest {
     @Test
     fun replacingTheStreamRetainsViewOnlyButNewVisitsStartFresh() {
         val viewer = ComputerViewerState()
-        viewer.open(ComputerMode.Desktop)
+        viewer.open("dev-1", ComputerMode.Desktop)
         val old = checkNotNull(viewer.page.value).attempt
         old.desktop.control = false
-        viewer.open(ComputerMode.Desktop, CaptureLimit.Qhd)
+        viewer.open("dev-1", ComputerMode.Desktop, CaptureLimit.Qhd)
         val next = checkNotNull(viewer.page.value).attempt
         assertTrue(next !== old)
         assertEquals(CaptureLimit.Qhd, next.desktop.resolution)
         assertTrue(!next.desktop.control)
         viewer.close()
-        viewer.open(ComputerMode.Desktop)
+        viewer.open("dev-1", ComputerMode.Desktop)
         val fresh = checkNotNull(viewer.page.value).attempt
         assertTrue(fresh.desktop.control)
         assertEquals(CaptureLimit.FullHd, fresh.desktop.resolution)
