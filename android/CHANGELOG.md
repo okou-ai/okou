@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.214.15](https://github.com/okou-ai/okou/compare/android-v0.214.14...android-v0.214.15) (2026-12-25)
+
+
+### Bug Fixes
+
+* **android:** check current input mode when returning to reply actions and composer options ([#59729](https://github.com/okou-ai/okou/issues/59729)) ([b27f27b](https://github.com/okou-ai/okou/commit/b27f27bad81a5d597e353270885a7b6df425166d))
+
+
+### Refactoring
+
+* **android:** recheck mail batch member availability before sending or discarding ([#59689](https://github.com/okou-ai/okou/issues/59689)) ([f251dbf](https://github.com/okou-ai/okou/commit/f251dbf42fa68b60d1c5f1f6fd34af393051f59a))
+
+
+### Performance Improvements
+
+* **android:** prepare time zone options off the main thread ([#59702](https://github.com/okou-ai/okou/issues/59702)) ([5f1bc09](https://github.com/okou-ai/okou/commit/5f1bc0908c6198426d4f774e0e8a90ffd2361677))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.214.14](https://github.com/okou-ai/okou/compare/android-v0.214.13...android-v0.214.14) (2026-12-25)
 
 
