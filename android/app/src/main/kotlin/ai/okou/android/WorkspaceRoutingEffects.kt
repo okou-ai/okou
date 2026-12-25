@@ -35,6 +35,7 @@ import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.remotedevices.ComputersVisibilityLifecycle
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.share.IncomingShare
+import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsMode
@@ -515,7 +516,7 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
         computers,
         hub.computersHubOpen,
         hub.computersDirectoryVisible,
-        hub.hubSelectedComputerId,
+        state.computersDirectory,
     )
     WorkspaceSearchLifecycleEffect(
         models.workspaceSearch,
@@ -1503,9 +1504,9 @@ internal fun WorkspaceComputersLifecycle(
     computers: RemoteDeviceDirectoryModel?,
     open: Boolean,
     catalogOpen: Boolean,
-    selectedId: String?,
+    directory: ComputersDirectoryState,
 ) {
-    ComputersVisibilityLifecycle(computers, open)
+    ComputersVisibilityLifecycle(computers, open, directory)
     LaunchedEffect(computers, open, catalogOpen) {
         computers?.setOpen(open, catalogOpen)
     }
@@ -1517,8 +1518,5 @@ internal fun WorkspaceComputersLifecycle(
                 if (activity?.isChangingConfigurations != true) computers?.setOpen(false)
             }
         }
-    }
-    LaunchedEffect(computers, open, selectedId) {
-        if (open) computers?.select(selectedId)
     }
 }

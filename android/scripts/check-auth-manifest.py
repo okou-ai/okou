@@ -13,6 +13,12 @@ PROFILE = "androidx.profileinstaller.ProfileInstallReceiver"
 REVOCATION = "com.google.android.gms.auth.api.signin.RevocationBoundService"
 FCM_RECEIVER = "com.google.firebase.iid.FirebaseInstanceIdReceiver"
 FCM_SERVICE = "ai.okou.android.push.OkouFirebaseMessagingService"
+PHONE_HOST_SERVICE = "ai.okou.android.remotedevices.PhoneHostService"
+PHONE_HOST_PERMISSIONS = {
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.POST_NOTIFICATIONS",
+}
 QS_NEW_CHAT_TILE = "ai.okou.android.entry.OkouNewChatTileService"
 QS_VOICE_TILE = "ai.okou.android.entry.OkouVoiceTileService"
 QS_TILE_SERVICES = {QS_NEW_CHAT_TILE, QS_VOICE_TILE}
@@ -56,6 +62,16 @@ def audit(path, package, build_type):
     app = root.find("application")
     require(app is not None, "Missing application")
     require(app.get(A + "allowBackup") == "false", "Credentials must not enter app backup")
+    require(PHONE_HOST_PERMISSIONS <= permissions,
+            f"Missing phone host permissions in {build_type}: {PHONE_HOST_PERMISSIONS - permissions}")
+    phone = app.find(f"service[@{A}name='{PHONE_HOST_SERVICE}']")
+    require(
+        phone is not None
+        and phone.get(A + "exported") == "false"
+        and phone.get(A + "foregroundServiceType") == "specialUse"
+        and phone.find("intent-filter") is None,
+        f"Missing or invalid private phone host service in {build_type}",
+    )
     expected = {
         ("activity", "ai.okou.android.MainActivity"),
         ("activity", CONNECTOR_CALLBACK),

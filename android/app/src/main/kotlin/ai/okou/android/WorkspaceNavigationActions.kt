@@ -38,7 +38,6 @@ import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.CustomConnectorEditorState
 import ai.okou.android.connectors.toConnectorEntry
-import ai.okou.android.remotedevices.RemoteDeviceItem
 import ai.okou.android.remotedevices.activeCloudChatRowKey
 import ai.okou.android.remotedevices.computerRowKey
 import ai.okou.android.state.ArtifactCatalogOpening
@@ -1840,17 +1839,17 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
-    fun selectComputerItem(device: RemoteDeviceItem) {
+    fun selectComputerItem(routeId: String) {
         guardHubEdit {
             chrome.computersOpeningRow =
                 prepareDirectorySelection(
                     returnFocus = chrome.computersReturnFocus,
                     position = chrome.computersPosition,
-                    rowKey = computerRowKey(device.id),
+                    rowKey = computerRowKey(routeId),
                     clearDetails = { clearHubDetails(keepComputer = true) },
                 )
-            state.computersDirectory.deviceId = device.id
-            models.computers?.select(device.id)
+            state.computersDirectory.deviceId = routeId
+            models.computers?.select(routeId)
         }
     }
 }

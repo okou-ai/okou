@@ -228,7 +228,7 @@ internal fun WorkspaceHubStandalone(
         computers,
         computersOpen,
         computersDirectoryVisible,
-        computersDirectory.deviceId,
+        computersDirectory,
     )
 
     var pendingConnectorEditorExit by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -591,15 +591,15 @@ internal fun WorkspaceHubStandalone(
                             computersDirectory.scope = next
                         }
                     },
-                    onSelectComputerItem = { device ->
+                    onSelectComputerItem = { routeId ->
                         guardConnectorEdit {
                             searchState.cancelComposition()
                             computersReturnFocus.cancel()
-                            val rowKey = computerRowKey(device.id)
+                            val rowKey = computerRowKey(routeId)
                             computersOpeningRow = computersPosition.openingRow(rowKey)
                             leaveSearchField(keepKeyboardFocus = wide)
-                            computersDirectory.deviceId = device.id
-                            computers?.select(device.id)
+                            computersDirectory.deviceId = routeId
+                            computers?.select(routeId)
                         }
                     },
                 )
