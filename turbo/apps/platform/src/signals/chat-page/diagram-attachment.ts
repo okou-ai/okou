@@ -5,6 +5,7 @@ import { command } from "ccstate";
 import { EXIT, visit } from "unist-util-visit";
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { renderMermaidDiagramFile } from "../../lib/mermaid-renderer.ts";
+import { mermaidRuntime$ } from "../mermaid-diagram.ts";
 import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 import { prepareNarrowPanelScroll$ } from "./chat-layout.ts";
@@ -30,7 +31,7 @@ export function diagramPreview(
 // A completed fence belongs to a message. Rebuild its SVG on the panel lifetime
 // so closing the originating chat cannot revoke the expanded image.
 export const resolveDiagram$ = command(
-  async ({ set }, threadId: string, id: string, signal: AbortSignal) => {
+  async ({ get, set }, threadId: string, id: string, signal: AbortSignal) => {
     const match = /^diagram:(\d+):(.+)$/u.exec(id);
     const eventId = match?.[2];
     if (!eventId) {
@@ -64,8 +65,13 @@ export const resolveDiagram$ = command(
           return undefined;
         },
       );
-      const file = code && (await renderMermaidDiagramFile(code));
-      signal.throwIfAborted();
+      let file: File | null = null;
+      if (code) {
+        const mermaid = await get(mermaidRuntime$);
+        signal.throwIfAborted();
+        file = await renderMermaidDiagramFile(code, mermaid);
+        signal.throwIfAborted();
+      }
       if (file) {
         return {
           url: createObjectUrlResource(file, signal).url,
