@@ -1136,11 +1136,13 @@ function TemplatePreviewPage({
     ? detailPreview
     : null;
   const hasThemes = hasPresentationTemplateThemes(item);
-  const selectedThemeId =
-    visibleDetailPreview?.themeId ?? defaultPresentationTemplateThemeId(item);
+  const defaultThemeId = defaultPresentationTemplateThemeId(item);
+  const selectedThemeId = visibleDetailPreview?.themeId ?? defaultThemeId;
   const selectedTheme = hasThemes
     ? findPresentationTemplateTheme(selectedThemeId)
     : undefined;
+  const needsHtmlThumbnails =
+    selectedTheme !== undefined && selectedTheme.id !== defaultThemeId;
   const selectedThemeCss = selectedTheme
     ? presentationTemplateThemeCss(selectedTheme)
     : "";
@@ -1265,20 +1267,22 @@ function TemplatePreviewPage({
                     loading="lazy"
                     className="absolute inset-0 h-full w-full object-cover"
                   />
-                  <PresentationTemplateHtmlFrame
-                    html={documents?.[slideIndex]?.html ?? null}
-                    frameRef={setFrameRef}
-                    loading="lazy"
-                    title={t(
-                      ($) => {
-                        return $.artifacts.templates.slideThumbnail;
-                      },
-                      {
-                        title: item.title,
-                        slideNumber: slideIndex + 1,
-                      },
-                    )}
-                  />
+                  {needsHtmlThumbnails ? (
+                    <PresentationTemplateHtmlFrame
+                      html={documents?.[slideIndex]?.html ?? null}
+                      frameRef={setFrameRef}
+                      loading="lazy"
+                      title={t(
+                        ($) => {
+                          return $.artifacts.templates.slideThumbnail;
+                        },
+                        {
+                          title: item.title,
+                          slideNumber: slideIndex + 1,
+                        },
+                      )}
+                    />
+                  ) : null}
                 </>
               );
             }}
@@ -1396,10 +1400,13 @@ function TemplateDetailStage({
         highResolutionUrl={highResolutionImage}
         lowResolutionUrl={lowResolutionImage}
       />
-      {/* Every slide stays loaded on the stage and only the active one shows,
-          so stepping through slides swaps frames that are already painted
-          rather than loading a new one over the default-theme image. */}
+      {/* Only the active slide and its immediate neighbors stay mounted on the
+          stage so stepping forward or back swaps frames that are already
+          painted without holding every slide iframe in memory. */}
       {documents?.map((slideDocument, slideIndex) => {
+        if (Math.abs(slideIndex - activeSlideIndex) > 1) {
+          return null;
+        }
         const active = slideIndex === activeSlideIndex;
         return (
           <PresentationTemplateHtmlFrame

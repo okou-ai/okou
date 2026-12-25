@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { Button } from "../button";
+import { DeferredIconButton } from "../icon-button";
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "../dialog";
 import {
   Tooltip,
@@ -228,5 +229,52 @@ describe("SharedTooltipProvider", () => {
     await waitFor(() => {
       expect(settings).toHaveFocus();
     });
+  });
+});
+
+describe("DeferredIconButton", () => {
+  it("stays a plain native button while idle, shows its tooltip on hover or keyboard focus, and ignores touch hover", async () => {
+    const user = userEvent.setup();
+    const onClick = vi.fn();
+    const { container } = render(
+      <DeferredIconButton aria-label="Preview template Deck" onClick={onClick}>
+        <span>Eye</span>
+      </DeferredIconButton>,
+    );
+
+    const button = screen.getByRole("button", {
+      name: "Preview template Deck",
+    });
+    expect(container.querySelector('[data-slot="tooltip-trigger"]')).toBeNull();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    // Touch pointer enter must not mount a tooltip.
+    await user.pointer([{ target: button, keys: "[TouchA>]" }]);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    // Mouse hover mounts the tooltip after the delay and unmounts on leave.
+    await user.hover(button);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Preview template Deck",
+    );
+    await user.unhover(button);
+    await waitFor(() => {
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+
+    // Keyboard focus shows the tooltip and keeps the same button focused; Escape dismisses it.
+    await user.tab();
+    expect(button).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Preview template Deck",
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+    expect(button).toHaveFocus();
+
+    await user.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });

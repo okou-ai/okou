@@ -29,7 +29,12 @@ export {
   InlineReferenceContent,
   inlineReferenceVariants,
 } from "./components/ui/inline-reference";
-export { IconButton, type IconButtonProps } from "./components/ui/icon-button";
+export {
+  DeferredIconButton,
+  IconButton,
+  type DeferredIconButtonProps,
+  type IconButtonProps,
+} from "./components/ui/icon-button";
 export { Checkbox } from "./components/ui/checkbox";
 export {
   ToggleButton,

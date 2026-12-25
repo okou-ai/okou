@@ -104,7 +104,7 @@ test("Keyboard preview still starts when the pointer passes over another present
   await waitFor(() => {
     expect(focused.querySelector("video")).toHaveAttribute("src");
   });
-  expect(skipped.querySelector("video")).not.toHaveAttribute("src");
+  expect(skipped.querySelector("video")).toBeNull();
 });
 
 test("presentation tabs filter the available designs and keep import in All", async () => {
@@ -133,14 +133,20 @@ test("presentation tabs filter the available designs and keep import in All", as
   );
   const cover = getAction("button", "Tide", tray);
   expect(cover).toHaveTextContent("Motion");
-  const clip = cover.querySelector("video");
-  expect(clip).not.toHaveAttribute("src");
+  expect(tray.querySelectorAll("video[data-ambient]")).toHaveLength(0);
+  expect(tray.querySelectorAll('[data-slot="tooltip-trigger"]')).toHaveLength(
+    0,
+  );
   await userEvent.hover(cover);
   await waitFor(() => {
-    expect(clip).toHaveAttribute(
+    expect(cover.querySelector("video")).toHaveAttribute(
       "src",
       expect.stringContaining("/in-motion-v1/ambient-tide-hover-v2.mp4"),
     );
+  });
+  await userEvent.unhover(cover);
+  await waitFor(() => {
+    expect(cover.querySelector("video")).toBeNull();
   });
   click(getAction("tab", "In Motion", tray));
   await waitFor(() => {
@@ -344,14 +350,17 @@ test("CMF templates appear in Signature Styles with hover motion, live preview p
   });
   const cover = getAction("button", "Fluted Glass", tray);
   expect(cover).toHaveTextContent("Motion");
-  const clip = cover.querySelector("video");
-  expect(clip).not.toHaveAttribute("src");
+  expect(cover.querySelector("video")).toBeNull();
   await userEvent.hover(cover);
   await waitFor(() => {
-    expect(clip).toHaveAttribute(
+    expect(cover.querySelector("video")).toHaveAttribute(
       "src",
       expect.stringContaining("/cmf-v1/cmf-fluted-glass-hover-v2.mp4"),
     );
+  });
+  await userEvent.unhover(cover);
+  await waitFor(() => {
+    expect(cover.querySelector("video")).toBeNull();
   });
   click(getAction("tab", "In Motion", tray));
   await waitFor(() => {
@@ -519,19 +528,13 @@ test("Chalkboard template preview steps through data-beat elements on stage clic
   expect(zeroBeat).not.toHaveClass("waiting");
   expect(invalidBeat).not.toHaveClass("waiting");
 
-  // Filmstrip thumbnails stay in final state (no waiting class).
-  const thumbnailFrames = Array.from(
-    modal.querySelectorAll<HTMLIFrameElement>("iframe:not([data-slide-index])"),
-  );
-  expect(thumbnailFrames.length).toBeGreaterThan(0);
-  await waitFor(() => {
-    expect(
-      thumbnailFrames[0]?.contentDocument?.querySelector('[data-beat="1"]'),
-    ).not.toBeNull();
-  });
+  // Fixed-theme filmstrip thumbnails stay on static images without extra iframes.
   expect(
-    thumbnailFrames[0]?.contentDocument?.querySelector('[data-beat="1"]'),
-  ).not.toHaveClass("waiting");
+    modal.querySelectorAll<HTMLIFrameElement>("iframe:not([data-slide-index])"),
+  ).toHaveLength(0);
+  expect(
+    getAction("button", "Preview slide 1", modal).querySelector("img"),
+  ).not.toBeNull();
 
   // First click reveals beat 1 with animation class.
   const user = userEvent.setup();
