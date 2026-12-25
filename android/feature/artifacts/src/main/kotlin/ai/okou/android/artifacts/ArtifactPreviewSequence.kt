@@ -123,6 +123,7 @@ internal fun ArtifactPreviewPages(
             (parsePreviewTarget(selected) as? PreviewTarget.ChatAttachment)?.attachment?.filename
         }
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
+    var pendingSourceReturn by remember(activeKey) { mutableStateOf(restoreSourceFocus) }
     val current by rememberPreviewState(model, selected)
     val currentMarkdown = (current?.content as? ArtifactContent.Text)?.markdown
     val mode =
@@ -246,6 +247,7 @@ internal fun ArtifactPreviewPages(
         val handler = onSource ?: return
         export.leavePreview()
         page.restoreSourceArtifactId = selected
+        pendingSourceReturn = true
         model.previewStore.clearDocumentReturn()
         handler(
             ArtifactChatSourceRequest(
@@ -258,6 +260,10 @@ internal fun ArtifactPreviewPages(
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
         chatReturn?.clearSourceChat(selected)
     }
+    val finishViewportReturn: () -> Unit = {
+        pendingSourceReturn = false
+        finishSourceReturn()
+    }
     val toolbarSource = authorizedSourceChat(current)
     val browserUrl = current?.info?.browserUrl.takeUnless { currentUnavailable }
     val authenticatedWebOpener = LocalAuthenticatedWebOpener.current.takeUnless { fullViewport }
@@ -269,6 +275,7 @@ internal fun ArtifactPreviewPages(
         )
     val onOpenInBrowser = browserUrl?.let { url ->
         {
+            pendingSourceReturn = false
             browserFocus.launch(
                 context,
                 url,
@@ -449,6 +456,7 @@ internal fun ArtifactPreviewPages(
                     val leaveForQuote = {
                         export.leavePreview()
                         page.restoreSourceArtifactId = null
+                        pendingSourceReturn = false
                         model.previewStore.clearDocumentReturn()
                     }
                     // Pictures have a fuller sheet of their own.
@@ -481,9 +489,13 @@ internal fun ArtifactPreviewPages(
                                 } else null
                             val restoreSourceViewport =
                                 active &&
-                                    restoreSourceFocus &&
                                     !hasMediaActions &&
-                                    preview?.hasReadResult == true
+                                    preview?.hasReadResult == true &&
+                                    (restoreSourceFocus ||
+                                        (pendingSourceReturn &&
+                                            preview.problem.isImageUnavailable &&
+                                            !browserFocus.returned &&
+                                            !browserFocus.restorePending))
                             val effectiveLocalFile =
                                 when (entryMode) {
                                     ArtifactPreviewMode.Pdf ->
@@ -532,7 +544,7 @@ internal fun ArtifactPreviewPages(
                                                     standalone?.startupBackFocus?.isFocused == true)
                                         },
                                         onViewportFocusRestored =
-                                            if (restoreSourceViewport) finishSourceReturn else null,
+                                            finishViewportReturn.takeIf { restoreSourceViewport },
                                     ),
                                 chrome = pageChrome,
                                 zoom = zoom,

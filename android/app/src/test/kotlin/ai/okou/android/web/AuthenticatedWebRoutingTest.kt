@@ -129,7 +129,7 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
         desc("Search").performClick()
         awaitTagNode("search_type_Artifacts").scrollAndClick()
         awaitLabel(fixture.site.title).performClick()
-        awaitLabel("Open in browser").performClick()
+        awaitMatch(hasContentDescription("Open in browser")).performClick()
         assertCustomTabLaunched("https://pv-private-site.okou.app/")
     }
 }

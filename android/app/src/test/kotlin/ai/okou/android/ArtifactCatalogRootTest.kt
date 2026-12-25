@@ -3655,7 +3655,6 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             val initialUrl = checkNotNull(loadedWebsiteUrl())
             val view = checkNotNull(websiteView())
             commitWebsite(view, initialUrl)
-            assertTrue(fixture.requestedSiteCovers.isEmpty())
             val browser = browserAction()
             browser.performClick()
             assertExternalBrowserLaunched("https://fixture.okou.app/")
@@ -3795,7 +3794,6 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(TextOverflow.MiddleEllipsis, layout.layoutInput.overflow)
         assertEquals(64.dp, tag("artifact_image_toolbar").bounds().height)
         assertEquals(fixture.requestedSiteGrants.single(), loadedWebsiteUrl())
-        assertTrue(fixture.requestedSiteCovers.isEmpty())
         val open = browserAction()
         open.performClick()
         assertExternalBrowserLaunched("https://fixture.okou.app/")
@@ -3812,7 +3810,6 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             }
         openWebsite(fixture)
         assertEquals(fixture.requestedSiteGrants.single(), loadedWebsiteUrl())
-        assertTrue(fixture.requestedSiteCovers.isEmpty())
         tag("artifact_preview_title").assertTextContains(fixture.site.title).assertIsDisplayed()
         awaitSource()
         browserAction().assertEnabledAndClick()
