@@ -300,6 +300,47 @@ describe("okou connector permission-request command", () => {
     expect(mockConsoleLog).not.toHaveBeenCalled();
   });
 
+  it("directs managed custom connectors to their custom landing page instead of Connectors settings", async () => {
+    const custom = customConnector({
+      slug: "_feishu-11111111-1111-4111-8111-111111111111",
+      displayName: "Feishu-Okou",
+      authMode: "oauth",
+      connected: false,
+      missingRequiredFields: ["oauth"],
+      configuredFieldKeys: [],
+      oauthConfig: {
+        providerAdapter: "feishu",
+        clientId: "cli_feishu_app",
+        authorizationUrl:
+          "https://accounts.feishu.cn/open-apis/authen/v1/authorize",
+        tokenUrl: "https://open.feishu.cn/open-apis/authen/v2/oauth/token",
+        tokenEndpointAuthMethod: "client_secret_post",
+        pkceMethod: "none",
+        scopes: [],
+        authorizationParams: {},
+      },
+    });
+    server.use(stubCustomConnectors([custom], "https://app.okou.ai"));
+    await expect(
+      permissionRequestCommand.parseAsync([
+        "node",
+        "okou",
+        `custom:${custom.id}`,
+        "--permission",
+        "docs:read",
+        "--url",
+        "https://open.feishu.cn/open-apis/docx/v1/documents/abc",
+      ]),
+    ).rejects.toThrow("process.exit called");
+    const output = mockConsoleError.mock.calls.flat().join("\n");
+    expect(output).toContain(
+      `[Connect Feishu-Okou](https://app.okou.ai/connectors/${custom.slug}/connect)`,
+    );
+    expect(output).not.toContain("(https://app.okou.ai/connectors)");
+    expect(mockConsoleLog).not.toHaveBeenCalled();
+    expect(mockExit).toHaveBeenCalledWith(1);
+  });
+
   it("outputs an allow grant link without choosing the user's duration", async () => {
     vi.stubEnv("OKOU_API_BACKEND_URL", "https://app.okou.ai");
     const calls: unknown[] = [];

@@ -1064,6 +1064,87 @@ test("Preserve the feishu managed default connection lifecycle", async () => {
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("An exact custom reconnect landing page reconnects a managed feishu connector", async () => {
+  const connector = managedWorkspace("2026-03-01T00:00:00.000Z");
+  const server = {
+    connector: {
+      ...connector,
+      connected: false,
+      connectedAccountId: undefined,
+      connectedAccountUpdatedAt: undefined,
+      missingRequiredFields: ["oauth"],
+    } as CustomConnectorHttpResponse,
+  };
+  const account = customConnectorAccount(connector.id, {
+    id: MANAGED_CONNECTION_ID,
+    authMethod: "oauth",
+    externalUsername: "Ethan",
+    connectionStatus: "reconnect-required",
+    reconnectReason: "authorization_expired_or_revoked",
+  });
+  const attemptId = crypto.randomUUID();
+  const completions = mockOAuthCompletions(context);
+  context.mocks.api(customConnectorsContract.list, ({ respond }) => {
+    return respond(200, { connectors: [server.connector] });
+  });
+  context.mocks.api(
+    connectorAccountsContract.connection,
+    ({ params, query, respond }) => {
+      expect(params.connectionId).toBe(MANAGED_CONNECTION_ID);
+      expect(query).toMatchObject({
+        kind: "custom",
+        customConnectorId: connector.id,
+      });
+      return respond(200, account);
+    },
+  );
+  const authUrl = "https://accounts.feishu.cn/open-apis/authen/v1/authorize";
+  const reconnectIntent = context.mocks.deferred<unknown>();
+  context.mocks.api(
+    customConnectorOAuth2Contract.start,
+    ({ params, body, respond }) => {
+      expect(params.id).toBe(connector.id);
+      reconnectIntent.resolve(body.account);
+      return respond(200, {
+        result: "authorization",
+        oauthAttemptId: attemptId,
+        authorizationUrl: authUrl,
+      });
+    },
+  );
+  const authWindow = context.mocks.browser.authWindow();
+  const destination = { href: "about:blank" };
+  Object.defineProperty(authWindow, "location", { value: destination });
+  context.mocks.browser.open(authWindow);
+
+  await setupPage({
+    context,
+    path: `/connectors/custom:${connector.id}/reconnect/${MANAGED_CONNECTION_ID}`,
+  });
+  await expect(
+    screen.findByRole("heading", { name: "Managed workspace" }),
+  ).resolves.toBeInTheDocument();
+  expect(screen.getByText("Ethan")).toBeInTheDocument();
+
+  click(await findAction("button", "Reconnect"));
+  await expect(reconnectIntent.promise).resolves.toStrictEqual({
+    intent: "reconnect",
+    connectionId: MANAGED_CONNECTION_ID,
+  });
+  await waitFor(() => {
+    expect(destination.href).toBe(authUrl);
+  });
+
+  server.connector = managedWorkspace("2026-03-02T00:00:00.000Z");
+  account.connectionStatus = "connected";
+  account.reconnectReason = null;
+  completions.set(attemptId, MANAGED_CONNECTION_ID);
+  authWindow.close();
+
+  await expect(screen.findByText("Connected")).resolves.toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("The custom account manager opens consent for the selected account directly", async () => {
   const connector = providerSetup();
   const account = customConnectorAccount(connector.id, {

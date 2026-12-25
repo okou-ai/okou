@@ -26,25 +26,52 @@ export type ConnectorSearchAction = { readonly label: string } & (
     }
 );
 
+type ActionConnector = Pick<
+  ConnectorDiscoveryDefinition,
+  "kind" | "slug" | "label"
+> & {
+  readonly integrationManaged?: boolean;
+};
+
+function hasDirectCustomSlug(connector: ActionConnector): boolean {
+  return (
+    connector.kind === "custom" &&
+    connector.integrationManaged === true &&
+    connector.slug.startsWith("_")
+  );
+}
+
 function accountSettingsAction(
-  connector: Pick<ConnectorDiscoveryDefinition, "kind" | "slug" | "label">,
+  connector: ActionConnector,
 ): ConnectorSearchAction {
+  if (hasDirectCustomSlug(connector)) {
+    return {
+      label: `Reconnect ${connector.label}`,
+      selector: connector.slug,
+      supportsCallback: true,
+    };
+  }
   return {
     label: `Review ${connector.label} accounts`,
     supportsCallback: false,
   };
 }
 
-function connectAction(
-  connector: Pick<ConnectorDiscoveryDefinition, "kind" | "slug" | "label">,
-): ConnectorSearchAction {
-  return connector.kind === "custom"
-    ? accountSettingsAction(connector)
-    : {
-        label: `Connect ${connector.label}`,
-        selector: connector.slug,
-        supportsCallback: true,
-      };
+function connectAction(connector: ActionConnector): ConnectorSearchAction {
+  if (connector.kind === "custom") {
+    return hasDirectCustomSlug(connector)
+      ? {
+          label: `Connect ${connector.label}`,
+          selector: connector.slug,
+          supportsCallback: true,
+        }
+      : accountSettingsAction(connector);
+  }
+  return {
+    label: `Connect ${connector.label}`,
+    selector: connector.slug,
+    supportsCallback: true,
+  };
 }
 
 function reconnectAction(
@@ -64,7 +91,7 @@ function reconnectAction(
 }
 
 export function runConnectorSearchAction(
-  connector: Pick<ConnectorDiscoveryDefinition, "kind" | "slug" | "label">,
+  connector: ActionConnector,
   lookup: RunConnectorAccountLookup,
 ): ConnectorSearchAction | null {
   switch (lookup.state) {

@@ -65,7 +65,9 @@ const oauthCompletionAccountScope$ = computed(async (get) => {
     ? { ...scope, connectionId: completion.connectionId }
     : null;
 });
-const oauthCompletionAccount$ = connectorAccount(oauthCompletionAccountScope$);
+const oauthCompletionAccount$ = connectorAccount(oauthCompletionAccountScope$, {
+  includeIntegrationManaged: true,
+});
 
 const oauthCompletionInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -97,7 +99,9 @@ const inspectionScope$ = computed(async (get) => {
       }
     : null;
 });
-const inspectedAccounts$ = connectorAccountsByIds(inspectionScope$);
+const inspectedAccounts$ = connectorAccountsByIds(inspectionScope$, {
+  includeIntegrationManaged: true,
+});
 
 const inspectInner$ = computed(async (get) => {
   const body = await get(bodyResultOf(connectorAccountsContract.inspect));
@@ -195,7 +199,9 @@ const connectionScope$ = computed((get) => {
     connectionId: params.connectionId,
   };
 });
-const account$ = connectorAccount(connectionScope$);
+const account$ = connectorAccount(connectionScope$, {
+  includeIntegrationManaged: true,
+});
 
 const connectionInner$ = computed(async (get) => {
   const account = await get(account$);

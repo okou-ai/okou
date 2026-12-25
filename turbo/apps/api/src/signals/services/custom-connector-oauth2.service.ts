@@ -729,6 +729,7 @@ interface StartCustomConnectorOAuth2Args {
   readonly feishuContext?: {
     readonly installationId?: string;
     readonly expectedOpenId?: string;
+    readonly completionTarget?: "custom" | "feishu";
   };
 }
 
@@ -818,7 +819,7 @@ function prepareCustomOAuthStart(
         ? {
             providerContext: {
               provider: "feishu" as const,
-              completionTarget: "feishu" as const,
+              completionTarget: args.feishuContext.completionTarget ?? "feishu",
               ...(args.feishuContext.installationId
                 ? { installationId: args.feishuContext.installationId }
                 : {}),
