@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1038.0](https://github.com/okou-ai/okou/compare/core-v8.1037.0...core-v8.1038.0) (2026-12-25)
+
+
+### Features
+
+* **app:** remember the choice between image dialog and sidebar ([#59829](https://github.com/okou-ai/okou/issues/59829)) ([d71442a](https://github.com/okou-ai/okou/commit/d71442a735b33bc67415d59e972c849508fbac0d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.1
+
 ## [8.1037.0](https://github.com/okou-ai/okou/compare/core-v8.1036.0...core-v8.1037.0) (2026-12-25)
 
 
