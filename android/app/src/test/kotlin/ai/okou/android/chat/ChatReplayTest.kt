@@ -2,8 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.ProjectArchive
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ChatListFilter as Filter
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
@@ -55,12 +54,9 @@ class ChatReplayTest {
                     ),
                 )
             val threads = listOf(old, boundary, fresh, muted)
+            val projectList = ProjectListUiState(rows = listOf(archived, empty))
             val state =
-                ChatListUiState(
-                    threads = threads,
-                    projectList = ProjectListUiState(rows = listOf(archived, empty)),
-                    indicators = unread,
-                )
+                ChatListUiState(threads = threads, projectList = projectList, indicators = unread)
             fun ChatListUiState.groups(filter: Filter) =
                 chatListGroups(this, filter).filter { it.project != null }
 

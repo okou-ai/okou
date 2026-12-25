@@ -12,8 +12,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -146,14 +145,12 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun savesAndRevokesUseCanonicalStatusAndDistinctFollowupIdsOnceAcrossRecreation() {
+    fun savesAndRevokesUseCanonicalStatusAndDistinctFollowupIdsOnceAcrossRecreation(): Unit =
         bankingTest {
             save()
             assertTrue(st().matches(bankingRequest))
-            assertEquals(
-                "POST",
-                api.requests.single { it.path == "/api/banking/workspace/grant" }.method,
-            )
+            val actual = api.requests.single { it.path == "/api/banking/workspace/grant" }.method
+            assertEquals("POST", actual)
             model.continueRequest(key, bankingRequest)
             model.continueRequest(key, bankingRequest)
             awaitState { it.continuations[key.clientEventId] == Sent }
@@ -179,7 +176,6 @@ class BankingActionModelTest {
             assertNull(next.st().activeGrant)
             assertFalse(next.st().writeFailed)
         }
-    }
 
     @Test
     fun featureDisabledIsLocalWhileAuthenticationLossRetiresSensitiveContent() {
@@ -369,7 +365,7 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch() {
+    fun failedFollowupWithRecordedReceiptPersistsRevocationAcrossHistorySwitch(): Unit =
         bankingTest(granted()) {
             val requestGate = SuspendGate()
             completeOnExit(requestGate.release) {
@@ -394,7 +390,6 @@ class BankingActionModelTest {
                 assertEquals(Revoked, followup())
             }
         }
-    }
 
     @Test
     fun offscreenContinuationFailuresAndReceiptsSurviveOtherCardsWithinRetentionBound() {
@@ -774,12 +769,11 @@ class BankingActionModelTest {
         vararg responses: MockResponse,
         reverify: suspend () -> Unit = {},
         block: suspend (MockWebServer, CanonicalBankingActionService) -> Unit,
-    ) {
+    ): Unit =
         withMockApiTransport(tokens = { "test-token" }) { server, transport ->
             responses.forEach(server::enqueue)
             block(server, CanonicalBankingActionService(transport, reverify))
         }
-    }
 
     private fun MockWebServer.assertAuthorizedRequest(method: String, path: String) =
         requireRequest().also { recorded ->

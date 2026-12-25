@@ -4,9 +4,7 @@ import ai.okou.android.StubDirectoryService as DirectoryStub
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.workspaceChats
+import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.entry.*
 import ai.okou.android.remotedevices.*
@@ -21,19 +19,14 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h900dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -59,11 +52,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             )
         }
 
-    private fun openSetup(
-        service: DirectoryStub,
-        action: String,
-        largeText: Boolean = false,
-    ) {
+    private fun openSetup(service: DirectoryStub, action: String, largeText: Boolean = false) {
         val model = buildModel(service)
         compose.setContent {
             val density = LocalDensity.current
@@ -254,8 +243,8 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             largeText = true,
         )
         text("Linux").performClick()
-        text("curl -fsSL https://node.okou.ai | sh").performScrollTo().assertIsDisplayed()
-        text("~/.local/bin/okou-node run").performScrollTo().assertIsDisplayed()
+        text("curl -fsSL https://node.okou.ai | sh").scrollAndAssertDisplayed()
+        text("~/.local/bin/okou-node run").scrollAndAssertDisplayed()
         compose.runOnIdle { failed = true }
         text("Check connection").performClick()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
@@ -267,7 +256,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         text("Check connection").performClick()
         partialText("No new computer found.").assertIsDisplayed()
         assertMissing("Couldn’t check the connection. Try again.")
-        text("~/.local/bin/okou-node install").performScrollTo().assertIsDisplayed()
+        text("~/.local/bin/okou-node install").scrollAndAssertDisplayed()
     }
 
     @Test
@@ -387,7 +376,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 ),
             )
         attachDetail(model)
-        tag("computer-sharing-row").performScrollTo().performClick()
+        tag("computer-sharing-row").scrollAndClick()
         clickThrough("Selected members", "Alice")
         compose.activityRule.scenario.recreate()
         attachDetail(model)
@@ -440,7 +429,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 listOf(WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)),
             )
             compose.waitForIdle()
-            text("Alice").assertIsDisplayed().performClick()
+            text("Alice").assertDisplayedAndClick()
             text("Save").clickAndSettle()
             // Save failure stays inline inside the sheet footer and clears when editing or
             // retrying.
@@ -504,12 +493,10 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @Test
     fun activeCloudChatReturnFocusRestoresRowAndFallsBackWhenChatStopsDuringRefresh() =
         compose.withKeyboardInput {
+            val activeCloudChat = ActiveCloudChat("chat-1", "Deploy build")
             val activeChats =
                 mutableStateOf(
-                    listOf(
-                        ActiveCloudChat("chat-1", "Deploy build"),
-                        ActiveCloudChat("chat-2", "Run benchmarks"),
-                    ),
+                    listOf(activeCloudChat, ActiveCloudChat("chat-2", "Run benchmarks")),
                 )
             val directoryState =
                 mutableStateOf(
@@ -691,14 +678,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         withComputersApp("session-computers-modals", "org-computers-modals") { _, setPendingEntry ->
             // Open Search -> Computers -> active cloud chat -> Back restores focus to row.
             tag("workspace_search_entry").clickAndSettle()
-            tag("search_type_Computers").performScrollTo().performClick()
+            tag("search_type_Computers").scrollAndClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 hasAny(hasTestTag(activeCloudChatRowKey(CHAT_PERSONAL)))
             }
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).clickAndSettle()
             clickBack()
             compose.waitForIdle()
-            tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsFocused()
+            tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertDisplayedAndFocused()
             // Opening the active cloud chat then navigating to an unrelated new chat
             // clears the Computers return chat key instead of replaying stale focus later.
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).clickAndSettle()
@@ -723,7 +710,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             // on the left pane.
             text("Project chat").clickAndSettle()
             tag("workspace_search_entry").clickAndSettle()
-            tag("search_type_Computers").performScrollTo().performClick()
+            tag("search_type_Computers").scrollAndClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 hasAny(hasTestTag(computerRowKey("dev-owned")))
             }

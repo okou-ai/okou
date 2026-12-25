@@ -2,9 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.RunOutputSignal
-import ai.okou.android.chat.TextDisposition
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
 import android.content.ClipData
@@ -13,27 +11,19 @@ import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import java.time.Instant
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowClipboardManager
 
@@ -497,7 +487,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             app.responseGate.countDown()
             clickAfter("Personal chat")
             awaitText(gallery.draftText)
-            desc(str(UiR.string.composer_send)).assertIsEnabled().performClick()
+            desc(str(UiR.string.composer_send)).assertEnabledAndClick()
             waitMainIdle(10_000) { pendingApp.pending.count == 0L }
             // Neighbouring pictures of one message are one stack, which opens at its first.
             val tapped = hasTestTag("chat-attachment-stack")

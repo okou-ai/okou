@@ -1,22 +1,16 @@
 package ai.okou.android.updates
 
 import ai.okou.android.*
-import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.auth.*
 import android.content.pm.PackageInstaller
 import android.os.Build
 import androidx.compose.ui.test.*
-import java.io.File
-import java.io.IOException
-import java.io.OutputStream
+import java.io.*
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowPackageInstaller
 
 @Implements(PackageInstaller.Session::class)
@@ -87,7 +81,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         app.fixture.heldRecovery!!.complete(Unit)
         compose.waitUntil(10_000) { app.updates.state.value.canInstall }
         text("99.0.0").assertExists()
-        text("Continue installation").assertIsDisplayed().assertIsEnabled()
+        text("Continue installation").assertDisplayedAndEnabled()
         assertMissing("Allow update installation")
         assertTrue(app.fixture.downloadedReleases.isEmpty())
         assertTrue(app.updates.state.value.required)
@@ -103,8 +97,8 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         val install = text("Continue installation")
         install.performClick()
         compose.waitUntil(10_000) { app.updates.state.value.problem == UpdateProblem.Install }
-        text("Android couldn’t install the update.").performScrollTo().assertIsDisplayed()
-        install.assertIsDisplayed().assertIsEnabled()
+        text("Android couldn’t install the update.").scrollAndAssertDisplayed()
+        install.assertDisplayedAndEnabled()
         assertTrue(installer.mySessions.isEmpty())
         assertTrue(app.cachedFile.isFile)
         assertTrue(app.fixture.downloadedReleases.isEmpty())
@@ -117,9 +111,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
     }
 
     private fun assertPackageRejected() {
-        text("This package can’t update this installation of Okou.")
-            .performScrollTo()
-            .assertIsDisplayed()
+        text("This package can’t update this installation of Okou.").scrollAndAssertDisplayed()
         text("Retry check").assertIsEnabled()
         assertFalse(app.updates.state.value.canDownload)
     }
@@ -139,9 +131,9 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
             app.fixture.failCheck = true
             app.updates.check()
         }
-        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+        text("Couldn’t check for updates.").scrollAndAssertDisplayed()
         rejectDownload()
-        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+        text("Couldn’t check for updates.").scrollAndAssertDisplayed()
     }
 
     @Test
@@ -151,7 +143,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
 
         compose.runOnIdle { app.fixture.failCheck = true }
         text("Retry check").performClick()
-        text("Couldn’t check for updates.").performScrollTo().assertIsDisplayed()
+        text("Couldn’t check for updates.").scrollAndAssertDisplayed()
         assertPackageRejected()
         compose.runOnIdle { app.fixture.failCheck = false }
         text("Retry check").performClick()
@@ -164,11 +156,11 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
                 app.fixture.heldCheck = check
                 app.fixture.response = UpdateInfo(null, updateRelease("99.2.0"))
             }
-            text("Retry check").assertIsEnabled().performClick()
+            text("Retry check").assertEnabledAndClick()
             text("Checking…").assertIsDisplayed().assertHasNoClickAction()
             check.complete(Unit)
             compose.waitUntil(10_000) { app.updates.state.value.canDownload }
-            text("99.2.0").performScrollTo().assertIsDisplayed()
+            text("99.2.0").scrollAndAssertDisplayed()
             text("Download update").assertIsEnabled()
             assertEquals(listOf(app.latest), app.fixture.downloadedReleases)
         }
@@ -183,7 +175,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         compose.waitUntil(10_000) { app.updates.state.value.canDownload }
         text("99.1.0").assertExists()
         assertMissing("The download was interrupted.")
-        text("Download update").assertIsDisplayed().assertIsEnabled().performClick()
+        text("Download update").assertIsDisplayed().assertEnabledAndClick()
         compose.waitUntil(10_000) { app.fixture.downloadedReleases.isNotEmpty() }
         assertEquals(listOf(app.latest), app.fixture.downloadedReleases)
         text("Preparing…").assertIsDisplayed().assertHasNoClickAction()

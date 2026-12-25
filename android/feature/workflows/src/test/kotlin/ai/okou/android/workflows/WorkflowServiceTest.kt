@@ -1,18 +1,15 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.*
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.*
-import ai.okou.android.jsonResponse
 import ai.okou.android.preferences.timezoneOffsetLabel
-import ai.okou.android.requireRequest
-import ai.okou.android.withMockApiTransport
 import java.time.Instant
 import java.time.LocalDate
 import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -178,10 +175,8 @@ class WorkflowServiceTest {
             )
             assertFalse(session.toString().contains(session.token))
 
-            assertEquals(
-                workflowId,
-                service.operations.importedSkills(session.sessionId).single().id,
-            )
+            val actual = service.operations.importedSkills(session.sessionId).single().id
+            assertEquals(workflowId, actual)
             val read = server.requireRequest()
             assertEquals("GET", read.method)
             assertEquals("/api/skill-import/sessions/$ruleId/skills", read.path)
@@ -290,9 +285,7 @@ class WorkflowServiceTest {
                 ),
                 base.copy(savedRuleId = ruleId),
             )
-        for (variant in variants) {
-            assertNotEquals(base, variant)
-        }
+        for (variant in variants) assertNotEquals(base, variant)
         assertTrue(variants[4].hasDetail)
         val editingState = variants[13]
         assertTrue(editingState.isEditing)

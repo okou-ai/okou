@@ -8,9 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -112,7 +110,7 @@ class NativeTextSendTest {
             val eventId =
                 fixture.inputs.entries
                     .single {
-                        it.value.getValue("prompt").jsonPrimitive.content == "Native follow-up"
+                        it.value.str("prompt") == "Native follow-up"
                     }
                     .key
             device.assertEventually {

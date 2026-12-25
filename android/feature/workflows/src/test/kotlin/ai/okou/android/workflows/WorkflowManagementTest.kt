@@ -35,11 +35,8 @@ private fun WorkflowModelTestFixture.Service.installFile(
     text: String,
 ): WorkflowDetailFileContentsItem {
     val file = WorkflowDetailFileContentsItem(path, text)
-    detail =
-        detail.copy(
-            files = listOf(FileItem(path, text.toByteArray().size.toDouble())),
-            fileContents = listOf(file),
-        )
+    val files = listOf(FileItem(path, text.toByteArray().size.toDouble()))
+    detail = detail.copy(files = files, fileContents = listOf(file))
     return file
 }
 
@@ -662,11 +659,8 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
             )
         openWorkflow()
         service.updateInstructions = { _, _ ->
-            service.detail.copy(
-                displayName = "Renamed",
-                files = listOf(FileItem("notes.txt", 6.0)),
-                fileContents = null,
-            )
+            val files = listOf(FileItem("notes.txt", 6.0))
+            service.detail.copy(displayName = "Renamed", files = files, fileContents = null)
         }
         service.detailRead = { throw networkError() }
         val original = editableInstructions()

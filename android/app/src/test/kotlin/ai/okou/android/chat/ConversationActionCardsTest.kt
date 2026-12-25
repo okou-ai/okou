@@ -10,9 +10,7 @@ import ai.okou.android.chat.FollowupDelivery as Delivery
 import ai.okou.android.connectors.*
 import ai.okou.android.remotedevices.RemoteDeviceDuration as DurationChoice
 import ai.okou.android.settings.SubscriptionResetResult
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import java.io.Closeable
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration
@@ -36,9 +34,7 @@ class ConversationActionCardsTest {
     private fun gmailRequest(prompt: String?) =
         CardRequest(threadId, prompt, CardAction.Authorize("gmail", null))
 
-    private suspend fun ConnectorAuthorizationCardStore.openGmail(
-        id: String,
-    ): CardRequest {
+    private suspend fun ConnectorAuthorizationCardStore.openGmail(id: String): CardRequest {
         val request = gmailRequest("Continue")
         activate(id, request)
         val ready = entries.awaitConnectorPhase(id, Phase.Ready)
@@ -60,9 +56,8 @@ class ConversationActionCardsTest {
             testRemoteDeviceService(
                 directory = {
                     remoteReads++
-                    RemoteDeviceDirectorySnapshot(
-                        listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", false)),
-                    )
+                    val devices = listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", false))
+                    RemoteDeviceDirectorySnapshot(devices)
                 },
             )
         val codexService = codexResetService { codexReads++ }
@@ -260,10 +255,9 @@ class ConversationActionCardsTest {
             val target = ConversationCardOverlay.RemoteBatch(batchRequest)
             assertTrue(cards.showOverlay(target))
             assertFalse(cards.showOverlay(ConversationCardOverlay.RemoteBatch(batchRequest)))
+            val mailReview = ConversationCardOverlay.MailReview(MailReviewLink.Single(firstMailId))
             assertFalse(
-                cards.showMailReview(
-                    ConversationCardOverlay.MailReview(MailReviewLink.Single(firstMailId)),
-                ),
+                cards.showMailReview(mailReview),
             )
 
             remote.selectDuration(batchRequest, DurationChoice.HOURS_24)
@@ -448,9 +442,7 @@ class ConversationActionCardsTest {
                 getBatch = { mailBatch(drafts) },
                 reviewBatch = {
                     flow {
-                        for ((id, draft) in drafts) {
-                            emit(MailReviewItem(id, draft.toReviewDraft()))
-                        }
+                        for ((id, draft) in drafts) emit(MailReviewItem(id, draft.toReviewDraft()))
                     }
                 },
             )

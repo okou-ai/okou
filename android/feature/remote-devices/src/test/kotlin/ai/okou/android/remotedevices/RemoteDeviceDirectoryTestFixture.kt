@@ -3,8 +3,7 @@ package ai.okou.android.remotedevices
 import ai.okou.android.chat.*
 import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.*
 
@@ -89,10 +88,7 @@ internal open class RemoteDeviceDirectoryFixture {
             setServiceAccessHandler(deviceId, target, choice)
         }
 
-        override suspend fun setSharing(
-            deviceId: String,
-            audience: RemoteDeviceSharingAudience,
-        ) {
+        override suspend fun setSharing(deviceId: String, audience: RemoteDeviceSharingAudience) {
             sharingCalls += deviceId to audience
             setSharingHandler(deviceId, audience)
         }

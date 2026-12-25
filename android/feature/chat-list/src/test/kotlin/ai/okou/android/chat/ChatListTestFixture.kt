@@ -406,9 +406,7 @@ internal abstract class ChatListTestFixture : ChatListTestSteps {
                     seqId = projectEvents.size.toLong() + 1,
                     projectId = projectId,
                 )
-            if (projectId == CHAT_PROJECT) {
-                publishMembership(CHAT_IN_PROJECT, null, seqId(21))
-            }
+            if (projectId == CHAT_PROJECT) publishMembership(CHAT_IN_PROJECT, null, seqId(21))
         }
     }
 

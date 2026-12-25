@@ -2,16 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ProjectSkills
-import ai.okou.android.api.generated.ProjectSkillsSkillsItem
-import ai.okou.android.api.generated.ProjectSkillsSkillsItemScope
+import ai.okou.android.api.generated.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -204,12 +200,10 @@ internal class ComposerSkillCatalogTest {
         val first = picker.display(ComposerWorkflowState(), skills)
         assertEquals(listOf("review", "a-review"), first.candidates.rows.map { it.name })
         picker.commit(first, visible = true)
+        val workflows = listOf(ComposerWorkflowChoice("workflow", "review", null, null))
         val directory =
             ComposerWorkflowState(
-                ComposerWorkflowCatalogSnapshot(
-                    listOf(ComposerWorkflowChoice("workflow", "review", null, null)),
-                    emptyList(),
-                ),
+                ComposerWorkflowCatalogSnapshot(workflows, emptyList()),
             )
         val loaded = picker.display(directory, skills)
         assertEquals(first.candidates.rows, loaded.candidates.rows.take(2))

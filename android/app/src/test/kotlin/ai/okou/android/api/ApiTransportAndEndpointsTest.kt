@@ -7,16 +7,11 @@ import ai.okou.android.chat.*
 import ai.okou.android.testImageContext
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Request
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
@@ -56,7 +51,7 @@ class ApiTransportAndEndpointsTest {
     }
 
     @Test
-    fun canonicalConditionalRequestsKeepOwnerVersionHeadersAndIntentionalEmptyContent() {
+    fun canonicalConditionalRequestsKeepOwnerVersionHeadersAndIntentionalEmptyContent(): Unit =
         runBlocking {
             InstructionsApiFixture().use { fixture ->
                 val initial = fixture.service.personalInstructions()
@@ -68,10 +63,10 @@ class ApiTransportAndEndpointsTest {
                 assertEquals("Bearer fixture-token", sent.getHeader("Authorization"))
                 assertEquals("Android", sent.getHeader(ApiHeaders.TYPE_HEADER))
                 assertEquals(TEST_APP_VERSION, sent.getHeader(ApiHeaders.VERSION_HEADER))
-                val body = Json.parseToJsonElement(sent.body.clone().readUtf8()).jsonObject
+                val body = parseJsonObject(sent.body.clone().readUtf8())
                 assertEquals(setOf("content", "ifVersion"), body.keys)
-                assertEquals(content, body.getValue("content").jsonPrimitive.content)
-                assertEquals(initial.version, body.getValue("ifVersion").jsonPrimitive.content)
+                assertEquals(content, body.str("content"))
+                assertEquals(initial.version, body.str("ifVersion"))
                 val actual = fixture.service.updatePersonalInstructions("", saved.version).content
                 assertEquals("", actual)
                 val conflict =
@@ -102,7 +97,6 @@ class ApiTransportAndEndpointsTest {
                 }
             }
         }
-    }
 
     @Test
     fun retryAfterDoesNotRoundDownAValidServerDate() {

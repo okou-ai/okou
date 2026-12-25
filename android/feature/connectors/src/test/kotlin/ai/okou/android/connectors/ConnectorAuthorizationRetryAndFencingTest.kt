@@ -3,10 +3,8 @@ package ai.okou.android.connectors
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.connectors.CustomConnectorAuthMode as AuthMode
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -15,12 +13,10 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
@@ -85,7 +81,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
         onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) },
         authorized: () -> Boolean = { true },
         block: suspend (ConnectorService, CustomConnectorAuthorization) -> Unit,
-    ) {
+    ): Unit =
         server
             .testApiTransport("1.0.0") { "fixture-token" }
             .use { transport ->
@@ -100,7 +96,6 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     )
                 block(service, auth)
             }
-    }
 
     private suspend fun TestScope.withTransportAuthorization(
         dispatch: (String) -> MockResponse,

@@ -2,26 +2,19 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import android.content.ClipboardManager
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
@@ -32,10 +25,9 @@ import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h840dp")
+@Config(qualifiers = "en-rUS-w320dp-h840dp")
 internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture() {
     private val notices = mutableListOf<CopyFeedbackNotice>()
 
@@ -369,14 +361,10 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         )
         val diagnostic = "Spacing after the icon shows the reply background"
         assertEquals(diagnostic, Color.White, pixels[icon.right.toInt() - 2, icon.center.y.toInt()])
-        assertTrue(
-            "First line of the label uses OnSurface",
-            hasColor(onSurface, icon.right.toInt() until pixels.width, firstLine),
-        )
-        assertTrue(
-            "Wrapped label uses OnSurface",
-            hasColor(onSurface, 0 until pixels.width, secondLine),
-        )
+        val message = "First line of the label uses OnSurface"
+        assertTrue(message, hasColor(onSurface, icon.right.toInt() until pixels.width, firstLine))
+        val failureMessage = "Wrapped label uses OnSurface"
+        assertTrue(failureMessage, hasColor(onSurface, 0 until pixels.width, secondLine))
         assertFalse(
             "Resting link has no selected container fill",
             hasColor(secondaryContainer, 0 until pixels.width, 0 until pixels.height),
@@ -411,8 +399,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 "| 1 | $task | Release engineering | Pending review | Fri |\n" +
                 "| 2 | Draft | Platform team | Ready to ship | Mon |",
         )
-        val key = text("ID").getUnclippedBoundsInRoot()
-        val value = text("Task").getUnclippedBoundsInRoot()
+        val key = text("ID").bounds()
+        val value = text("Task").bounds()
         assertTrue("key=$key, value=$value", value.left - key.left < 112.dp)
         val grid =
             node(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
@@ -515,14 +503,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val copy = ConversationCopyActions { notices.add(it) }
         compose.setOkouContent {
             CompositionLocalProvider(LocalConversationCopy provides copy) {
-                HistoryMarkdown(
-                    source,
-                    MaterialTheme.typography.bodyLarge,
-                    artifacts,
-                    "reply",
-                    "turn",
-                    links = links,
-                )
+                val style = MaterialTheme.typography.bodyLarge
+                HistoryMarkdown(source, style, artifacts, "reply", "turn", links = links)
             }
         }
     }
@@ -547,7 +529,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         links: ConversationLinkActions? = null,
         highlight: ConversationFindHighlight? = null,
         streaming: Boolean = false,
-    ) {
+    ) =
         HistoryMarkdown(
             source,
             MaterialTheme.typography.bodyLarge,
@@ -558,7 +540,6 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             highlight = highlight,
             requireUrlTerminator = streaming,
         )
-    }
 
     private fun SemanticsNodeInteraction.annotatedText() = textLayoutResult().layoutInput.text
 

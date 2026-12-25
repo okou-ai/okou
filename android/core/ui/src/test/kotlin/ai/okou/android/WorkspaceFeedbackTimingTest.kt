@@ -1,27 +1,18 @@
 package ai.okou.android
 
 import android.view.accessibility.AccessibilityManager
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.*
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import kotlin.math.abs
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -268,10 +259,10 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
         val surface = compose.onNodeWithTag("feedback-surface")
         val longText = compose.onNodeWithText(longMessage).assertIsDisplayed()
         val shortText = compose.onNodeWithText(shortMessage)
-        val tallBounds = surface.getUnclippedBoundsInRoot()
+        val tallBounds = surface.bounds()
         val tallHeight = tallBounds.bottom - tallBounds.top
         val restingBottom = tallBounds.bottom
-        val restingTopOffset = longText.getUnclippedBoundsInRoot().top - tallBounds.top
+        val restingTopOffset = longText.bounds().top - tallBounds.top
         // iOS centres a one-line message in the 48 dp row and insets taller text by 2 dp, so each
         // message has its own resting offset; while resizing, the message stays between the two.
         var startTopOffset = restingTopOffset
@@ -290,13 +281,13 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
                     repeat(6) {
                         compose.mainClock.advanceTimeByFrame()
                         compose.waitForIdle()
-                        val bounds = surface.getUnclippedBoundsInRoot()
+                        val bounds = surface.bounds()
                         add(bounds.bottom - bounds.top)
                         assertTrue(
                             "Snackbar bottom should remain anchored while $phase: $restingBottom vs ${bounds.bottom}",
                             abs(restingBottom.value - bounds.bottom.value) <= 1f,
                         )
-                        val offset = textNode.getUnclippedBoundsInRoot().top - bounds.top
+                        val offset = textNode.bounds().top - bounds.top
                         assertTrue(
                             "Message should not move above the surface while $phase: saw $offset",
                             !requireNonNegativeTop || offset >= 0.dp,
@@ -307,8 +298,8 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
                     .also {
                         compose.mainClock.advanceTimeBy(300)
                         compose.waitForIdle()
-                        val settled = surface.getUnclippedBoundsInRoot()
-                        val endTopOffset = textNode.getUnclippedBoundsInRoot().top - settled.top
+                        val settled = surface.bounds()
+                        val endTopOffset = textNode.bounds().top - settled.top
                         val low = minOf(startTopOffset, endTopOffset).value - 2f
                         val high = maxOf(startTopOffset, endTopOffset).value + 2f
                         assertTrue(
@@ -321,7 +312,7 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
             }
 
             val shrinkHeights = sampleTransition(shortMessage, shortText, "shrinking")
-            val shortBounds = surface.getUnclippedBoundsInRoot()
+            val shortBounds = surface.bounds()
             val shortHeight = shortBounds.bottom - shortBounds.top
             val diagnostic = "Expected snackbar to shrink: $tallHeight -> $shortHeight"
             assertTrue(diagnostic, shortHeight < tallHeight)

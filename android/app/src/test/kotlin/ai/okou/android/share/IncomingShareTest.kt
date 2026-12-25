@@ -1,34 +1,21 @@
 package ai.okou.android.share
 
-import ai.okou.android.MainActivity
-import ai.okou.android.ShareEntryActivity
-import ai.okou.android.TestOkouApplication
-import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ComponentName
-import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
-import android.content.pm.ProviderInfo
+import ai.okou.android.*
+import android.content.*
+import android.content.pm.*
 import android.net.Uri
 import android.os.Bundle
 import android.os.Process
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowContextImpl
 
 @Implements(className = "android.app.ContextImpl")

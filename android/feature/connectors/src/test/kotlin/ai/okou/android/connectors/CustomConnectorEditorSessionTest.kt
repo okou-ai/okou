@@ -9,9 +9,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class CustomConnectorEditorSessionTest {
-    private fun simpleHttpConnector(
-        iconDataUrl: String? = null,
-    ): CustomConnectorDefinition =
+    private fun simpleHttpConnector(iconDataUrl: String? = null): CustomConnectorDefinition =
         CustomConnectorDefinition(
             id = "11111111-1111-4111-8111-111111111111",
             slug = "_billing",
@@ -147,10 +145,8 @@ internal class CustomConnectorEditorSessionTest {
         assertFalse(session.hasDuplicateInjections)
 
         val payload = session.buildWriteInput()
-        assertEquals(
-            listOf("https://billing.example.com/v1", "https://billing.example.com/v2"),
-            payload.prefixTemplates,
-        )
+        val expected = listOf("https://billing.example.com/v1", "https://billing.example.com/v2")
+        assertEquals(expected, payload.prefixTemplates)
         val expectedList = listOf(HeaderInjection("Authorization", "Bearer {{secrets.secret}}"))
         assertEquals(expectedList, payload.headerInjections)
         assertEquals(
@@ -385,7 +381,6 @@ internal class CustomConnectorEditorSessionTest {
     @Test
     fun decodeCustomConnectorIconPngAcceptsValidAndBoundaryInputs() {
         val decoded = decodeCustomConnectorIconPng(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
-        assertNotNull(decoded)
         val expected =
             Base64.getDecoder()
                 .decode(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL.removePrefix("data:image/png;base64,"))

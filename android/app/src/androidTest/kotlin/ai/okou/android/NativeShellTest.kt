@@ -1,8 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.ReadyWorkspace
-import ai.okou.android.auth.SessionModel
+import ai.okou.android.auth.*
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -23,10 +21,8 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.takeScreenshot
+import androidx.lifecycle.*
+import androidx.test.core.app.*
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -34,26 +30,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.services.storage.TestStorage
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.Direction
-import androidx.test.uiautomator.StaleObjectException
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
-import androidx.test.uiautomator.Until
+import androidx.test.uiautomator.*
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicReference
 import java.util.regex.Pattern
 import kotlin.math.roundToInt
 import kotlin.reflect.KMutableProperty0
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.model.MultipleFailureException
@@ -240,9 +225,7 @@ class NativeShellTest {
             await("Task activities stopped after pressing Home") {
                 !device.hasObject(app.pkgSelector()) &&
                     activitiesInStage(Stage.STOPPED)
-                        .containsAll(
-                            listOf(expectedActivity, expectedChild),
-                        )
+                        .containsAll(listOf(expectedActivity, expectedChild))
             }
 
             val output =
@@ -278,10 +261,7 @@ class NativeShellTest {
                 "am start -W -f 0x10008000" +
                     " -n ${app.packageName}/${MainActivity::class.java.name}",
             )
-        assertTrue(
-            "Initial start succeeded: $initialStart",
-            initialStart.contains("Status: ok"),
-        )
+        assertTrue("Initial start succeeded: $initialStart", initialStart.contains("Status: ok"))
         device.awaitChatList(app)
         var initialActivity: MainActivity? = null
         var initialSession: SessionModel? = null
@@ -416,9 +396,8 @@ class NativeShellTest {
     private fun activeMainActivities(): List<MainActivity> =
         activeActivities().filterIsInstance<MainActivity>()
 
-    private fun await(description: String, check: () -> Boolean) {
+    private fun await(description: String, check: () -> Boolean) =
         device.assertEventually(description) { check() }
-    }
 
     private fun isNight(activity: MainActivity): Boolean =
         activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
@@ -426,11 +405,7 @@ class NativeShellTest {
 
     /** Capture before cleanup; preserve every primary/diagnostic/restoration failure. */
     private fun onIsolatedDevice(name: String, test: () -> Unit) =
-        runNativeCase(
-            screenshotName = "$name-failure",
-            hierarchyName = "$name-hierarchy.xml",
-            device = device,
-        ) {
+        runNativeCase("$name-failure", "$name-hierarchy.xml", device) {
             val locales = requireNotNull(app.getSystemService(LocaleManager::class.java))
             val applicationLocales = locales.applicationLocales
             val mode = requireNotNull(app.getSystemService(UiModeManager::class.java))
@@ -880,9 +855,7 @@ internal fun UiDevice.revealSetting(
                 if (item != null && !item.visibleBounds.isEmpty) {
                     // The page draws under the navigation bar, which takes the taps there.
                     val clear = item.visibleBounds.centerY() < barTop
-                    if (clear || container?.canScroll(Direction.DOWN) != true) {
-                        return@waitFor item
-                    }
+                    if (clear || container?.canScroll(Direction.DOWN) != true) return@waitFor item
                     direction = Direction.DOWN
                 }
                 if (container == null) return@waitFor null

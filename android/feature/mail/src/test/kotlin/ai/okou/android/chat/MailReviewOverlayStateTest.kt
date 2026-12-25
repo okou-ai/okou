@@ -1,10 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.chat.MailDraftStatus as Status
-import ai.okou.android.resolvePalette
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -200,10 +198,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
 
     @Test
     fun allQueuedBatchHasQueuedStatusInBothSummaries() =
-        withMailFixture(
-            draft = mailDraft().copy(status = Status.QUEUED),
-            singleMemberBatch = true,
-        ) {
+        withMailFixture(mailDraft().copy(status = Status.QUEUED), singleMemberBatch = true) {
             waitNode(campaignCard and hasText("Queued to send"))
             node(campaignCard and hasText("1 queued")).assertDoesNotExist()
             openBatch()

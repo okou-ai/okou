@@ -6,8 +6,7 @@ import ai.okou.android.*
 import ai.okou.android.SettingsApiFixture.Companion as Acct
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.auth.*
 import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.QuotaPeriod as Period
 import ai.okou.android.settings.SettingsNotice as Notice
@@ -17,14 +16,11 @@ import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 internal suspend fun TestScope.withSettingsOwner(
@@ -306,10 +302,8 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         assertTrue(confirmed.actionFailures.isEmpty())
         assertEquals(listOf(Acct.alternateAccount), fixture.activations)
         store.clear()
-        assertEquals(
-            confirmed.accounts.value,
-            settings(api, cache = cache).openAccounts().accounts.value,
-        )
+        val expected = confirmed.accounts.value
+        assertEquals(expected, settings(api, cache = cache).openAccounts().accounts.value)
     }
 
     @Test
@@ -319,9 +313,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val service =
             object : WorkspaceSession by api.service {
                 override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
-                    if (fixture.accountReads.get() != 0) {
-                        rereadGate.hold()
-                    }
+                    if (fixture.accountReads.get() != 0) rereadGate.hold()
                     return api.service.recoverySubscriptions()
                 }
 
@@ -770,9 +762,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
                         val read = ++accountReads
                         if (read == 2) {
                             read2Gate.hold()
-                        } else if (read == 4) {
-                            read4Gate.hold()
-                        }
+                        } else if (read == 4) read4Gate.hold()
                         return api.service.recoverySubscriptions().also {
                             if (read == 3) read3Completed.complete(Unit)
                             if (read == 5) read5Completed.complete(Unit)

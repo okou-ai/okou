@@ -2,8 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDeviceAccessTarget as AccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
@@ -15,22 +14,18 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -169,7 +164,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             )
         setNarrowDarkMarkdown(service, "Before. $approval After.", "remote-device")
         partialText("Before.").assertIsDisplayed()
-        partialText("After.").performScrollTo().assertIsDisplayed()
+        partialText("After.").scrollAndAssertDisplayed()
         openCard()
         scrollToText(deviceName)
         scrollToText("Check the desktop")
@@ -192,7 +187,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             compose.onAllNodes(hasClickAction()).assertCountEquals(0)
             compose.runOnIdle { reading.complete(snapshotOf(device())) }
             onCard("Waiting for your confirmation").assertIsDisplayed()
-            onCard("Desktop").assertIsDisplayed().assertIsEnabled()
+            onCard("Desktop").assertDisplayedAndEnabled()
         } finally {
             reading.cancel()
         }
@@ -402,11 +397,8 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         var action = PolicyAction.DENY
         val service =
             singleDeviceService({
-                device(
-                    name = "Build Mac",
-                    accessAllowed = true,
-                    services = listOf(serviceItem(PolicyService.DESKTOP, action)),
-                )
+                val services = listOf(serviceItem(PolicyService.DESKTOP, action))
+                device(name = "Build Mac", accessAllowed = true, services = services)
             })
         setApprovalCard(
             service,
@@ -517,7 +509,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         val followupFailed = str(UiR.string.conversation_action_access_followup_failed)
         val continueLabel = str(UiR.string.conversation_action_continue)
         openCard()
-        compose.onApprovalText(continueLabel).assertIsEnabled().performClick()
+        compose.onApprovalText(continueLabel).assertEnabledAndClick()
         compose.onApprovalText(followupFailed).assertIsDisplayed()
         compose.onApprovalText(continueLabel).assertIsEnabled()
         compose.emitUnitChange(changes) { failDirectory = true }
@@ -644,7 +636,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         )
 
     private fun scrollToText(label: String) =
-        compose.onApprovalText(label).performScrollTo().assertIsDisplayed()
+        compose.onApprovalText(label).scrollAndAssertDisplayed()
 
     private fun serviceItem(service: PolicyService, action: PolicyAction) =
         RemoteDeviceServicePolicy(service, action)
@@ -685,13 +677,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         history: StateFlow<ConversationUiState>? = null,
         dark: Boolean = false,
     ) =
-        compose.setRemoteDeviceCardContent(
-            service = service,
-            composer = composer,
-            changes = changes,
-            history = history,
-            dark = dark,
-        ) {
+        compose.setRemoteDeviceCardContent(service, composer, changes, history, dark) {
             RemoteDeviceApprovalCard(
                 request,
                 LocalConversationActionCards.current?.remoteDeviceActions,
@@ -727,14 +713,13 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         source: String,
         messageId: String,
         links: ConversationLinkActions? = null,
-    ) {
+    ) =
         ActionCardMarkdown(
             source = source,
             messageId = messageId,
             links = links,
             actionContext = ConversationActionContext(threadId),
         )
-    }
 
     private fun openCard() = compose.openApproval("remote_device_approval_card")
 

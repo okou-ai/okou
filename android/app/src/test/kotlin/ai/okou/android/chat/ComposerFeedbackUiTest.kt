@@ -6,33 +6,24 @@ import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
-import android.content.ClipData
-import android.content.ComponentName
-import android.content.Intent
-import android.content.IntentFilter
+import android.content.*
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.os.Looper
 import android.widget.Magnifier
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.contextmenu.data.*
-import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
+import androidx.compose.foundation.text.contextmenu.provider.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
@@ -43,10 +34,7 @@ import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi", shadows = [NoOpMagnifierShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -240,11 +228,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     ): Pair<CapturingToolbarProvider, List<TextContextMenuItem>> {
         val provider =
             renderWithContextMenu(inputMode = inputMode) {
-                ConversationMessageRow(
-                    ConversationMessage(reply),
-                    onQuoteSelection = onQuote,
-                    onForkSelection = onFork,
-                )
+                val entry = ConversationMessage(reply)
+                ConversationMessageRow(entry, onQuoteSelection = onQuote, onForkSelection = onFork)
             }
         return provider to longClickMenu(provider, label)
     }
@@ -404,13 +389,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         test: (CapturingToolbarProvider, List<TextContextMenuItem>) -> Unit,
     ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val model =
-            MailDraftModel(
-                testMailDraftService(),
-                WorkspaceFeatureSwitches({ emptySet() }),
-                {},
-                scope,
-            )
+        val service = testMailDraftService()
+        val model = MailDraftModel(service, WorkspaceFeatureSwitches({ emptySet() }), {}, scope)
         try {
             val provider = renderWithContextMenu {
                 Box(Modifier.fillMaxWidth()) {
@@ -587,8 +567,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             assertDisplayed(tag("composer_feedback_blocks"), tag("composer_quote_count"))
             val sendBounds =
                 desc(compose.activity.getString(UiR.string.composer_send))
-                    .assertIsDisplayed()
-                    .assertIsEnabled()
+                    .assertDisplayedAndEnabled()
                     .bounds()
             assertTrue(sendBounds.right <= cardBounds.right)
             assertTrue(sendBounds.bottom <= cardBounds.bottom)
@@ -962,7 +941,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         // Expand Mermaid source -> its label still excluded, expanded source directly copyable.
         val mermaidSource =
             hasTestTag("conversation_code_source") and hasText("flowchart LR", substring = true)
-        text("Diagram source").performScrollTo().performClick()
+        text("Diagram source").scrollAndClick()
         waitMainIdle(5_000) { hasAny(mermaidSource) }
         assertCopyAndQuoteClean()
         // Direct selection inside expanded Mermaid source and Kotlin code card stays copyable.
@@ -977,7 +956,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         }
         // Dedicated Copy code, Copy table, Diagram source, and View full code actions stay intact.
         resetClipboard()
-        compose.onAllNodesWithContentDescription("Copy code")[0].performScrollTo().performClick()
+        compose.onAllNodesWithContentDescription("Copy code")[0].scrollAndClick()
         assertEquals(kotlinSource, awaitClipboardUpdate())
         resetClipboard()
         val table = node(hasTableCopy)
@@ -986,7 +965,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
 
         text("View full code").performScrollTo().clickAndSettle()
         assertEquals(1, openedFullCode.size)
-        text("Diagram source").performScrollTo().performClick()
+        text("Diagram source").scrollAndClick()
         waitMainIdle(5_000) { !hasAny(mermaidSource) }
     }
 
@@ -1009,9 +988,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         for (expected in listOf("Streaming intro.", "Service", "Ready")) {
             assertTrue(copied.contains(expected))
         }
-        for (forbidden in listOf("Kotlin", "Table")) {
-            assertFalse(copied.contains(forbidden))
-        }
+        for (forbidden in listOf("Kotlin", "Table")) assertFalse(copied.contains(forbidden))
     }
 
     @Test

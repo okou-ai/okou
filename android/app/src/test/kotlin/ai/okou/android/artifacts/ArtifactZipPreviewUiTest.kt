@@ -1,8 +1,7 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.*
 import ai.okou.android.artifacts.LocalFilePreviewKind as PreviewKind
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -14,8 +13,7 @@ import android.text.format.Formatter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import java.io.ByteArrayOutputStream
-import java.io.File
+import java.io.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
@@ -256,7 +254,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             _ ->
             openEntry("open.txt")
             waitText("Readable")
-            toolbarMore().assertIsDisplayed().performClick()
+            toolbarMore().assertDisplayedAndClick()
             waitText(str(MediaR.string.artifact_find))
             assertMissing(
                 str(MediaR.string.artifact_open_with),
@@ -268,7 +266,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     }
 
     @Test
-    fun downloadableArchiveAllowsEntryExportForPlainEntryAndHidesForEncryptedEntry() {
+    fun downloadableArchiveAllowsEntryExportForPlainEntryAndHidesForEncryptedEntry(): Unit =
         mountZipArtifact(openAndLockedZip(), title = "exportable.zip") { _, _ ->
             // Start on encrypted entry ("locked.txt" sorts before "open.txt") -> export hidden.
             openEntry("locked.txt")
@@ -279,12 +277,11 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             // Copy link.
             swipePreview()
             waitText("Readable")
-            toolbarMore().assertIsDisplayed().performClick()
+            toolbarMore().assertDisplayedAndClick()
             waitText(str(MediaR.string.artifact_save))
             desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             text(str(UiR.string.okou_copy_link)).assertDoesNotExist()
         }
-    }
 
     @Test
     fun hidesExportForAnExternalOnlyEntryMarkedEncryptedInTheLocalHeader() {
@@ -396,7 +393,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
         // with.
         swipePreview()
         waitText(str(ArtifactsR.string.artifact_zip_invalid))
-        tag("artifact_open_with_button").assertIsDisplayed().performClick()
+        tag("artifact_open_with_button").assertDisplayedAndClick()
         awaitViewIntent("application/zip", "broken-local.zip")
     }
 
@@ -408,7 +405,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             }
         mountZipArtifact(buildZipBytes(entries), title = "many-dirs.zip") { _, _ ->
             waitTag("artifact_zip_summary", 5_000)
-            text("item-25.txt").performScrollTo().performClick()
+            text("item-25.txt").scrollAndClick()
             waitText("Body 25")
         }
     }
@@ -521,7 +518,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             localItem("local-sql-2", PreviewKind.Database, fakeDb, "application/octet-stream"),
         )
         waitText(str(MediaR.string.artifact_preview_unsupported))
-        tag("artifact_open_with_button").assertIsDisplayed().performClick()
+        tag("artifact_open_with_button").assertDisplayedAndClick()
         awaitViewIntent("application/octet-stream")
     }
 
@@ -542,10 +539,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
         awaitTagNode("artifact_sqlite_object_notes", 5_000).performClick()
         waitTag("artifact_sqlite_table_header", 5_000)
         assertDisplayed("From archive")
-        backToDirectory(
-            str(ArtifactsR.string.artifact_sqlite_back),
-            "inside.sqlite",
-            "artifact_sqlite_object_notes",
-        )
+        val backDescription = str(ArtifactsR.string.artifact_sqlite_back)
+        backToDirectory(backDescription, "inside.sqlite", "artifact_sqlite_object_notes")
     }
 }

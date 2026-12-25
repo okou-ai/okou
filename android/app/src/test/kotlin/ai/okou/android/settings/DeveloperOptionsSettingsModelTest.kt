@@ -1,10 +1,8 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.api.*
+import ai.okou.android.auth.*
 import ai.okou.android.state.SettingsDestination
 import java.net.SocketTimeoutException
 import kotlin.time.Duration.Companion.minutes
@@ -273,9 +271,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         withFeatureSwitches(
             clock = clock,
             onLab = { requestGate ->
-                if (++reads == 3) {
-                    requestGate.hold()
-                }
+                if (++reads == 3) requestGate.hold()
                 service.labFeatureSwitches()
             },
         ) {
@@ -602,9 +598,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                         override suspend fun labFeatureSwitches() =
                             onLab?.invoke(api, requestGate) ?: api.service.labFeatureSwitches()
 
-                        override suspend fun updateFeatureSwitches(
-                            switches: Map<String, Boolean>,
-                        ) =
+                        override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
                             onUpdate?.invoke(api, switches, requestGate)
                                 ?: api.service.updateFeatureSwitches(switches)
 

@@ -10,11 +10,9 @@ import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.*
 
 internal class ArtifactApiFixture(
     private val api: ChatListApiFixture,
@@ -30,12 +28,7 @@ internal class ArtifactApiFixture(
     extraFiles: Int = 0,
     extraGalleryImages: Int = 0,
 ) {
-    data class Item(
-        val id: String,
-        val kind: String,
-        val title: String,
-        val date: String,
-    )
+    data class Item(val id: String, val kind: String, val title: String, val date: String)
 
     private fun item(number: Int, kind: String, title: String, date: String) =
         Item("10000000-1000-4000-8000-" + number.toString().padStart(12, '0'), kind, title, date)
@@ -145,12 +138,8 @@ internal class ArtifactApiFixture(
                 }
                 "/api/artifact-favorites" -> {
                     if (request.method == "POST") {
-                        val id =
-                            Json.parseToJsonElement(request.body.readUtf8())
-                                .jsonObject
-                                .getValue("artifactId")
-                                .jsonPrimitive
-                                .content
+                        val id = parseJsonObject(request.body.readUtf8()).str("artifactId")
+
                         favoriteIds = setOf(id) + favoriteIds
                         jsonResponse("""{"artifactId":"$id","favorited":true}""")
                     } else {
@@ -182,10 +171,8 @@ internal class ArtifactApiFixture(
                     jsonResponse("""{"url":"$grant","expiresAt":null$cover}""")
                 }
                 "/api/host/sites/coverless/preview" -> {
-                    assertEquals(
-                        "coverless.okou.app",
-                        request.requestUrl?.queryParameter("hostname"),
-                    )
+                    val expectedText = "coverless.okou.app"
+                    assertEquals(expectedText, request.requestUrl?.queryParameter("hostname"))
                     val grant =
                         api.server
                             .url("/artifact-bytes/site")

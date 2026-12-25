@@ -10,15 +10,13 @@ import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
 import android.database.SQLException
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 

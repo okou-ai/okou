@@ -126,13 +126,12 @@ internal class AblyProtocolFixture : Closeable {
 
     fun jwt(): String = "fixture-jwt-${issuedTokens.incrementAndGet()}"
 
-    private fun connected(webSocket: WebSocket) {
+    private fun connected(webSocket: WebSocket) =
         check(
             webSocket.send(
                 """{"action":4,"connectionId":"local-connection","connectionDetails":{"clientId":"user-a","connectionKey":"local-key","connectionStateTtl":120000,"maxIdleInterval":120000}}""",
             ),
         )
-    }
 
     suspend fun attach(channel: String) =
         send("""{"action":11,"channel":${JsonPrimitive(channel)}}""")

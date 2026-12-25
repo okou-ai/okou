@@ -1,8 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.*
 
 internal fun browserSessionWire(
     threadId: String = CHAT_PERSONAL,

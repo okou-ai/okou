@@ -1,18 +1,14 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.testApiTransport
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)

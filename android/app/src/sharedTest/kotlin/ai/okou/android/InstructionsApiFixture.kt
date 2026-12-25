@@ -1,16 +1,11 @@
 package ai.okou.android
 
-import ai.okou.android.auth.CanonicalWorkspaceSession
-import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.*
 import ai.okou.android.instructions.PersonalInstructions
 import java.io.Closeable
 import java.util.concurrent.ConcurrentLinkedQueue
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
 
 /** External canonical HTTP fixture, shared by actual native and host consumers. */
 class InstructionsApiFixture : Closeable {
@@ -68,7 +63,7 @@ class InstructionsApiFixture : Closeable {
                             val input = request.jsonBody()
                             if (input["ifVersion"]?.jsonPrimitive?.content != saved.version)
                                 return errorResponse("CONFLICT", "Changed", 409)
-                            val content = input.getValue("content").jsonPrimitive.content
+                            val content = input.str("content")
                             if (rejectSave || content.contains('\u0000'))
                                 return MockResponse().setResponseCode(400)
                             externalEdit(content)
@@ -85,7 +80,5 @@ class InstructionsApiFixture : Closeable {
         service = openedService
     }
 
-    override fun close() {
-        transport.use { service.close() }
-    }
+    override fun close(): Unit = transport.use { service.close() }
 }

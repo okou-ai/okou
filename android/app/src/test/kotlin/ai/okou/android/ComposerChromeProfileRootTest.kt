@@ -2,16 +2,11 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import androidx.compose.ui.test.*
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 class ChromeComposerApplication : ComposerRootApplication() {
     internal lateinit var chrome: ChromeMentionFixture
@@ -24,11 +19,7 @@ class ChromeComposerApplication : ComposerRootApplication() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ChromeComposerApplication::class,
-)
+@Config(application = ChromeComposerApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     private val app
@@ -46,12 +37,12 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         val profiles =
             if (saved.isEmpty()) "" else ""","chromeProfiles":${Json.encodeToJsonElement(saved)}"""
         app.fixture.drafts[path] =
-            Json.parseToJsonElement(
-                    """{"draftUserMessage":{"version":1,"parts":[
+            parseJsonObject(
+                """{"draftUserMessage":{"version":1,"parts":[
                {"type":"text","text":"@Mac","remoteDeviceId":"$MentionDeviceId"$profiles}
             ]},"draftAttachments":null}""",
-                )
-                .jsonObject
+            )
+
         openPersonalChat()
         awaitConversation {
             editor?.uiState?.value?.mentions(target)?.singleOrNull()?.target ==
@@ -66,7 +57,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         val action = hasText("Chrome profiles") and hasClickAction()
         waitExists(action)
         assertTrue(chrome.hosts.isEmpty())
-        node(action).performScrollTo().performClick()
+        node(action).scrollAndClick()
     }
 
     @Test

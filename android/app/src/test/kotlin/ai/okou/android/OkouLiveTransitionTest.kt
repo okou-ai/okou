@@ -3,8 +3,7 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
-import ai.okou.android.auth.WorkspaceFeatureSwitches
-import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.listOnlyModel
 import ai.okou.android.core.media.R as MediaR
@@ -19,33 +18,24 @@ import ai.okou.android.workflows.WorkflowState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ViewModelStore
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.*
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -192,11 +182,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     pickDate = {},
                     pickTime = {},
                 )
-                SettingsModalSnackbar(
-                    SettingsSheetFeedback(snackbar, manageTimeout = false),
-                    320.dp,
-                    above = false,
-                )
+                val feedback = SettingsSheetFeedback(snackbar, manageTimeout = false)
+                SettingsModalSnackbar(feedback, 320.dp, above = false)
             }
         }
         text(compose.activity.getString(BrowserR.string.browser_input_choose_date)).performClick()
@@ -230,7 +217,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 tag("message_input").assertTextContains("Keep this draft")
                 assertTrue(fixture.inputs.isEmpty())
 
-                send.assertIsEnabled().performClick()
+                send.assertEnabledAndClick()
                 waitMainIdle { composer.uiState.value.entry(target).receipt != null }
                 val accepted = fixture.inputs.values.single()
                 assertEquals(CHAT_PERSONAL, accepted.stringField("threadId"))
@@ -306,10 +293,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         }
         tag("settings_trigger").assertIsFocused()
         val updatesTitle = compose.activity.getString(UiR.string.updates_title)
-        text(updatesTitle)
-            .performSemanticsAction(SemanticsActions.RequestFocus)
-            .assertIsFocused()
-            .performClick()
+        text(updatesTitle).focus(assertSuccess = false).assertIsFocused().performClick()
         compose.runOnIdle { assertTrue(updateDetailsOpen) }
         pushAndPopDetail {
             compose.runOnIdle { updateDetailsOpen = false }
@@ -514,13 +498,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 var highlightReveals = 0
                 var imageFocusRestored by mutableStateOf(0)
                 val findTarget = ConversationFindTarget("msg-1", null)
+                val reference = ChatAttachmentReference("file-1", "photo.png", "image/png")
                 val attachment =
-                    DraftChatAttachment(
-                        "att-1",
-                        "photo.png",
-                        "image/png",
-                        reference = ChatAttachmentReference("file-1", "photo.png", "image/png"),
-                    )
+                    DraftChatAttachment("att-1", "photo.png", "image/png", reference = reference)
                 val composer = viewModels.createComposer(TestChatComposerService(), journal)
                 renderNav {
                     Column(Modifier.fillMaxSize()) {
@@ -574,12 +554,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             var restorePending by mutableStateOf(false)
             var localFile by mutableStateOf<LocalFileState?>(null)
             var restored = 0
-            val preview =
-                ArtifactPreviewState(
-                    "img-1",
-                    ArtifactItem("img-1", "Photo", ArtifactKind.Image, null),
-                    problem = ArtifactProblem.Temporary,
-                )
+            val item = ArtifactItem("img-1", "Photo", ArtifactKind.Image, null)
+            val preview = ArtifactPreviewState("img-1", item, problem = ArtifactProblem.Temporary)
             renderStaticLayer("Image viewer layer", { interactive }) {
                 Column(Modifier.fillMaxSize()) {
                     Button({}, Modifier.testTag("sibling")) { Text("Sibling") }
@@ -611,7 +587,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             val photo = desc("Photo")
             val sibling = tag("sibling")
             fun focusSibling() {
-                sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                sibling.focus()
                 sibling.assertIsFocused()
             }
             photo.assertIsFocused()
@@ -830,9 +806,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 
     @Composable
-    private fun FocusProbeBox(focusRequester: FocusRequester, tag: String) {
+    private fun FocusProbeBox(focusRequester: FocusRequester, tag: String) =
         Box(Modifier.size(48.dp).testTag(tag).focusRequester(focusRequester).focusable())
-    }
 
     private fun withComposerModels(block: (ViewModelStore, ComposerJournalStore) -> Unit) {
         val models = ViewModelStore()
@@ -915,16 +890,13 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
 
     protected fun advanceFrameAndIdle(extraMillis: Long = 0L) {
         nextFrameAndSettle()
-        if (extraMillis > 0L) {
-            advanceAndSettle(extraMillis)
-        }
+        if (extraMillis > 0L) advanceAndSettle(extraMillis)
     }
 
     protected fun drag(progress: Float = 0.72f) = updateAndSettle {
         input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-        input.backProgressed(
-            NavigationEvent(progress = progress, swipeEdge = NavigationEvent.EDGE_LEFT),
-        )
+        val event = NavigationEvent(progress = progress, swipeEdge = NavigationEvent.EDGE_LEFT)
+        input.backProgressed(event)
     }
 
     protected fun commitBack() = updateAndSettle { input.backCompleted() }

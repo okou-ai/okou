@@ -2,9 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -12,16 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.navigationevent.NavigationEvent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -179,10 +174,8 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             compose.mainClock.advanceTimeBy(MidSlideMillis)
             val pushTopLeft = pageLeft(1)
             val pushUnderlayLeft = pageLeft(0, unmerged = true)
-            assertTrue(
-                "Expected RTL push to enter from left of $initialLeft, saw $pushTopLeft",
-                pushTopLeft < initialLeft - 20f,
-            )
+            val message = "Expected RTL push to enter from left of $initialLeft, saw $pushTopLeft"
+            assertTrue(message, pushTopLeft < initialLeft - 20f)
             assertTrue(
                 "Expected RTL underlay to parallax right of $initialLeft, saw $pushUnderlayLeft",
                 pushUnderlayLeft > initialLeft + 10f,
@@ -284,8 +277,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         }
         fun node(page: Int, unmerged: Boolean = false) =
             compose.onNodeWithTag("stack-dir-page-$page", useUnmergedTree = unmerged)
-        fun leftOf(page: Int, unmerged: Boolean = false) =
-            node(page, unmerged).getUnclippedBoundsInRoot().left.value
+        fun leftOf(page: Int, unmerged: Boolean = false) = node(page, unmerged).bounds().left.value
         node(0).assertIsDisplayed()
         assertEquals(WorkspacePageDirection.Push, resolveStackDirection(listOf(0), listOf(0, 1)))
         assertEquals(WorkspacePageDirection.Pop, resolveStackDirection(listOf(0, 1), listOf(0)))
@@ -462,16 +454,12 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         val initialLeft = pageLeft(0)
         withManualClock {
             navigateAndAwait(0, 1)
-            assertTrue(
-                "Expected entering page to wait off screen during settle frames",
-                pageLeft(1) > initialLeft + 220f,
-            )
+            val diagnostic = "Expected entering page to wait off screen during settle frames"
+            assertTrue(diagnostic, pageLeft(1) > initialLeft + 220f)
             // Finish settle frames and start SeekableTransitionState.animateTo before stalling.
             compose.drawFrames(PageSettleFrames + 2)
-            assertTrue(
-                "Expected entering page to remain in motion before the slow frame",
-                pageLeft(1) > initialLeft + 100f,
-            )
+            val message = "Expected entering page to remain in motion before the slow frame"
+            assertTrue(message, pageLeft(1) > initialLeft + 100f)
             // A single slow frame past 24 ms must complete on wall-clock time.
             val pageMillis = OkouMotion.pageMillis.toLong()
             compose.mainClock.advanceTimeBy(pageMillis, ignoreFrameDuration = true)

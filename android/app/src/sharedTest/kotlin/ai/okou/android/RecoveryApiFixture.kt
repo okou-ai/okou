@@ -3,8 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.HistoryEvent
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 
@@ -118,7 +117,7 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                 seq,
                 type = "input.prompt",
                 payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Original input"}$modelPart]}}""",
+                    promptPartsPayload("""{"type":"text","text":"Original input"}$modelPart"""),
                 revoke = revoke,
                 run = run,
             )

@@ -1,17 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.keyboardInputModeManager
-import ai.okou.android.withTouchMode
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,19 +19,13 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.*
 import androidx.compose.ui.window.Dialog
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import java.io.File
 import java.util.Base64
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -86,7 +76,7 @@ internal object TestMailAttachmentHost : MailAttachmentHost {
         tooLarge: Boolean,
         revision: String?,
         close: () -> Unit,
-    ) {
+    ) =
         Dialog(onDismissRequest = close) {
             Column(Modifier.testTag("test-mail-attachment-preview")) {
                 Button(
@@ -106,7 +96,6 @@ internal object TestMailAttachmentHost : MailAttachmentHost {
                 }
             }
         }
-    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -144,13 +133,7 @@ abstract class MailReviewPanelFixture {
         try {
             configure(fixture)
             if (mount) {
-                content(
-                    fixture,
-                    keyboard = keyboard,
-                    inlineBatch = inlineBatch,
-                    dark = dark,
-                    standalone = standalone,
-                )
+                content(fixture, keyboard, inlineBatch, dark, standalone)
             }
             block(fixture)
         } finally {
@@ -253,119 +236,117 @@ abstract class MailReviewPanelFixture {
         dark: Boolean = false,
         standalone: Boolean = false,
         extraProviders: List<ProvidedValue<*>> = emptyList(),
-    ) {
-        compose.setContent {
-            OkouTheme(dark = dark) {
-                var open by remember { mutableStateOf<TestMailVisit?>(null) }
-                var restoreKey by remember { mutableStateOf<String?>(null) }
-                val providers = buildList {
-                    if (keyboard) add(LocalInputModeManager provides keyboardInput)
-                    addAll(extraProviders)
+    ) = compose.setContent {
+        OkouTheme(dark = dark) {
+            var open by remember { mutableStateOf<TestMailVisit?>(null) }
+            var restoreKey by remember { mutableStateOf<String?>(null) }
+            val providers = buildList {
+                if (keyboard) add(LocalInputModeManager provides keyboardInput)
+                addAll(extraProviders)
+            }
+            fun openUrl(url: String, focusKey: String) {
+                val review = fixture.model.reviewLink(url, TestWebOrigin, TestApiOrigin)
+                if (review != null) {
+                    open = TestMailVisit(review, focusKey, url)
+                } else {
+                    fixture.externalLinks += url
                 }
-                fun openUrl(url: String, focusKey: String) {
-                    val review = fixture.model.reviewLink(url, TestWebOrigin, TestApiOrigin)
-                    if (review != null) {
-                        open = TestMailVisit(review, focusKey, url)
-                    } else {
-                        fixture.externalLinks += url
-                    }
-                }
-                CompositionLocalProvider(*providers.toTypedArray()) {
-                    Column {
-                        if (fixture.showConversation) {
-                            val singleUrl = "/mail/drafts/$firstMailId"
-                            MailReviewCard(
-                                review = MailReviewLink.Single(firstMailId),
-                                model = fixture.model,
-                                canOpen = true,
-                                onOpen = { openUrl(singleUrl, "card-single") },
-                                focusKey = "card-single",
-                                restoreFocusKey = restoreKey,
-                                onFocusRestored = { restoreKey = null },
-                            ) {
-                                Text(
-                                    buildAnnotatedString {
-                                        withLink(
-                                            LinkAnnotation.Clickable("single") {
-                                                openUrl(singleUrl, "card-single")
-                                            },
-                                        ) {
-                                            append(singleUrl)
-                                        }
-                                    },
-                                )
-                            }
-                            if (!standalone) {
+            }
+            CompositionLocalProvider(*providers.toTypedArray()) {
+                Column {
+                    if (fixture.showConversation) {
+                        val singleUrl = "/mail/drafts/$firstMailId"
+                        MailReviewCard(
+                            review = MailReviewLink.Single(firstMailId),
+                            model = fixture.model,
+                            canOpen = true,
+                            onOpen = { openUrl(singleUrl, "card-single") },
+                            focusKey = "card-single",
+                            restoreFocusKey = restoreKey,
+                            onFocusRestored = { restoreKey = null },
+                        ) {
+                            Text(
+                                buildAnnotatedString {
+                                    withLink(
+                                        LinkAnnotation.Clickable("single") {
+                                            openUrl(singleUrl, "card-single")
+                                        },
+                                    ) {
+                                        append(singleUrl)
+                                    }
+                                },
+                            )
+                        }
+                        if (!standalone) {
+                            Text(
+                                buildAnnotatedString {
+                                    append("Read the ")
+                                    withLink(
+                                        LinkAnnotation.Clickable("inline-single") {
+                                            openUrl(singleUrl, "inline-single")
+                                        },
+                                    ) {
+                                        append("inline draft")
+                                    }
+                                    append(" here.")
+                                },
+                            )
+                            val batchUrl = "/mail/drafts/batch?batch=$mailBatchId"
+                            if (inlineBatch) {
                                 Text(
                                     buildAnnotatedString {
                                         append("Read the ")
                                         withLink(
-                                            LinkAnnotation.Clickable("inline-single") {
-                                                openUrl(singleUrl, "inline-single")
+                                            LinkAnnotation.Clickable("inline-batch") {
+                                                openUrl(batchUrl, "inline-batch")
                                             },
                                         ) {
-                                            append("inline draft")
+                                            append("inline batch")
                                         }
                                         append(" here.")
                                     },
                                 )
-                                val batchUrl = "/mail/drafts/batch?batch=$mailBatchId"
-                                if (inlineBatch) {
+                            } else {
+                                MailReviewCard(
+                                    review = MailReviewLink.Batch(mailBatchId),
+                                    model = fixture.model,
+                                    canOpen = true,
+                                    onOpen = { openUrl(batchUrl, "card-batch") },
+                                    focusKey = "card-batch",
+                                    restoreFocusKey = restoreKey,
+                                    onFocusRestored = { restoreKey = null },
+                                ) {
                                     Text(
                                         buildAnnotatedString {
-                                            append("Read the ")
                                             withLink(
-                                                LinkAnnotation.Clickable("inline-batch") {
-                                                    openUrl(batchUrl, "inline-batch")
+                                                LinkAnnotation.Clickable("batch-fallback") {
+                                                    openUrl(batchUrl, "card-batch")
                                                 },
                                             ) {
-                                                append("inline batch")
+                                                append("Release campaign")
                                             }
-                                            append(" here.")
                                         },
                                     )
-                                } else {
-                                    MailReviewCard(
-                                        review = MailReviewLink.Batch(mailBatchId),
-                                        model = fixture.model,
-                                        canOpen = true,
-                                        onOpen = { openUrl(batchUrl, "card-batch") },
-                                        focusKey = "card-batch",
-                                        restoreFocusKey = restoreKey,
-                                        onFocusRestored = { restoreKey = null },
-                                    ) {
-                                        Text(
-                                            buildAnnotatedString {
-                                                withLink(
-                                                    LinkAnnotation.Clickable("batch-fallback") {
-                                                        openUrl(batchUrl, "card-batch")
-                                                    },
-                                                ) {
-                                                    append("Release campaign")
-                                                }
-                                            },
-                                        )
-                                    }
                                 }
                             }
                         }
-                        open?.let { visit ->
-                            if (fixture.showReview) {
-                                val dismiss = {
-                                    open = null
-                                    restoreKey = visit.focusKey
-                                }
-                                MailReviewPanel(
-                                    model = fixture.model,
-                                    review = visit.review,
-                                    attachmentHost = TestMailAttachmentHost,
-                                    onUnavailable = {
-                                        fixture.externalLinks += visit.url
-                                        open = null
-                                    },
-                                    dismiss = dismiss,
-                                )
+                    }
+                    open?.let { visit ->
+                        if (fixture.showReview) {
+                            val dismiss = {
+                                open = null
+                                restoreKey = visit.focusKey
                             }
+                            MailReviewPanel(
+                                model = fixture.model,
+                                review = visit.review,
+                                attachmentHost = TestMailAttachmentHost,
+                                onUnavailable = {
+                                    fixture.externalLinks += visit.url
+                                    open = null
+                                },
+                                dismiss = dismiss,
+                            )
                         }
                     }
                 }
@@ -487,9 +468,7 @@ abstract class MailReviewPanelFixture {
                 }
             }
 
-        internal fun releaseGates() {
-            autoReleasedGates.forEach { it() }
-        }
+        internal fun releaseGates() = autoReleasedGates.forEach { it() }
 
         override fun close() {
             releaseGates()

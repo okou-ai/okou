@@ -2,12 +2,7 @@ package ai.okou.android
 
 import android.app.Instrumentation
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.Direction
-import androidx.test.uiautomator.StaleObjectException
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.*
 
 /** Native visibility and scroll synchronization for manual capture recipes. */
 internal class CaptureNavigation(private val instrumentation: Instrumentation) {

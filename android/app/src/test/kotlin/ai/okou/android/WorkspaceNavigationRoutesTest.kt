@@ -282,10 +282,8 @@ internal class WorkspaceNavigationRoutesTest {
     fun conversationBrowserSessionUrlEncodesThreadIdAsSinglePathSegment() {
         val expectedText = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
         assertEquals(expectedText, conversationBrowserSessionUrl("thread-1", "https://app.okou.ai"))
-        assertEquals(
-            "https://app.okou.ai/browsers/thread-1".toHttpUrl(),
-            conversationBrowserSessionUrl("thread-1", "https://app.okou.ai/"),
-        )
+        val expected = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
+        assertEquals(expected, conversationBrowserSessionUrl("thread-1", "https://app.okou.ai/"))
         val encoded = conversationBrowserSessionUrl("../other?x=1#frag", "https://app.okou.ai")
         assertEquals(listOf("browsers", "../other?x=1#frag"), encoded.pathSegments)
         assertNull(encoded.encodedQuery)

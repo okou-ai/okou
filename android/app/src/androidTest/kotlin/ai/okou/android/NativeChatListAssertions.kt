@@ -3,12 +3,7 @@ package ai.okou.android
 import ai.okou.android.feature.chatlist.R as ChatListR
 import android.content.Context
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.StaleObjectException
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
+import androidx.test.uiautomator.*
 
 internal fun chatListRegion(context: Context) =
     By.pkg(context.packageName).desc(context.getString(ChatListR.string.chat_list_title))

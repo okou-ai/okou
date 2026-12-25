@@ -1,16 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.chat.ChatCheckpoint
-import ai.okou.android.chat.ChatCursor
-import ai.okou.android.chat.ChatListProjection
-import ai.okou.android.chat.ChatRowAction
-import ai.okou.android.chat.ChatRowEdit
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.cursor
-import ai.okou.android.chat.replayChatList
-import ai.okou.android.chat.replayChats
+import ai.okou.android.api.generated.*
+import ai.okou.android.chat.*
 import kotlinx.serialization.json.Json
 
 const val CHAT_PROJECT = "44444444-4444-4444-8444-444444444444"

@@ -1,11 +1,10 @@
 package ai.okou.android.api
 
+import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.HistoryRowsQueryVariant1 as RowsQuery
 import ai.okou.android.api.historyfixtures.*
 import ai.okou.android.api.historyfixtures.RawHistoryRow
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -66,10 +65,8 @@ class ChatHistoryBindingsTest {
             listOf(17L, 23L, 29L, 32L, 37L),
             listOf(input.seqId, output.seqId, failed.seqId, revoked.seqId, usage.seqId),
         )
-        assertEquals(
-            rows[0].jsonObject.getValue("payload").jsonObject.getValue("userMessage"),
-            (input.payload!!.userMessage as CanonicalOptionalJson.Present).value,
-        )
+        val expected = rows[0].jsonObject.getValue("payload").jsonObject.getValue("userMessage")
+        assertEquals(expected, (input.payload!!.userMessage as CanonicalOptionalJson.Present).value)
         assertSame(CanonicalOptionalJson.Absent, input.payload.usage)
         assertSame(JsonNull, (output.payload!!.userMessage as CanonicalOptionalJson.Present).value)
         assertEquals("runner_failed", failed.failureReason)

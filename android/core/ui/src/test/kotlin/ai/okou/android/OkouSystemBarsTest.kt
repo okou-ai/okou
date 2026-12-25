@@ -2,11 +2,8 @@ package ai.okou.android
 
 import android.graphics.Color as AndroidColor
 import android.view.Window
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.core.view.WindowCompat
 import org.junit.Assert.*
@@ -135,7 +132,7 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
     }
 
     @Test
-    fun activityEnableOkouEdgeToEdgeFollowsDarkModeWithoutNavBarContrastScrim() {
+    fun activityEnableOkouEdgeToEdgeFollowsDarkModeWithoutNavBarContrastScrim(): Unit =
         compose.runOnUiThread {
             val window = compose.activity.window
             val bars = WindowCompat.getInsetsController(window, window.decorView)
@@ -150,25 +147,22 @@ class OkouSystemBarsTest : CoreUiActivityFixture() {
             assertTrue(bars.isAppearanceLightNavigationBars)
             assertFalse(window.isNavigationBarContrastEnforced)
         }
-    }
 
     @Test
     @Config(sdk = [28])
-    fun applyOkouSystemBarsClearsLegacyBarColorsOnApi28() {
-        compose.runOnUiThread {
-            val window = compose.activity.window
-            val bars = WindowCompat.getInsetsController(window, window.decorView)
+    fun applyOkouSystemBarsClearsLegacyBarColorsOnApi28(): Unit = compose.runOnUiThread {
+        val window = compose.activity.window
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
 
-            window.applyOkouSystemBars(dark = true, edgeToEdge = true)
-            assertLegacyTransparentBars(window)
-            assertFalse(bars.isAppearanceLightStatusBars)
-            assertFalse(bars.isAppearanceLightNavigationBars)
+        window.applyOkouSystemBars(dark = true, edgeToEdge = true)
+        assertLegacyTransparentBars(window)
+        assertFalse(bars.isAppearanceLightStatusBars)
+        assertFalse(bars.isAppearanceLightNavigationBars)
 
-            window.applyOkouSystemBars(dark = false, edgeToEdge = true)
-            assertLegacyTransparentBars(window)
-            assertTrue(bars.isAppearanceLightStatusBars)
-            assertTrue(bars.isAppearanceLightNavigationBars)
-        }
+        window.applyOkouSystemBars(dark = false, edgeToEdge = true)
+        assertLegacyTransparentBars(window)
+        assertTrue(bars.isAppearanceLightStatusBars)
+        assertTrue(bars.isAppearanceLightNavigationBars)
     }
 
     @Suppress("DEPRECATION")

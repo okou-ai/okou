@@ -9,15 +9,11 @@ import androidx.lifecycle.Lifecycle
 import java.io.File
 import java.nio.file.Files
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -371,10 +367,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         text("Review release copy and assets").performClick()
     }
 
-    private fun playCatalogVideo(
-        autoReady: Boolean = true,
-        grantUrl: (MockWebServer) -> String,
-    ) =
+    private fun playCatalogVideo(autoReady: Boolean = true, grantUrl: (MockWebServer) -> String) =
         playCatalogVideoRef(autoReady = autoReady) { server, id ->
             referenceJson(grantUrl(server), "walkthrough.mp4", id)
         }
@@ -565,8 +558,8 @@ abstract class PendingChatAttachmentApplication(private val tempPrefix: String) 
                     request.method == "POST" &&
                         request.requestUrl?.encodedPath == "/api/chat/events"
                 ) {
-                    val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                    val event = body.getValue("clientEventId").jsonPrimitive.content
+                    val body = parseJsonObject(request.body.clone().readUtf8())
+                    val event = body.str("clientEventId")
                     val message = body.getValue("userMessage")
                     pending.countDown()
                     check(accept.await(10, TimeUnit.SECONDS))

@@ -1,12 +1,7 @@
 package ai.okou.android.chat
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
 
 class ComputerReferenceTest {
@@ -30,11 +25,8 @@ class ComputerReferenceTest {
 
     @Test
     fun profiledComputerReferencePreservesIdsDuplicateNamesOrderAndFormatting() {
-        val profiles =
-            listOf(
-                ComputerChromeProfile(secondProfileId, "Work"),
-                ComputerChromeProfile(firstProfileId, "Work"),
-            )
+        val profile = ComputerChromeProfile(secondProfileId, "Work")
+        val profiles = listOf(profile, ComputerChromeProfile(firstProfileId, "Work"))
         val wire =
             parse(
                 """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Studio","chromeProfiles":${Json.encodeToJsonElement(profiles)}}""",
@@ -43,10 +35,8 @@ class ComputerReferenceTest {
 
         assertEquals(ComputerReference(deviceId, "Studio", profiles), decoded)
         assertEquals(wire, decoded.toMessagePart())
-        assertEquals(
-            "Studio · Work · Work",
-            "Studio".withChromeProfileNames(decoded.chromeProfiles),
-        )
+        val expectedText = "Studio · Work · Work"
+        assertEquals(expectedText, "Studio".withChromeProfileNames(decoded.chromeProfiles))
     }
 
     @Test
@@ -64,9 +54,7 @@ class ComputerReferenceTest {
         assertEquals(boundary, boundary.toMessagePart().decodeComputerReference())
 
         assertFalse(ComputerReference(deviceId, emojiName + "a").isValid)
-        assertFalse(
-            ComputerReference(deviceId, "Mac", maxProfiles + maxProfiles.first()).isValid,
-        )
+        assertFalse(ComputerReference(deviceId, "Mac", maxProfiles + maxProfiles.first()).isValid)
         assertFalse(
             ComputerChromeProfile(
                     firstProfileId,
@@ -104,10 +92,8 @@ class ComputerReferenceTest {
                 """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[$validProfile],"unknown":1}""",
             )
         for (raw in malformed) {
-            assertNull(
-                "Expected malformed payload to be rejected: $raw",
-                parse(raw).decodeComputerReference(),
-            )
+            val diagnostic = "Expected malformed payload to be rejected: $raw"
+            assertNull(diagnostic, parse(raw).decodeComputerReference())
         }
         assertFalse("bad\uD800label".isValidComputerLabel())
         assertFalse(ComputerReference(deviceId, "bad\uD800label").isValid)

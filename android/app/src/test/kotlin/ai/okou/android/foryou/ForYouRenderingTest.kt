@@ -1,37 +1,26 @@
 package ai.okou.android.foryou
 
-import ai.okou.android.OkouTheme
-import ai.okou.android.ScopedEntryLifecycleOwner
+import ai.okou.android.*
 import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.pixels
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-xhdpi")
@@ -79,10 +68,8 @@ class ForYouRenderingTest {
 
         scrollTo(scope, scroll, scroll.maxValue / 2)
         val atMiddle = capturePixels("card")
-        assertTrue(
-            "expected top edge fade into white card ground, got ${atMiddle[centerX, 1]}",
-            atMiddle[centerX, 1].red > 0.85f,
-        )
+        val message = "expected top edge fade into white card ground, got ${atMiddle[centerX, 1]}"
+        assertTrue(message, atMiddle[centerX, 1].red > 0.85f)
         assertTrue(
             "expected solid black content below top fade band, got ${atMiddle[centerX, 120]}",
             atMiddle[centerX, 120].red < 0.05f,
@@ -136,10 +123,8 @@ class ForYouRenderingTest {
         scrollTo(scope, scroll, scroll.maxValue / 2)
         val pixels = capturePixels("card")
         val centerX = pixels.width / 2
-        assertTrue(
-            "expected top edge to fade toward dark card ground, got ${pixels[centerX, 1]}",
-            pixels[centerX, 1].red < 0.25f,
-        )
+        val message = "expected top edge to fade toward dark card ground, got ${pixels[centerX, 1]}"
+        assertTrue(message, pixels[centerX, 1].red < 0.25f)
         assertTrue(
             "expected unmasked white midpoint between clamped bands, got ${pixels[centerX, 54]}",
             pixels[centerX, 54].red > 0.95f,
@@ -158,25 +143,22 @@ class ForYouRenderingTest {
         val showSource = mutableStateOf(true)
         var intrinsicCalls = 0
         var cardHeightPx = 0
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ForYouCardSurface(
-                    Modifier.width(240.dp).onSizeChanged { cardHeightPx = it.height },
-                ) {
-                    ForYouCardLayout(
-                        height = 240.dp,
-                        spacing = 16.dp,
-                        scroll = scroll,
-                        contextHeight = 200.dp,
-                        composing = { progress.floatValue },
-                        source =
-                            if (showSource.value) {
-                                { Spacer(Modifier.fillMaxWidth().height(36.dp)) }
-                            } else null,
-                        heading = { IntrinsicHeightProbe(80.dp) { intrinsicCalls++ } },
-                        actions = { Spacer(Modifier.fillMaxWidth().height(60.dp)) },
-                    )
-                }
+        compose.setOkouContent {
+            val modifier = Modifier.width(240.dp).onSizeChanged { cardHeightPx = it.height }
+            ForYouCardSurface(modifier) {
+                ForYouCardLayout(
+                    height = 240.dp,
+                    spacing = 16.dp,
+                    scroll = scroll,
+                    contextHeight = 200.dp,
+                    composing = { progress.floatValue },
+                    source =
+                        if (showSource.value) {
+                            { Spacer(Modifier.fillMaxWidth().height(36.dp)) }
+                        } else null,
+                    heading = { IntrinsicHeightProbe(80.dp) { intrinsicCalls++ } },
+                    actions = { Spacer(Modifier.fillMaxWidth().height(60.dp)) },
+                )
             }
         }
         compose.waitForIdle()
@@ -220,38 +202,35 @@ class ForYouRenderingTest {
         val coldProgress = mutableFloatStateOf(1f)
         var coldIntrinsicCalls = 0
         var coldHeightPx = 0
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Box {
-                    // Actions (140dp) + spacing (16dp) leave < 1/3 of 180dp -> unpinned inline.
-                    ForYouCardSurface(
-                        Modifier.width(240.dp).onSizeChanged { unpinnedHeightPx = it.height },
-                    ) {
-                        ForYouCardLayout(
-                            height = 180.dp,
-                            spacing = 16.dp,
-                            scroll = unpinnedScroll,
-                            contextHeight = 200.dp,
-                            composing = { progress.floatValue },
-                            source = { Spacer(Modifier.fillMaxWidth().height(36.dp)) },
-                            heading = { IntrinsicHeightProbe(80.dp) { unpinnedIntrinsicCalls++ } },
-                            actions = { Spacer(Modifier.fillMaxWidth().height(140.dp)) },
-                        )
-                    }
-                    // Cold-start directly at progress == 1f before any progress == 0f layout.
-                    ForYouCardSurface(
-                        Modifier.width(240.dp).onSizeChanged { coldHeightPx = it.height },
-                    ) {
-                        ForYouCardLayout(
-                            height = 240.dp,
-                            spacing = 16.dp,
-                            scroll = coldScroll,
-                            contextHeight = 200.dp,
-                            composing = { coldProgress.floatValue },
-                            heading = { IntrinsicHeightProbe(80.dp) { coldIntrinsicCalls++ } },
-                            actions = { Spacer(Modifier.fillMaxWidth().height(60.dp)) },
-                        )
-                    }
+        compose.setOkouContent {
+            Box {
+                // Actions (140dp) + spacing (16dp) leave < 1/3 of 180dp -> unpinned inline.
+                val modifier = Modifier.width(240.dp).onSizeChanged { unpinnedHeightPx = it.height }
+                ForYouCardSurface(modifier) {
+                    ForYouCardLayout(
+                        height = 180.dp,
+                        spacing = 16.dp,
+                        scroll = unpinnedScroll,
+                        contextHeight = 200.dp,
+                        composing = { progress.floatValue },
+                        source = { Spacer(Modifier.fillMaxWidth().height(36.dp)) },
+                        heading = { IntrinsicHeightProbe(80.dp) { unpinnedIntrinsicCalls++ } },
+                        actions = { Spacer(Modifier.fillMaxWidth().height(140.dp)) },
+                    )
+                }
+                // Cold-start directly at progress == 1f before any progress == 0f layout.
+                ForYouCardSurface(
+                    Modifier.width(240.dp).onSizeChanged { coldHeightPx = it.height },
+                ) {
+                    ForYouCardLayout(
+                        height = 240.dp,
+                        spacing = 16.dp,
+                        scroll = coldScroll,
+                        contextHeight = 200.dp,
+                        composing = { coldProgress.floatValue },
+                        heading = { IntrinsicHeightProbe(80.dp) { coldIntrinsicCalls++ } },
+                        actions = { Spacer(Modifier.fillMaxWidth().height(60.dp)) },
+                    )
                 }
             }
         }
@@ -337,29 +316,25 @@ class ForYouRenderingTest {
     @Test
     fun forYouGroundZeroSizeLayoutRendersWithoutThrowing() {
         val scene = ForYouScene(direction = null)
-        compose.setContent {
-            OkouTheme(dark = false) { Box(Modifier.requiredSize(0.dp).forYouGround(scene)) }
-        }
+        compose.setOkouContent { Box(Modifier.requiredSize(0.dp).forYouGround(scene)) }
         compose.waitForIdle()
     }
 
     @Test
     fun optionProgressStopsInfiniteTransitionBelowStartedAndAnimatesAtStarted() {
         var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ScopedEntryLifecycleOwner(maxState = lifecycle) {
-                    ForYouOptionButton(
-                        label = "Send reply",
-                        description = "",
-                        sends = true,
-                        pending = true,
-                        enabled = false,
-                        clickLabel = "Send reply",
-                        onClick = {},
-                        modifier = Modifier.width(240.dp),
-                    )
-                }
+        compose.setOkouContent {
+            ScopedEntryLifecycleOwner(maxState = lifecycle) {
+                ForYouOptionButton(
+                    label = "Send reply",
+                    description = "",
+                    sends = true,
+                    pending = true,
+                    enabled = false,
+                    clickLabel = "Send reply",
+                    onClick = {},
+                    modifier = Modifier.width(240.dp),
+                )
             }
         }
 

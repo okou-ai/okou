@@ -4,13 +4,9 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ChatAttachmentReference as AttachmentRef
 import ai.okou.android.chat.HistoryEvent as Event
-import ai.okou.android.foryou.ForYouCard
-import ai.okou.android.foryou.ForYouDirectionTarget
-import ai.okou.android.foryou.SuggestionContent
+import ai.okou.android.foryou.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -90,11 +86,9 @@ class StructuredUserMessageTest {
             ),
             partsMsg(context(charts), body).visualization,
         )
-        val event =
-            eventParts(
-                context("Private notes\n\n$charts\n\n$explicit\n\nOther private context"),
-                body,
-            )
+        val privateContext =
+            context("Private notes\n\n$charts\n\n$explicit\n\nOther private context")
+        val event = eventParts(privateContext, body)
         val restored = message(Event.decode(event.archiveJson()))
         assertEquals(
             VisualizationSelection(VisualizationOutput.Report, listOf(VisualizationChart.Pie)),
@@ -224,11 +218,8 @@ class StructuredUserMessageTest {
             assertEquals(invalid, "Verbatim fallback", feedback.displayQuote)
         }
 
-        val blankRationale =
-            partsMsg(
-                suggestionContextPart(title = "Title only", rationale = "   "),
-                fb("Raw background"),
-            )
+        val parts = suggestionContextPart(title = "Title only", rationale = "   ")
+        val blankRationale = partsMsg(parts, fb("Raw background"))
         val actual = checkNotNull(blankRationale.blocks.single().feedback).displayQuote
         assertEquals("Title only", actual)
     }
@@ -586,10 +577,8 @@ class StructuredUserMessageTest {
         assertEquals("Compare Android Core rollout on Mac · Office", browse[1].text)
         assertEquals(inlineEvent.id, find("Office").single().id)
         assertTrue(find(projectId).isEmpty())
-        assertEquals(
-            "Fix save permission Avoid restoring denied access. Apply Design Spec",
-            browse[2].text,
-        )
+        val expected = "Fix save permission Avoid restoring denied access. Apply Design Spec"
+        assertEquals(expected, browse[2].text)
 
         val noteHit = find("Design Spec").single()
         assertEquals(suggestionEvent.id, noteHit.id)
@@ -611,14 +600,9 @@ class StructuredUserMessageTest {
             )
         val projected = message(mixed)
         assertEquals("See Architecture\ndiagram.png", projected.blocks.userSummaryText())
+        val messages = listOf(projected)
         val hit =
-            conversationFindResults(
-                    listOf(projected),
-                    listOf(mixed),
-                    false,
-                    emptyMap(),
-                    "See Architecture",
-                )
+            conversationFindResults(messages, listOf(mixed), false, emptyMap(), "See Architecture")
                 .single()
         assertEquals(mixed.id, hit.id)
         assertEquals("See Architecture", hit.text)

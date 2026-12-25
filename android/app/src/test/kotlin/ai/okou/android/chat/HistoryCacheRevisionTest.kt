@@ -1,9 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.expectFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryPhase.Failed
@@ -15,18 +13,13 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.io.*
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -287,11 +280,9 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             val before = lease.historyBaselines(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
             model.denyWarmRead(lease.baseline())
             val other = checkpoint(CHAT_IN_PROJECT)
-            lease.appendWarmedHistories(
-                before,
-                mapOf(CHAT_PERSONAL to checkpoint().rows, CHAT_IN_PROJECT to other.rows),
-                1234,
-            ) {
+            val historyRows =
+                mapOf(CHAT_PERSONAL to checkpoint().rows, CHAT_IN_PROJECT to other.rows)
+            lease.appendWarmedHistories(before, historyRows, 1234) {
                 null
             }
             model.assertOpenFailsEmpty()
@@ -892,10 +883,8 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
                 assertEquals(queries, driver.scopeQueries.get())
                 assertEquals(noReads, driver.reads())
                 assertEquals(candidates, baselines.keys.toList())
-                assertEquals(
-                    candidates.map { histories[it]?.cursor },
-                    baselines.values.map { it.cursor },
-                )
+                val expected = candidates.map { histories[it]?.cursor }
+                assertEquals(expected, baselines.values.map { it.cursor })
             }
             checkRead(ids.take(1), 1)
             checkRead(ids, 1)

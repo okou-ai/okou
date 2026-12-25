@@ -1,34 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.MentionDeviceId
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.setOkouContent
-import ai.okou.android.waitMainIdle
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.onCompletion
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -93,21 +72,15 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
     ): EditableComposerDraft {
         val first = ComposerMentionTarget.Computer(MentionDeviceId, "Mac", saved)
         return if (secondSaved == null) {
-            EditableComposerDraft(
-                text = "@Mac",
-                dirty = true,
-                mentions = listOf(ComposerInlineMention(0, 4, first)),
-            )
+            val mentions = listOf(ComposerInlineMention(0, 4, first))
+            EditableComposerDraft(text = "@Mac", dirty = true, mentions = mentions)
         } else {
             val second = ComposerMentionTarget.Computer(MentionDeviceId, "Mac", secondSaved)
             EditableComposerDraft(
                 text = "@Mac @Mac",
                 dirty = true,
                 mentions =
-                    listOf(
-                        ComposerInlineMention(0, 4, first),
-                        ComposerInlineMention(5, 9, second),
-                    ),
+                    listOf(ComposerInlineMention(0, 4, first), ComposerInlineMention(5, 9, second)),
             )
         }
     }
@@ -122,24 +95,17 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             draft = draft,
             mentionSource = isolatedMentions(chrome),
         ) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target)
-                }
-            }
+            openComposerField(model, target)
             waitMainIdle { model.uiState.value.mentions(target).size == 1 }
             assertEquals(0, chrome.ensureCalls)
 
             tag("chat-options-button").performClick()
-            waitExists(hasTestTag("connector-sheet"))
+            waitTag("connector-sheet")
             waitMainIdle { chrome.ensureCalls == 1 }
             text(str(R.string.composer_chrome_profiles)).assertDoesNotExist()
             assertTrue(chrome.observedDevices.isEmpty())
-            assertEquals(
-                ComposerMentionTarget.Computer(MentionDeviceId, "Mac"),
-                model.uiState.value.mentions(target).single().target,
-            )
+            val expected = ComposerMentionTarget.Computer(MentionDeviceId, "Mac")
+            assertEquals(expected, model.uiState.value.mentions(target).single().target)
         }
     }
 
@@ -154,18 +120,13 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             draft = draft,
             mentionSource = isolatedMentions(chrome),
         ) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target)
-                }
-            }
+            openComposerField(model, target)
             waitMainIdle { model.uiState.value.mentions(target).size == 2 }
 
             tag("chat-options-button").performClick()
             val secondRow = hasText("2 · Mac") and hasClickAction()
             waitExists(secondRow)
-            node(secondRow).performScrollTo().performClick()
+            node(secondRow).scrollAndClick()
             waitMainIdle { chrome.activeObservations.size == 1 }
 
             compose.runOnIdle {
@@ -207,26 +168,18 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             draft = computerDraft(listOf(work)),
             mentionSource = isolatedMentions(chrome),
         ) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target)
-                }
-            }
+            openComposerField(model, target)
             waitMainIdle { model.uiState.value.mentions(target).size == 1 }
 
             tag("chat-options-button").performClick()
             val row = hasText(str(R.string.composer_chrome_profiles)) and hasClickAction()
             waitExists(row)
-            node(row).performScrollTo().performClick()
+            node(row).scrollAndClick()
             waitMainIdle { chrome.activeObservations.size == 1 }
 
             compose.runOnIdle {
                 chrome.activeObservations[0].value =
-                    ComposerChromeProfileRead.Available(
-                        profiles = listOf(work, personal),
-                        isCurrent = stillValid::get,
-                    )
+                    ComposerChromeProfileRead.Available(listOf(work, personal), stillValid::get)
             }
             waitExists(hasText("445566"))
             node(hasText("445566") and isToggleable()).performClick()
@@ -243,7 +196,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             )
 
             // Transitioning the active read to Unavailable shows retry without altering the draft.
-            compose.runOnIdle {
+            onIdle {
                 chrome.activeObservations[0].value = ComposerChromeProfileRead.Unavailable
             }
             waitExists(hasText(str(R.string.composer_chrome_unavailable)))
@@ -275,26 +228,18 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             draft = computerDraft(saved),
             mentionSource = isolatedMentions(chrome),
         ) { model ->
-            compose.runOnUiThread { model.open(target) }
-            compose.setOkouContent {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-                    ChatComposerField(model, target)
-                }
-            }
+            openComposerField(model, target)
             waitMainIdle { model.uiState.value.mentions(target).size == 1 }
 
             tag("chat-options-button").performClick()
             val row = hasText(str(R.string.composer_chrome_profiles)) and hasClickAction()
             waitExists(row)
-            node(row).performScrollTo().performClick()
+            node(row).scrollAndClick()
             waitMainIdle { chrome.activeObservations.size == 1 }
 
             compose.runOnIdle {
                 chrome.activeObservations[0].value =
-                    ComposerChromeProfileRead.Available(
-                        profiles = saved + extra,
-                        isCurrent = { true },
-                    )
+                    ComposerChromeProfileRead.Available(saved + extra, isCurrent = { true })
             }
             val overflowRow = hasText("Overflow") and isToggleable()
             waitExists(overflowRow)

@@ -1,13 +1,11 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ChatListApiFixture
+import ai.okou.android.*
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.jsonResponse
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ArtifactPresentationLogicTest {
@@ -129,10 +127,8 @@ class ArtifactPresentationLogicTest {
         val output = ByteArrayOutputStream()
         assertEquals(ArtifactSaveResult.Saved, copyLocalFileToOutput(existing) { output })
         assertTrue(payload.contentEquals(output.toByteArray()))
-        assertEquals(
-            ArtifactSaveResult.Denied,
-            copyLocalFileToOutput(existing) { throw SecurityException("denied") },
-        )
+        val actual = copyLocalFileToOutput(existing) { throw SecurityException("denied") }
+        assertEquals(ArtifactSaveResult.Denied, actual)
         assertEquals(
             ArtifactSaveResult.Failed,
             copyLocalFileToOutput(existing) { throw IllegalArgumentException("broken provider") },

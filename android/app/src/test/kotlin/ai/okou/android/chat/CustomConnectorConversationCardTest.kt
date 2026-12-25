@@ -1,24 +1,20 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.politeLiveRegion
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
+import androidx.compose.ui.unit.*
+import java.util.concurrent.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val customId = CUSTOM_TEST_CONNECTOR_ID
@@ -111,7 +107,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             val sheetSubmit = connectButton and onSheet
             node(sheetSubmit).assertIsNotEnabled()
             node(tokenInput).performTextReplacement("secret-value")
-            node(sheetSubmit).assertIsEnabled().performClick()
+            node(sheetSubmit).assertEnabledAndClick()
             waitAny(hasText("Follow-up sent", substring = true))
             assertEquals("Continue with CRM", sent.single().prompt)
         }
@@ -129,10 +125,8 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
                 configuredFieldKeys = listOf("base_url"),
             ),
         ) {
-            renderCard(
-                reconnectBlock("Resume reconnect", "Resume%20reconnect"),
-                send = recordSends(sent),
-            )
+            val block = reconnectBlock("Resume reconnect", "Resume%20reconnect")
+            renderCard(block, send = recordSends(sent))
             waitAny(card and hasText("Reconnect", substring = true))
             node(card and hasText("Team CRM", substring = true)).assertIsDisplayed()
             node(card).performClick()
@@ -140,7 +134,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             val sheetSubmit = hasText("Reconnect") and hasClickAction() and onSheet
             node(sheetSubmit).assertIsNotEnabled()
             node(tokenInput).performTextReplacement("new-secret")
-            node(sheetSubmit).assertIsEnabled().performClick()
+            node(sheetSubmit).assertEnabledAndClick()
             waitAny(hasText("Follow-up sent", substring = true))
             assertEquals("Resume reconnect", sent.single().prompt)
         }
@@ -160,7 +154,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         compose.withConnectorServer(customApi(authMode = "none", fieldsJson = "[]")) {
             renderCard(connectBlock())
             awaitAnyMatch(connectButton).performClick()
-            awaitAnyMatch(connectButton and onSheet).assertIsEnabled().performClick()
+            awaitAnyMatch(connectButton and onSheet).assertEnabledAndClick()
             waitAny(hasText("Connected", substring = true))
         }
 
@@ -176,7 +170,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             awaitAnyMatch(hasText("Continue to provider") and hasClickAction()).performClick()
             val check = hasText("Check authorization") and hasClickAction()
             waitAny(check)
-            text("Open provider page").assertIsDisplayed().assertIsEnabled()
+            text("Open provider page").assertDisplayedAndEnabled()
             node(check).performClick()
             waitAny(hasText("Follow-up sent", substring = true))
             assertEquals("Continue OAuth", sent.single().prompt)
@@ -264,7 +258,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             renderCard(connectBlock(), dark = true)
             awaitAnyMatch(connectButton).performClick()
             val cancelBounds = awaitAnyMatch(hasText("Cancel") and onSheet).bounds()
-            val submitBounds = node(connectButton and onSheet).getUnclippedBoundsInRoot()
+            val submitBounds = node(connectButton and onSheet).bounds()
             assertTrue(cancelBounds.width.value > 0f && cancelBounds.height.value > 0f)
             assertTrue(submitBounds.width.value > 0f && submitBounds.height.value > 0f)
         }

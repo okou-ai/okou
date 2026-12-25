@@ -1,15 +1,10 @@
 package ai.okou.android.updates
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.HttpRejection
-import ai.okou.android.api.RequiredUpdate
-import java.io.File
-import java.io.IOException
+import ai.okou.android.api.*
+import java.io.*
 import java.net.SocketTimeoutException
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -437,10 +432,8 @@ class AppUpdatesTest {
                 )
                 service.response = UpdateInfo(null, updateRelease("0.14.0"))
                 checkIdle(owner)
-                assertEquals(
-                    if (complete) "0.13.0" else "0.14.0",
-                    owner.ui.displayedRelease!!.version,
-                )
+                val expected = if (complete) "0.13.0" else "0.14.0"
+                assertEquals(expected, owner.ui.displayedRelease!!.version)
             }
         }
         withUpdates(store = MemoryUpdateStore(saved), installedVersion = "0.13.0") { updated ->

@@ -1,27 +1,23 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalPagerSettled
+import ai.okou.android.*
 import ai.okou.android.artifacts.LocalFileState as FileState
 import ai.okou.android.artifacts.MediaImageSource as ImageSource
 import ai.okou.android.core.media.R
-import ai.okou.android.keyboardInputModeManager
 import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.github.panpf.zoomimage.compose.rememberZoomState
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -130,10 +126,8 @@ class ImageDetailsSheetTest {
     @Test
     fun keyboardMenuFocusReturnsAfterDismissingDetails() {
         val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
-        showViewer(
-            ImageSource(isLocalSource = true, localFileState = FileState.Ready(file)),
-            keyboard = true,
-        )
+        val initial = ImageSource(isLocalSource = true, localFileState = FileState.Ready(file))
+        showViewer(initial, keyboard = true)
         val actions = compose.onNodeWithContentDescription("Image actions")
         actions.performSemanticsAction(SemanticsActions.RequestFocus)
         actions.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
@@ -169,12 +163,9 @@ class ImageDetailsSheetTest {
     @Test
     fun previewOnlyImageShowsAccessInDetailsWhileDownloadableOmitsIt() {
         val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
-        showViewer(
-            ImageSource(
-                sourceFile = PinnedDiskFile(file, "preview-only-png", { null }, {}),
-                previewOnly = true,
-            ),
-        )
+        val sourceFile = PinnedDiskFile(file, "preview-only-png", { null }, {})
+        val initial = ImageSource(sourceFile = sourceFile, previewOnly = true)
+        showViewer(initial)
         compose.onNodeWithText("Preview only").assertDoesNotExist()
         openDetails()
         compose.waitUntilExactlyOneExists(hasText("Original resolution"), 5_000)

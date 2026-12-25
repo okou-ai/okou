@@ -11,8 +11,7 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -74,8 +73,8 @@ class MainActivityLaunchTest {
                     statement.getValue("relation").jsonArray.map { it.jsonPrimitive.content }
                 assertEquals(listOf("delegate_permission/common.get_login_creds"), relations)
                 val target = statement.getValue("target").jsonObject
-                assertEquals("web", target.getValue("namespace").jsonPrimitive.content)
-                target.getValue("site").jsonPrimitive.content
+                assertEquals("web", target.str("namespace"))
+                target.str("site")
             }
         assertEquals(listOf("https://okou.ai", "https://app.okou.ai"), sites)
     }
@@ -196,10 +195,8 @@ class MainActivityLaunchTest {
                     .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
             ) + rejectedUris.map(::viewIntent)
         for (intent in rejected) {
-            assertNull(
-                "Expected rejection for $intent",
-                extractConnectorAuthorizationAttemptId(intent),
-            )
+            val diagnostic = "Expected rejection for $intent"
+            assertNull(diagnostic, extractConnectorAuthorizationAttemptId(intent))
         }
     }
 

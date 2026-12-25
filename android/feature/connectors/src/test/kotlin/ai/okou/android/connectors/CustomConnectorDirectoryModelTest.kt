@@ -1,8 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.connectors.CustomConnectorAccessMode as AccessMode
 import ai.okou.android.connectors.CustomConnectorAuthMode as AuthMode
 import ai.okou.android.connectors.CustomConnectorSaveProblem as SaveProblem
@@ -13,11 +12,9 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -207,12 +204,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     private fun ConnectorModel.invalidateTarget(
         target: ConnectorTarget,
         accountAccessChanged: Boolean = false,
-    ) =
-        invalidateRealtime(
-            targets = setOf(target),
-            accountAccessChanged = accountAccessChanged,
-            resync = false,
-        )
+    ) = invalidateRealtime(setOf(target), accountAccessChanged, resync = false)
 
     @Test
     fun integrationManagedFeishuIsHiddenFromCatalogConnectedOverviewAndDirectDetail() =
@@ -436,10 +428,8 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                         checkNotNull(model.customAuthorization.state.value?.authorizedConnectionId)
                     // Concurrent account actions stay blocked while custom receipt readback runs.
                     model.openCustomAuthorization(connectionId = null)
-                    assertEquals(
-                        pendingReceipt,
-                        model.customAuthorization.state.value?.authorizedConnectionId,
-                    )
+                    val actual = model.customAuthorization.state.value?.authorizedConnectionId
+                    assertEquals(pendingReceipt, actual)
 
                     model.selectCustom(CUSTOM_MCP_ID, requireAccounts = true)
                     model.openCustomAuthorization(connectionId = null)

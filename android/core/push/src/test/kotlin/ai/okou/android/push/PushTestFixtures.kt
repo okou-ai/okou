@@ -8,9 +8,7 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 
 internal const val TEST_PUSH_APP_VERSION = "1.2.3"
 internal const val TEST_PUSH_INSTALL_UUID = "11111111-1111-4111-8111-111111111111"
@@ -192,9 +190,8 @@ class TestPushHostApplication : Application(), PushMessagingHost {
 
     var onRunNotificationHook: suspend (AndroidPushPayload) -> Unit = {}
 
-    override suspend fun onRunNotificationReceived(payload: AndroidPushPayload) {
+    override suspend fun onRunNotificationReceived(payload: AndroidPushPayload): Unit =
         onRunNotificationHook(payload)
-    }
 
     override fun onTerminate() {
         pushRegistrarOverride = null

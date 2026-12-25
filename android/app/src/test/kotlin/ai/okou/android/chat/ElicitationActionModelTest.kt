@@ -1,17 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.chat.FollowupState.*
-import ai.okou.android.completeOnExit
-import ai.okou.android.settleAfter
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -260,7 +256,6 @@ class ElicitationActionModelTest {
             submit()
             assertEditorClosed()
             assertEquals(listOf(form.threadId), accepted)
-            assertEquals(2, api.writes.size)
             val expectedList = listOf(form.requestId, form.requestId)
             assertEquals(expectedList, api.writes.map { it.clientEventId })
         }

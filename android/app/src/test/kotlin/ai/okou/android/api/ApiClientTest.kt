@@ -1,36 +1,25 @@
 package ai.okou.android.api
 
+import ai.okou.android.*
 import ai.okou.android.api.generated.OrganizationRole
-import ai.okou.android.releaseLatches
-import ai.okou.android.requireRequest
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.GzipSink
 import okio.buffer
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Before
-import org.junit.Test
 
 class ApiClientTest {
     private val server = MockWebServer()
 
-    @Before
-    fun start() {
-        server.start()
-    }
+    @Before fun start() = server.start()
 
-    @After
-    fun stop() {
-        server.shutdown()
-    }
+    @After fun stop() = server.shutdown()
 
     private fun client(
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "workspace-token" },

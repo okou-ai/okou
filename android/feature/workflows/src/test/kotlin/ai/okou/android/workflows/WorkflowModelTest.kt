@@ -2,19 +2,15 @@
 
 package ai.okou.android.workflows
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility as Visibility
-import ai.okou.android.api.httpError
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.state.WorkflowTab as Tab
 import androidx.compose.ui.text.TextRange
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -2851,10 +2847,8 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 }
                 val otherTab = if (ui.detail != null) Tab.Instructions else Tab.Automations
                 selectAndRun(workflowId, otherTab)
-                selectAndRun(
-                    workflowId,
-                    if (otherTab == Tab.Automations) Tab.Instructions else Tab.Automations,
-                )
+                val tab = if (otherTab == Tab.Automations) Tab.Instructions else Tab.Automations
+                selectAndRun(workflowId, tab)
                 failAndRun(held, terminal)
                 assertEquals(readsBefore + 1, service.detailReads)
                 assertNull(ui.detailReadStart)

@@ -1,20 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.*
 import ai.okou.android.auth.scopeHash
-import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.chat.ConversationHistoryModel as HistoryModel
 import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryCursor as Cursor
 import ai.okou.android.httpStatusResponse
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
-import java.io.IOException
+import java.io.*
 import java.net.ConnectException
 import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
@@ -22,14 +19,12 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.GzipSink
 import okio.buffer
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 
 internal suspend fun ChatCacheStore.Lease.warmBaselineFor(threadId: String) =
     historyBaselines(listOf(threadId)).getValue(threadId)
@@ -330,10 +325,8 @@ internal class ConversationFollowupCacheTest : ConversationHistoryTestFixture() 
             for (expected in listOf(null, null, suggestion, suggestion)) {
                 val visit = model.beginCurrentVisit()
                 visit.showFollowup(event)
-                assertEquals(
-                    ConversationFollowupResult(event, expected),
-                    visit.followup.first { it != null },
-                )
+                val result = ConversationFollowupResult(event, expected)
+                assertEquals(result, visit.followup.first { it != null })
                 model.endVisit(visit)
             }
             assertEquals(3, requests)
@@ -751,10 +744,8 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
             first.close()
             val restored =
                 checkNotNull(openLease(cache(root), fixture.identity).loadHistory(CHAT_PERSONAL))
-            assertEquals(
-                content,
-                projectHistory(restored.checkpoint).messages.single().blocks.single().text,
-            )
+            val actual = projectHistory(restored.checkpoint).messages.single().blocks.single().text
+            assertEquals(content, actual)
         }
 
     @Test
@@ -883,10 +874,8 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 
         val replacement = checkpoint(rows(300..555), replaced = true)
         lease.saveWarmedHistory(replacement, 300, lease.warmBaselineFor(CHAT_PERSONAL)) { null }
-        assertEquals(
-            replacement.copy(replaced = false),
-            lease.loadHistory(CHAT_PERSONAL)?.checkpoint,
-        )
+        val expected = replacement.copy(replaced = false)
+        assertEquals(expected, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
     }
 
     @Test
@@ -1336,9 +1325,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             Service().apply {
                 onThreadDetail = {
                     detailCalls++
-                    if (detailCalls == 1) {
-                        firstDetailGate.hold()
-                    }
+                    if (detailCalls == 1) firstDetailGate.hold()
                     ThreadDetail(CHAT_DATE)
                 }
                 rowsRead = { _, cursor ->
@@ -1458,9 +1445,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val firstReadGate = SuspendGate()
         val firstConfirmed = CompletableDeferred<Unit>()
         val service = readService {
-            if (markCount == 1) {
-                firstReadGate.hold()
-            }
+            if (markCount == 1) firstReadGate.hold()
         }
         withHistoryModel(
             service,
@@ -1604,11 +1589,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val nextGate = SuspendGate()
         var publications = 0
         val service = readService {
-            if (markCount == 1) {
-                firstGate.hold()
-            } else {
-                nextGate.hold()
-            }
+            if (markCount == 1) firstGate.hold() else nextGate.hold()
         }
         withHistoryModel(
             service,

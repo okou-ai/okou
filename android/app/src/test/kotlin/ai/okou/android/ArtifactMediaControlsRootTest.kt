@@ -10,8 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
@@ -24,12 +23,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w800dp-h800dp")
+@Config(qualifiers = "en-rUS-w800dp-h800dp")
 internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     private val app: TestOkouApplication
@@ -77,8 +75,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Before Play, player is unmounted yet speed and mute controls are actionable.
         assertNull(players.current)
-        val speed = tag("artifact_media_speed").assertIsDisplayed().assertIsEnabled()
-        tag("artifact_media_mute").assertIsDisplayed().assertIsEnabled()
+        val speed = tag("artifact_media_speed").assertDisplayedAndEnabled()
+        tag("artifact_media_mute").assertDisplayedAndEnabled()
 
         speed.performClick()
         text("1x · Normal").assertIsDisplayed().assertIsSelected()
@@ -136,10 +134,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             assertEquals(1f, player.playbackParameters.pitch, 0f)
             assertEquals(0f, player.volume, 0f)
         }
-        assertDisplayed(
-            desc(string(MediaR.string.artifact_playback_speed, "0.75x")),
-            desc(string(MediaR.string.artifact_unmute)),
-        )
+        val actionLabel = desc(string(MediaR.string.artifact_playback_speed, "0.75x"))
+        assertDisplayed(actionLabel, desc(string(MediaR.string.artifact_unmute)))
     }
 
     @Test
@@ -422,10 +418,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val playLandscape = desc(pauseLabel).bounds()
         val sliderLandscape = desc(sliderLabel).bounds()
         val muteLandscape = tag("artifact_media_mute").bounds()
-        assertTrue(
-            "Expected single-row slider >= 160dp in short landscape, got $sliderLandscape",
-            sliderLandscape.width >= 160.dp,
-        )
+        val message = "Expected single-row slider >= 160dp in short landscape, got $sliderLandscape"
+        assertTrue(message, sliderLandscape.width >= 160.dp)
         assertTrue(
             "Expected play and slider on same horizontal row ($playLandscape vs $sliderLandscape)",
             abs((playLandscape.top - sliderLandscape.top).value) <= 12f,
@@ -445,10 +439,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val controlsBounds = tag("artifact_video_controls").bounds()
         val sliderNarrow = desc(sliderLabel).bounds()
         val durationNarrow = partialText("1:02:03").bounds()
-        assertTrue(
-            "Expected full-width slider >= 96dp, got $sliderNarrow",
-            sliderNarrow.width >= 96.dp,
-        )
+        val failureMessage = "Expected full-width slider >= 96dp, got $sliderNarrow"
+        assertTrue(failureMessage, sliderNarrow.width >= 96.dp)
         assertTrue(
             "Expected duration inside controls ($durationNarrow vs $controlsBounds)",
             durationNarrow.bottom <= controlsBounds.bottom + 1.dp &&
@@ -489,7 +481,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
             // Escape closes the menu and restores focus to the speed trigger.
             speedButton.performClick()
-            text("1x · Normal").assertIsDisplayed().assertIsFocused().press(Key.Escape)
+            text("1x · Normal").assertDisplayedAndFocused().press(Key.Escape)
             waitGone(hasText("1x · Normal"), 5_000)
             speedButton.assertIsFocused()
 

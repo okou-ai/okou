@@ -1,17 +1,12 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.ArtifactContent as Content
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
+import java.util.concurrent.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -43,23 +38,20 @@ class ArtifactActionsTest {
         return jsonResponse("""{"favorites":[${entries.joinToString(",")}],"nextCursor":$cursor}""")
     }
 
-    private fun ArtifactsTestApi.serveFavorites(vararg entries: String) {
+    private fun ArtifactsTestApi.serveFavorites(vararg entries: String): Unit =
         onPath("/api/artifact-favorites") { favoritesPage(*entries) }
-    }
 
-    private fun ArtifactsTestApi.sitePreview(slug: String = "fixture") {
+    private fun ArtifactsTestApi.sitePreview(slug: String = "fixture"): Unit =
         onPath("/api/host/sites/$slug/preview") {
             sitePreviewResponse(previewUrl, expiresAt = "2099-01-01T00:00:00.000Z")
         }
-    }
 
-    private fun ArtifactsTestApi.siteAddress(address: String = siteRoot) {
+    private fun ArtifactsTestApi.siteAddress(address: String = siteRoot): Unit =
         onPath("/api/host/sites/fixture/url") {
             jsonResponse(
                 """{"siteId":"$siteId","artifactId":"$id","publicSlug":"fixture","url":"$address","isActive":true}""",
             )
         }
-    }
 
     private suspend fun <T> ArtifactsTestApi.delayResolution(
         artifactId: String,
@@ -112,9 +104,8 @@ class ArtifactActionsTest {
             }
             val deck = ArtifactItem(id, "Launch", ArtifactKind.Presentation, 0L)
             model.setActive(true, showCatalog = false)
-            model.showArtifactVisit(
-                listOf(deck).artifactVisit(id, ArtifactQuery(ArtifactFilter.Favorites)),
-            )
+            val visit = listOf(deck).artifactVisit(id, ArtifactQuery(ArtifactFilter.Favorites))
+            model.showArtifactVisit(visit)
             model.select(id, deck)
             val state = checkNotNull(model.observePreview(id).first { it?.hasReadResult == true })
             assertNull(state.problem)
@@ -544,13 +535,8 @@ class ArtifactActionsTest {
     fun repeatedChatLinksKeepTheirOwnPageAndInitialPlaybackAcrossRemovals() {
         val first = ArtifactItem("video.mp4", "First", ArtifactKind.Video, 0L).previewEntry()
         val second = first.copy(description = "Second")
-        val entries =
-            listOf(
-                ArtifactPreviewEntry(id, "Notes"),
-                first,
-                ArtifactPreviewEntry(otherId, "Report"),
-                second,
-            )
+        val entry = ArtifactPreviewEntry(id, "Notes")
+        val entries = listOf(entry, first, ArtifactPreviewEntry(otherId, "Report"), second)
         val visit = ArtifactPreviewVisit("thread", entries, start = 3, autoPlayInitial = true)
         val key = visit.pageKey(3)
 

@@ -1,12 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.SuspendGate
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.FlowCollector
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -293,10 +291,8 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertEquals("Second", model.memberReview(secondMailId)?.summary?.subject)
 
         // Failed refresh items preserve terminal SENT rows and retain cached draft subjects.
-        streamItems(
-            MailReviewItem(firstMailId, draft = null, failed = true),
-            MailReviewItem(secondMailId, draft = null, failed = true),
-        )
+        val mailReviewItem = MailReviewItem(firstMailId, draft = null, failed = true)
+        streamItems(mailReviewItem, MailReviewItem(secondMailId, draft = null, failed = true))
         idle { fixture.changes.emit(ChatChanges(resync = true)) }
         val firstAfterFailed = checkNotNull(model.memberReview(firstMailId))
         assertFalse(firstAfterFailed.failed)

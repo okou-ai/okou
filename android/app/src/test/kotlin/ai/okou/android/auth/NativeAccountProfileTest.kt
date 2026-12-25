@@ -1,17 +1,14 @@
 package ai.okou.android.auth
 
 import ai.okou.android.*
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.*
 import com.clerk.api.Clerk
 import com.clerk.api.network.model.client.Client
 import com.clerk.api.network.model.error.ClerkErrorResponse
@@ -20,16 +17,11 @@ import com.clerk.api.session.Session
 import com.clerk.api.session.SessionActivity
 import com.clerk.api.user.User
 import com.clerk.ui.R as ClerkR
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.flow.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 
 // The Clerk singleton survives between tests. Each Robolectric application owns a fresh client.
 class AccountProfileApplication : TestOkouApplication() {
@@ -107,7 +99,6 @@ class AccountDevicesShadow {
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
-    sdk = [35],
     qualifiers = "en-rUS-w360dp-h800dp-384dpi",
     application = AccountProfileApplication::class,
     shadows = [AccountClerkShadow::class, AccountDevicesShadow::class],
@@ -149,9 +140,8 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         compose.runOnIdle {
             compose.activity.navigationEventDispatcher.addInput(input)
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f),
-            )
+            val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f)
+            input.backProgressed(event)
         }
         pauseAndResume()
         compose.runOnIdle {
@@ -165,7 +155,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
             compose.onAllNodes(hasScrollAction() and hasAnyDescendant(lastDevice)).onLast()
         assertEquals(bottom, devices.fetchSemanticsNode().boundsInRoot.bottom, 1f)
         compose.onNode(lastDevice).assertIsNotDisplayed()
-        compose.onNode(lastDevice).performScrollTo().assertIsDisplayed()
+        compose.onNode(lastDevice).scrollAndAssertDisplayed()
         pauseAndResume()
         assertEquals(bottom, devices.fetchSemanticsNode().boundsInRoot.bottom, 1f)
         compose.onNode(lastDevice).assertIsDisplayed()
@@ -222,7 +212,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
             assertTrue(text(name).textLayoutResult().lineCount > 1)
             for (id in
                 listOf("manageAccount", "security", "switchAccount", "addAccount", "signOut")) {
-                row(id).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                row(id).scrollAndAssertDisplayed().assertHeightIsAtLeast(48.dp)
             }
         }
 
@@ -231,11 +221,9 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
     fun profileEditorKeepsTheFocusedFieldAndSaveReachableAboveTheKeyboard() =
         withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
             compose.setSystemThemedContent { NativeAccountProfile {} }
-            text(compose.activity.getString(ClerkR.string.edit_profile))
-                .performScrollTo()
-                .performClick()
+            text(compose.activity.getString(ClerkR.string.edit_profile)).scrollAndClick()
             val field = compose.onAllNodes(hasSetTextAction()).assertCountEquals(2).onLast()
-            field.performScrollTo().performClick().assertIsFocused()
+            field.scrollAndClick().assertIsFocused()
             val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
             val imeHeight = with(compose.density) { 320.dp.roundToPx() }
             compose.runOnIdle { dispatchImeInsets(compose.activity.window.decorView, imeHeight) }
@@ -244,12 +232,9 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
             save.assertIsEnabled().assertHasClickAction()
             val keyboardTop = window.bottom - imeHeight
             for (control in listOf(field, save)) {
-                val bounds =
-                    control.performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                assertTrue(
-                    "Clipped target at $bounds",
-                    bounds.height >= with(compose.density) { 48.dp.toPx() },
-                )
+                val bounds = control.scrollAndAssertDisplayed().fetchSemanticsNode().boundsInRoot
+                val message = "Clipped target at $bounds"
+                assertTrue(message, bounds.height >= with(compose.density) { 48.dp.toPx() })
                 val diagnostic = "Target at $bounds overlaps keyboard at $keyboardTop"
                 assertTrue(diagnostic, bounds.bottom <= keyboardTop)
             }
@@ -261,9 +246,9 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
     fun shortProfileScrollsAndNestedBackReturnsToTheAccount() {
         var dismissals = 0
         compose.setSystemThemedContent { NativeAccountProfile { dismissals++ } }
-        row("signOut").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        row("signOut").scrollAndAssertDisplayed().assertHeightIsAtLeast(48.dp)
         val manage = row("manageAccount").performScrollTo()
-        val position = manage.getUnclippedBoundsInRoot().top
+        val position = manage.bounds().top
         manage.performClick()
         compose
             .onNodeWithContentDescription(compose.activity.getString(ClerkR.string.back))
@@ -271,9 +256,9 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         node(hasScrollToIndexAction()).assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(0, dismissals)
-        assertEquals(position, manage.getUnclippedBoundsInRoot().top)
-        row("security").performScrollTo().assertIsDisplayed()
-        tag("clerk.dismissButton").performScrollTo().performClick()
+        assertEquals(position, manage.bounds().top)
+        row("security").scrollAndAssertDisplayed()
+        tag("clerk.dismissButton").scrollAndClick()
         compose.runOnIdle { assertEquals(1, dismissals) }
     }
 }

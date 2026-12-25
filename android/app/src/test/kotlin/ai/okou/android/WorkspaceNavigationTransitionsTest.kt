@@ -6,8 +6,7 @@ import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationLinkSource as LinkSource
-import ai.okou.android.connectors.ConnectorBrowseFilter
-import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.connectors.*
 import ai.okou.android.state.*
 import ai.okou.android.state.SettingsDestination as Dest
 import ai.okou.android.state.WorkflowsMode as Mode
@@ -33,10 +32,8 @@ internal class WorkspaceNavigationTransitionsTest {
                 workflows = true,
             ),
         )
-        assertEquals(
-            BackStep.ReturnFindToResults,
-            backStep(hasFind = true, hasFindTarget = true, target = chat),
-        )
+        val actual = backStep(hasFind = true, hasFindTarget = true, target = chat)
+        assertEquals(BackStep.ReturnFindToResults, actual)
         fun check(
             next: Dest?,
             cur: Dest,
@@ -476,12 +473,10 @@ internal class WorkspaceNavigationTransitionsTest {
         assertFalse(hub.connectorDirectoryVisible)
         assertEquals(ConnectorBrowseFilter.of("git", "dev"), hub.connectorBrowseFilter)
 
+        val artifacts = ArtifactsDestination(sourceId = "chat-1")
         val direct =
             vis(
-                WorkspaceNavigation(
-                    search = SearchRoute.Open,
-                    artifacts = ArtifactsDestination(sourceId = "chat-1"),
-                ),
+                WorkspaceNavigation(search = SearchRoute.Open, artifacts = artifacts),
                 Route(Mode.Directory, "wf-1"),
                 art = "art-1",
                 type = WorkspaceSearchType.All,

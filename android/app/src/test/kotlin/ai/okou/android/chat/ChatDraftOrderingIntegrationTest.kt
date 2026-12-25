@@ -7,25 +7,19 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.entry.HomeScreenSource
 import ai.okou.android.entry.HomeScreenSync
-import ai.okou.android.widget.StatusChatsWidgetPublisher
-import ai.okou.android.widget.StatusChatsWidgetSnapshot
-import ai.okou.android.widget.WidgetSnapshotStore
+import ai.okou.android.widget.*
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.hasTestTag
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.assertEquals
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.robolectric.annotation.Config
 
 private class DraftOrderingComposerService(initialText: String = "Send this") :
     ChatComposerService by TestChatComposerService() {
@@ -254,7 +248,6 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
     }
 }
 
-@Config(sdk = [35])
 internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
@@ -314,49 +307,47 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
             }
         val draftIcon = hasTestTag("chat_draft_icon")
         try {
-            compose.setContent {
-                OkouTheme {
-                    val listState = chats.uiState.collectAsState()
-                    val composerState = composer.uiState.collectAsState()
-                    val state = listState.value
-                    ChatListScreen(
-                        state = state,
-                        draftIds =
-                            rememberChatDraftIds(
-                                state.threads,
-                                composerState,
-                                state.draftListReadOrder,
-                            ),
-                        open = {},
-                        provisionalChats = state.acceptedNewChats,
-                        openProvisional = {},
-                        performRowAction = { _, _ -> false },
-                        moveFocus = null,
-                        onMoveFocusFinished = {},
-                        manageChat = { _, _ -> },
-                        renameProject = { _, _ -> },
-                        setProjectArchived = { _, _ -> false },
-                        stepProject = { _, _ -> false },
-                        renameFocus = null,
-                        onRenameFocusFinished = {},
-                        requestDeleteProject = {},
-                        confirmingProjectDelete = null,
-                        projectExpansion = null,
-                        listState = rememberLazyListState(),
-                        undoReturnFocus = remember { DirectoryReturnFocus() },
-                        newChat = {},
-                        selectFilter = {},
-                        selectedChatId = if (wide) CHAT_PERSONAL else null,
-                        wide = wide,
-                        newChatEnabled = true,
-                        chatActionsEnabled = true,
-                        cachedRowsOpen = false,
-                        startupPending = false,
-                        startupRecovery = null,
-                        ground = { Color.White },
-                        feedback = {},
-                    )
-                }
+            compose.setSystemThemedContent {
+                val listState = chats.uiState.collectAsState()
+                val composerState = composer.uiState.collectAsState()
+                val state = listState.value
+                ChatListScreen(
+                    state = state,
+                    draftIds =
+                        rememberChatDraftIds(
+                            state.threads,
+                            composerState,
+                            state.draftListReadOrder,
+                        ),
+                    open = {},
+                    provisionalChats = state.acceptedNewChats,
+                    openProvisional = {},
+                    performRowAction = { _, _ -> false },
+                    moveFocus = null,
+                    onMoveFocusFinished = {},
+                    manageChat = { _, _ -> },
+                    renameProject = { _, _ -> },
+                    setProjectArchived = { _, _ -> false },
+                    stepProject = { _, _ -> false },
+                    renameFocus = null,
+                    onRenameFocusFinished = {},
+                    requestDeleteProject = {},
+                    confirmingProjectDelete = null,
+                    projectExpansion = null,
+                    listState = rememberLazyListState(),
+                    undoReturnFocus = remember { DirectoryReturnFocus() },
+                    newChat = {},
+                    selectFilter = {},
+                    selectedChatId = if (wide) CHAT_PERSONAL else null,
+                    wide = wide,
+                    newChatEnabled = true,
+                    chatActionsEnabled = true,
+                    cachedRowsOpen = false,
+                    startupPending = false,
+                    startupRecovery = null,
+                    ground = { Color.White },
+                    feedback = {},
+                )
             }
             compose.runOnUiThread {
                 chats.refresh()

@@ -1,11 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
-import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.GmailTriggerFixture.card
 import ai.okou.android.chat.GmailTriggerFixture.event
@@ -16,19 +14,11 @@ import ai.okou.android.chat.GmailTriggerFixture.thread
 import ai.okou.android.chat.GmailTriggerFixture.url
 import ai.okou.android.chat.GmailTriggerState.Unavailable
 import ai.okou.android.connectors.ConnectorAuthorization
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.SocketPolicy
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -129,10 +119,8 @@ internal class GmailTriggerModelTest {
                 assertEquals(id, request.chatThreadSortEventId)
                 assertEquals(prompt, request.prompt)
                 val parts = request.userMessage.parts
-                assertEquals(
-                    prompt,
-                    (parts.first() as SendRequestVariant1UserMessagePartsItemVariant1).text,
-                )
+                val actual = (parts.first() as SendRequestVariant1UserMessagePartsItemVariant1).text
+                assertEquals(prompt, actual)
                 val info = (parts.last() as SendRequestVariant1UserMessagePartsItemVariant7).text
                 assertTrue(info.contains(event))
                 assertTrue(info.contains("okou workflow automation show $id"))

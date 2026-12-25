@@ -12,12 +12,10 @@ import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionOption as SelectOption
 import ai.okou.android.chat.BrowserUserActionRadioOption as RadioOption
-import java.io.ByteArrayInputStream
-import java.io.InterruptedIOException
+import java.io.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -320,9 +318,8 @@ class BrowserUserActionFormStateTest {
         BrowserUserActionTestFixture(resolver = { error("unused") }).use { api ->
             api.prepareUrl = "http://storage.example.test/upload"
             val picked = PickedBrowserFile("content://browser-fixture/doc", "doc.txt", "", 1L)
-            expectFailure<ApiFailure.IncompatibleResponse>(
-                "Expected IncompatibleResponse for non-HTTPS upload URL",
-            ) {
+            val message = "Expected IncompatibleResponse for non-HTTPS upload URL"
+            expectFailure<ApiFailure.IncompatibleResponse>(message) {
                 api.service.uploadFiles(browserInputRequest, "file", listOf(picked))
             }
             api.response = browserInputResponse(browserInputField("dup"), browserInputField("dup"))

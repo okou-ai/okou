@@ -3,26 +3,19 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.R
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
     private val queuePosition = LazyListState()
     private val queueWindowSize = mutableStateOf(IntSize(400, 800))
@@ -105,11 +98,11 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
         }
         queueItem(16).assertIsDisplayed()
         queueItem(19).assertIsDisplayed()
-        val openedTop = text("Queue (40)").getUnclippedBoundsInRoot().top
+        val openedTop = text("Queue (40)").bounds().top
 
         compose.runOnIdle { pendingEntries.value = emptyList() }
         assertDisplayed("No queued items")
-        assertEquals(openedTop, text("Queue (0)").getUnclippedBoundsInRoot().top)
+        assertEquals(openedTop, text("Queue (0)").bounds().top)
     }
 
     @Test
@@ -117,7 +110,7 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
         withTouchMode(false) {
             val entries = mutableStateOf(queueEntries(40))
             showQueue(entries)
-            queueItem(2).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            queueItem(2).focus(assertSuccess = false).assertIsFocused()
             queue().performScrollToIndex(16)
             queueItem(2).assertIsFocused()
             compose.runOnIdle {
@@ -125,7 +118,7 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
                 entries.value = entries.value.drop(1).filterNot { it.message.id == "queued-2" }
             }
 
-            queueItem(3).assertIsDisplayed().assertIsFocused()
+            queueItem(3).assertDisplayedAndFocused()
         }
 
     @Test
@@ -133,12 +126,12 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
         withTouchMode(false) {
             val entries = mutableStateOf(queueEntries(2))
             showQueue(entries)
-            queueItem(1).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            queueItem(1).focus(assertSuccess = false).assertIsFocused()
             compose.runOnIdle { entries.value = entries.value.take(1) }
             queueItem(0).assertIsFocused()
 
             compose.runOnIdle { entries.value = emptyList() }
-            text("Queue (0)").assertIsDisplayed().assertIsFocused()
+            text("Queue (0)").assertDisplayedAndFocused()
             assertDisplayed("No queued items")
         }
 
@@ -148,7 +141,7 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
             val feedback = SnackbarHostState()
             showQueue(mutableStateOf(queueEntries(3)), feedback)
             val row = queueItem(1)
-            row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            row.focus(assertSuccess = false).assertIsFocused()
             val message = compose.activity.getString(R.string.conversation_skip_failed)
             compose.runOnIdle {
                 compose.activity.lifecycleScope.launch {
@@ -170,32 +163,30 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
     private fun showQueue(
         entries: State<List<ConversationMessage>>,
         feedback: SnackbarHostState? = null,
-    ) {
-        compose.setContent {
-            val window = LocalWindowInfo.current
-            val density = LocalDensity.current
-            CompositionLocalProvider(
-                LocalWindowInfo provides
-                    object : WindowInfo by window {
-                        override val containerSize: IntSize
-                            get() =
-                                with(density) {
-                                    IntSize(
-                                        queueWindowSize.value.width.dp.roundToPx(),
-                                        queueWindowSize.value.height.dp.roundToPx(),
-                                    )
-                                }
-                    },
-            ) {
-                OkouTheme {
-                    ConversationQueueModal(
-                        entries.value,
-                        null,
-                        feedback?.takeIf { it.currentSnackbarData != null },
-                        queuePosition,
-                        onDismiss = {},
-                    )
-                }
+    ) = compose.setContent {
+        val window = LocalWindowInfo.current
+        val density = LocalDensity.current
+        CompositionLocalProvider(
+            LocalWindowInfo provides
+                object : WindowInfo by window {
+                    override val containerSize: IntSize
+                        get() =
+                            with(density) {
+                                IntSize(
+                                    queueWindowSize.value.width.dp.roundToPx(),
+                                    queueWindowSize.value.height.dp.roundToPx(),
+                                )
+                            }
+                },
+        ) {
+            OkouTheme {
+                ConversationQueueModal(
+                    entries.value,
+                    null,
+                    feedback?.takeIf { it.currentSnackbarData != null },
+                    queuePosition,
+                    onDismiss = {},
+                )
             }
         }
     }

@@ -1,19 +1,15 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState.*
 import ai.okou.android.chat.BrowserAuthorizationModel.Entry as AuthEntry
 import ai.okou.android.chat.FollowupState.*
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
@@ -113,9 +109,8 @@ class BrowserSessionModelTest {
     fun summariesFollowMountedConversationsAndRetainForegroundHandoffContent() =
         withModelServer { server, model, _ ->
             server.enqueueSession()
-            server.enqueueSession(
-                browserSessionWire(threadId = otherThread, name = "Other browser"),
-            )
+            val body = browserSessionWire(threadId = otherThread, name = "Other browser")
+            server.enqueueSession(body)
             server.enqueueSession(
                 browserSessionWire(threadId = otherThread, name = "Refreshed browser"),
             )
@@ -297,9 +292,8 @@ class BrowserSessionModelTest {
         val changes = MutableSharedFlow<ChatChanges>()
         withModelServer(changes = changes) { server, model, _ ->
             server.enqueueSession(browserSessionWire(name = "First browser"))
-            server.enqueueSession(
-                browserSessionWire(threadId = otherThread, name = "Other browser"),
-            )
+            val body = browserSessionWire(threadId = otherThread, name = "Other browser")
+            server.enqueueSession(body)
             server.enqueueSession(
                 browserSessionWire(threadId = otherThread, name = "Updated other"),
             )
@@ -578,10 +572,8 @@ class BrowserSessionModelTest {
             setReceipt(FollowupDelivery.Revoked)
             assertEquals(Revoked, observed(withPrompt).followup)
         }
-        browserTest(
-            read,
-            initialReceipts = mapOf((targetThreadId to browserId) to FollowupDelivery.Rejected),
-        ) {
+        val initialReceipts = mapOf((targetThreadId to browserId) to FollowupDelivery.Rejected)
+        browserTest(read, initialReceipts = initialReceipts) {
             activate(withPrompt)
             assertEquals(Rejected, observed(withPrompt).followup)
             setReceipt()

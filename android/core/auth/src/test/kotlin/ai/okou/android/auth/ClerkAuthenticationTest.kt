@@ -13,8 +13,7 @@ import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNamingStrategy
+import kotlinx.serialization.json.*
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
@@ -158,10 +157,7 @@ class ClerkAuthenticationTest {
             mapForbiddenToCreationDenied: Boolean = false,
         ): Throwable? =
             try {
-                result.requiredForWorkspaceAction(
-                    allowSlugConflict = allowSlugConflict,
-                    mapForbiddenToCreationDenied = mapForbiddenToCreationDenied,
-                )
+                result.requiredForWorkspaceAction(allowSlugConflict, mapForbiddenToCreationDenied)
                 null
             } catch (error: Throwable) {
                 error

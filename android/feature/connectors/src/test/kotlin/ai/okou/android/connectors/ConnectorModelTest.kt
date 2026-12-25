@@ -3,14 +3,9 @@ package ai.okou.android.connectors
 import ai.okou.android.*
 import ai.okou.android.connectors.ConnectorAccountStatus as AccountStatus
 import ai.okou.android.state.ConnectorDirectoryScope
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -19,11 +14,9 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -44,12 +37,11 @@ internal abstract class ConnectorModelTestFixture {
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
         realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
         onAccountChanged: ((ConnectorTarget, String?) -> Unit)? = null,
-        onPermissionsSaved: () -> Unit = {},
         onSessionFailure: (Exception) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
         },
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
-    ) {
+    ): Unit =
         ConnectorApiFixture(includeGrantExamples, includeStravaExample = includeStravaExample)
             .use { fixture ->
                 configure(fixture)
@@ -71,7 +63,6 @@ internal abstract class ConnectorModelTestFixture {
                                                 permissionInvalidations = permissionInvalidations,
                                                 realtimeInvalidations = realtimeInvalidations,
                                                 onAccountChanged = onAccountChanged,
-                                                onPermissionsSaved = onPermissionsSaved,
                                                 sessionFailure = onSessionFailure,
                                             )
                                         }
@@ -89,7 +80,6 @@ internal abstract class ConnectorModelTestFixture {
                     Dispatchers.resetMain()
                 }
             }
-    }
 
     protected fun withSingleThreadMainModel(
         configure: (ConnectorApiFixture) -> Unit = {},
@@ -99,7 +89,6 @@ internal abstract class ConnectorModelTestFixture {
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
         realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
         onAccountChanged: ((ConnectorTarget, String?) -> Unit)? = null,
-        onPermissionsSaved: () -> Unit = {},
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) = runBlocking {
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
@@ -112,7 +101,6 @@ internal abstract class ConnectorModelTestFixture {
                 permissionInvalidations = permissionInvalidations,
                 realtimeInvalidations = realtimeInvalidations,
                 onAccountChanged = onAccountChanged,
-                onPermissionsSaved = onPermissionsSaved,
                 exercise = exercise,
             )
         }

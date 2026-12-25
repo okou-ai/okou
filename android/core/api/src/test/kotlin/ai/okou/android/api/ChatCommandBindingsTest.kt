@@ -1,16 +1,13 @@
 package ai.okou.android.api
 
+import ai.okou.android.*
 import ai.okou.android.api.generated.*
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
-import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import okhttp3.MultipartBody
 import okhttp3.mockwebserver.MockResponse
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /** Generated command DTOs are compiled and exercised at the actual codec and HTTP boundaries. */
@@ -130,10 +127,8 @@ class ChatCommandBindingsTest {
             )
             val created = api.createThread("Bearer fixture", create)
             assertEquals(201, created.code())
-            assertEquals(
-                fixture.wire("created"),
-                json.encodeToJsonElement(checkNotNull(created.body())),
-            )
+            val expected = fixture.wire("created")
+            assertEquals(expected, json.encodeToJsonElement(checkNotNull(created.body())))
             val request = server.requireRequest("POST", "/api/chat-threads")
             assertEquals("Bearer fixture", request.getHeader("Authorization"))
             assertEquals(

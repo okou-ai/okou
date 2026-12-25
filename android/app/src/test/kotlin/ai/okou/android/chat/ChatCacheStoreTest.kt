@@ -4,8 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.workspaceStorageKey
+import ai.okou.android.auth.*
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -16,9 +15,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 
 private const val SECOND_EVENT = "77777777-7777-4777-8777-777777777777"
 
@@ -461,13 +459,8 @@ class ChatCacheStoreTest : AppFilesFixture() {
             assertTrue(lease.save(newer, 2345))
             assertFalse(lease.save(original, 1234))
             assertEquals(newer, checkNotNull(lease.load()).checkpoint)
-            val rebased =
-                ChatCheckpoint(
-                    ChatArchive(replayChats(newer)),
-                    newer.cursor,
-                    emptyList(),
-                    newer.cursor,
-                )
+            val archive = ChatArchive(replayChats(newer))
+            val rebased = ChatCheckpoint(archive, newer.cursor, emptyList(), newer.cursor)
             assertTrue(lease.save(rebased, 3456))
             store.close()
             store.withLease {
@@ -663,10 +656,8 @@ class ChatCacheStoreTest : AppFilesFixture() {
             val secondSaved =
                 checkNotNull(lease.saveHistory(historyCheckpoint(historyRows), 2_000, sameSaved))
             assertEquals(historyRows, secondSaved.checkpoint.rows)
-            assertEquals(
-                historyRows,
-                checkNotNull(lease.loadHistory(CHAT_PERSONAL)).checkpoint.rows,
-            )
+            val actual = checkNotNull(lease.loadHistory(CHAT_PERSONAL)).checkpoint.rows
+            assertEquals(historyRows, actual)
         }
     }
 }

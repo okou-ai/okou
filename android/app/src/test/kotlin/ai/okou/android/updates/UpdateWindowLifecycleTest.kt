@@ -1,14 +1,10 @@
 package ai.okou.android.updates
 
-import ai.okou.android.MainActivity
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestCoroutineScheduler
+import androidx.test.core.app.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
