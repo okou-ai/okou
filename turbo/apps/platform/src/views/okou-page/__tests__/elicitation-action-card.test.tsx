@@ -1385,6 +1385,73 @@ test("a callback mixed with other user text does not establish a grant on reopen
   expect(screen.getByText(/This was an example/u)).toBeInTheDocument();
 });
 
+test.each([
+  {
+    tool: "get_thread",
+    title: "Allow okou-cli to use get_thread for this email?",
+    message:
+      'This agent wants to read **"Re: The agents need feedback"** from an external user. Do you want to allow this?',
+    summary: "Read an email conversation · Re: The agents need feedback",
+    explanation:
+      'Okou wants to read "Re: The agents need feedback" from an external user.',
+  },
+  {
+    tool: "search_threads",
+    title: "Allow okou-cli to use search_threads?",
+    message:
+      'To answer your request, this agent needs permission to read **3 external items**: **"Budget, Q1"**, **"Updates"**, **"Updates"**. Do you want to allow this?',
+    summary: "Search your emails · External results (3)",
+    explanation:
+      'Okou needs permission to read 3 external items: "Budget, Q1", "Updates", "Updates".',
+  },
+  {
+    tool: "get_message",
+    title: "Allow Okou to use get_message for this email?",
+    message:
+      "The agents need permission under the external sharing policy. Do you want to allow this?",
+    summary: "Okou needs permission under the external sharing policy.",
+    explanation: "Okou needs permission under the external sharing policy.",
+  },
+])(
+  "Gmail explains $tool without exposing the CLI prompt",
+  async ({ tool, title, message, summary, explanation }) => {
+    const requestId = crypto.randomUUID();
+    const payload = workspaceApprovalPayload(true, "google-gmail-mcp");
+    context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+      return respond(200, {
+        token: crypto.randomUUID(),
+        source: "provider",
+        payload: {
+          ...payload,
+          toolContext: `google-gmail-mcp · ${tool} · primary · user@example.com`,
+          message,
+          requestedSchema: {
+            ...payload.requestedSchema,
+            properties: {
+              approval_choice: {
+                ...payload.requestedSchema.properties.approval_choice!,
+                title,
+              },
+            },
+          },
+        },
+      });
+    });
+    await openChatWithAssistantText(
+      memberConfirmationUrl(requestId, RUN_THREAD_ID),
+    );
+    const card = await screen.findByTestId("elicitation-action-card");
+    const details = await findEnabledButton("View permission details", card);
+    expect(card).toHaveTextContent(summary);
+    click(details);
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(explanation);
+    expect(dialog).not.toHaveTextContent(
+      /okou-cli|get_thread|get_message|search_threads|\*\*/u,
+    );
+  },
+);
+
 test("Gmail scopes are selected in place and Deny still refuses a selected persistent grant", async () => {
   const requestId = crypto.randomUUID();
   const answers: unknown[] = [];

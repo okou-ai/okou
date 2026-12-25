@@ -32,8 +32,49 @@ export function approvalPrompt(text: string) {
     return text;
   }
   return text
-    .replace(/^This agent\b/iu, "Okou")
+    .replace(/^(?:To answer your request, )?(?:this|the) agent\b/iu, "Okou")
+    .replace(
+      /^(?:To answer your request, )?the agents (need|want)\b/iu,
+      "Okou $1s",
+    )
+    .replace(
+      /^(Okou needs permission to read )\*\*(\d+ external items)\*\*:/u,
+      "$1$2:",
+    )
     .replace(/\.\s+Do you want to allow this\?\s*$/u, ".");
+}
+
+// Keep all subjects in the details. Use a count only for a complete Gmail search list.
+function externalResults(
+  t: TFunction<"common">,
+  tool: string | undefined,
+  message?: string,
+) {
+  if (tool !== "search_threads" || !message) {
+    return;
+  }
+  const match =
+    /^Okou needs permission to read (\d+) external items: \*\*"(.+)"\*\*\.$/u.exec(
+      approvalPrompt(message),
+    );
+  if (!match) {
+    return;
+  }
+  const subjects = match[2]!.split('"**, **"');
+  if (
+    subjects.length !== Number(match[1]) ||
+    subjects.some((subject) => {
+      return !subject || subject.includes('"**') || subject.includes('**"');
+    })
+  ) {
+    return;
+  }
+  return t(
+    ($) => {
+      return $.chat.elicitation.gmail.externalResults;
+    },
+    { total: subjects.length },
+  );
 }
 
 function requestTitle(
@@ -47,17 +88,23 @@ function requestTitle(
     return prompt;
   }
   // Simplify generic prompts only. A provider may name a specific recipient or resource.
+  const question = prompt?.replace(
+    /^Allow okou-cli to use /u,
+    "Allow Okou to use ",
+  );
+  const base = `Allow Okou to use ${tool}`;
   const generic =
-    !prompt ||
-    prompt === `Allow Okou to use ${tool}?` ||
-    prompt === `Allow okou-cli to use ${tool}?` ||
-    (prompt === "Allow okou-cli to use get_message for this email?" &&
-      tool === "get_message");
+    !question ||
+    question === `${base}?` ||
+    ((tool === "get_message" || tool === "get_thread") &&
+      question === `${base} for this email?`) ||
+    (tool === "get_thread" && question === `${base} for this conversation?`);
   return (generic && (operation ?? gmailActionName(tool, t))) || prompt;
 }
 
 export interface ProviderSummary {
   readonly gmail?: boolean;
+  readonly externalResults?: string;
   readonly operation?: string;
   readonly forward?: boolean;
   readonly name?: string;
@@ -120,6 +167,9 @@ export function useProviderSummary(
   const operation = gmailOperation(gmailTool, t);
   return {
     gmail,
+    externalResults: gmail
+      ? externalResults(t, verifiedTool, form?.payload.message)
+      : undefined,
     forward: gmailTool === "forward",
     operation,
     name: gmail
@@ -259,6 +309,9 @@ export function ProviderDetails({
 }
 
 export function approvalTarget(provider: ProviderSummary, message: string) {
+  if (provider.externalResults && provider.title) {
+    return `${provider.title} · ${provider.externalResults}`;
+  }
   if (provider.operation) {
     const fields = gmailApprovalFields(message);
     const quoted = /\*\*"([^"\n]+)"\*\*/u.exec(fields?.intro ?? message)?.[1];

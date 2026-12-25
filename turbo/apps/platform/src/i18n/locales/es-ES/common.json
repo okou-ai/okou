@@ -1812,6 +1812,7 @@
         "createDraft": "Crear borradores de correo",
         "createFilter": "Crear un filtro",
         "createLabel": "Crear una etiqueta",
+        "externalResults": "Resultados externos ({{total}})",
         "forwardAllowed": "Reenvío autorizado",
         "forwardEmail": "Reenviar correo",
         "name": "Gmail",

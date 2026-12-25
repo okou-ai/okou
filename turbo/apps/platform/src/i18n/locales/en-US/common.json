@@ -1798,6 +1798,7 @@
         "createDraft": "Create email drafts",
         "createFilter": "Create a filter",
         "createLabel": "Create a label",
+        "externalResults": "External results ({{total}})",
         "forwardAllowed": "Forwarding authorized",
         "forwardEmail": "Forward email",
         "name": "Gmail",

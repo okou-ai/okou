@@ -1793,6 +1793,7 @@
         "createDraft": "メールの下書きを作成",
         "createFilter": "フィルタを作成",
         "createLabel": "ラベルを作成",
+        "externalResults": "外部の検索結果（{{total}} 件）",
         "forwardAllowed": "転送を許可しました",
         "forwardEmail": "メールを転送",
         "name": "Gmail",

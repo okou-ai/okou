@@ -1812,6 +1812,7 @@
         "createDraft": "Criar rascunhos de e-mail",
         "createFilter": "Criar um filtro",
         "createLabel": "Criar um marcador",
+        "externalResults": "Resultados externos ({{total}})",
         "forwardAllowed": "Encaminhamento autorizado",
         "forwardEmail": "Encaminhar e-mail",
         "name": "Gmail",
