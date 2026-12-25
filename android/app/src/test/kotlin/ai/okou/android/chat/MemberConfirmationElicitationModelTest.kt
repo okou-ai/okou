@@ -321,7 +321,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
         assertEquals(grant.threadId, answer.threadId)
         assertEquals(grant.requestId, answer.requestId)
         assertEquals(MemberConfirmationTestToken, answer.token)
-        assertEquals(grant.payload.grant, answer.grant)
+        assertEquals(grant.payload.grant?.toMemberToolGrant(), answer.grant)
         val expected = JsonObject(mapOf("duration" to JsonPrimitive("24h")))
         assertEquals(expected, (answer.response as ElicitationResponse.Accept).content)
         val sent = composer.writes.single()

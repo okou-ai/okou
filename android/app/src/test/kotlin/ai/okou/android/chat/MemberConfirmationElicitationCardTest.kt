@@ -469,7 +469,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         compose.runOnIdle {
             assertEquals(2, backend.reverifyCount)
             val answer = backend.answers.single()
-            assertEquals(grant.payload.grant, answer.grant)
+            assertEquals(grant.payload.grant?.toMemberToolGrant(), answer.grant)
             assertEquals(
                 JsonPrimitive("24h"),
                 (answer.response as ElicitationResponse.Accept).content["duration"],

@@ -60,11 +60,11 @@ internal data class ConversationReplyArtifact(
 internal fun turnCardFocusKey(turnKey: String, focusId: String): String =
     "$turnKey/artifact/$focusId"
 
-internal enum class ConversationRemoteVisualStatus {
+internal enum class ConversationRemoteVisualStatus(val failed: Boolean = false) {
     Loading,
     Ready,
-    Failed,
-    Unavailable,
+    Failed(true),
+    Unavailable(true),
 }
 
 internal data class ConversationRemoteVisual(

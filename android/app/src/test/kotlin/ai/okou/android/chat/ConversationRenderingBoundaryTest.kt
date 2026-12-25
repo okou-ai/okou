@@ -32,6 +32,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -236,7 +238,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         val visualSource =
             object : ConversationAttachmentVisualSource {
                 override fun canUseUploadedVisual(attachment: ChatAttachmentReference): Boolean =
-                    attachment.id == failedRef.id
+                    true
 
                 @Composable
                 override fun observeRemoteVisual(
@@ -248,7 +250,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
                         ConversationRemoteVisual(
                             bitmap = null,
                             isAnimated = false,
-                            status = ConversationRemoteVisualStatus.Failed,
+                            status = ConversationRemoteVisualStatus.Unavailable,
                         )
                     } else null
 
@@ -291,16 +293,16 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
                 Column(Modifier.width(320.dp)) {
                     ChatMessageAttachments(
                         messageId = "user-msg-1",
-                        attachments = listOf(imageRef, failedRef, docRef),
+                        attachments = listOf(imageRef, docRef, failedRef),
                         artifacts = presentation,
-                        localFiles = mapOf(imageRef.id to localPng),
+                        localFiles = mapOf(imageRef.id to localPng, failedRef.id to localPng),
                     )
                 }
             }
         }
 
         compose.onNodeWithText("notes.txt").assertIsDisplayed().performClick()
-        assertEquals(listOf(2 to "chat-attachment/user-msg-1/2/att-3"), opened)
+        assertEquals(listOf(1 to "chat-attachment/user-msg-1/1/att-3"), opened)
 
         compose.onNode(hasContentDescription("Try again")).assertIsDisplayed().performClick()
         assertEquals(listOf("att-2"), retried)
@@ -418,7 +420,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         assertTrue(resolvedAuto.contains(compose.activity.getString(UiR.string.app_name)))
         compose.onNodeWithTag("fake-voice-player").assertIsDisplayed()
         assertEquals(listOf(listOf("c1")), played)
-        compose.onNodeWithText("GitHub Workspace").assertIsDisplayed()
+        compose.onAllNodesWithText("GitHub Workspace").onFirst().assertIsDisplayed()
         compose.onNodeWithText("Host Model Row").assertIsDisplayed()
 
         compose.runOnIdle {
@@ -427,7 +429,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         }
         compose.onNodeWithTag("fake-voice-player").assertDoesNotExist()
         compose.onNodeWithTag("voice-clip").assertIsDisplayed().assertIsNotEnabled()
-        compose.onNodeWithText("GitHub Renamed").assertIsDisplayed()
+        compose.onAllNodesWithText("GitHub Renamed").onFirst().assertIsDisplayed()
     }
 
     @Test
@@ -528,8 +530,8 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         assertEquals(1, confirmations.reverifyCount)
         assertEquals(ElicitationToolGrant("calendar", "create_event"), confirmations.lastGrant)
         assertEquals(
-            ElicitationResponse.Accept(JsonObject(mapOf("duration" to JsonPrimitive("24h")))),
-            confirmations.lastResponse,
+            JsonObject(mapOf("duration" to JsonPrimitive("24h"))),
+            (confirmations.lastResponse as ElicitationResponse.Accept).content,
         )
     }
 

@@ -269,7 +269,7 @@ private fun rememberAttachmentPicture(
         val painter = rememberAsyncImagePainter(model, onError = { localFailed = true })
         return AttachmentPicture(OkouPreviewState.Image(painter), localAnimated && !isVideo)
     }
-    val failed = !isVideo && remote?.status == ConversationRemoteVisualStatus.Failed
+    val failed = !isVideo && remote?.status?.failed == true
     val loading =
         visuals != null &&
             (remote == null || remote.status == ConversationRemoteVisualStatus.Loading)
