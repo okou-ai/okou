@@ -119,16 +119,21 @@ and explicit setup checks ([Connect a
 computer](../features/computers.md#connect-a-computer)).
 
 Forms reuse `Save` whenever edits are submittable. A bounded manual **status
-check** (`Check status` / `Check original reset`) is allowed only where a
-feature reconciles an irreversible, credit-consuming, or server-in-progress
-write while keeping new submissions locked: [Mail draft
-review](../features/mail-review.md), server-reported
-`Applying` [Cloud Browser input
+check** (`Check status` / `Check original reset`) is used where a feature
+reconciles an irreversible, credit-consuming, unconfirmed, or
+server-in-progress write: [Mail draft review](../features/mail-review.md),
+server-reported `Applying` [Cloud Browser input
 requests](../features/conversation-cards.md#cloud-browser-input-requests),
-and Codex usage resets ([failed-reply
+Codex usage resets ([failed-reply
 recovery](../features/conversation.md#failed-replies-and-recovery)
 or [inline reset
-cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)).
+cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)),
+[Gmail workflow triggers](../features/conversation-cards.md#gmail-workflow-triggers),
+[one-run Gmail attachments](../features/conversation-cards.md#one-run-gmail-attachments),
+unconfirmed [Stop](../features/composer.md#queue-and-stop) (keeping `Stop
+again` available alongside `Check status`), and non-replayable iOS
+[first-send confirmation](../features/composer.md#first-send-confirmation)
+(keeping new submissions locked everywhere except unconfirmed Stop).
 [For You custom
 directions](../features/for-you.md#directions-and-send-outcomes)
 use shared ongoing backoff while unresolved on Android (iOS runs a single
@@ -145,7 +150,12 @@ an actionless feedback bar on definitive failure.
   honor `Retry-After` via `max(delay, Retry-After)` up to `60s` (abandoning the
   foreground attempt if `Retry-After` exceeds `60s`). Failed read surfaces
   currently offer a quiet `Try again` or `Retry` action on empty/error screens,
-  inline load-error rows, and sync-failure feedback.
+  inline load-error rows, and sync-failure feedback, and `Check status` on
+  unavailable or unconfirmed
+  [Cloud Browser session](../features/conversation-cards.md#cloud-browser-session-preview),
+  [MCP elicitation](../features/conversation-cards.md#mcp-form-elicitation-requests),
+  and [Codex usage reset](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)
+  cards.
 
 ## Content reads
 
