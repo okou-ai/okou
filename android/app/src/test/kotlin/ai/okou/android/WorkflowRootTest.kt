@@ -2584,7 +2584,8 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         app.gate.countDown()
         awaitText("Personal chat").performClick()
         waitForWorkflowTrigger(clickable = true).performClick()
-        awaitText(app.getString(ConversationR.string.conversation_link_unavailable)).assertIsDisplayed()
+        awaitText(app.getString(ConversationR.string.conversation_link_unavailable))
+            .assertIsDisplayed()
         node(hasTestTag(WorkflowTriggerTag) and !hasClickAction()).assertIsDisplayed()
     }
 

@@ -60,7 +60,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         waitTag("conversation")
         sendPrompt("Retry only when visible", checkEnabled = true)
         awaitConversation { receipt(target) == TextDisposition.Rejected }
-        val matcher = hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction()
+        val matcher =
+            hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction()
         val retry = unmergedNode(matcher)
         fixture.rejectSend = false
         openSettingsBefore(retry)
@@ -465,7 +466,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val bubbleRetry =
                 hasText(retry) and hasClickAction() and hasAnyAncestor(hasTestTag("message_$id"))
             awaitConversation { nodeCount(bubbleRetry, useUnmergedTree = true) == 1 }
-            messageDelivery(id, draftApp.getString(ConversationR.string.history_rejected)).assertExists()
+            messageDelivery(id, draftApp.getString(ConversationR.string.history_rejected))
+                .assertExists()
             // The refused bubble carries the only retry.
             node(continueAction).assertDoesNotExist()
             compose.onAllNodes(hasText(retry)).assertCountEquals(1)
@@ -549,13 +551,20 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 table,
                 UiR.string.conversation_table_copied,
             )
-            verifyCopy({ copy.performClick() }, wholeReply, ConversationR.string.conversation_reply_copied)
+            verifyCopy(
+                { copy.performClick() },
+                wholeReply,
+                ConversationR.string.conversation_reply_copied,
+            )
             onIdle {
                 Shadow.extract<ConversationClipboardShadow>(clipboard).rejection =
                     SecurityException("Clipboard blocked by fixture")
             }
             copy.performClick()
-            waitExists(feedbackMatcher(str(ConversationR.string.conversation_reply_copy_failed)), 5_000)
+            waitExists(
+                feedbackMatcher(str(ConversationR.string.conversation_reply_copy_failed)),
+                5_000,
+            )
             val actual = onIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }
             assertEquals(wholeReply, actual)
             assertEquals(

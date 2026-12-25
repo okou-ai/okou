@@ -124,7 +124,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 str(ConversationR.string.history_unsupported),
             )
         shown.forEach { text(it).assertIsDisplayed() }
-        node(hasText(clientName) or hasText(str(ConversationR.string.history_reference))).assertDoesNotExist()
+        node(hasText(clientName) or hasText(str(ConversationR.string.history_reference)))
+            .assertDoesNotExist()
         val hidden =
             listOf(
                 "fixture-internal-model",
@@ -448,7 +449,10 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         onIdle { queueOpen.value = true }
         val queue = awaitTagNode("conversation_queue").assertIsDisplayed()
         assertDisplayed("Queue (5)", "Morning brief")
-        unmergedNode(hasText(str(ConversationR.string.conversation_queue_automation)) and inTag(messageTag(41)))
+        unmergedNode(
+                hasText(str(ConversationR.string.conversation_queue_automation)) and
+                    inTag(messageTag(41)),
+            )
             .assertIsDisplayed()
         desc("Skip this automation, Morning brief").assertIsDisplayed()
         queue.performScrollToIndex(3)
@@ -938,7 +942,10 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
     private fun receiveFirstReply(model: WorkspaceChatModels, received: AtomicInteger) {
         received.incrementAndGet()
         onIdle { model.history.invalidateLive(CHAT_IN_PROJECT) }
-        waitExists(hasTestTag("conversation_jump") and hasDesc(ConversationR.string.conversation_new_reply))
+        waitExists(
+            hasTestTag("conversation_jump") and
+                hasDesc(ConversationR.string.conversation_new_reply),
+        )
     }
 
     @Test

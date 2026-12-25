@@ -1460,8 +1460,10 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         waitExists(undo)
         tag("open_conversation_queue").performClick()
         val skip =
-            hasContentDescription(str(ConversationR.string.conversation_skip_automation), substring = true) and
-                inTag("message_$queuedId")
+            hasContentDescription(
+                str(ConversationR.string.conversation_skip_automation),
+                substring = true,
+            ) and inTag("message_$queuedId")
         node(skip).assertEnabledAndClick()
         awaitConversation {
             history.uiState.value.phase == HistoryPhase.Failed &&

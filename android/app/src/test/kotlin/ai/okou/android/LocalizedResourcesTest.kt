@@ -128,7 +128,10 @@ class LocalizedResourcesTest {
         val minute = formatWorkDuration(resources, WorkDuration(0, 1, 0))
         assertEquals("1分", minute)
         assertEquals("2時間", formatWorkDuration(resources, WorkDuration(2, 0, 0)))
-        assertEquals("1分作業中", resources.getString(ConversationR.string.conversation_work_elapsed, minute))
+        assertEquals(
+            "1分作業中",
+            resources.getString(ConversationR.string.conversation_work_elapsed, minute),
+        )
     }
 
     @Test

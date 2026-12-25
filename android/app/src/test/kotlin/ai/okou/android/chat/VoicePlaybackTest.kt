@@ -433,7 +433,10 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             val uploading = bounds()
             play().assertIsNotEnabled()
             failed = true
-            desc(ConversationR.string.voice_retry).assertIsEnabled().assertHasClickAction().performClick()
+            desc(ConversationR.string.voice_retry)
+                .assertIsEnabled()
+                .assertHasClickAction()
+                .performClick()
             assertEquals(1, retries)
             assertEquals(uploading, bounds())
             failed = false

@@ -287,6 +287,18 @@ fun interface WorkflowRecapConnectorNames {
 val LocalWorkflowRecapConnectorNames =
     staticCompositionLocalOf<WorkflowRecapConnectorNames?> { null }
 
+/** Host-supplied localized summary for visualization choices on user message bubbles. */
+@Stable
+fun interface ConversationVisualizationFormatter {
+    @Composable fun format(selection: VisualizationSelection): String
+}
+
+val LocalConversationVisualizationSummary =
+    staticCompositionLocalOf<ConversationVisualizationFormatter?> { null }
+
+/** Whether financial upgrade or credit-purchase copy may be shown in conversation UI. */
+val LocalConversationFinancialAdvice = staticCompositionLocalOf { true }
+
 @Immutable
 data class ConversationUsageRow(
     val key: String,

@@ -650,7 +650,11 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         rtl: Boolean = false,
     ) = compose.setOkouContent {
         val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+        CompositionLocalProvider(
+            LocalLayoutDirection provides direction,
+            LocalConversationVisualizationSummary provides
+                ConversationVisualizationFormatter { it.summary() },
+        ) {
             ConversationMessageRow(entry, findHighlight = findHighlight)
         }
     }

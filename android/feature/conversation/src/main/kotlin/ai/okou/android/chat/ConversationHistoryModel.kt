@@ -91,6 +91,7 @@ class ConversationHistoryModel(
     private val recentTimelineBudget: Long = RecentTimelineBudget,
     runUsageService: ConversationRunUsageService? = null,
     remoteAccessVerified: () -> Boolean = { true },
+    private val allowCreditAdvice: Boolean = true,
 ) : ViewModel() {
     private val scope = parentScope ?: viewModelScope
     private val mutable = MutableStateFlow(ConversationUiState())
@@ -687,7 +688,12 @@ class ConversationHistoryModel(
                 cost += row.estimatedRetentionCost(limit - cost)
                 if (cost >= limit) break
             }
-            ConfirmedTimeline(thread, history, projectHistory(history.checkpoint), cost)
+            ConfirmedTimeline(
+                thread,
+                history,
+                projectHistory(history.checkpoint, allowCreditAdvice),
+                cost,
+            )
         }
 
     private suspend fun readWithRetry(

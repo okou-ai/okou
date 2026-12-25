@@ -196,7 +196,8 @@ private fun ChatResourceOrigin.External.mark(): SourceMark? =
         "teams" -> SourceMark(R.drawable.okou_message_source_teams)
         "telegram" -> SourceMark(R.drawable.okou_message_source_telegram)
         // The same kind carries WhatsApp, which has no mark of its own.
-        "agentphone" -> if (isWhatsApp()) null else SourceMark(R.drawable.okou_message_source_agentphone)
+        "agentphone" ->
+            if (isWhatsApp()) null else SourceMark(R.drawable.okou_message_source_agentphone)
         else -> null
     }
 

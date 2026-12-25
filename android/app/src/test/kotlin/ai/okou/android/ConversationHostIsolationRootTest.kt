@@ -122,7 +122,8 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
         val rejectedPrompt = "Retry through active editor"
         sendPrompt(rejectedPrompt)
         awaitConversation { receipt(target) == TextDisposition.Rejected }
-        val retryMatcher = hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction()
+        val retryMatcher =
+            hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction()
         val retry = unmergedNode(retryMatcher)
         retry.assertIsDisplayed()
 
@@ -146,7 +147,9 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
         sendPrompt("Covered retry blocked")
         awaitConversation { receipt(target) == TextDisposition.Rejected }
         val retry =
-            unmergedNode(hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction())
+            unmergedNode(
+                hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction(),
+            )
         fixture.rejectSend = false
 
         // Opening the composer options overlay prevents retry from reaching the covered editor.

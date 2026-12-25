@@ -14,7 +14,11 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationRunUsageTest {
     private fun processingRow(runId: String) =
-        ConversationActivityRow(ConversationR.string.conversation_processing, showHeader = true, runId = runId)
+        ConversationActivityRow(
+            ConversationR.string.conversation_processing,
+            showHeader = true,
+            runId = runId,
+        )
 
     @Test
     fun unrelatedChangesDoNotStartReadsOrSetRevisionsForUnopenedChats() = runTest {

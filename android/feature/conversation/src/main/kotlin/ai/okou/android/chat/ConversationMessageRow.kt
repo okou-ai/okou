@@ -405,12 +405,15 @@ private fun OutgoingMessageBubble(
                                 links = userActions?.links,
                                 userActions = userActions,
                             )
-                        message.visualization?.let {
-                            Text(
-                                it.summary(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
+                        val formatVisualization = LocalConversationVisualizationSummary.current
+                        message.visualization?.let { selection ->
+                            formatVisualization?.let { formatter ->
+                                Text(
+                                    formatter.format(selection),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
                         }
                         MessageStatus(message)
                     }
@@ -1317,7 +1320,7 @@ fun ConversationFailureCard(message: HistoryMessage, content: @Composable () -> 
 
 @Composable
 fun AssistantFailureCard(reason: String?, content: @Composable () -> Unit = {}) {
-    val copy = assistantRunFailureCopy(reason)
+    val copy = assistantRunFailureCopy(reason, LocalConversationFinancialAdvice.current)
     FailureFeedbackCard(
         copy.title,
         description = copy.description,
@@ -1350,7 +1353,8 @@ fun FailureFeedbackCard(
 
 @Composable
 private fun LegacyFailureCard(message: HistoryMessage, content: @Composable () -> Unit = {}) {
-    val copy = message.failureReason?.let(::assistantRunFailureCopy)
+    val allowCreditGuidance = LocalConversationFinancialAdvice.current
+    val copy = message.failureReason?.let { assistantRunFailureCopy(it, allowCreditGuidance) }
     val description = copy?.description?.takeIf { message.blocks.isEmpty() }
     val error = message.blocks.firstOrNull { it.kind == HistoryBlockKind.Error }?.text
     FailureFeedbackCard(

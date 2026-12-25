@@ -48,24 +48,23 @@ data class ElicitationValidation(
     val issues: Map<String, ElicitationIssue>,
 )
 
-fun initialElicitationDraft(schema: McpElicitationSchema): Map<String, JsonElement> =
-    buildMap {
-        for ((key, field) in schema.fields) {
-            val value =
-                when {
-                    field.kind is ElicitationFieldKind.Number ->
-                        field.default?.let {
-                            JsonPrimitive(formatElicitationNumber(it.toString().toDouble()))
-                        }
-                    field.default != null -> field.default
-                    field.kind is ElicitationFieldKind.MultipleChoice -> JsonArray(emptyList())
-                    field.kind == ElicitationFieldKind.BooleanValue && key in schema.required ->
-                        JsonPrimitive(false)
-                    else -> null
-                }
-            if (value != null) put(key, value)
-        }
+fun initialElicitationDraft(schema: McpElicitationSchema): Map<String, JsonElement> = buildMap {
+    for ((key, field) in schema.fields) {
+        val value =
+            when {
+                field.kind is ElicitationFieldKind.Number ->
+                    field.default?.let {
+                        JsonPrimitive(formatElicitationNumber(it.toString().toDouble()))
+                    }
+                field.default != null -> field.default
+                field.kind is ElicitationFieldKind.MultipleChoice -> JsonArray(emptyList())
+                field.kind == ElicitationFieldKind.BooleanValue && key in schema.required ->
+                    JsonPrimitive(false)
+                else -> null
+            }
+        if (value != null) put(key, value)
     }
+}
 
 internal val ElicitationFieldKind.choiceOptions: List<McpElicitationOption>?
     get() =

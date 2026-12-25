@@ -391,7 +391,12 @@ class ConversationTurnsTest {
         val prompt = active.messages.single()
         assertNull(prompt.turnActions)
         val running =
-            timelineOf(active.messages, ConversationR.string.conversation_processing, prompt, HISTORY_RUN)
+            timelineOf(
+                active.messages,
+                ConversationR.string.conversation_processing,
+                prompt,
+                HISTORY_RUN,
+            )
         val activityRow = running.first() as ConversationActivityRow
         assertTrue(activityRow.showHeader)
         assertEquals(runActions, activityRow.turnActions)

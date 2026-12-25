@@ -10,7 +10,10 @@ data class AssistantRunFailureCopy(
 )
 
 /** Every known case needs copy; only missing or future wire tokens normalize to unknown. */
-fun assistantRunFailureCopy(reason: String?): AssistantRunFailureCopy =
+fun assistantRunFailureCopy(
+    reason: String?,
+    allowCreditGuidance: Boolean = true,
+): AssistantRunFailureCopy =
     when (KnownRunFailureReason.fromWireValue(reason) ?: KnownRunFailureReason.UNKNOWN) {
         KnownRunFailureReason.SESSION_HISTORY_LIMIT ->
             AssistantRunFailureCopy(
@@ -146,7 +149,7 @@ fun assistantRunFailureCopy(reason: String?): AssistantRunFailureCopy =
         KnownRunFailureReason.INSUFFICIENT_CREDITS ->
             AssistantRunFailureCopy(
                 R.string.run_failure_insufficient_credits_title,
-                if (financialActions != null) R.string.run_failure_insufficient_credits_description
+                if (allowCreditGuidance) R.string.run_failure_insufficient_credits_description
                 else null,
             )
         KnownRunFailureReason.ACCOUNT_VERIFICATION_REQUIRED ->

@@ -309,7 +309,8 @@ class AssistantRecoveryModel(
     ): FailureRecoveryData {
         val (failure, initial, capturedModel, hasQueuedMessage) =
             withContext(dispatcher) {
-                val transcript = projectHistory(checkpoint)
+                val transcript =
+                    projectHistory(checkpoint, allowCreditAdvice = financialActions != null)
                 val failure =
                     transcript.latestAssistantFailure?.takeIf { it.id == selected.failureId }
                         ?: throw if (transcript.hasNewerMessageAfterFailure(selected.failureId))

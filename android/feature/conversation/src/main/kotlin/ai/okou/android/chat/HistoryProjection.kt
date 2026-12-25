@@ -183,7 +183,10 @@ internal fun HistoryTranscript.hasSettledInput(eventId: String) =
     eventId in persistedIds && eventId !in pendingInputIds
 
 /** Project confirmed event facts, without reinterpreting unknown JSON as a text-only bubble. */
-fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
+fun projectHistory(
+    checkpoint: HistoryCheckpoint,
+    allowCreditAdvice: Boolean = true,
+): HistoryTranscript {
     val timeline = projectHistoryTimeline(checkpoint)
     val ordered = timeline.events
     val queued = timeline.queuedAutomationIds
@@ -339,7 +342,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     val creditAdvice = legacyReason == KnownRunFailureReason.INSUFFICIENT_CREDITS
                     if (
                         legacyReason != KnownRunFailureReason.SAFETY_POLICY_REFUSAL &&
-                            (!creditAdvice || financialActions != null)
+                            (!creditAdvice || allowCreditAdvice)
                     ) {
                         row.content
                             ?.takeIf { it.isNotBlank() }
