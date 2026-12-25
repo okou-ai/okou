@@ -6,19 +6,21 @@ import {
   DropdownMenuSeparator,
 } from "@okouai/ui";
 import { buttonVariants } from "@okouai/ui/components/ui/button";
-import { Menu, Users } from "lucide-react";
+import { Menu, Users, ShieldCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
 export function RemoteSessionBar({
   session,
   controlling,
+  covered,
   menu,
   statistics,
   children,
 }: {
   readonly session: "terminal" | "desktop";
   readonly controlling: boolean;
+  readonly covered?: boolean;
   readonly menu: ReactNode;
   readonly statistics?: ReactNode;
   readonly children?: ReactNode;
@@ -58,6 +60,16 @@ export function RemoteSessionBar({
   return (
     <header className="relative z-10 flex min-h-11 shrink-0 items-center gap-2 bg-background px-2 py-1.5 @md:px-4">
       <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground @md:text-sm">
+        {covered && (
+          <ShieldCheck
+            size={16}
+            role="img"
+            className="shrink-0 text-primary"
+            aria-label={t(($) => {
+              return $.remoteDesktop.privacyOn;
+            })}
+          />
+        )}
         <Users
           size={16}
           aria-hidden
