@@ -2,8 +2,8 @@
 
 Owner: the AWS migration operation in
 [#32264](https://github.com/okou-ai/okou/issues/32264), assigned to `hulh122`.
-This directory owns the retained backup and exit-inventory commands and their
-inert tests. Shared script standards remain in
+This directory owns the retained backup and exit-inventory commands. Shared
+script standards remain in
 [GitHub scripts](../../docs/github-scripts.md); policies and permanent records
 remain authoritative under
 [`.github/kms-migration-32264`](../../.github/kms-migration-32264/).
@@ -61,6 +61,6 @@ and [protected retirement operation](../../.github/kms-migration-32264/source-re
 for independent recovery, rollback and authorization requirements. Source
 ownership changes and old receipts do not establish current operational
 completion. Retire a retained command only after its owner confirms there is no
-supported backup/recovery/dependency-review caller; remove its workflow together
-while preserving policies, original backups and permanent evidence. Record
-decisions and new receipts in the owning issue or PR.
+supported backup/recovery/dependency-review caller; remove the command and its
+workflow together while preserving policies, original backups and permanent
+evidence. Record decisions and new receipts in the owning issue or PR.

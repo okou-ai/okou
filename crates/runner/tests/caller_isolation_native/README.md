@@ -49,9 +49,9 @@ and tools/subagents, sealed dependencies, sudo/package functionality, retained
 home/history, alternate credential resolvers, real Run lifecycle/resource
 accounting are separate mandatory gates. The owning issue selects the required
 native architecture coverage; a receipt establishes only its observed architecture.
-Neither this command nor its ordinary tests establish production caller
-authorization. Task-specific observations and release decisions belong in the
-owning issue/PR, not this README.
+This command does not establish production caller authorization. Task-specific
+observations and release decisions belong in the owning issue/PR, not this
+README.
 
 ## Packaged runtime prototype
 

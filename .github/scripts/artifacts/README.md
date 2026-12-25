@@ -55,6 +55,6 @@ The collector inventories all categories before deleting anything. It removes
 `ready.json` first and rechecks payloads before deletion. A failed operation
 stops the job. The next run inventories remaining objects again.
 
-Run the retained affected suites in `../tests/` and the normal PR pipeline. Follow
+Validate changes through the normal PR pipeline and direct command checks. Follow
 the [GitHub scripts standard](../../../docs/github-scripts.md) when changing paths,
 inputs, integrity checks or caller registration.

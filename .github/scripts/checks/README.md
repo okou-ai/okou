@@ -1,8 +1,8 @@
 # Repository and CI Checks
 
 This directory owns repository policy validators and the event/security adapters
-that feed them. Regression fixtures stay in `../tests/`. Follow the shared
-[GitHub scripts standard](../../../docs/github-scripts.md) when changing either.
+that feed them. Follow the shared
+[GitHub scripts standard](../../../docs/github-scripts.md) when changing them.
 
 All files here are **executable commands**, not sourced helpers. Invoke shell
 commands directly or with their specified shell, and Python commands with
@@ -79,7 +79,7 @@ cargo metadata --locked --no-deps --format-version 1 --manifest-path crates/Carg
 
 Workflows own permissions, applicability and required gates. These commands do
 not publish a passing check to replace a failed child. Changes to paths must
-update all workflow/manual callers, fixture copies, lint/shard registrations,
+update all workflow/manual callers, fixture copies, lint registrations,
 changed-path selectors and source-input hashes together. In particular, the
 shared base selector is an input to iOS selection/archive identity and Crates
 native selection, not just a command in a workflow.
