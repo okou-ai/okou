@@ -475,20 +475,11 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             [Open run](/chats/$CHAT_IN_PROJECT#run-run-1)
             """
                 .trimIndent()
-        val historyMessage =
-            HistoryMessage(
-                id = "user-msg",
-                runId = HISTORY_RUN,
-                role = HistoryRole.User,
-                blocks =
-                    listOf(
-                        HistoryBlock(
-                            HistoryBlockKind.Text,
-                            "[User link](/chats/$CHAT_PERSONAL#gmail-attachment)",
-                        ),
-                    ),
+        val userLink = "[User link](/chats/$CHAT_PERSONAL#gmail-attachment)"
+        val userEntry =
+            ConversationMessage(
+                HistoryMessage("user-msg", HISTORY_RUN, HistoryRole.User, textBlocks(userLink)),
             )
-        val userEntry = ConversationMessage(historyMessage)
         compose.setOkouContent {
             CompositionLocalProvider(LocalConversationAttachmentPicker provides {}) {
                 Column {

@@ -83,12 +83,7 @@ class ChatListSyncTest {
             }
             fixture.events = {
                 val event =
-                    chatEventWire(
-                        id = "77777777-7777-4777-8777-777777777777",
-                        seq = 23,
-                        kind = "renamed",
-                        title = "Renamed chat",
-                    )
+                    renamedChatWire("77777777-7777-4777-8777-777777777777", 23, "Renamed chat")
                 eventsResponse(event)
             }
             val confirmed = ChatListSync(fixture.service).synchronize(null).checkpoint
@@ -178,8 +173,8 @@ class ChatListSyncTest {
             val previous = longTail()
             fixture.events = {
                 eventsResponse(
-                    chatEventWire(eventId(102), seq = 102, kind = "renamed", title = "First title"),
-                    chatEventWire(eventId(103), 103, kind = "renamed", title = "Newest title"),
+                    renamedChatWire(eventId(102), 102, "First title"),
+                    renamedChatWire(eventId(103), 103, "Newest title"),
                 )
             }
             fixture.snapshot = { fixture.snapshotResponse(eventId(102), 102) }
@@ -258,7 +253,7 @@ class ChatListSyncTest {
             val previous = longTail()
             fixture.events = {
                 eventsResponse(
-                    chatEventWire(eventId(102), 102, kind = "renamed", title = "Newest title"),
+                    renamedChatWire(eventId(102), 102, "Newest title"),
                 )
             }
             fixture.snapshot = {
@@ -345,13 +340,7 @@ class ChatListSyncTest {
                 }
                 else -> {
                     val next = checkNotNull(seq) + 1
-                    val event =
-                        chatEventWire(
-                            id = eventId(next),
-                            seq = next.toLong(),
-                            kind = "renamed",
-                            title = "Title $next",
-                        )
+                    val event = renamedChatWire(eventId(next), next.toLong(), "Title $next")
                     eventsResponse(event)
                 }
             }

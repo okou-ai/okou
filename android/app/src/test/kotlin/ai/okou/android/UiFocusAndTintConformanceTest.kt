@@ -162,18 +162,13 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val selectedId = mutableStateOf<String?>(null)
         val actionsEnabled = mutableStateOf(true)
         val thread =
-            ConfirmedChat(
-                id = threadId,
-                title = "Muted draft chat",
-                sortAt = "2026-12-19T00:00:00Z",
-                createdAt = "2026-12-19T00:00:00Z",
-                updatedAt = "2026-12-19T00:00:00Z",
-                pinnedAt = null,
-                archived = false,
-                muted = true,
-                hasDraft = true,
-                renamedAt = null,
-            )
+            testConfirmedChat(
+                    threadId,
+                    "Muted draft chat",
+                    sortAt = "2026-12-19T00:00:00Z",
+                    muted = true,
+                )
+                .copy(hasDraft = true)
         renderChatListScreen(
             colorScheme = chatRowScheme(),
             state = {
@@ -809,18 +804,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
     }
 
     private fun chat(id: String, title: String) =
-        ConfirmedChat(
-            id = id,
-            projectId = null,
-            title = title,
-            createdAt = ACTION_COLOR_DATE,
-            updatedAt = ACTION_COLOR_DATE,
-            sortAt = ACTION_COLOR_DATE,
-            pinnedAt = null,
-            archived = false,
-            renamedAt = null,
-            pinOrder = null,
-        )
+        testConfirmedChat(id, title, sortAt = ACTION_COLOR_DATE, muted = null)
 
     private fun isColorNear(actual: Color, expected: Color, tolerance: Float): Boolean =
         abs(expected.red - actual.red) <= tolerance &&

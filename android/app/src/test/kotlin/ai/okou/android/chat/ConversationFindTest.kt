@@ -26,7 +26,7 @@ class ConversationFindTest {
             event.id,
             event.runId,
             role,
-            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+            textBlocks(text),
             streaming = streaming,
         )
 

@@ -706,11 +706,10 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             f.remote.set(
                 recoveryInput(),
                 recoveryFailure(),
-                historyEventWire(
+                promptPayloadWire(
                     rejected.eventId,
                     3,
-                    type = "input.prompt",
-                    payload = """{"userMessage":${acceptedWire.getValue("userMessage")}}""",
+                    """{"userMessage":${acceptedWire.getValue("userMessage")}}""",
                 ),
             )
             runStep { f.refresh() }
@@ -1030,13 +1029,7 @@ class AssistantFailureTest {
         val input = recoveryInput()
         val failure = recoveryFailure()
         val queuedPrompt =
-            historyEventWire(
-                "queued-prompt",
-                3,
-                type = "input.prompt",
-                payload = """{"prompt":"Follow-up"}""",
-                run = null,
-            )
+            promptPayloadWire("queued-prompt", 3, """{"prompt":"Follow-up"}""", run = null)
         val cancelled = historyEventWire("cancelled", 3, type = "run.cancelled", payload = "{}")
         val payload = """{"error":"Rejected"}"""
         val rejected = historyEventWire("rejected", 4, type = "input.rejected", payload = payload)

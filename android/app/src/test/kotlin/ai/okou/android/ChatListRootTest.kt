@@ -1234,7 +1234,7 @@ private fun renamedChatEvent(
     seq: Long,
     title: String,
     id: String = "000000${seq.toString().padStart(2, '0')}-0000-4000-8000-000000000000",
-) = seq to chatEventWire(id = id, seq = seq, kind = "renamed", title = title)
+) = seq to renamedChatWire(id, seq, title)
 
 private fun pinnedChatEvent(
     seq: Long,
@@ -2255,14 +2255,12 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun userChatReferenceReturnsToTheDraftAndLinkAfterBack() = withKeyboardMode { app ->
         app.fixture.setChatHistory(
-            historyEventWire(
+            promptPayloadWire(
                 CHAT_EVENT,
                 1,
-                type = "input.prompt",
-                payload =
-                    promptPartsPayload(
-                        """{"type":"text","text":"See "},{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Planning"}""",
-                    ),
+                promptPartsPayload(
+                    """{"type":"text","text":"See "},{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Planning"}""",
+                ),
             ),
         )
         startPersonalChat()
@@ -2425,15 +2423,13 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
         val first = "e2251dc3-4444-4444-8444-444444444444"
         val missing = "e2251dc3-5555-4555-8555-555555555555"
         fun fork(id: String, seq: Long, thread: String) =
-            historyEventWire(
+            promptPayloadWire(
                 id,
                 seq,
-                type = "input.prompt",
+                promptPartsPayload(
+                    """{"type":"text","text":"Different direction"},{"type":"chat_fork","threadId":"$thread","runId":"$HISTORY_RUN","eventId":"$output","titleSnapshot":"Planning"}""",
+                ),
                 run = id,
-                payload =
-                    promptPartsPayload(
-                        """{"type":"text","text":"Different direction"},{"type":"chat_fork","threadId":"$thread","runId":"$HISTORY_RUN","eventId":"$output","titleSnapshot":"Planning"}""",
-                    ),
             )
         app.fixture.setChatHistory(fork(first, 1, CHAT_IN_PROJECT), fork(missing, 2, missing))
         app.fixture.setChatHistory(

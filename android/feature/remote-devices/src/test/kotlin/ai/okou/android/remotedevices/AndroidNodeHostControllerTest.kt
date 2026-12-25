@@ -19,6 +19,20 @@ import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
 
+private fun registeredHost(
+    id: String,
+    generation: Long,
+    channel: String,
+    relayToken: String? = null,
+) =
+    AndroidHostRegistered(
+        hostId = id,
+        connectionGeneration = generation,
+        v3Channel = channel,
+        relayUrls = if (relayToken == null) emptyList() else listOf("https://relay.example"),
+        relayToken = relayToken,
+    )
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class AndroidNodeHostControllerTest {
     private inline fun TestScope.settleAfter(action: () -> Unit) {
@@ -144,11 +158,10 @@ class AndroidNodeHostControllerTest {
         var registerHandler:
             suspend (String, AndroidHostTransportRegistration) -> AndroidHostRegistered =
             { _, _ ->
-                AndroidHostRegistered(
-                    hostId = "host-1",
-                    connectionGeneration = 1L,
-                    v3Channel = "computer-use-host:u:o:host-1:1",
-                    relayUrls = listOf("https://relay.example"),
+                registeredHost(
+                    "host-1",
+                    1L,
+                    "computer-use-host:u:o:host-1:1",
                     relayToken = "okr1.token",
                 )
             }
@@ -351,13 +364,7 @@ class AndroidNodeHostControllerTest {
         // Complete the retired registration; controller must immediately unregister it and NOT
         // start a Rust host.
         registerGate.complete(
-            AndroidHostRegistered(
-                hostId = "late-host",
-                connectionGeneration = 9L,
-                v3Channel = "ch",
-                relayUrls = emptyList(),
-                relayToken = null,
-            ),
+            registeredHost("late-host", 9L, "ch"),
         )
         advanceUntilIdle()
         stopJob.join()
@@ -376,13 +383,7 @@ class AndroidNodeHostControllerTest {
         // Also verify a late realtimeToken response from a retired session never calls reply().
         val tokenGate = CompletableDeferred<ByteArray>()
         api.registerHandler = { _, _ ->
-            AndroidHostRegistered(
-                hostId = "host-2",
-                connectionGeneration = 2L,
-                v3Channel = "ch-2",
-                relayUrls = listOf("https://relay.example"),
-                relayToken = "okr1.token",
-            )
+            registeredHost("host-2", 2L, "ch-2", relayToken = "okr1.token")
         }
         api.realtimeTokenHandler = { _, _ -> withContext(NonCancellable) { tokenGate.await() } }
         startAndDrain(controller)
@@ -675,13 +676,7 @@ class AndroidNodeHostControllerTest {
             val unlinkJob = launch { controller.unlink() }
             advanceUntilIdle()
             registerGate.complete(
-                AndroidHostRegistered(
-                    hostId = "fresh-host",
-                    connectionGeneration = 5L,
-                    v3Channel = "ch-fresh",
-                    relayUrls = emptyList(),
-                    relayToken = null,
-                ),
+                registeredHost("fresh-host", 5L, "ch-fresh"),
             )
             advanceUntilIdle()
             unlinkJob.join()
@@ -723,13 +718,7 @@ class AndroidNodeHostControllerTest {
         fun workspaceApi(host: String, suffix: String) =
             FakeHostApi().apply {
                 registerHandler = { _, _ ->
-                    AndroidHostRegistered(
-                        hostId = host,
-                        connectionGeneration = 1L,
-                        v3Channel = "ch-$suffix",
-                        relayUrls = listOf("https://relay.example"),
-                        relayToken = "okr1.$suffix",
-                    )
+                    registeredHost(host, 1L, "ch-$suffix", relayToken = "okr1.$suffix")
                 }
             }
         val apiA = workspaceApi("host-ws-a", "a")

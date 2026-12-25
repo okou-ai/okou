@@ -331,9 +331,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             val title = "Personal chat🚀"
             val app = compose.activity.application as ComposerRootApplication
             app.fixture.additionalCreatedChatListEvent = { _, since ->
-                if (since < 24)
-                    chatEventWire(HISTORY_LAST_EVENT, 24, kind = "renamed", title = title)
-                else null
+                if (since < 24) renamedChatWire(HISTORY_LAST_EVENT, 24, title) else null
             }
             recreate()
             val input = openMentionComposer(title)

@@ -160,12 +160,7 @@ open class PendingWorkspaceApplication : TestOkouApplication() {
 
     fun renameOnServer(title: String) =
         recordEdit(
-            chatEventWire(
-                "77777777-7777-4777-8777-777777777777",
-                18,
-                kind = "renamed",
-                title = title,
-            ),
+            renamedChatWire("77777777-7777-4777-8777-777777777777", 18, title),
         )
 
     fun completeAllResponses() {

@@ -52,6 +52,9 @@ fun chatEventWire(
     return """{"id":"$id","seqId":$seq,"kind":"$kind","chatThreadId":"$thread","title":"$title","selectedModel":null,"serviceTier":null,"computerUseHostId":null,"createdAt":"$CHAT_DATE"$extra}"""
 }
 
+fun renamedChatWire(id: String, seq: Long, title: String, thread: String = CHAT_PERSONAL) =
+    chatEventWire(id, seq, thread, "renamed", title = title)
+
 object ChatReplayFixture {
     private val json = Json { ignoreUnknownKeys = true }
 

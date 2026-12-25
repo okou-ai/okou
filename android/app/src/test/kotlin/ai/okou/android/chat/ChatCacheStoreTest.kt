@@ -500,12 +500,7 @@ class ChatCacheStoreTest : ChatCacheStoreFixture() {
         val root = temporary.newFolder()
         val store = cache(root)
         val rawEvents =
-            chatEventWire(
-                id = "88888888-8888-4888-8888-888888888888",
-                seq = 18,
-                kind = "renamed",
-                title = "Before failure",
-            )
+            renamedChatWire("88888888-8888-4888-8888-888888888888", 18, "Before failure")
         val initialTail = decodeChatEvents(rawEvents)
         val original =
             ChatCheckpoint(

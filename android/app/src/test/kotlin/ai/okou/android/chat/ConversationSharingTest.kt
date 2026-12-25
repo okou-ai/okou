@@ -413,7 +413,7 @@ class ConversationSharingTest {
             sequence.toString(),
             "run",
             role,
-            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+            textBlocks(text),
             sourceSeqId = sequence,
         )
 

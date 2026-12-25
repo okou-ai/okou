@@ -207,12 +207,16 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
                 sheetButton("Saving…").assertIsNotEnabled()
 
+                fun assertRemoteRename(name: String, expectedDraft: String) {
+                    fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, name)
+                    compose.pauseAndResume(model)
+                    waitAccountDisplayName(model, name)
+                    sheetText("Name your Gmail account").assertIsDisplayed()
+                    input.assertTextContains(expectedDraft)
+                }
+
                 // A remote rename arriving while Save is in flight must not overwrite or dismiss.
-                fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox")
-                compose.pauseAndResume(model)
-                waitAccountDisplayName(model, "Remote Inbox")
-                sheetText("Name your Gmail account").assertIsDisplayed()
-                input.assertTextContains("Work")
+                assertRemoteRename("Remote Inbox", "Work")
 
                 // After Save fails, the edited draft remains open and survives unrelated updates.
                 releaseRename.countDown()
@@ -220,21 +224,13 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 input.assertTextContains("Work")
                 save.assertIsEnabled()
 
-                fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox 2")
-                compose.pauseAndResume(model)
-                waitAccountDisplayName(model, "Remote Inbox 2")
-                sheetText("Name your Gmail account").assertIsDisplayed()
-                input.assertTextContains("Work")
+                assertRemoteRename("Remote Inbox 2", "Work")
                 save.assertIsEnabled()
 
                 // Whitespace around the confirmed name disables Save but does not restore adoption.
                 input.performTextReplacement("  Remote Inbox 2  ")
                 save.assertIsNotEnabled()
-                fixture.setAccountName(CONNECTOR_GMAIL_ACCOUNT, "Remote Inbox 3")
-                compose.pauseAndResume(model)
-                waitAccountDisplayName(model, "Remote Inbox 3")
-                sheetText("Name your Gmail account").assertIsDisplayed()
-                input.assertTextContains("  Remote Inbox 2  ")
+                assertRemoteRename("Remote Inbox 3", "  Remote Inbox 2  ")
                 save.assertIsEnabled()
 
                 // Returning to the exact confirmed name restores pristine remote dismissal.

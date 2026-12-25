@@ -855,15 +855,5 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         }
     }
 
-    private fun memberApprovalChat() =
-        ConfirmedChat(
-            threadId,
-            title = "Calendar",
-            sortAt = CHAT_DATE,
-            createdAt = CHAT_DATE,
-            updatedAt = CHAT_DATE,
-            pinnedAt = null,
-            archived = false,
-            renamedAt = null,
-        )
+    private fun memberApprovalChat() = testConfirmedChat(threadId, "Calendar", muted = null)
 }

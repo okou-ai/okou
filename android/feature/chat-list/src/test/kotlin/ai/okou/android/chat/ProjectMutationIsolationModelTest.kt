@@ -477,13 +477,7 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         val releaseOlderRead = gate()
         modelEditTest({ acknowledge.await() }) { service, model ->
             val initialReads = service.reads
-            val rename =
-                chatEventWire(
-                    UUID.randomUUID().toString(),
-                    18,
-                    kind = "renamed",
-                    title = "New title",
-                )
+            val rename = renamedChatWire(UUID.randomUUID().toString(), 18, "New title")
             service.listRead = {
                 releaseOlderRead.await()
                 page(listOf(rename))

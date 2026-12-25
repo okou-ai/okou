@@ -50,7 +50,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 "prompt",
                 HISTORY_RUN,
                 HistoryRole.User,
-                blocks("Question"),
+                textBlocks("Question"),
                 occurredAtMillis = Instant.parse("2026-12-21T23:59:00Z").toEpochMilli(),
             )
         val history = HistoryTranscript(listOf(prompt), HistoryExecution.Running, 0, HISTORY_RUN)
@@ -112,7 +112,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 "input",
                 HISTORY_RUN,
                 HistoryRole.User,
-                blocks("Question"),
+                textBlocks("Question"),
                 modelChange =
                     HistoryModelChange(HistoryModelChangeKind.Model, HistoryModelSelection("auto")),
             )
@@ -120,12 +120,12 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val steer =
             prompt.copy(
                 id = "steer",
-                blocks = blocks("Continue"),
+                blocks = textBlocks("Continue"),
                 inputOriginId = "local",
                 modelChange = null,
             )
         val queued =
-            HistoryMessage("queued", null, HistoryRole.User, blocks("Later"), queued = true)
+            HistoryMessage("queued", null, HistoryRole.User, textBlocks("Later"), queued = true)
         val history =
             HistoryTranscript(
                 listOf(prompt, first, steer, queued),
@@ -135,7 +135,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 pendingInputIds = setOf(queued.id),
             )
         val earlier = first.copy(id = "step", streaming = true)
-        val latest = first.copy(id = "latest", blocks = blocks(" "), streaming = true)
+        val latest = first.copy(id = "latest", blocks = textBlocks(" "), streaming = true)
         val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(earlier, latest)))
         val hidden = mutableStateOf(emptySet<String>())
         lateinit var shown: ConversationContent
@@ -163,14 +163,15 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             shown
         }
         assertEquals(earlier.id, snapshot().messages.last().message.id)
-        val visible = latest.copy(blocks = blocks(" Started"))
+        val visible = latest.copy(blocks = textBlocks(" Started"))
         compose.runOnIdle { output.value = output.value.copy(messages = listOf(earlier, visible)) }
         val before = snapshot()
-        val updated = visible.copy(blocks = blocks(" Started writing"))
+        val updated = visible.copy(blocks = textBlocks(" Started writing"))
         compose.runOnIdle {
             output.value =
                 output.value.copy(
-                    messages = listOf(earlier.copy(blocks = blocks("Answer expanded")), updated),
+                    messages =
+                        listOf(earlier.copy(blocks = textBlocks("Answer expanded")), updated),
                 )
         }
         val after = snapshot()
@@ -186,7 +187,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
     @Test
     fun retainedTextUpdatesTheReplyAndFeedbackActionsWithoutLosingTheSavedCard() {
-        val prompt = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, blocks("Question"))
+        val prompt = HistoryMessage("input", HISTORY_RUN, HistoryRole.User, textBlocks("Question"))
         val card = projectEvents(recapEvent(1)).messages.single()
         val live = testReply("Draft", runId = HISTORY_RUN, streaming = true)
         val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(live)))
@@ -211,7 +212,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                         terminatedRunIds = setOf(HISTORY_RUN),
                     )
             }
-            val updated = live.copy(blocks = blocks("Retained $status"))
+            val updated = live.copy(blocks = textBlocks("Retained $status"))
             compose.runOnIdle { output.value = output.value.copy(messages = listOf(updated)) }
             compose.runOnIdle {
                 assertEquals(
@@ -229,7 +230,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 assertEquals(expected, shown.messages.last().turnActions?.reply?.results)
             }
         }
-        val saved = live.copy(streaming = false, blocks = blocks("Saved reply"), sourceSeqId = 2)
+        val saved =
+            live.copy(streaming = false, blocks = textBlocks("Saved reply"), sourceSeqId = 2)
         compose.runOnIdle {
             history.value =
                 history.value.copy(
@@ -748,10 +750,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 awaitJump(visible = true)
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
-                val messageA = HistoryMessage("a", HISTORY_RUN, HistoryRole.Assistant, blocks("A"))
-                val rowA = ConversationMessage(messageA)
-                val messageB = HistoryMessage("b", HISTORY_RUN, HistoryRole.Assistant, blocks("B"))
-                val rowB = ConversationMessage(messageB)
+                val rowA = ConversationMessage(testReply("A", "a", HISTORY_RUN))
+                val rowB = ConversationMessage(testReply("B", "b", HISTORY_RUN))
                 val arrivalA = ConversationRowArrival(ConversationEntrance.Row, "a")
                 val arrivals = ConversationArrivals(mapOf(rowA.key to arrivalA))
                 val animation = ConversationArrivalAnimation(arrivals, null)
@@ -767,11 +767,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
     @Test
     fun collapsedWorkDisclosureStaysUnmountedUntilExpandedAndAnimatesCleanly() {
-        val historyMessage =
-            HistoryMessage("earlier-1", HISTORY_RUN, HistoryRole.Assistant, blocks("Step one"))
-        val earlier = listOf(historyMessage)
-        val latest =
-            HistoryMessage("latest", HISTORY_RUN, HistoryRole.Assistant, blocks("Final answer"))
+        val earlier = listOf(testReply("Step one", "earlier-1", HISTORY_RUN))
+        val latest = testReply("Final answer", "latest", HISTORY_RUN)
         val entry =
             ConversationMessage(
                 listOf(latest),
@@ -870,7 +867,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     @Test
     fun userMessageLinksSkipEmptyCandidatesAndStayReactiveToDirectoryLoads() {
         val historyMessage =
-            HistoryMessage("plain-user", HISTORY_RUN, HistoryRole.User, blocks("Just text"))
+            HistoryMessage("plain-user", HISTORY_RUN, HistoryRole.User, textBlocks("Just text"))
         val plainEntry = ConversationMessage(historyMessage)
         val deviceJson =
             """{"version":1,"parts":[{"type":"remote_device",""" +
@@ -1093,38 +1090,45 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 shownIncoming to shownAnchors
             }
 
+        fun List<ConversationTimelineRow>.reply() = this[1] as ConversationMessage
+
+        fun assertRetained(timeline: List<ConversationTimelineRow>, expected: String) {
+            val actions = (timeline[0] as ConversationMessage).turnActions
+            assertEquals(expected, actions?.reply?.message?.blocks?.single()?.text)
+            assertEquals(expected, timeline.reply().message.blocks.single().text)
+        }
+
+        fun assertReusedRows(
+            before: List<ConversationTimelineRow>,
+            after: List<ConversationTimelineRow>,
+        ) {
+            assertSame(before[0], after[0])
+            for (index in 2 until before.size) {
+                assertSame("Row $index should be reused", before[index], after[index])
+            }
+        }
+
         // Blank chunk keeps activity header and only settled run anchors.
         val (blankTimeline, _) = assertMatchesFull()
         assertTrue((blankTimeline.first() as ConversationActivityRow).showHeader)
 
         // First visible chunk changes grouping and updates activity header.
-        val visibleFirst = firstBlock.copy(blocks = blocks("First"))
+        val visibleFirst = firstBlock.copy(blocks = textBlocks("First"))
         compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(visibleFirst)) }
         val (firstTimeline, firstAnchors) = assertMatchesFull()
         assertFalse((firstTimeline.first() as ConversationActivityRow).showHeader)
-        assertEquals(
-            mapOf(eventId(8) to run3, eventId(5) to run2, eventId(2) to run1),
-            firstAnchors,
-        )
+        val settledAnchors = mapOf(eventId(8) to run3, eventId(5) to run2, eventId(2) to run1)
+        assertEquals(settledAnchors, firstAnchors)
 
         // Text-only updates reuse settled rows, activity row, and anchor map while keeping older
         // snapshots immutable.
-        val grownFirst = firstBlock.copy(blocks = blocks("First words growing"))
+        val grownFirst = firstBlock.copy(blocks = textBlocks("First words growing"))
         compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(grownFirst)) }
         val (grownTimeline, grownAnchors) = assertMatchesFull()
         assertSame(firstAnchors, grownAnchors)
-        assertSame(firstTimeline[0], grownTimeline[0])
-        for (index in 2 until firstTimeline.size) {
-            assertSame("Row $index should be reused", firstTimeline[index], grownTimeline[index])
-        }
-        assertEquals(
-            "First",
-            (firstTimeline[1] as ConversationMessage).message.blocks.single().text,
-        )
-        assertEquals(
-            "First words growing",
-            (grownTimeline[1] as ConversationMessage).message.blocks.single().text,
-        )
+        assertReusedRows(firstTimeline, grownTimeline)
+        assertEquals("First", firstTimeline.reply().message.blocks.single().text)
+        assertEquals("First words growing", grownTimeline.reply().message.blocks.single().text)
 
         // New block changes grouping; subsequent dual-block text updates reuse prefix and anchors.
         val secondBlock = testReply("Step 2", id = "live-2", runId = HISTORY_RUN, streaming = true)
@@ -1132,25 +1136,19 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             live.value = RunOutputState(CHAT_PERSONAL, listOf(grownFirst, secondBlock))
         }
         val (twoBlockTimeline, twoBlockAnchors) = assertMatchesFull()
-        val grownFirst2 = grownFirst.copy(blocks = blocks("First expanded"))
-        val grownSecond = secondBlock.copy(blocks = blocks("Step 2 expanded"))
+        val grownFirst2 = grownFirst.copy(blocks = textBlocks("First expanded"))
+        val grownSecond = secondBlock.copy(blocks = textBlocks("Step 2 expanded"))
         compose.runOnIdle {
             live.value = RunOutputState(CHAT_PERSONAL, listOf(grownFirst2, grownSecond))
         }
         val (twoBlockAfter, twoBlockAfterAnchors) = assertMatchesFull()
         assertSame(twoBlockAnchors, twoBlockAfterAnchors)
-        assertSame(twoBlockTimeline[0], twoBlockAfter[0])
-        for (index in 2 until twoBlockTimeline.size) {
-            assertSame(twoBlockTimeline[index], twoBlockAfter[index])
-        }
+        assertReusedRows(twoBlockTimeline, twoBlockAfter)
         assertEquals(
             "First words growing",
-            (twoBlockTimeline[1] as ConversationMessage).work.single().blocks.single().text,
+            twoBlockTimeline.reply().work.single().blocks.single().text,
         )
-        assertEquals(
-            "First expanded",
-            (twoBlockAfter[1] as ConversationMessage).work.single().blocks.single().text,
-        )
+        assertEquals("First expanded", twoBlockAfter.reply().work.single().blocks.single().text)
 
         // Steer splits the turn; streaming text updates on the steered turn reuse settled rows.
         val steerEvents = baseEvents + promptEvent(11, HISTORY_RUN, "Steer prompt")
@@ -1161,14 +1159,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             live.value = RunOutputState(CHAT_PERSONAL, listOf(steeredBlock))
         }
         val (steeredTimeline, steeredAnchors) = assertMatchesFull()
-        val steeredUpdated = steeredBlock.copy(blocks = blocks("Steered answer"))
+        val steeredUpdated = steeredBlock.copy(blocks = textBlocks("Steered answer"))
         compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(steeredUpdated)) }
         val (steeredAfter, steeredAfterAnchors) = assertMatchesFull()
         assertSame(steeredAnchors, steeredAfterAnchors)
-        assertSame(steeredTimeline[0], steeredAfter[0])
-        for (index in 2 until steeredTimeline.size) {
-            assertSame(steeredTimeline[index], steeredAfter[index])
-        }
+        assertReusedRows(steeredTimeline, steeredAfter)
 
         // Termination with retained streaming text (failed and cancelled) anchors the status row
         // and reuses usage anchors while refreshing retained text on both reply and action rows.
@@ -1178,39 +1173,13 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             compose.runOnIdle { history.value = projectEvents(steerEvents + terminal) }
             val (termTimeline, termAnchors) = assertMatchesFull()
             assertEquals(HISTORY_RUN, termAnchors[eventId(12)])
-            val previousText = (termTimeline[1] as ConversationMessage).message.blocks.single().text
-            val retained = steeredUpdated.copy(blocks = blocks("Retained after $status"))
+            val previousText = termTimeline.reply().message.blocks.single().text
+            val retained = steeredUpdated.copy(blocks = textBlocks("Retained after $status"))
             compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(retained)) }
             val (termAfter, termAfterAnchors) = assertMatchesFull()
             assertSame(termAnchors, termAfterAnchors)
-            assertEquals(
-                previousText,
-                (termTimeline[0] as ConversationMessage)
-                    .turnActions
-                    ?.reply
-                    ?.message
-                    ?.blocks
-                    ?.single()
-                    ?.text,
-            )
-            assertEquals(
-                previousText,
-                (termTimeline[1] as ConversationMessage).message.blocks.single().text,
-            )
-            assertEquals(
-                "Retained after $status",
-                (termAfter[0] as ConversationMessage)
-                    .turnActions
-                    ?.reply
-                    ?.message
-                    ?.blocks
-                    ?.single()
-                    ?.text,
-            )
-            assertEquals(
-                "Retained after $status",
-                (termAfter[1] as ConversationMessage).message.blocks.single().text,
-            )
+            assertRetained(termTimeline, previousText)
+            assertRetained(termAfter, "Retained after $status")
             for (index in 2 until termTimeline.size) {
                 assertSame(termTimeline[index], termAfter[index])
             }
@@ -1230,7 +1199,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                 promptEvent(13, run4, "Follow-up prompt") +
                 replyEvent(14, run4, "Follow-up reply") +
                 completedEvent(15, run4)
-        val retainedEarlier = steeredUpdated.copy(blocks = blocks("Retained before follow-up"))
+        val retainedEarlier = steeredUpdated.copy(blocks = textBlocks("Retained before follow-up"))
         compose.runOnIdle {
             history.value = projectEvents(failedThenCompleted)
             live.value = RunOutputState(CHAT_PERSONAL, listOf(retainedEarlier))
@@ -1238,7 +1207,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val (withCompletion, withCompletionAnchors) = assertMatchesFull()
         assertTrue(withCompletion.first() is ConversationCompletion)
         val retainedEarlierUpdated =
-            retainedEarlier.copy(blocks = blocks("Retained before follow-up v2"))
+            retainedEarlier.copy(blocks = textBlocks("Retained before follow-up v2"))
         compose.runOnIdle {
             live.value = RunOutputState(CHAT_PERSONAL, listOf(retainedEarlierUpdated))
         }
@@ -1259,7 +1228,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             live.value =
                 RunOutputState(
                     CHAT_PERSONAL,
-                    listOf(retainedEarlier.copy(blocks = blocks("Retained while held"))),
+                    listOf(retainedEarlier.copy(blocks = textBlocks("Retained while held"))),
                 )
         }
         assertSame(withCompletionAfterAnchors, assertMatchesFull().second)
@@ -1522,8 +1491,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             shadowOf(Looper.getMainLooper()).idle()
         }
     }
-
-    private fun blocks(value: String) = listOf(HistoryBlock(HistoryBlockKind.Text, value))
 
     private fun eventId(sequence: Long) =
         "bbbbbbbb-bbbb-4bbb-8bbb-${sequence.toString().padStart(12, '0')}"

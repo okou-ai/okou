@@ -330,12 +330,11 @@ internal class OkouAppTest : ActivityComposeFixture() {
             )
         val prompt = promptEventWire(HISTORY_LAST_EVENT, 37, "Stream the reply")
         val rename =
-            chatEventWire(
+            renamedChatWire(
                 "a4e64c1c-f533-49c6-81d1-d5c06ba94376",
                 19,
-                CHAT_IN_PROJECT,
-                kind = "renamed",
-                title = "Renamed second chat",
+                "Renamed second chat",
+                thread = CHAT_IN_PROJECT,
             )
         val unread = AtomicBoolean()
         val renamed = AtomicBoolean()

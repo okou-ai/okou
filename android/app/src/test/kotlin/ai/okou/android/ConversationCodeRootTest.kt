@@ -646,13 +646,7 @@ class ChatPendingImageApplication : PendingChatAttachmentApplication("pending-ga
     override fun buildAcceptedHistory(event: String, message: JsonElement): List<String> {
         val run = "51475000-0000-4000-8000-000000000006"
         return listOf(
-            historyEventWire(
-                event,
-                40,
-                type = "input.prompt",
-                payload = """{"userMessage":$message}""",
-                run = run,
-            ),
+            promptPayloadWire(event, 40, """{"userMessage":$message}""", run = run),
             completedEventWire("51475000-0000-4000-8000-000000000007", 41, run = run),
         )
     }

@@ -127,7 +127,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill,{"type":"future","data":"hidden"}]}"""
         val payload = """{"userMessage":{"version":1,"parts":[$part,$feedback]}}"""
         app.fixture.setChatHistory(
-            historyEventWire(SHARE_QUESTION_ID, 1, type = "input.prompt", payload = payload),
+            promptPayloadWire(SHARE_QUESTION_ID, 1, payload),
             replyEventWire(SHARE_ANSWER_ID, 2, SHARE_ANSWER),
             completedEventWire(HISTORY_LAST_EVENT, 3),
         )

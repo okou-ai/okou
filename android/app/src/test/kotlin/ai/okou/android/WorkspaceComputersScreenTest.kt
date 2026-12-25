@@ -212,28 +212,18 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
     @Test
     fun catalogShowsCloudComputersBusyCalloutActiveChatsQuotaAndDevices() {
         val model = buildModel(screenDirectoryService(listOf(ownedDevice(), sharedDevice())))
-        val activeChat =
-            ConfirmedChat(
-                id = "chat-active",
-                title = "Deploy build",
-                sortAt = "2026-12-18T12:00:00Z",
+        fun runningThread(id: String, title: String, time: String, archived: Boolean = false) =
+            testConfirmedChat(
+                id,
+                title,
+                sortAt = "2026-12-18T${time}Z",
                 createdAt = "2026-12-18T11:00:00Z",
-                updatedAt = "2026-12-18T12:00:00Z",
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
+                archived = archived,
+                muted = null,
             )
+        val activeChat = runningThread("chat-active", "Deploy build", "12:00:00")
         val archivedActiveChat =
-            ConfirmedChat(
-                id = "chat-archived-active",
-                title = "Archived run",
-                sortAt = "2026-12-18T11:55:00Z",
-                createdAt = "2026-12-18T11:00:00Z",
-                updatedAt = "2026-12-18T11:55:00Z",
-                pinnedAt = null,
-                archived = true,
-                renamedAt = null,
-            )
+            runningThread("chat-archived-active", "Archived run", "11:55:00", archived = true)
         val chatsState =
             ChatListUiState(
                 confirmedAt = 1,

@@ -178,12 +178,11 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
 
         val appendedEvents =
             decodeEvents(
-                chatEventWire(
-                    id = SNAPSHOT_SECOND_EVENT,
-                    seq = 23,
+                renamedChatWire(
+                    SNAPSHOT_SECOND_EVENT,
+                    23,
+                    "Renamed via tail",
                     thread = initialRows[1].id,
-                    kind = "renamed",
-                    title = "Renamed via tail",
                 ),
             )
         val appended =
@@ -228,22 +227,15 @@ class ChatSnapshotCacheTest : ChatCacheStoreFixture() {
         val rowsB = shuffledRows(listOf(777, 22, 111), prefix = "ScopeB")
         val tailA =
             decodeEvents(
-                chatEventWire(
-                    id = SNAPSHOT_SECOND_EVENT,
-                    seq = 23,
-                    thread = rowsA[1].id,
-                    kind = "renamed",
-                    title = "ScopeA renamed",
-                ),
+                renamedChatWire(SNAPSHOT_SECOND_EVENT, 23, "ScopeA renamed", thread = rowsA[1].id),
             )
         val tailB =
             decodeEvents(
-                chatEventWire(
-                    id = "88888888-8888-4888-8888-888888888888",
-                    seq = 29,
+                renamedChatWire(
+                    "88888888-8888-4888-8888-888888888888",
+                    29,
+                    "ScopeB renamed",
                     thread = rowsB[0].id,
-                    kind = "renamed",
-                    title = "ScopeB renamed",
                 ),
             )
         val chatArchive = ChatArchive(rowsA)
