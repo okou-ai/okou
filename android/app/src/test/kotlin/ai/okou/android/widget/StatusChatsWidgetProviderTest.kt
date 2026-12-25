@@ -484,44 +484,46 @@ class StatusChatsWidgetProviderTest {
     }
 
     @Test
-    fun launchUncachedUpdateReadsOnApplicationScopeUpdatesWidgetAndFinishes() = runBlocking {
-        val snapshot = sampleSnapshot()
-        var reads = 0
-        val store = fakeStore {
-            reads++
-            snapshot
+    fun launchUpdateReadsThroughPublisherOnApplicationScopeUpdatesWidgetAndFinishes() =
+        runBlocking {
+            val snapshot = sampleSnapshot()
+            var reads = 0
+            val store = fakeStore {
+                reads++
+                snapshot
+            }
+            val publisher = StatusChatsWidgetPublisher(store, { "New chat" }, {})
+            val manager = AppWidgetManager.getInstance(app)
+            val shadowManager = shadowOf(manager)
+            val widgetId =
+                shadowManager.createWidget(
+                    StatusChatsWidgetProvider::class.java,
+                    R.layout.widget_status_chats_signed_out,
+                )
+            val initialView = shadowManager.getViewFor(widgetId)
+            assertNotNull(initialView.findViewById<View>(R.id.widget_sc_signed_out_title))
+            var finished = false
+            StatusChatsWidgetProvider.launchUpdate(
+                    scope = app.applicationScope,
+                    publisher = publisher,
+                    context = app,
+                    appWidgetManager = manager,
+                    appWidgetIds = intArrayOf(widgetId),
+                    onFinish = { finished = true },
+                )
+                .join()
+            assertEquals(1, reads)
+            assertTrue(finished)
+            val updatedView = shadowManager.getViewFor(widgetId)
+            assertTrue(updatedView !== initialView)
+            assertNull(updatedView.findViewById<View>(R.id.widget_sc_signed_out_title))
+            val statusText =
+                (updatedView.findViewById<TextView>(R.id.widget_sc_small_status)
+                        ?: updatedView.findViewById<TextView>(R.id.widget_sc_header_title))
+                    ?.text
+                    ?.toString()
+            assertEquals("1 unread · 1 working", statusText)
         }
-        val manager = AppWidgetManager.getInstance(app)
-        val shadowManager = shadowOf(manager)
-        val widgetId =
-            shadowManager.createWidget(
-                StatusChatsWidgetProvider::class.java,
-                R.layout.widget_status_chats_signed_out,
-            )
-        val initialView = shadowManager.getViewFor(widgetId)
-        assertNotNull(initialView.findViewById<View>(R.id.widget_sc_signed_out_title))
-        var finished = false
-        StatusChatsWidgetProvider.launchUncachedUpdate(
-                app = app,
-                context = app,
-                appWidgetManager = manager,
-                appWidgetIds = intArrayOf(widgetId),
-                store = store,
-                onFinish = { finished = true },
-            )
-            .join()
-        assertEquals(1, reads)
-        assertTrue(finished)
-        val updatedView = shadowManager.getViewFor(widgetId)
-        assertTrue(updatedView !== initialView)
-        assertNull(updatedView.findViewById<View>(R.id.widget_sc_signed_out_title))
-        val statusText =
-            (updatedView.findViewById<TextView>(R.id.widget_sc_small_status)
-                    ?: updatedView.findViewById<TextView>(R.id.widget_sc_header_title))
-                ?.text
-                ?.toString()
-        assertEquals("1 unread · 1 working", statusText)
-    }
 
     @Test
     fun formatWidgetRowTimeIncludesYearForPriorYearDatesAndClockTimeForToday() {
