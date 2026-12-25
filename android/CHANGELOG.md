@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.214.11](https://github.com/okou-ai/okou/compare/android-v0.214.10...android-v0.214.11) (2026-12-25)
+
+
+### Bug Fixes
+
+* **android:** bound and stream remote desktop paste input without disconnecting ([#59627](https://github.com/okou-ai/okou/issues/59627)) ([baec3bb](https://github.com/okou-ai/okou/commit/baec3bb7a4936b861c59dca92c1158251533e3bd))
+
+
+### Refactoring
+
+* **android:** store reply ratings locally and send changes to posthog ([#59656](https://github.com/okou-ai/okou/issues/59656)) ([6dfa0d6](https://github.com/okou-ai/okou/commit/6dfa0d60e8e999ccf0c0ed9da6a136bf1915430a))
+
 ## [0.214.10](https://github.com/okou-ai/okou/compare/android-v0.214.9...android-v0.214.10) (2026-12-25)
 
 

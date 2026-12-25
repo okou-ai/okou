@@ -14,6 +14,20 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1361.0](https://github.com/okou-ai/okou/compare/app-v0.1360.2...app-v0.1361.0) (2026-12-25)
+
+
+### Features
+
+* **app:** add a split button and use it for google approvals ([#59665](https://github.com/okou-ai/okou/issues/59665)) ([b68eb3e](https://github.com/okou-ai/okou/commit/b68eb3e0efab4accc98c8dd922648f855c5f0d62))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/ui bumped to 1.36.0
+
 ## [0.1360.2](https://github.com/okou-ai/okou/compare/app-v0.1360.1...app-v0.1360.2) (2026-12-25)
 
 
