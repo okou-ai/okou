@@ -960,7 +960,7 @@ test("with Git shortcuts off an expanded local project still shows its chats wit
   });
   await findFastControl("link", "Change the page");
   expect(
-    queryFastControl("link", "Open local workspace for Website"),
+    queryFastControl("button", "Open local workspace for Website"),
   ).toBeNull();
   expect(queryFastControl("button", "Website local")).toBeNull();
   expect(node.fsSessionTickets()).toHaveLength(0);
@@ -1026,7 +1026,7 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     path: "/chats/" + thread.id,
   });
   const summary = await findFastControl(
-    "link",
+    "button",
     "Open local workspace for Website",
   );
   await within(summary).findByText("fix/search");
@@ -1058,9 +1058,9 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   expect(divider).toHaveAttribute("aria-valuenow", "43");
   click(summary);
   await waitFor(() => {
-    expect(location.pathname).toBe("/projects/" + local.id);
+    expect(location.search).toBe("?pnl_type=local&pnl_projectId=" + local.id);
   });
-  expect(location.search).toBe("?pnl_type=local&pnl_projectId=" + local.id);
+  expect(location.pathname).toBe("/chats/" + thread.id);
   const file = await findFastControl("button", /find\.ts/);
   expect(document.querySelector("diffs-container")).toBeNull();
   click(file);
@@ -1114,11 +1114,11 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
     );
     expect(header).toHaveAttribute("aria-expanded", "false");
     click(header);
-    await findFastControl("link", "Open local workspace for Folder " + index);
+    await findFastControl("button", "Open local workspace for Folder " + index);
   }
   await screen.findByText("branch-0");
   await expect(
-    findFastControl("link", "Open local workspace for Folder 0"),
+    findFastControl("button", "Open local workspace for Folder 0"),
   ).resolves.toHaveAccessibleDescription("branch-0");
   await screen.findByText("branch-1");
   expect(node.fsSessionTickets()).toStrictEqual([
@@ -1162,12 +1162,14 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
   });
   click(await findFastControl("button", "Show or hide chats in Docs"));
   const summary = await findFastControl(
-    "link",
+    "button",
     "Open local workspace for Docs",
   );
   await within(summary).findByText("1");
   click(summary);
   await findFastControl("button", /intro\.md/);
+  expect(location.pathname).toBe("/");
+  expect(location.search).toBe("?pnl_type=local&pnl_projectId=" + local.id);
 
   files.push({ path: "install.md", xy: "??" });
   context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
@@ -1247,7 +1249,7 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
     chat: { threadId: thread.id, chatEvents },
   });
   const summary = within(
-    await findFastControl("link", "Open local workspace for Search"),
+    await findFastControl("button", "Open local workspace for Search"),
   );
   await screen.findByText("Original request");
   await summary.findByText("+1");
@@ -1511,7 +1513,7 @@ test("shows sidebar agent badges, pins approvals across tabs, and preserves sele
 
   // Waiting badge overrides running count on the single-line sidebar row.
   const summary = await findFastControl(
-    "link",
+    "button",
     "Open local workspace for Website",
   );
   await expect(
@@ -1803,7 +1805,7 @@ test("recovers local agent sidebar badge after an initial 409 HOST_OFFLINE respo
   hiddenSpy.mockRestore();
 
   const summary = await findFastControl(
-    "link",
+    "button",
     "Open local workspace for Website",
   );
   await expect(
