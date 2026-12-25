@@ -271,8 +271,7 @@ private fun ElicitationTextField(
         }
     val hint =
         when (format) {
-            ElicitationStringFormat.Date ->
-                stringResource(UiR.string.browser_input_date_format)
+            ElicitationStringFormat.Date -> stringResource(UiR.string.browser_input_date_format)
             ElicitationStringFormat.DateTime ->
                 stringResource(R.string.elicitation_date_time_format)
             else -> null

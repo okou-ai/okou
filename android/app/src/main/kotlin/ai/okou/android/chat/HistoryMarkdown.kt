@@ -115,9 +115,10 @@ private fun conversationParseHooks(
                     ?: externalActions?.classifyUrl(destination, actionContext)
             matched?.takeIf { !inTable || it is ConversationActionBlock.Unavailable }
         },
-        standaloneParagraphAction = externalActions?.let { actions ->
-            { destination -> actions.classifyStandaloneUrl(destination) }
-        },
+        standaloneParagraphAction =
+            externalActions?.let { actions ->
+                { destination -> actions.classifyStandaloneUrl(destination) }
+            },
         resolveRootQuery = externalActions?.resolveRootQuery,
         resolveInlineImage = base.resolveInlineImage,
         optionsFence = optionsFence,
@@ -759,17 +760,19 @@ internal fun HistoryMarkdownBlocks(
         }
     }
     val embeds =
-        artifacts?.rememberMarkdownEmbeds(
-            blocks = blocks,
-            compactReply = compactReply,
-            focusPrefix = focusPrefix,
-            artifactTurnKey = artifactTurnKey,
-            links = links,
-            highlight = highlight,
-            findImage = findImage,
-            renderAction = renderAction,
-        )
-            ?: remember(renderAction, imageLabel) {
+        if (artifacts != null) {
+            artifacts.rememberMarkdownEmbeds(
+                blocks = blocks,
+                compactReply = compactReply,
+                focusPrefix = focusPrefix,
+                artifactTurnKey = artifactTurnKey,
+                links = links,
+                highlight = highlight,
+                findImage = findImage,
+                renderAction = renderAction,
+            )
+        } else {
+            remember(renderAction, imageLabel) {
                 MarkdownEmbedSlots(
                     renderAction = renderAction,
                     copyTable = { source, path ->
@@ -787,6 +790,7 @@ internal fun HistoryMarkdownBlocks(
                     },
                 )
             }
+        }
     val highlights =
         if (hit == null) NoOpMarkdownHighlightSlots
         else

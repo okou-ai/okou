@@ -317,9 +317,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
                         "Host voice ${clipIds.joinToString(",")}",
                         Modifier.testTag("fake-voice-player"),
                     )
-                    SideEffect {
-                        if (played.isEmpty()) played += clipIds
-                    }
+                    SideEffect { if (played.isEmpty()) played += clipIds }
                 }
             }
         var attachVoice by mutableStateOf(true)
@@ -511,9 +509,7 @@ internal class ConversationRenderingBoundaryTest : ActivityFileFixture() {
         }
 
         val selector = hasTestTag("options-action-selector") and hasClickAction()
-        compose.waitUntil(5_000) {
-            compose.onAllNodes(selector).fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.waitUntil(5_000) { compose.onAllNodes(selector).fetchSemanticsNodes().isNotEmpty() }
         compose.onNode(selector).performClick()
         compose.onNode(hasText("Weekly")).assertIsDisplayed().performClick()
         compose.onNodeWithTag("options-action-confirm").performClick()

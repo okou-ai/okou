@@ -48,24 +48,24 @@ internal fun DefaultModelOptions?.toModelLabelMap(): Map<String, String> =
 
 internal fun workflowRecapConnectorNames(
     catalog: StateFlow<ConnectorUiState>?,
-): WorkflowRecapConnectorNames? =
-    catalog?.let { flow ->
-        WorkflowRecapConnectorNames {
-            val state = key(flow) { flow.collectAsStateWithLifecycle().value }
-            remember(state) {
-                buildMap {
-                    // Recaps identify public services by slug. A custom connector can share a slug.
-                    fun record(entry: ConnectorEntry) {
-                        if (!entry.isCustom && entry.name.isNotBlank()) {
-                            put(entry.slug, entry.name)
-                        }
+): WorkflowRecapConnectorNames? {
+    val flow = catalog ?: return null
+    return WorkflowRecapConnectorNames {
+        val state = key(flow) { flow.collectAsStateWithLifecycle().value }
+        remember(state) {
+            buildMap {
+                // Recaps identify public services by slug. A custom connector can share a slug.
+                fun record(entry: ConnectorEntry) {
+                    if (!entry.isCustom && entry.name.isNotBlank()) {
+                        put(entry.slug, entry.name)
                     }
-                    state.selectedPreview?.let(::record)
-                    state.connected?.data?.values?.forEach { record(it.entry) }
-                    state.browse?.data?.entries?.forEach(::record)
-                    state.matches?.entries?.data?.entries?.forEach(::record)
-                    state.detail?.data?.entry?.let(::record)
                 }
+                state.selectedPreview?.let(::record)
+                state.connected.data?.values?.forEach { record(it.entry) }
+                state.browse.data?.entries?.forEach(::record)
+                state.matches?.entries?.data?.entries?.forEach(::record)
+                state.detail.data?.entry?.let(::record)
             }
         }
     }
+}

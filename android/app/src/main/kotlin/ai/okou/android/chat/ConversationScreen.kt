@@ -1117,8 +1117,9 @@ internal fun ConversationRoute(
                         ?.takeIf { position.canScrollBackward }
                         ?.readingAnchor(density)
                 }
-                val activeLinkRestoreKey =
-                    restoringLink.takeIf { destinationResumed && readingReady }
+                val activeLinkRestoreKey = restoringLink.takeIf {
+                    destinationResumed && readingReady
+                }
                 val links =
                     if (interactiveLinks) {
                         if (externalLinks != null) {
@@ -1253,10 +1254,12 @@ internal fun ConversationRoute(
                         ReplyActionBarHost(
                             htmlPreviewEnabled = htmlPreviewEnabled,
                             optionsText = {
-                                currentBuiltInCards?.optionsActions.textFor(
-                                    threadId,
-                                    chatFormsEnabled,
-                                )
+                                currentBuiltInCards
+                                    ?.optionsActions
+                                    .textFor(
+                                        threadId,
+                                        chatFormsEnabled,
+                                    )
                             },
                             artifacts = visibleArtifacts,
                             onCopyFeedback = copyActions.feedback,

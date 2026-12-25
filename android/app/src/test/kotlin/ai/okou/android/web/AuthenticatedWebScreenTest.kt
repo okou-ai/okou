@@ -213,13 +213,11 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                 { colorPalette },
                 supportedOverride = true,
             )
-        val locals =
-            buildList {
-                    cards?.let { addAll(conversationActionCardLocals(it)) }
-                    add(LocalAuthenticatedWebOpener provides opener)
-                }
-                .toTypedArray()
-        CompositionLocalProvider(*locals) {
+        val locals = buildList {
+            cards?.let { addAll(conversationActionCardLocals(it)) }
+            add(LocalAuthenticatedWebOpener provides opener)
+        }
+        CompositionLocalProvider(*locals.toTypedArray()) {
             Box(Modifier.fillMaxWidth()) {
                 BrowserSessionCard(originalUrl, CHAT_PERSONAL, model = cards?.browserSessions)
             }

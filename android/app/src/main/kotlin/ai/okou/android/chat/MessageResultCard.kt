@@ -54,11 +54,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
- * A result in the transcript, as iOS `MessageArtifactCard`: a picture or a video is the fixed tile;
- * a website, slides or a document is its heading over a 16:9 cover; anything else is the heading
- * alone. The whole of it opens the viewer, so it carries no chevron.
- */
-/**
  * The result a link names, known from the link as the message writes it. Its card takes its shape
  * from here and never from what loads later, so the row's height does not change.
  */
@@ -74,6 +69,11 @@ internal fun messageResult(link: String): MessageResult =
         null -> fileResult(link.substringAfterLast('/'))
     }
 
+/**
+ * A result in the transcript, as iOS `MessageArtifactCard`: a picture or a video is the fixed tile;
+ * a website, slides or a document is its heading over a 16:9 cover; anything else is the heading
+ * alone. The whole of it opens the viewer, so it carries no chevron.
+ */
 @Composable
 internal fun MessageArtifactCard(
     artifact: ReplyArtifact,

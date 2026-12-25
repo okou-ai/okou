@@ -1496,8 +1496,7 @@ private fun GmailChoice.reviewLabel(
                         if (approval.persistent.size == 1) MailR.string.mail_review_always_allow
                         else UiR.string.mail_review_allow_draft,
                     )
-                GmailReviewAction.Send ->
-                    stringResource(UiR.string.mail_review_allow_any_recipient)
+                GmailReviewAction.Send -> stringResource(UiR.string.mail_review_allow_any_recipient)
             }
         else -> label
     }
