@@ -520,7 +520,7 @@ test("translated other feedback requires text and sends the localized answer", a
   });
 });
 
-test("the queue upgrade attributes its plan and member-pack Stripe checkout", async () => {
+test("the queue upgrade attributes its Team checkout to the queue", async () => {
   const telemetry = prepareBilling();
   context.mocks.data.orgMembers({
     members: [
@@ -537,11 +537,11 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
   });
   installQueuePageFixture(context, {
     role: "admin",
-    billing: billingStatus({ ...freeBilling(), concurrencyLimit: 1 }),
+    billing: billingStatus({ ...freeBilling(), concurrencyLimit: 2 }),
     queue: queueResponse({
       tier: "limited-free-1",
-      limit: 1,
-      active: 1,
+      limit: 2,
+      active: 2,
       available: 0,
       memberUsage: [],
     }),
@@ -569,9 +569,9 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
     name: "All Okou Computers are busy",
   });
   await waitFor(() => {
-    return expect(button("Upgrade to Pro", drawer)).toBeEnabled();
+    return expect(button("Upgrade to Team", drawer)).toBeEnabled();
   });
-  click(button("Upgrade to Pro", drawer));
+  click(button("Upgrade to Team", drawer));
   await waitFor(() => {
     return expect(
       telemetry.events.some((event) => {
@@ -590,6 +590,7 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
     expect(events[0]?.properties).toMatchObject({
       billing_attempt_id: entry?.properties?.billing_attempt_id,
       entry_point: "queue_upgrade",
+      target_tier: "team",
       checkout_kind: "usage_pack",
       plan_version: "usage_pack",
     });
