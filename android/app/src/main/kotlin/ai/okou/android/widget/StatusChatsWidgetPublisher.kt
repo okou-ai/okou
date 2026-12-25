@@ -244,4 +244,8 @@ class StatusChatsWidgetPublisher(
                 true
             }
         }
+
+    suspend fun renderCurrent(render: (StatusChatsWidgetSnapshot?) -> Unit) {
+        withContext(ioDispatcher) { access.withLock { render(store.read()) } }
+    }
 }

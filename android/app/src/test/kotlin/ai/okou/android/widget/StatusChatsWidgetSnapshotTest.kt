@@ -1,5 +1,6 @@
 package ai.okou.android.widget
 
+import ai.okou.android.LatchGate
 import ai.okou.android.SuspendGate
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.*
@@ -8,6 +9,8 @@ import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus as RunStatus
 import ai.okou.android.widget.WidgetChatState as ChatState
 import java.io.File
+import java.util.Collections
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.*
@@ -422,6 +425,54 @@ class StatusChatsWidgetSnapshotTest {
         val corruptFile = temp.newFolder().resolve("corrupt.preferences_pb")
         corruptFile.writeBytes(byteArrayOf(0x00, 0x01, 0x7f, 0x55))
         withStore(corruptFile) { recovered -> assertNull(recovered.read()) }
+    }
+
+    @Test
+    fun renderCurrentSerializesPastReadWithClearAndReleasesLockOnFailure() = runBlocking {
+        val privateA =
+            widgetSnapshot(
+                unreadCount = 1,
+                chats = listOf(widgetRow("t-a", "private-A", 1_000L, ChatState.Unread)),
+            )
+        store.write(privateA)
+        val rendered = Collections.synchronizedList(mutableListOf<StatusChatsWidgetSnapshot?>())
+        val publisher =
+            publisher(store, onChanged = { rendered += it }, ioDispatcher = Dispatchers.Default)
+        val renderGate = LatchGate()
+
+        val renderJob =
+            launch(Dispatchers.Default) {
+                publisher.renderCurrent { snapshot ->
+                    renderGate.hold(5)
+                    rendered += snapshot
+                }
+            }
+        var clearJob: Job? = null
+        try {
+            assertTrue(renderGate.started.await(5, TimeUnit.SECONDS))
+            val clearEntered = CompletableDeferred<Unit>()
+            clearJob =
+                launch(Dispatchers.Default) {
+                    clearEntered.complete(Unit)
+                    publisher.clear()
+                }
+            clearEntered.await()
+            assertTrue(rendered.isEmpty())
+        } finally {
+            renderGate.release.countDown()
+        }
+        renderJob.join()
+        clearJob?.join()
+
+        assertEquals(listOf(privateA, null), rendered.toList())
+        assertNull(store.read())
+
+        val failure =
+            runCatching { publisher.renderCurrent { throw IllegalStateException("ipc failed") } }
+                .exceptionOrNull()
+        assertTrue(failure is IllegalStateException)
+        publisher.publish(identity, confirmedThread())
+        assertEquals(listOf("t1"), store.read()?.chats?.map { it.threadId })
     }
 
     private suspend fun TestScope.withStore(
