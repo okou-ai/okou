@@ -181,68 +181,59 @@ export function ChristmasOfferDialog({
   );
 }
 
-/** Compact inline promo bar placed directly above plan cards in Choose a plan. */
+/** Compact holiday promo pill placed next to the Choose a plan title. */
 export function ChristmasOfferPricingBanner() {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const [copyState, copyCode] = useLoadableSet(copyChristmasOfferCode$);
   const copied = copyState.state === "hasData" && copyState.data;
+  const actionLabel = copied
+    ? t(($) => {
+        return $.billing.christmasOffer.copied;
+      })
+    : t(($) => {
+        return $.billing.christmasOffer.copy;
+      });
 
   return (
     <div
       data-testid="christmas-offer-pricing-banner"
-      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-emerald-950/10 bg-sky-50 px-5 py-3 md:px-6 dark:border-sky-200/15 dark:bg-sky-950/50"
+      className="inline-flex h-8 max-w-full shrink-0 items-center gap-2 rounded-full border border-emerald-950/12 bg-sky-50 py-1 pr-1 pl-2.5 text-xs text-emerald-950 dark:border-sky-200/20 dark:bg-sky-950/60 dark:text-sky-100"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-medium">
         <TreePine
           aria-hidden="true"
-          className="size-4 shrink-0 text-emerald-800 dark:text-sky-200"
+          className="size-3.5 shrink-0 text-emerald-800 dark:text-sky-200"
         />
-        <span className="text-sm font-semibold text-emerald-950 dark:text-sky-100">
+        <span className="truncate">
           {t(($) => {
             return $.billing.christmasOffer.title;
           })}
         </span>
-        <span
-          aria-hidden="true"
-          className="hidden text-emerald-900/35 sm:inline dark:text-sky-200/35"
-        >
-          &middot;
-        </span>
-        <span className="text-xs text-emerald-950/75 dark:text-sky-100/75">
-          {t(($) => {
-            return $.billing.christmasOffer.eyebrow;
-          })}
-        </span>
-      </div>
-      <div className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-emerald-950/12 bg-card py-1 pr-1 pl-2.5 dark:border-sky-200/20">
-        <span className="font-mono text-xs font-semibold tracking-wider text-foreground">
-          {CHRISTMAS_OFFER_CODE}
-        </span>
-        <Button
-          type="button"
-          variant="outline"
-          size="xs"
-          disabled={copyState.state === "loading"}
-          className="h-6 gap-1 px-2 text-xs font-medium"
-          onClick={() => {
-            detach(copyCode(pageSignal), Reason.DomCallback);
-          }}
-        >
-          {copied ? (
-            <Check aria-hidden="true" className="size-3" />
-          ) : (
-            <Copy aria-hidden="true" className="size-3" />
-          )}
-          {copied
-            ? t(($) => {
-                return $.billing.christmasOffer.copied;
-              })
-            : t(($) => {
-                return $.billing.christmasOffer.copy;
-              })}
-        </Button>
-      </div>
+      </span>
+      <button
+        type="button"
+        disabled={copyState.state === "loading"}
+        aria-label={actionLabel}
+        title={actionLabel}
+        className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-emerald-950/10 bg-card px-2.5 font-mono text-[11.5px] font-semibold tracking-wider text-foreground transition-colors hover:border-emerald-950/25 hover:bg-muted/40 disabled:opacity-60 dark:border-sky-200/20 dark:hover:border-sky-200/40 dark:hover:bg-sky-950"
+        onClick={() => {
+          detach(copyCode(pageSignal), Reason.DomCallback);
+        }}
+      >
+        <span>{CHRISTMAS_OFFER_CODE}</span>
+        {copied ? (
+          <Check
+            aria-hidden="true"
+            className="size-3 shrink-0 text-emerald-700 dark:text-emerald-300"
+          />
+        ) : (
+          <Copy
+            aria-hidden="true"
+            className="size-3 shrink-0 text-muted-foreground"
+          />
+        )}
+      </button>
     </div>
   );
 }
