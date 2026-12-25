@@ -166,6 +166,13 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         awaitLabel(text).assertIsDisplayed()
     }
 
+    // The card's source chip names the same chat while the conversation takes its place.
+    protected fun awaitConversation(title: String) {
+        val heading =
+            node(hasText(title) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        compose.waitUntil(10_000) { tag("conversation").isDisplayed() && heading.isDisplayed() }
+    }
+
     protected fun SemanticsNodeInteraction.fetchSemanticsNodeOrNull() =
         try {
             fetchSemanticsNode()
@@ -1274,7 +1281,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             }
             assertTrue(fixture.composer.inputs.isEmpty())
             assertTrue(fixture.composer.created.isEmpty())
-            awaitText("Personal chat")
+            awaitConversation("Personal chat")
             input.assertTextContains("Sort the interview notes into next steps.")
         }
     }
@@ -1501,7 +1508,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         }
         assertTrue(fixture.composer.inputs.isEmpty())
         assertTrue(fixture.composer.created.isEmpty())
-        awaitText("Personal chat")
+        awaitConversation("Personal chat")
         input.assertTextContains("Sort the interview notes into next steps.")
     }
 
@@ -1526,13 +1533,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
 
         openFeed()
         text("Continue in the original chat").scrollAndClick()
-        // The card's source chip names the same chat while the conversation takes its place.
-        compose.waitUntil(10_000) {
-            val named = compose.onAllNodesWithText("Personal chat")
-            (0 until named.fetchSemanticsNodes().size).any { named[it].isDisplayed() } &&
-                tag("conversation").fetchSemanticsNodeOrNull() != null
-        }
-        val input = tag("message_input")
+        awaitConversation("Personal chat")
         val original = "Sort the interview notes into next steps.\n\nMy next step after the call"
         val firstEdit = original.replace("My next step", "My revised next step")
         input.assertTextContains(original)
