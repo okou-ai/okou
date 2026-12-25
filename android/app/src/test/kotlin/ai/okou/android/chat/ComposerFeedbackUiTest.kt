@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.ComposerFeedbackBlock as Block
 import ai.okou.android.chat.ComposerFeedbackMailStatus as MailStatus
@@ -11,6 +10,7 @@ import ai.okou.android.chat.ConversationSelectionQuote as Quote
 import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
+import ai.okou.android.feature.conversation.R as ConversationR
 import android.content.*
 import android.content.pm.*
 import android.os.Looper
@@ -816,8 +816,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             val context = LocalContext.current
             val inputModeManager = LocalInputModeManager.current
             val selectAllLabel = stringResource(android.R.string.selectAll)
-            val quoteLabel = stringResource(R.string.conversation_selection_quote)
-            val forkLabel = stringResource(R.string.conversation_selection_fork)
+            val quoteLabel = stringResource(ConversationR.string.conversation_selection_quote)
+            val forkLabel = stringResource(ConversationR.string.conversation_selection_fork)
             SelectionContainer(
                 state = selectionState,
                 modifier =

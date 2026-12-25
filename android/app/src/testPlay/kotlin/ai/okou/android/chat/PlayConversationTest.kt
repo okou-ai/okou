@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.R
 import ai.okou.android.failedEventWire
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.testHistoryEvent
 import org.junit.Assert.*
 import org.junit.Test
@@ -124,7 +124,7 @@ class PlayConversationTest {
             assertEquals("insufficient_credits", message.failureReason)
             assertTrue(message.blocks.isEmpty())
             val copy = assistantRunFailureCopy(message.failureReason)
-            assertEquals(R.string.run_failure_insufficient_credits_title, copy.title)
+            assertEquals(ConversationR.string.run_failure_insufficient_credits_title, copy.title)
             assertNull(copy.description)
         }
         assertEquals(

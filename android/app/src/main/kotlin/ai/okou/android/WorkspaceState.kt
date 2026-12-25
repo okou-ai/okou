@@ -42,6 +42,7 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouState
@@ -844,11 +845,11 @@ internal fun rememberWorkspaceState(
     val authenticatedWebOpener = LocalAuthenticatedWebOpener.current
     val strings =
         WorkspaceActionStrings(
-            linkUnavailable = stringResource(R.string.conversation_link_unavailable),
+            linkUnavailable = stringResource(ConversationR.string.conversation_link_unavailable),
             browserUnavailable = stringResource(UiR.string.browser_unavailable),
             mailAppUnavailable = stringResource(UiR.string.mail_app_unavailable),
             missingChat = stringResource(UiR.string.history_missing),
-            historyFailed = stringResource(R.string.history_failed),
+            historyFailed = stringResource(ConversationR.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
             workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),
             cloudComputersTitle = stringResource(RemoteDevicesR.string.computers_cloud_title),

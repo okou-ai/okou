@@ -7,19 +7,14 @@ import ai.okou.android.R
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.WorkspaceConversationEditorActions
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.content.ChatCardDetails
-import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberShortDateTime
 import ai.okou.android.restoreFocusIfKeyboard
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -425,39 +420,6 @@ private fun RecoveryFacts(facts: List<RecoveryFact>) {
         for (fact in facts) {
             SettingsDetailRow(fact.label, fact.value)
         }
-    }
-}
-
-@Composable
-internal fun AssistantFailureCard(reason: String?, content: @Composable () -> Unit = {}) {
-    val copy = assistantRunFailureCopy(reason)
-    FailureFeedbackCard(
-        copy.title,
-        description = copy.description,
-        resumes = remember(reason) { classifyRunFailure(reason).resumes },
-        content = content,
-    )
-}
-
-@Composable
-internal fun FailureFeedbackCard(
-    @StringRes title: Int?,
-    modifier: Modifier = Modifier,
-    @StringRes description: Int? = null,
-    testTag: String = "conversation_failure_card",
-    titleText: String? = null,
-    resumes: Boolean = false,
-    content: @Composable () -> Unit = {},
-) {
-    val icon = if (resumes) UiR.drawable.okou_ic_schedule else UiR.drawable.okou_ic_circle_alert
-    val heading = titleText ?: title?.let { stringResource(it) }
-    val details: @Composable ColumnScope.() -> Unit = {
-        if (description != null) Text(stringResource(description))
-    }
-    ConversationActionCard(title = null, modifier = modifier, testTag = testTag) {
-        if (heading != null) ChatCardHeader(heading, icon, details = details)
-        else ChatCardDetails(details)
-        content()
     }
 }
 

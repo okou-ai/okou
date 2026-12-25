@@ -3,12 +3,12 @@ package ai.okou.android.artifacts
 import ai.okou.android.*
 import ai.okou.android.ArtifactApiFixture as ArtifactApi
 import ai.okou.android.ChatListApiFixture as ChatApi
-import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
 import ai.okou.android.artifacts.ArtifactProblem as Problem
 import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.state.*
 import android.content.Intent
 import androidx.compose.foundation.focusable
@@ -173,7 +173,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                             expanded = false,
                             export = testExportControls { feedback += it },
                             resolveSourceChat = { ArtifactSourceChat(it, "Chat 1") },
-                            unavailableChatLabel = R.string.conversation_link_unavailable,
+                            unavailableChatLabel = ConversationR.string.conversation_link_unavailable,
                             onSource = { sourceOpened = true },
                             active = true,
                             overlay = firstOverlay,
@@ -191,7 +191,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 actions.links.open(ConversationLink.Chat("chat-1", null), "link:chat")
                 assertFalse(sourceOpened)
                 val expectedValue =
-                    listOf(CopyFeedbackNotice(R.string.conversation_link_unavailable, true))
+                    listOf(CopyFeedbackNotice(ConversationR.string.conversation_link_unavailable, true))
                 assertEquals(expectedValue, feedback)
                 assertNull(model.docReturn)
                 // Artifact links replace the root's single overlay in place without nesting.
@@ -248,7 +248,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                                 expanded = false,
                                 export = testExportControls(),
                                 resolveSourceChat = { null },
-                                unavailableChatLabel = R.string.conversation_link_unavailable,
+                                unavailableChatLabel = ConversationR.string.conversation_link_unavailable,
                                 onSource = null,
                                 active = interactive,
                             )

@@ -9,10 +9,6 @@
     <string name="conversation_reset_done">Subscription usage window reset.</string>
     <string name="conversation_reset_nothing">Nothing to reset right now.</string>
     <string name="conversation_reset_already_redeemed">This reset link was already redeemed.</string>
-    <string name="options_action_select_option">Option</string>
-    <string name="options_action_confirmed">Selection submitted</string>
-    <string name="options_action_read_failed">Couldn’t check this request. You can still submit.</string>
-    <string name="options_action_write_failed">Couldn’t submit your selection. Try again.</string>
     <string name="gmail_attachment_title">Add a Gmail attachment</string>
     <string name="gmail_attachment_hint">Choose a saved file. Review it in chat before sending.</string>
     <string name="gmail_run_attachment_approve">Allow once and continue</string>
@@ -22,7 +18,6 @@
     <string name="gmail_run_attachment_review">Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.</string>
     <string name="gmail_run_attachment_submitted">Files submitted for one run.</string>
     <string name="gmail_run_attachment_title">Read Gmail attachments?</string>
-    <string name="gmail_run_attachment_scope">This run only</string>
     <string name="gmail_run_attachment_unavailable">Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total).</string>
     <string name="gmail_run_attachment_from">From: %1$s</string>
     <string name="gmail_trigger_title">Gmail trigger</string>

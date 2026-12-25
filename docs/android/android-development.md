@@ -311,6 +311,8 @@ in `:feature:artifacts`,
 in `:feature:composer`,
 [`ConnectorsSavedState.kt`](../../android/feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt)
 in `:feature:connectors`,
+[`ConversationSavedState.kt`](../../android/feature/conversation/src/main/kotlin/ai/okou/android/state/ConversationSavedState.kt)
+in `:feature:conversation`,
 [`RemoteDevicesSavedState.kt`](../../android/feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt)
 in `:feature:remote-devices`,
 [`SettingsSavedState.kt`](../../android/feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt)

@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.web.*
 import android.content.*
 import androidx.activity.ComponentDialog
@@ -130,7 +131,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         val failedRunId = "11111111-1111-4111-8111-111111111111"
         val stoppedRunId = "22222222-2222-4222-8222-222222222222"
         openDebugChat(
-            expected = hasText(str(R.string.conversation_run_paused)),
+            expected = hasText(str(ConversationR.string.conversation_run_paused)),
             events =
                 listOf(
                     promptEvent(1, "Fail this run", failedRunId),
@@ -248,14 +249,14 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
     fun debugSwitchEnabledShowsRunDebugLinkDuringProcessingAndTransitionsWithoutDuplicates() {
         val liveRunId = "44444444-4444-4444-8444-444444444444"
         val prompt = promptEvent(1, multilinePrompt("Processing prompt"), liveRunId)
-        openDebugChat(hasText(str(R.string.conversation_processing)), listOf(prompt))
+        openDebugChat(hasText(str(ConversationR.string.conversation_processing)), listOf(prompt))
         val debugButtons = compose.onAllNodes(moreButtonMatcher)
         debugButtons.assertCountEquals(1)
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
         val viewport = tag("conversation").bounds()
         val header = tag("conversation_reply_header").bounds()
         val actions = tag("conversation_reply_actions").bounds()
-        val processing = text(str(R.string.conversation_processing)).bounds()
+        val processing = text(str(ConversationR.string.conversation_processing)).bounds()
         assertEquals(8f, (actions.top - header.bottom).value, 1f)
         assertEquals(16f, (processing.top - actions.bottom).value, 1f)
         assertEquals(19f, (viewport.bottom - processing.bottom).value, 1f)
@@ -270,7 +271,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         debugButtons[0].assertIsDisplayed()
         assertDisplayedWithout(node(copyButtonMatcher), desc("Share reply"))
         val replyActions = tag("conversation_reply_actions").bounds()
-        val replying = text(str(R.string.conversation_processing)).bounds()
+        val replying = text(str(ConversationR.string.conversation_processing)).bounds()
         assertEquals(16f, (replying.top - replyActions.bottom).value, 1f)
         assertEquals(19f, (viewport.bottom - replying.bottom).value, 1f)
         openRunLogs(debugButtons[0])
@@ -281,14 +282,14 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
     fun debugSwitchDisabledHidesActionBarDuringProcessingTurn() {
         val liveRunId = "55555555-5555-4555-8555-555555555555"
         openDebugChat(
-            expected = hasText(str(R.string.conversation_processing)),
+            expected = hasText(str(ConversationR.string.conversation_processing)),
             events = listOf(promptEvent(1, multilinePrompt("Working quietly"), liveRunId)),
             debugEnabled = false,
         )
         assertMissing(tag("conversation_reply_actions"))
         val viewport = tag("conversation").bounds()
         val header = tag("conversation_reply_header").bounds()
-        val processing = text(str(R.string.conversation_processing)).bounds()
+        val processing = text(str(ConversationR.string.conversation_processing)).bounds()
         // iOS `ChatDetail`: the working avatar leads the activity line instead of sitting above it;
         // the 16dp thinking mark sits between them with 8dp gaps.
         val expected = (header.top + header.bottom).value / 2f
@@ -302,7 +303,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         val earlierRunId = "88888888-8888-4888-8888-888888888888"
         val liveRunId = "99999999-9999-4999-8999-999999999999"
         openDebugChat(
-            expected = hasText(str(R.string.conversation_processing)),
+            expected = hasText(str(ConversationR.string.conversation_processing)),
             events =
                 listOf(
                     promptEvent(1, "Silent completed turn", earlierRunId),
@@ -326,7 +327,7 @@ internal class ConversationRunDebugRootTest : SettingsRootFixture() {
         val liveActions = actionBars[0].bounds()
         val earlierHeader = headers[1].bounds()
         val earlierActions = actionBars[1].bounds()
-        val processing = text(str(R.string.conversation_processing)).bounds()
+        val processing = text(str(ConversationR.string.conversation_processing)).bounds()
         assertEquals(24f, (earlierHeader.top - silentPrompt.bottom).value, 1f)
         assertEquals(8f, (earlierActions.top - earlierHeader.bottom).value, 1f)
         assertAllTrue(earlierActions.bottom <= firstSteer.top, liveHeader.top >= secondSteer.bottom)

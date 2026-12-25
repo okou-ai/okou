@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.runWithManualClock
 import androidx.annotation.StringRes
@@ -38,7 +39,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
 
     private fun desc(@StringRes id: Int) = desc(compose.activity.getString(id))
 
-    private fun play() = desc(R.string.voice_play)
+    private fun play() = desc(ConversationR.string.voice_play)
 
     /** The pill whose state, after its time, says [text]. */
     private fun clip(text: String) =
@@ -49,7 +50,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         )
 
     private fun voiceLoading() =
-        hasContentDescription(compose.activity.getString(R.string.voice_loading))
+        hasContentDescription(compose.activity.getString(ConversationR.string.voice_loading))
 
     private fun playFailed() = clip(compose.activity.getString(R.string.voice_play_failed))
 
@@ -135,7 +136,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             bubble.performTouchInput { click(Offset(width * .85f, center.y)) }
             awaitPlaying(first)
             compose.runOnIdle { checkNotNull(players.current).seekTo(2_300L) }
-            assertEquals(bounds, desc(R.string.voice_pause).bounds())
+            assertEquals(bounds, desc(ConversationR.string.voice_pause).bounds())
             bubble.performTouchInput { click(center) }
             play().assertIsEnabled()
             clip("0:02").assertIsDisplayed()
@@ -177,7 +178,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             assertEquals(listOf(first, second), resolved)
             clip("Clip 2 of 2").assertIsDisplayed()
             compose.runOnIdle { checkNotNull(players.current).seekTo(83_500L) }
-            desc(R.string.voice_pause).clickAndExpect { play().assertIsEnabled() }
+            desc(ConversationR.string.voice_pause).clickAndExpect { play().assertIsEnabled() }
             assertEquals(0, players.activeCount)
             play().clickAndExpect { awaitPlaying(second) }
             compose.runOnIdle {
@@ -199,7 +200,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         withMessage(listOf(first), localSeconds = 12, interactive = { interactive.value }) {
             playback ->
             playFirstAndAwaitPlayback()
-            desc(R.string.voice_pause).assertIsEnabled()
+            desc(ConversationR.string.voice_pause).assertIsEnabled()
             clip("0:00").assertIsDisplayed()
             compose.runOnIdle { interactive.value = false }
             play().assertDoesNotExist()
@@ -265,7 +266,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             playFirstAndAwaitPlayback()
             compose.runOnIdle { checkNotNull(players.current).emitGenericError() }
             playFailed().assertIsDisplayed()
-            desc(R.string.voice_retry).clickAndExpect { awaitPlaying(first) }
+            desc(ConversationR.string.voice_retry).clickAndExpect { awaitPlaying(first) }
             assertEquals(listOf(first, first, first), resolved)
             compose.runOnIdle { checkNotNull(players.current).emitEnded() }
             play().assertIsEnabled()
@@ -392,7 +393,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             clip("0:06").assertIsDisplayed()
 
             // Pausing after tick-only playback retains the elapsed position without flashing Ready.
-            desc(R.string.voice_pause).clickAndExpect { play().assertIsEnabled() }
+            desc(ConversationR.string.voice_pause).clickAndExpect { play().assertIsEnabled() }
             clip("0:06").assertIsDisplayed()
         }
     }
@@ -432,7 +433,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             val uploading = bounds()
             play().assertIsNotEnabled()
             failed = true
-            desc(R.string.voice_retry).assertIsEnabled().assertHasClickAction().performClick()
+            desc(ConversationR.string.voice_retry).assertIsEnabled().assertHasClickAction().performClick()
             assertEquals(1, retries)
             assertEquals(uploading, bounds())
             failed = false
@@ -443,7 +444,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             narrow = true
             val ready = bounds()
             failed = true
-            desc(R.string.voice_retry).assertIsDisplayed().assertHasClickAction()
+            desc(ConversationR.string.voice_retry).assertIsDisplayed().assertHasClickAction()
             assertEquals(ready, bounds())
         }
     }

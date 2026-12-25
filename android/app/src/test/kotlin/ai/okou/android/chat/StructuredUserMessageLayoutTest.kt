@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.designsystem.foundations.OkouLightColors
+import ai.okou.android.feature.conversation.R as ConversationR
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.compose.foundation.*
@@ -240,7 +240,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         node(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
-                    compose.activity.getString(R.string.history_rejected),
+                    compose.activity.getString(ConversationR.string.history_rejected),
                 ),
                 useUnmergedTree = true,
             )

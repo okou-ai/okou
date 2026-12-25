@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
@@ -133,7 +134,7 @@ internal class ComposerResourceMentionRootTest : ChatComposerRootTestFixture() {
         input.press(Key.Backspace)
         input.assertRawDraft("Weekly")
         sendButton().performClick()
-        val retry = hasText(str(R.string.conversation_delivery_retry)) and hasClickAction()
+        val retry = hasText(str(ConversationR.string.conversation_delivery_retry)) and hasClickAction()
         waitExists(retry, useUnmergedTree = true)
         fixture.rejectSend = false
         node(retry, useUnmergedTree = true).performClick()

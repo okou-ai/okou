@@ -9,6 +9,7 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.conversation.R as ConversationR
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -345,7 +346,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             },
         )
         val missingMessage = app.getString(UiR.string.history_missing)
-        val readFailure = app.getString(R.string.history_failed)
+        val readFailure = app.getString(ConversationR.string.history_failed)
         ActivityScenario.launch<MainActivity>(
                 notificationTapIntent(threadId = THREAD_MISSING, runId = RUN_B),
             )

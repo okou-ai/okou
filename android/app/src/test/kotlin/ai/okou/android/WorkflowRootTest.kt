@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.workflows.WorkflowDraftOutcome
 import android.app.Activity
@@ -2572,7 +2573,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         clickThrough(inMenu("Delete workflow"), text("Delete"))
         waitExists(hasTestTag(WorkflowTriggerTag) and !hasClickAction())
         awaitText("Scheduled run started.").assertIsDisplayed()
-        text(app.getString(R.string.conversation_link_unavailable)).assertDoesNotExist()
+        text(app.getString(ConversationR.string.conversation_link_unavailable)).assertDoesNotExist()
         tag("workflow_detail_title").assertDoesNotExist()
     }
 
@@ -2583,7 +2584,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         app.gate.countDown()
         awaitText("Personal chat").performClick()
         waitForWorkflowTrigger(clickable = true).performClick()
-        awaitText(app.getString(R.string.conversation_link_unavailable)).assertIsDisplayed()
+        awaitText(app.getString(ConversationR.string.conversation_link_unavailable)).assertIsDisplayed()
         node(hasTestTag(WorkflowTriggerTag) and !hasClickAction()).assertIsDisplayed()
     }
 

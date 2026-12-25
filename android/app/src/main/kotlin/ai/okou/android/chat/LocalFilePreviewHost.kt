@@ -16,6 +16,7 @@ import ai.okou.android.artifacts.ReadOnlyPreviewMarkdown
 import ai.okou.android.artifacts.localFilePreviewKind
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.web.LocalAuthenticatedWebOpener
@@ -322,7 +323,7 @@ private fun rememberReadOnlyMarkdownActions(
                                 }
                             is ConversationLink.Chat,
                             is ConversationLink.Workflow ->
-                                reportError(R.string.conversation_link_unavailable)
+                                reportError(ConversationR.string.conversation_link_unavailable)
                         }
                     },
                     restoreKey = null,

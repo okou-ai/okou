@@ -300,6 +300,7 @@ jobs:
           android/feature/chat-list/build/test-results/testDebugUnitTest
           android/feature/composer/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
+          android/feature/conversation/build/test-results/testDebugUnitTest
           android/feature/mail/build/test-results/testDebugUnitTest
           android/feature/play-updates/build/test-results/testDebugUnitTest
           android/feature/remote-devices/build/test-results/testDebugUnitTest

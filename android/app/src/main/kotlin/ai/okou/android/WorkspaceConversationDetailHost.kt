@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.isComposerDraftAttachmentPreview
 import ai.okou.android.artifacts.rememberArtifactPreviewActions
 import ai.okou.android.artifacts.rememberChatArtifactQuoteHandler
 import ai.okou.android.artifacts.resourceHistory
+import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.chat.AssistantRecoveryPanel
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatComposerField
@@ -39,6 +40,7 @@ import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.ConversationStopNotice
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationToolbarActionsButton
+import ai.okou.android.chat.ConversationToolbarDestination
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
 import ai.okou.android.chat.HistoryInlineReference
 import ai.okou.android.chat.HistoryPhase
@@ -65,7 +67,10 @@ import ai.okou.android.chat.toModelLabelMap
 import ai.okou.android.chat.workspaceConversationUsageRows
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.browser.R as BrowserR
+import ai.okou.android.feature.conversation.R as ConversationR
+import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
@@ -471,6 +476,8 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
         (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
             it.fromConversation && it.id == session.visibleConversationId
         }
+    val resourcesLabel = stringResource(ArtifactsR.string.chat_resources)
+    val automationsLabel = stringResource(WorkflowsR.string.workflow_automations)
     ConversationToolbarActions(
         threadId = manageThread?.id,
         actionState = toolbarActions,
@@ -489,12 +496,22 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
             actionableThread
                 ?.id
                 ?.takeIf { models.chatArtifacts != null }
-                ?.let { id -> { actions.openResources(id) } },
+                ?.let { id ->
+                    ConversationToolbarDestination(
+                        label = resourcesLabel,
+                        onClick = { actions.openResources(id) },
+                    )
+                },
         openAutomations =
             actionableThread
                 ?.id
                 ?.takeIf { models.workflows != null && models.chats != null }
-                ?.let { id -> { actions.openResources(id, automations = true) } },
+                ?.let { id ->
+                    ConversationToolbarDestination(
+                        label = automationsLabel,
+                        onClick = { actions.openResources(id, automations = true) },
+                    )
+                },
         openBrowser =
             actionableThread
                 ?.id
@@ -574,7 +591,7 @@ internal fun WorkspaceDetailBarHost(
             title =
                 if (sharing)
                     stringResource(
-                        R.string.conversation_share_selected,
+                        ConversationR.string.conversation_share_selected,
                         visit?.state?.collectAsStateWithLifecycle()?.value?.selected?.size ?: 0,
                     )
                 else detailTitle(target, frame.thread, session.wideWelcome),
@@ -1590,7 +1607,10 @@ private fun WorkspaceConversationTranscriptHost(
                         if (session.wideWelcome) Modifier.testTag("workspace_new_chat")
                         else Modifier,
                     )
-            NewConversationWelcome(welcome.padding(bottom = destinationClearance))
+            NewConversationWelcome(
+                welcome.padding(bottom = destinationClearance),
+                firstName = LocalWorkspaceAccount.current?.firstName,
+            )
         }
         if (newChatFeedback != null) {
             Box(Modifier.align(Alignment.BottomCenter)) {

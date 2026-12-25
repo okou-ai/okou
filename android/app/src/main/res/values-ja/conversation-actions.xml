@@ -9,10 +9,6 @@
     <string name="conversation_reset_done">Codex の使用量をリセットしました</string>
     <string name="conversation_reset_nothing">リセットする使用量がありませんでした。</string>
     <string name="conversation_reset_already_redeemed">このリセット要求はすでに使用されています。</string>
-    <string name="options_action_select_option">オプション</string>
-    <string name="options_action_confirmed">選択を送信しました</string>
-    <string name="options_action_read_failed">このリクエストを確認できませんでした。このまま送信できます。</string>
-    <string name="options_action_write_failed">選択を送信できませんでした。もう一度お試しください。</string>
     <string name="gmail_attachment_title">Gmail の添付ファイルを追加</string>
     <string name="gmail_attachment_hint">保存したファイルを選び、チャットで確認してから送信します。</string>
     <string name="gmail_run_attachment_approve">今回のみ許可して続行</string>
@@ -22,7 +18,6 @@
     <string name="gmail_run_attachment_review">Okou が Gmail からファイルをダウンロードし、このチャットで処理を続けます。非公開のコピーにアクセスできるのは次の実行のみで、最長 24 時間です。</string>
     <string name="gmail_run_attachment_submitted">今回の実行用にファイルを送信しました。</string>
     <string name="gmail_run_attachment_title">Gmail の添付ファイルを読み取りますか？</string>
-    <string name="gmail_run_attachment_scope">今回の実行のみ</string>
     <string name="gmail_run_attachment_unavailable">取得できませんでした。Gmail アカウント、送信者、ファイル名、サイズ（合計 25 MB 以内）をご確認ください。</string>
     <string name="gmail_run_attachment_from">差出人: %1$s</string>
     <string name="gmail_trigger_title">Gmail トリガー</string>

@@ -9,6 +9,7 @@ import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.preferences.MemberPreferences
 import android.app.Activity
 import android.content.Intent
@@ -1349,9 +1350,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 val history = ready.history
                 awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
                 messageText(manualId, manualText).shown()
-                desc(str(R.string.conversation_queue_count, 2)).shown()
+                desc(str(ConversationR.string.conversation_queue_count, 2)).shown()
                 tag("open_conversation_queue").performClick()
-                val skipLabel = str(R.string.conversation_skip_automation)
+                val skipLabel = str(ConversationR.string.conversation_skip_automation)
                 val skip =
                     desc("$skipLabel, $skipName")
                         .assertIsEnabled()
@@ -1375,7 +1376,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                         setOf(manualId, automationId)
                 }
                 clickQueueBack()
-                desc(str(R.string.conversation_queue_count, 1)).shown()
+                desc(str(ConversationR.string.conversation_queue_count, 1)).shown()
                 tag("open_conversation_queue")
                     .focus(assertSuccess = false)
                     .assertIsFocused()
@@ -1459,7 +1460,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         waitExists(undo)
         tag("open_conversation_queue").performClick()
         val skip =
-            hasContentDescription(str(R.string.conversation_skip_automation), substring = true) and
+            hasContentDescription(str(ConversationR.string.conversation_skip_automation), substring = true) and
                 inTag("message_$queuedId")
         node(skip).assertEnabledAndClick()
         awaitConversation {
@@ -1470,7 +1471,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         readsUnavailable.set(false)
         onIdle { history.invalidate(CHAT_PERSONAL) }
         awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
-        val failure = hasText(str(R.string.conversation_skip_failed))
+        val failure = hasText(str(ConversationR.string.conversation_skip_failed))
         waitExists(failure)
         node(failure and inTag("queue_control_feedback")).shown()
         messageText(queuedId, prompt).shown()

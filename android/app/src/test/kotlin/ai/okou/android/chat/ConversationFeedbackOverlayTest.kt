@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.auth.WorkspaceChatModels
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.settings.*
 import android.os.*
@@ -57,7 +57,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertEquals("Choose", clipboard.clipText())
         compose.runOnIdle { body.value = partial }
         copy.clickAndExpect { compose.waitUntil(5_000) { failure.get() != 0 } }
-        assertEquals(R.string.conversation_reply_copy_failed, failure.get())
+        assertEquals(ConversationR.string.conversation_reply_copy_failed, failure.get())
         assertEquals(1, clipboard.attempts)
         assertEquals("Choose", clipboard.clipText())
     }
@@ -314,7 +314,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             }
         }
         awaitOpen(model, CHAT_PERSONAL)
-        val workingLabel = compose.activity.getString(R.string.conversation_processing)
+        val workingLabel = compose.activity.getString(ConversationR.string.conversation_processing)
         waitText(workingLabel)
         val activityNode = text(workingLabel).assertIsDisplayed()
         val lastPrompt = tag("message_${scrollEventId(11)}").assertIsDisplayed()

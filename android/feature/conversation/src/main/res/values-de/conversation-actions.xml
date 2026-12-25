@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="options_action_select_option">Option</string>
+    <string name="options_action_confirmed">Auswahl gesendet</string>
+    <string name="options_action_read_failed">Diese Anfrage konnte nicht geprüft werden. Sie können trotzdem senden.</string>
+    <string name="options_action_write_failed">Ihre Auswahl konnte nicht gesendet werden. Bitte versuchen Sie es erneut.</string>
+    <string name="gmail_run_attachment_scope">Nur für diesen Durchlauf</string>
+</resources>

@@ -15,6 +15,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -145,7 +146,7 @@ private fun RemainingPictures(
     open: () -> Unit,
 ) {
     val keys = remember(cards, turnKey) { cards.mapTo(mutableSetOf()) { it.turnFocusKey(turnKey) } }
-    val label = pluralStringResource(R.plurals.result_images, cards.size, cards.size)
+    val label = pluralStringResource(ConversationR.plurals.result_images, cards.size, cards.size)
     var visible by remember { mutableStateOf(false) }
     OkouImageStack(
         cards.size,

@@ -1,11 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.remotedevices.*
 import android.content.Context
 import android.os.Looper
@@ -968,8 +969,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
         fun activityFor(execution: HistoryExecution?) =
             when (execution) {
-                HistoryExecution.Running -> R.string.conversation_processing
-                HistoryExecution.Queued -> R.string.conversation_run_queued
+                HistoryExecution.Running -> ConversationR.string.conversation_processing
+                HistoryExecution.Queued -> ConversationR.string.conversation_run_queued
                 else -> null
             }
 
@@ -1405,7 +1406,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
                 val processingLabel =
                     ApplicationProvider.getApplicationContext<Context>()
-                        .getString(R.string.conversation_processing)
+                        .getString(ConversationR.string.conversation_processing)
                 val settledCountBefore = compose.runOnUiThread {
                     find.counts.getValue("Settled reply 6")
                 }

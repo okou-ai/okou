@@ -1,12 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.feature.conversation.R as ConversationR
 import ai.okou.android.stateDesc
 import android.content.Context
 import android.os.Looper
@@ -115,7 +115,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             val matcher =
                 hasTestTag("conversation_jump") and
                     hasContentDescription(
-                        compose.activity.getString(R.string.conversation_new_reply),
+                        compose.activity.getString(ConversationR.string.conversation_new_reply),
                     )
             awaitNode(matcher)
             assertEquals(oldPosition, anchor.bounds())
@@ -127,7 +127,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     fun workingHeaderStaysWithItsDisplayedPromptUntilTheTerminalReplyIsPresented() =
         compose.runWithManualClock {
             open(1, running = true)
-            val working = label(R.string.conversation_processing).assertIsDisplayed()
+            val working = label(ConversationR.string.conversation_processing).assertIsDisplayed()
             val bounds = avatar().displayedBounds()
             assertEquals(0, avatarImageViewCount())
             val rest = avatarPixels()
@@ -181,7 +181,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         compose.runWithManualClock {
             open(1, running = true)
             val before = avatar().displayedBounds()
-            val footer = label(R.string.conversation_processing)
+            val footer = label(ConversationR.string.conversation_processing)
             val opening = "Opening paragraph"
             assertEquals(0, avatarImageViewCount())
             val rest = avatarPixels()
@@ -426,7 +426,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun streamGrowthFollowsTheEndAndPreservesAnOlderReadingPosition() {
         open(10, running = true)
-        val footer = label(R.string.conversation_processing)
+        val footer = label(ConversationR.string.conversation_processing)
         compose.runWithManualClock {
             streamChunk(0, "Opening paragraph")
             advance(224)

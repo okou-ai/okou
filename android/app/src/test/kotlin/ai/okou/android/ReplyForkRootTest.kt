@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.feature.conversation.R as ConversationR
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
@@ -110,7 +111,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             checkNotNull(composer.addVoice(DraftInput(key), encodeVoiceWav(ShortArray(3200), 3200)))
         }
         val play =
-            hasContentDescription(str(R.string.voice_play)) and
+            hasContentDescription(str(ConversationR.string.voice_play)) and
                 hasAnyAncestor(isDialog()) and
                 isEnabled()
         awaitMatch(play).assertIsDisplayed()

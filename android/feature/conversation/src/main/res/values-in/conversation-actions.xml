@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="options_action_select_option">Opsi</string>
+    <string name="options_action_confirmed">Pilihan terkirim</string>
+    <string name="options_action_read_failed">Tidak dapat memeriksa permintaan ini. Anda tetap dapat mengirim.</string>
+    <string name="options_action_write_failed">Tidak dapat mengirim pilihan Anda. Silakan coba lagi.</string>
+    <string name="gmail_run_attachment_scope">Hanya untuk proses ini</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="options_action_select_option">विकल्प</string>
+    <string name="options_action_confirmed">चयन सबमिट किया गया</string>
+    <string name="options_action_read_failed">इस अनुरोध की जाँच नहीं हो सकी। आप फिर भी सबमिट कर सकते हैं।</string>
+    <string name="options_action_write_failed">आपका चयन सबमिट नहीं हो सका। कृपया पुनः प्रयास करें।</string>
+    <string name="gmail_run_attachment_scope">सिर्फ़ इस रन के लिए</string>
+</resources>
