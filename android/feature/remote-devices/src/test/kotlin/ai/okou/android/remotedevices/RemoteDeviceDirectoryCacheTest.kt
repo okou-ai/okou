@@ -218,7 +218,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         runHarness { h ->
             val owned = ownedDevice(id = "dev-a", displayName = "Mac A")
             val shared = sharedDevice(id = "dev-b", displayName = "Shared B")
-            openCatalog(h, listOf(owned, shared))
+            openWith(h, owned, shared)
             h.model.setOpen(open = true, catalogOpen = false)
             h.model.select(owned.id)
 
