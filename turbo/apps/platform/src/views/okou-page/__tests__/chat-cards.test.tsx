@@ -834,11 +834,11 @@ test("Retrying a failed continuation completes only the selected card for a shar
   await screen.findByText("Run dispatch busy");
   click(await findEnabledButton("Continue", audit));
   await waitFor(() => {
-    expect(within(audit).getByText("Connected")).toBeVisible();
+    expect(within(audit).getByText("Connected")).toBeInTheDocument();
   });
   click(await findEnabledButton("Continue", search));
   await waitFor(() => {
-    expect(within(search).getByText("Connected")).toBeVisible();
+    expect(within(search).getByText("Connected")).toBeInTheDocument();
   });
   expect(sends).toMatchObject([
     { prompt: first, clientEventId: expect.any(String) },

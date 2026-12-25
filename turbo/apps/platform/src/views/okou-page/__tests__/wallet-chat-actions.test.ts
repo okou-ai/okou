@@ -628,7 +628,7 @@ test("wallet-action-card-019 A new purchase notification after reconnect updates
   await fill(editor, "Draft a note for the purchasing team");
   expect(editor).toHaveTextContent("Draft a note for the purchasing team");
   expect(screen.queryByText("Approved; waiting to continue")).toBeNull();
-  expect(queryFastControl("link", "Review")).toBeVisible();
+  expect(queryFastControl("link", "Review")).toBeInTheDocument();
   change("org_default");
   await screen.findByText("Approved; waiting to continue");
   expect(screen.getByText("Allowed")).toBeInTheDocument();

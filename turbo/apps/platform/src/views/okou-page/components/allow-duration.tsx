@@ -46,20 +46,21 @@ export function AllowDurationButton<T extends ComputerAccessDuration>({
   readonly pending: boolean;
 }) {
   const { t } = useTranslation();
-  const label = allowDurationMenuLabel(value);
+  // A picked duration can stop being on offer, as when a workspace lowers its
+  // limit. The label then names the shortest one that still is.
+  const choice = options.includes(value) ? value : options[0];
+  const label = allowDurationMenuLabel(choice ?? value);
   const grant = () => {
-    allow(value);
+    if (choice) {
+      allow(choice);
+    }
   };
-  if (
-    !options.some((option) => {
-      return option !== value;
-    })
-  ) {
+  if (!choice || options.length === 1) {
     return (
       <Button
         type="button"
         className="px-3"
-        disabled={disabled || !options.includes(value)}
+        disabled={disabled || !choice}
         pending={pending}
         onClick={grant}
       >
@@ -73,7 +74,7 @@ export function AllowDurationButton<T extends ComputerAccessDuration>({
         return $.chat.elicitation.more;
       })}
       menu={
-        <AllowDurationItems options={options} value={value} allow={allow} />
+        <AllowDurationItems options={options} value={choice} allow={allow} />
       }
       disabled={disabled}
       pending={pending}
