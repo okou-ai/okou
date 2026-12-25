@@ -73,6 +73,12 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): FrameSink {
   let decoding = false;
   let disposed = false;
 
+  function startDrainIfNeeded(): void {
+    if (!disposed && queued && !decoding) {
+      detach(drain(), Reason.DomCallback, "browser frame rendering");
+    }
+  }
+
   function push(
     data: string,
     painted: (raster: Viewport) => void,
@@ -87,9 +93,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): FrameSink {
       return;
     }
     queued = { data, generation, painted, failed, accept };
-    if (!decoding) {
-      detach(drain(), Reason.DomCallback, "browser frame rendering");
-    }
+    startDrainIfNeeded();
   }
 
   function invalidate(): void {
@@ -149,6 +153,8 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): FrameSink {
     using _decoding = {
       [Symbol.dispose]: () => {
         decoding = false;
+        // A cancelled decode can leave the next tab's only frame waiting.
+        startDrainIfNeeded();
       },
     };
     while (queued && !disposed) {
