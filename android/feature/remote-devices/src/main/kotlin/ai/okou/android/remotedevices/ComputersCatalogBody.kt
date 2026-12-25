@@ -182,6 +182,7 @@ internal fun computersReturnRowPosition(
     activeChats: List<ActiveCloudChat> = emptyList(),
     showConnect: Boolean = false,
     showPhone: Boolean = false,
+    link: PhoneLink? = null,
 ): RowPosition? {
     if (showPhone && key == computerRowKey(ThisPhoneId)) return RowPosition(key, 0)
     var offset = if (showPhone) 1 else 0
@@ -189,7 +190,7 @@ internal fun computersReturnRowPosition(
         if (showConnect && key == SetupEntryKey) return RowPosition(key, offset)
         if (sections.mine.isNotEmpty() || showConnect) {
             offset++ // section-mine heading, or the empty state that takes its place
-            val mineIndex = sections.mine.indexOfFirst { computerRowKey(it.id) == key }
+            val mineIndex = sections.mine.indexOfFirst { computerRowKey(it.routeId(link)) == key }
             if (mineIndex >= 0) return RowPosition(key, offset + mineIndex)
             offset += sections.mine.size
         } else if (sections.shared.isEmpty()) {
@@ -256,7 +257,7 @@ fun ComputersCatalogBody(
     workspaceReady: Boolean,
     onClearQuery: () -> Unit,
     onScope: (ComputersDirectoryScope) -> Unit,
-    onSelectDevice: (RemoteDeviceItem) -> Unit,
+    onSelectDevice: (String) -> Unit,
     onOpenChat: (String) -> Unit,
     onManageLimit: (() -> Boolean)?,
     modifier: Modifier = Modifier,
@@ -281,18 +282,15 @@ fun ComputersCatalogBody(
     val input = LocalInputModeManager.current
     val showConnect =
         query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
-    val phone = model?.phone
-    val phoneSelected = model?.isPhoneRoute(selectedId) == true
-    val localState = phone?.displayState(model.missingPhoneId)
-    val localId = localState?.hostId
+    val localState = model?.phone?.uiState()
+    val link = localState?.link
     val showPhone =
-        phone != null &&
-            phone.available &&
+        localState?.available == true &&
             showConnect &&
             workspaceReady &&
             startupRecovery == null &&
             !hasPendingInput &&
-            directory.deviceById(localId) == null
+            localState.link.deviceIn(directory) == null
     val connect: () -> Unit = { model?.openComputerSetup() }
     val sessions = rememberComputerSessions(model, enabled = model != null)
     val visibleDevices =
@@ -343,6 +341,7 @@ fun ComputersCatalogBody(
             activeChats = activeChats,
             showConnect = showConnect,
             showPhone = showPhone,
+            link = link,
         )
     }
     val hasFocusableRows =
@@ -414,7 +413,9 @@ fun ComputersCatalogBody(
                     .testTag(rowKey)
             @Composable
             fun rowModifier(device: RemoteDeviceItem): Modifier =
-                focusableRowModifier(computerRowKey(device.id)) { rowStillPresent(device.id) }
+                focusableRowModifier(computerRowKey(device.routeId(link))) {
+                    rowStillPresent(device.id)
+                }
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("computers-directory"),
                 state = position,
@@ -430,9 +431,9 @@ fun ComputersCatalogBody(
                             sessions = null,
                             now = now,
                             dates = dates,
-                            selected = phoneSelected,
+                            selected = selectedId == ThisPhoneId,
                             rowModifier = focusableRowModifier(key) { true },
-                            onOpen = { onSelectDevice(entry) },
+                            onOpen = { onSelectDevice(ThisPhoneId) },
                             modifier =
                                 Modifier.padding(horizontal = OkouSpace.lg)
                                     .padding(top = OkouSpace.sm),
@@ -543,19 +544,19 @@ fun ComputersCatalogBody(
                                         } else null,
                                 )
                             }
-                            items(sections.mine, key = { computerRowKey(it.id) }) { device ->
+                            items(sections.mine, key = { computerRowKey(it.routeId(link)) }) {
+                                device ->
+                                val route = device.routeId(link)
                                 ComputerCard(
                                     device = device,
                                     state = directory,
                                     sessions = sessions.takeIf { model != null },
                                     now = now,
                                     dates = dates,
-                                    selected =
-                                        selectedId == device.id ||
-                                            (phoneSelected && device.isThisPhone(localId)),
-                                    localState = localState?.takeIf { device.isThisPhone(localId) },
+                                    selected = selectedId == route,
+                                    localState = localState?.takeIf { route == ThisPhoneId },
                                     rowModifier = rowModifier(device),
-                                    onOpen = { onSelectDevice(device) },
+                                    onOpen = { onSelectDevice(route) },
                                     modifier =
                                         Modifier.padding(
                                             start = OkouSpace.lg,
@@ -582,7 +583,7 @@ fun ComputersCatalogBody(
                                     dates = dates,
                                     selected = selectedId == device.id,
                                     rowModifier = rowModifier(device),
-                                    onOpen = { onSelectDevice(device) },
+                                    onOpen = { onSelectDevice(device.id) },
                                     modifier =
                                         Modifier.padding(
                                             start = OkouSpace.lg,
@@ -700,7 +701,7 @@ fun ComputersCatalogBody(
             },
             onSelect = {
                 model.dismissComputerSetup()
-                onSelectDevice(it)
+                onSelectDevice(it.id)
             },
         )
     }
@@ -1125,7 +1126,7 @@ private fun ComputerCard(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     rowModifier: Modifier = Modifier,
-    localState: AndroidNodeHostState? = null,
+    localState: PhoneUiState? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val presence = state.presenceFor(device)
@@ -1133,7 +1134,7 @@ private fun ComputerCard(
         when {
             localState == null -> remoteDeviceStatusLine(device, presence, dates)
             device.id == ThisPhoneId &&
-                localState.hostId == null &&
+                localState.link.linkedId == null &&
                 localState.status == AndroidNodeHostStatus.Idle ->
                 stringResource(R.string.phone_entry)
             else -> stringResource(localState.status.phoneLabel())
@@ -1181,7 +1182,8 @@ private fun ComputerCard(
                                 when {
                                     localState == null ->
                                         remoteDeviceStatusDotColor(device, presence)
-                                    device.id == ThisPhoneId && localState.hostId == null -> null
+                                    device.id == ThisPhoneId && localState.link.linkedId == null ->
+                                        null
                                     else -> localState.dotColor()
                                 },
                             style = MaterialTheme.typography.bodySmall,

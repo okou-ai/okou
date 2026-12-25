@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.remotedevices.*
 import ai.okou.android.remotedevices.AndroidNodeHostError as HostError
+import androidx.lifecycle.viewModelScope
 import java.io.*
 import java.util.UUID
 import java.util.concurrent.*
@@ -1170,6 +1171,64 @@ class AndroidNodeHostControllerTest {
     }
 
     @Test
+    fun confirmedRemoteRemovalRetiresPendingStartsAndUnlinkRetries() = runTest {
+        withPhone { phone, api, _ ->
+            val service = RemoteDeviceDirectoryFixture.FakeService()
+            val device =
+                RemoteDeviceItem("host-1", "Pixel", accessAllowed = false, isAndroidHost = true)
+            service.listDevicesHandler = { listOf(device) }
+            val model = RemoteDeviceDirectoryModel(service, { true }, phone = phone) { throw it }
+            try {
+                runStep {
+                    model.setOpen(true, catalogOpen = false)
+                    phone.start(null)
+                }
+                runStep { phone.stop() }
+                val original = phone.link.value
+                assertEquals(device.id, original.linkedId)
+                val promotion = TestNotification(ready = CompletableDeferred())
+                runStep { model.startPhone(original, promotion) }
+                service.listDevicesHandler = { emptyList() }
+                runStep { model.onExternalChange() }
+                runStep { promotion.ready.complete(true) }
+                assertTrue(promotion.closed)
+                assertNull(phone.deadline)
+                assertEquals(1, api.registerCalls.size)
+
+                service.listDevicesHandler = { listOf(device) }
+                runStep { model.onExternalChange() }
+                api.deleteHandler = { throw ApiFailure.Network(IOException("offline")) }
+                runStep { model.unlinkPhone(phone.link.value) { fail("Deletion failed") } }
+                val retry = phone.link.value
+                assertTrue(retry.retryUnlink)
+                service.listDevicesHandler = { emptyList() }
+                runStep { model.onExternalChange() }
+                val stale = CompletableDeferred<List<RemoteDeviceItem>>()
+                service.listDevicesHandler = { stale.await() }
+                runStep { model.onExternalChange() }
+                service.listDevicesHandler = { throw httpError(400, message = "Read failed") }
+                runStep { model.onExternalChange() }
+                runStep { stale.complete(listOf(device)) }
+                assertEquals(
+                    RemoteDeviceReadFailure.Transient,
+                    model.uiState.value.directoryFailure,
+                )
+                assertNull(model.uiState.value.deviceById(device.id))
+                assertTrue(phone.link.value.canStart)
+                assertTrue(phone.link.value.needsConfirmation(inApp = false))
+                runStep {
+                    model.startPhone(original, null)
+                    model.unlinkPhone(retry) { fail("Stale retry") }
+                }
+                assertEquals(listOf(device.id), api.deleteCalls)
+                assertEquals(1, api.registerCalls.size)
+            } finally {
+                model.viewModelScope.cancel()
+            }
+        }
+    }
+
+    @Test
     fun coldLinkIsManageableWithActivationOffAndFailedUnlinkPreservesSlot() = runTest {
         withPhone { phone, _, _ ->
             phone.start(null)
@@ -1186,14 +1245,14 @@ class AndroidNodeHostControllerTest {
             phone.unlink { fail("Unconfirmed unlink") }
             runCurrent()
             assertEquals("host-1", phone.state.value.hostId)
-            assertEquals(PhoneNotice.Unlink, phone.notice)
+            assertTrue(phone.link.value.retryUnlink)
             api.deleteHandler = {}
             var removed: String? = null
             phone.unlink { removed = it }
             runCurrent()
             assertEquals("host-1", removed)
             assertNull(phone.state.value.hostId)
-            assertFalse(phone.available)
+            assertFalse(phone.link.value.available(phone.activationEnabled))
         }
     }
 

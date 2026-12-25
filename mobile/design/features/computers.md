@@ -60,8 +60,10 @@ gets local controls. The active workspace is implicit.
 - Confirm the first slot use in a sheet. Duration defaults to one hour, with
   30 minutes and four hours as alternatives. If a refreshed directory confirms
   another client removed this phone, ask again before using a new slot. Keep
-  the open detail on this phone when its ID changes. A failed directory read
-  alone does not remove the link. The connection group shows the
+  the open detail on this phone when its ID changes. Once removal is confirmed,
+  dismiss any open unlink confirmation and hide both **Unlink** actions and
+  the slot note. A failed or superseded directory read preserves the last
+  confirmed link state. The connection group shows the
   local cutoff time and live connection count. Choosing another duration
   resets the cutoff from now. Going online grants no access. Keep revocation
   available while identifying this phone and afterwards. Offer new access
@@ -445,6 +447,10 @@ iOS, outdated computers surface the Help card message
 - On Android, open a cached phone before its local identity resolves. Verify
   revocation stays available and grant durations appear only if the phone
   turns out to be another device.
+- On Android, remove this phone from another client with the unlink dialog open.
+  Verify that a failed refresh keeps **Go online** available without the old
+  management actions. Reconnect on the same page and check that revocation,
+  rename, and unlink affect the replacement device.
 - On Android: verify `Computers` catalog entry, `All` / `My computers` /
   `Shared with me` scope filter, Okou Cloud Computers KPIs/bar/busy callout/
   `My active chats`, and independent partial failure without blocking linked

@@ -49,27 +49,31 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-// Only a local navigation key. Server operations always use an owned directory row.
-internal const val ThisPhoneId = "local:this-phone"
-
 internal fun phoneEntry(name: String) =
     RemoteDeviceItem(ThisPhoneId, name, accessAllowed = false, isAndroidHost = true)
 
-internal fun RemoteDeviceItem.isThisPhone(localId: String?) =
-    id == localId && canManage && isAndroidHost
+internal class PhoneUiState(
+    val phone: ThisPhone,
+    val link: PhoneLink,
+    val status: AndroidNodeHostStatus,
+    val activeSessions: Int,
+    val error: AndroidNodeHostError?,
+) {
+    val available
+        get() = link.available(phone.activationEnabled)
+}
 
 @Composable
-internal fun ThisPhone.displayState(missingId: String?): AndroidNodeHostState {
+internal fun ThisPhone.uiState(): PhoneUiState {
     val current by state.collectAsStateWithLifecycle()
-    if (promoting) return AndroidNodeHostState(AndroidNodeHostStatus.Starting, current.hostId)
-    if (
-        current.hostId != null &&
-            current.hostId == missingId &&
-            (deadline == null || current.status == AndroidNodeHostStatus.Paused) &&
-            !unlinkFailed
+    val association by link.collectAsStateWithLifecycle()
+    return PhoneUiState(
+        this,
+        association,
+        if (promoting) AndroidNodeHostStatus.Starting else current.status,
+        current.activeSessions,
+        current.error,
     )
-        return current.copy(hostId = null)
-    return current
 }
 
 @StringRes
@@ -86,7 +90,7 @@ internal fun AndroidNodeHostStatus.phoneLabel(): Int =
     }
 
 @Composable
-internal fun AndroidNodeHostState.dotColor() =
+internal fun PhoneUiState.dotColor() =
     if (status == AndroidNodeHostStatus.Online) LocalOkouColors.current.success
     else MaterialTheme.colorScheme.onSurfaceVariant
 
@@ -97,52 +101,54 @@ private enum class PhoneStartMode(@StringRes val description: Int) {
 
 @Composable
 internal fun PhoneActions(
-    phone: ThisPhone,
-    state: AndroidNodeHostState,
+    state: PhoneUiState,
     model: RemoteDeviceDirectoryModel,
     enabled: Boolean,
 ) {
+    val phone = state.phone
+    val link = state.link
     val context = LocalContext.current
-    var confirm by remember(phone, phone.deadline) { mutableStateOf<PhoneStartMode?>(null) }
-    var requesting by remember(phone, phone.deadline) { mutableStateOf(false) }
+    var confirm by remember(phone, phone.deadline, link) { mutableStateOf<PhoneStartMode?>(null) }
+    var requesting by remember(phone, phone.deadline) { mutableStateOf<PhoneLink?>(null) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (requesting) {
-                requesting = false
-                if (granted) model.startPhone(PhoneServiceConnection(context))
-                else phone.notificationDenied()
+            val requested = requesting
+            requesting = null
+            if (requested != null) {
+                val current = phone.link.value
+                when {
+                    !granted -> phone.notificationDenied()
+                    requested == current ->
+                        model.startPhone(current, PhoneServiceConnection(context))
+                    current.needsConfirmation(inApp = false) -> confirm = PhoneStartMode.Background
+                }
             }
         }
     fun start(mode: PhoneStartMode) {
         if (mode == PhoneStartMode.InApp) {
-            model.startPhone(null)
+            model.startPhone(link, null)
         } else if (
             Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                     PackageManager.PERMISSION_GRANTED
         ) {
-            requesting = true
+            requesting = link
             permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else model.startPhone(PhoneServiceConnection(context))
+        } else model.startPhone(link, PhoneServiceConnection(context))
     }
 
     fun requestStart(mode: PhoneStartMode) {
-        // On first use the owner confirmed the slot before notification denial.
-        // An existing link can instead disappear while the in-app option is visible.
-        if (state.hostId == null && (mode == PhoneStartMode.Background || phone.hasSavedLink)) {
-            confirm = mode
-        } else start(mode)
+        if (link.needsConfirmation(inApp = mode == PhoneStartMode.InApp)) confirm = mode
+        else start(mode)
     }
 
-    val canStart = enabled && phone.activationEnabled && phone.prepared && !requesting
+    val canStart = enabled && phone.activationEnabled && link.canStart && requesting == null
     val goOnline = { requestStart(PhoneStartMode.Background) }
     val status = state.status
     val paused = status == AndroidNodeHostStatus.Paused
     val active = status == AndroidNodeHostStatus.Online || status == AndroidNodeHostStatus.Offline
     when {
-        phone.promoting ||
-            status == AndroidNodeHostStatus.Starting ||
-            status == AndroidNodeHostStatus.Connecting ->
+        status == AndroidNodeHostStatus.Starting || status == AndroidNodeHostStatus.Connecting ->
             OkouActionButton(
                 stringResource(UiR.string.settings_cancel),
                 { phone.stop() },
@@ -186,14 +192,14 @@ internal fun PhoneActions(
                 }
             }
         }
-        phone.notice == PhoneNotice.Storage ->
+        link == PhoneLink.ReadFailed ->
             OkouActionButton(
                 stringResource(UiR.string.okou_retry),
                 phone::prepare,
                 Modifier.fillMaxWidth(),
                 enabled,
             )
-        !phone.unlinkFailed && phone.notice != PhoneNotice.Corrupt && phone.activationEnabled ->
+        link.canStart && phone.activationEnabled ->
             OkouActionButton(
                 stringResource(R.string.phone_start),
                 goOnline,
@@ -262,13 +268,16 @@ private fun DurationOptions(selected: Int?, onSelect: (Int) -> Unit) {
 }
 
 @StringRes
-private fun phoneMessage(phone: ThisPhone, state: AndroidNodeHostState): Int? =
-    when (phone.notice) {
-        PhoneNotice.Storage -> R.string.phone_storage
-        PhoneNotice.Corrupt -> R.string.phone_corrupt
+private fun phoneMessage(state: PhoneUiState): Int? {
+    val phone = state.phone
+    val link = state.link
+    if (link == PhoneLink.ReadFailed) return R.string.phone_storage
+    if (link == PhoneLink.Corrupt) return R.string.phone_corrupt
+    if (link == PhoneLink.CleanupRequired) return R.string.phone_cleanup_failed
+    if (link.retryUnlink) return R.string.phone_unlink_failed
+    return when (phone.notice) {
         PhoneNotice.Expired -> R.string.phone_expired
         PhoneNotice.LeftApp -> R.string.phone_left_app
-        PhoneNotice.Unlink -> R.string.phone_unlink_failed
         PhoneNotice.Background -> null
         null ->
             when (state.error) {
@@ -288,12 +297,13 @@ private fun phoneMessage(phone: ThisPhone, state: AndroidNodeHostState): Int? =
                             if (phone.inBackgroundMode) R.string.phone_background
                             else R.string.phone_visible_only
                         !phone.activationEnabled -> R.string.phone_disabled
-                        state.hostId == null && state.status == AndroidNodeHostStatus.Idle ->
+                        link.linkedId == null && state.status == AndroidNodeHostStatus.Idle ->
                             R.string.phone_first
                         else -> null
                     }
             }
     }
+}
 
 @Composable
 private fun PhoneNote(@StringRes text: Int) {
@@ -307,12 +317,13 @@ private fun PhoneNote(@StringRes text: Int) {
 
 @Composable
 internal fun PhoneConnection(
-    phone: ThisPhone,
-    state: AndroidNodeHostState,
+    state: PhoneUiState,
     enabled: Boolean,
     onUnlink: () -> Unit,
     onRetryUnlink: () -> Unit,
 ) {
+    val phone = state.phone
+    val link = state.link
     val time = phone.deadline
     val title = stringResource(if (time == null) R.string.phone_duration else R.string.phone_cutoff)
     var choosing by remember(phone, time) { mutableStateOf(false) }
@@ -342,23 +353,23 @@ internal fun PhoneConnection(
             Modifier.padding(horizontal = OkouListDefaults.RowEdge),
             verticalArrangement = Arrangement.spacedBy(OkouSpace.sm),
         ) {
-            phoneMessage(phone, state)?.let { PhoneNote(it) }
+            phoneMessage(state)?.let { PhoneNote(it) }
             when {
-                phone.unlinkFailed && state.status != AndroidNodeHostStatus.Stopping ->
+                link.retryUnlink && state.status != AndroidNodeHostStatus.Stopping ->
                     OkouActionButton(
                         stringResource(UiR.string.okou_retry),
                         onRetryUnlink,
                         enabled = enabled,
                         treatment = OkouActionTreatment.Outline,
                     )
-                phone.notice == PhoneNotice.Corrupt ->
+                link == PhoneLink.Corrupt ->
                     OkouActionButton(
                         stringResource(R.string.phone_unlink),
                         onUnlink,
                         enabled = enabled,
                         treatment = OkouActionTreatment.Outline,
                     )
-                state.hostId != null &&
+                link is PhoneLink.Linked &&
                     time == null &&
                     state.status != AndroidNodeHostStatus.Stopping -> SlotNote(enabled, onUnlink)
             }

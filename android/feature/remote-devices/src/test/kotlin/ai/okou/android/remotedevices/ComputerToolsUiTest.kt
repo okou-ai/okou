@@ -6,6 +6,7 @@ import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.state.ComputersDirectoryScope
+import ai.okou.android.state.ComputersDirectoryState
 import android.content.ClipData
 import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
@@ -44,12 +45,13 @@ internal class ComputerToolsUiTest {
 
     @Test
     fun phoneControlBelongsOnlyToTheMatchingOwnedAndroidRow() {
-        val local = phoneEntry("Pixel").copy(id = "local-id")
-        assertTrue(local.isThisPhone("local-id"))
-        assertFalse(local.isThisPhone(null))
-        assertFalse(local.copy(sharedWithMe = true).isThisPhone("local-id"))
-        assertFalse(local.copy(isAndroidHost = false).isThisPhone("local-id"))
-        assertFalse(local.copy(id = "other-id").isThisPhone("local-id"))
+        val local = phoneRow("local-id")
+        val link = PhoneLink.Linked(local.id)
+        assertEquals(ThisPhoneId, local.routeId(link))
+        assertEquals(local.id, local.routeId(PhoneLink.Loading))
+        assertEquals(local.id, local.copy(sharedWithMe = true).routeId(link))
+        assertEquals(local.id, local.copy(isAndroidHost = false).routeId(link))
+        assertEquals("other-id", phoneRow("other-id").routeId(link))
     }
 
     private fun testPhone(
@@ -222,26 +224,32 @@ internal class ComputerToolsUiTest {
                 onSessionFailure = { throw it },
             )
         val announcements = PaneReadAnnouncements()
+        val directory = ComputersDirectoryState(oldId)
+        var deleted: String? = null
         try {
-            compose.runOnUiThread {
-                model.select(oldId)
-                model.setOpen(true, catalogOpen = false)
-            }
             compose.setOkouContent {
+                ComputersVisibilityLifecycle(model, true, directory)
                 ComputerDetailHost(
                     model,
                     model.uiState.collectAsState().value,
-                    oldId,
+                    directory.deviceId,
                     "owner",
                     false,
                     announcements,
                     {},
-                    {},
+                    { deleted = it },
                 )
             }
+            compose.runOnIdle { model.setOpen(true, catalogOpen = false) }
             val slot = compose.onNodeWithText("This device still uses 1 slot.", substring = true)
             slot.assertExists()
+            val menu = compose.onNodeWithTag("computer-manage")
+            menu.performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            val confirmation = compose.onNodeWithText("The slot is freed", substring = true)
+            confirmation.assertExists()
             compose.runOnIdle {
+                assertEquals(ThisPhoneId, directory.deviceId)
                 assertEquals(
                     RemoteDeviceReadFailure.Transient,
                     model.uiState.value.directoryFailure,
@@ -251,11 +259,14 @@ internal class ComputerToolsUiTest {
                 model.onExternalChange()
             }
             slot.assertDoesNotExist()
+            confirmation.assertDoesNotExist()
+            menu.assertDoesNotExist()
             compose.runOnIdle {
                 service.listDevicesHandler = { throw httpError(400, message = "Read failed") }
                 model.onExternalChange()
             }
             slot.assertDoesNotExist()
+            menu.assertDoesNotExist()
             compose.onNodeWithText("Go online").performClick()
             compose.onNodeWithText("Bring this phone online").assertExists()
             val background =
@@ -280,17 +291,31 @@ internal class ComputerToolsUiTest {
             }
             compose.onNode(hasText("Go online") and hasAnyAncestor(isDialog())).performClick()
             compose.runOnIdle { runBlocking { engine.sendEvent(EmbeddedHostEvent.Ready) } }
-            compose.onNodeWithText("Go offline").performClick()
+            compose.onNodeWithTag("computer-agent-access-row").performScrollTo().performClick()
+            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+            compose.onNodeWithText("Stop access and ask every time").performClick()
+            compose.onNodeWithText("Go offline").performScrollTo().performClick()
             slot.assertExists()
-            compose.onNodeWithTag("computer-manage").performClick()
+            menu.performClick()
             compose.onNodeWithText("Rename phone").performClick()
-            compose.onNodeWithTag("computer-rename-input").assertExists()
+            compose.onNodeWithTag("computer-rename-input").performTextReplacement("New Pixel")
+            compose.onNodeWithText("Save").performClick()
             compose.runOnIdle {
                 assertEquals(listOf(installation), api.registerCalls)
                 assertEquals("host-1", store.read()?.hostId)
-                assertEquals("host-1", model.editor?.deviceId)
-                model.select("other")
-                assertFalse(model.isPhoneRoute(oldId))
+                assertEquals("host-1", service.policyCalls.single().first)
+                assertEquals(RemoteDevicePolicyChoice.Ask, service.policyCalls.single().third)
+                assertEquals(listOf("host-1" to "New Pixel"), service.renameCalls)
+                assertEquals(ThisPhoneId, directory.deviceId)
+                assertTrue(api.deleteCalls.isEmpty())
+            }
+            menu.performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            compose.onNodeWithText("Unlink").performClick()
+            compose.runOnIdle {
+                assertEquals(listOf("host-1"), api.deleteCalls)
+                assertEquals(ThisPhoneId, deleted)
+                assertNull(store.read())
             }
         } finally {
             compose.runOnUiThread {
@@ -301,7 +326,7 @@ internal class ComputerToolsUiTest {
     }
 
     @Test
-    fun removedPhoneRetainsOnlyLocalCleanupOnItsOriginalDetailRoute() {
+    fun removedPhoneRetainsOnlyLocalCleanupOnThePhoneRoute() {
         val api = AndroidNodeHostControllerTest.FakeHostApi()
         val file = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "cleanup")
         val id = "host-1"
@@ -336,13 +361,13 @@ internal class ComputerToolsUiTest {
         try {
             compose.runOnUiThread {
                 model.setOpen(true, catalogOpen = false)
-                model.select(id)
+                model.select(ThisPhoneId)
             }
             compose.setOkouContent {
                 ComputerDetailHost(
                     model,
                     model.uiState.collectAsState().value,
-                    id,
+                    ThisPhoneId,
                     "owner",
                     false,
                     announcements,
@@ -369,8 +394,8 @@ internal class ComputerToolsUiTest {
                 assertEquals(listOf(id), api.deleteCalls)
                 assertTrue(service.deleteCalls.isEmpty())
                 assertNull(file.read())
-                assertEquals(id, deleted)
-                assertFalse(phone.available)
+                assertEquals(ThisPhoneId, deleted)
+                assertFalse(phone.link.value.available(phone.activationEnabled))
             }
         } finally {
             compose.runOnUiThread {

@@ -7,13 +7,13 @@ import androidx.compose.runtime.setValue
 import java.io.IOException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 internal enum class PhoneNotice {
-    Storage,
-    Corrupt,
     Expired,
     Background,
-    Unlink,
     LeftApp,
 }
 
@@ -32,22 +32,13 @@ class ThisPhone(
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
 ) : AutoCloseable {
     internal val state = host.state
-    internal val hasSavedLink: Boolean
-        get() = state.value.hostId != null
+    private val mutableLink = MutableStateFlow<PhoneLink>(PhoneLink.Loading)
+    internal val link = mutableLink.asStateFlow()
 
-    internal val available: Boolean
-        get() =
-            (prepared && (activationEnabled || hasSavedLink)) ||
-                state.value.error == AndroidNodeHostError.LocalCleanup ||
-                notice == PhoneNotice.Storage ||
-                notice == PhoneNotice.Corrupt
-
-    internal val unlinkFailed: Boolean
-        get() =
-            notice == PhoneNotice.Unlink || state.value.error == AndroidNodeHostError.LocalCleanup
-
-    internal var prepared by mutableStateOf(false)
-        private set
+    // A failed or invalidated read cannot change the last confirmed association.
+    internal fun confirmDirectory(devices: List<RemoteDeviceItem>) {
+        mutableLink.update { it.confirmedBy(devices) }
+    }
 
     internal var minutes by mutableStateOf(60)
         private set
@@ -71,24 +62,31 @@ class ThisPhone(
 
     internal fun prepare() {
         checkSession()
-        if (prepared || preparing) return
+        if (preparing || (link.value != PhoneLink.Loading && link.value != PhoneLink.ReadFailed))
+            return
         notice = null
         preparing = true
         host.launchControl {
             try {
                 host.restoreLink()
+                mutableLink.value =
+                    state.value.hostId?.let { PhoneLink.Linked(it) } ?: PhoneLink.Unlinked
             } catch (_: CorruptAndroidHostIdentityException) {
-                notice = PhoneNotice.Corrupt
+                mutableLink.value = PhoneLink.Corrupt
             } catch (_: IOException) {
-                notice = PhoneNotice.Storage
+                mutableLink.value = PhoneLink.ReadFailed
                 return@launchControl
             } finally {
                 preparing = false
             }
-            prepared = true
             try {
                 state.collect { current ->
-                    if (promoting || current != state.value || expireIfDue()) return@collect
+                    if (current != state.value) return@collect
+                    // A stopped or failed session still owns a slot once registration succeeded.
+                    val id = current.hostId
+                    if (id != null && id != link.value.savedId)
+                        mutableLink.value = PhoneLink.Linked(id)
+                    if (promoting || expireIfDue()) return@collect
                     if (current.status == AndroidNodeHostStatus.Error) finish()
                     deadline?.let { notification?.update(current, it) }
                 }
@@ -133,6 +131,7 @@ class ThisPhone(
     internal fun notificationDenied() {
         if (
             activationEnabled &&
+                link.value.canStart &&
                 (deadline == null || state.value.status == AndroidNodeHostStatus.Paused)
         ) {
             notice = PhoneNotice.Background
@@ -140,8 +139,8 @@ class ThisPhone(
     }
 
     internal fun start(background: PhoneNotification?) {
-        if (!activationEnabled || !prepared || promoting || expireIfDue()) return
-        if (unlinkFailed || notice == PhoneNotice.Corrupt) return
+        val target = link.value
+        if (!activationEnabled || !target.canStart || promoting || expireIfDue()) return
         if (
             state.value.status !in
                 listOf(
@@ -157,12 +156,13 @@ class ThisPhone(
         promoting = true
         notification = background
         startup = host.launchControl {
-            if (background != null && !background.promote(this@ThisPhone)) {
+            val visible = background == null || background.promote(this@ThisPhone)
+            if (!visible || link.value != target) {
                 if (resuming) {
                     promoting = false
                     releaseNotification()
                 } else finish()
-                notice = PhoneNotice.Background
+                if (!visible) notice = PhoneNotice.Background
                 return@launchControl
             }
             if (expireIfDue()) return@launchControl
@@ -217,19 +217,27 @@ class ThisPhone(
 
     internal fun unlink(onRemoved: (String?) -> Unit) {
         if (state.value.status == AndroidNodeHostStatus.Stopping) return
-        val id = state.value.hostId
+        val target = link.value
+        if (!target.canUnlink && !target.retryUnlink) return
         startup?.cancel()
         finish()
         notice = null
         host.launchControl {
             host.unlink()
             val result = state.value
-            if (
-                result.status == AndroidNodeHostStatus.Idle ||
-                    result.error == AndroidNodeHostError.LocalCleanup
-            ) {
-                onRemoved(id)
-            } else notice = PhoneNotice.Unlink
+            when {
+                result.error == AndroidNodeHostError.LocalCleanup ->
+                    mutableLink.value = PhoneLink.CleanupRequired
+                result.status == AndroidNodeHostStatus.Idle ->
+                    mutableLink.value = PhoneLink.Unlinked
+                else -> {
+                    if (target is PhoneLink.Linked) {
+                        mutableLink.compareAndSet(target, target.copy(unlinkFailed = true))
+                    }
+                    return@launchControl
+                }
+            }
+            onRemoved(target.linkedId)
         }
     }
 

@@ -162,23 +162,13 @@ fun ComputerDetailHost(
                 interactive || state.deviceById(selectedId) != null,
                 state,
             )
-        val host = model?.phone
-        val local = host?.displayState(model.missingPhoneId)
-        val localId = local?.hostId
-        val linked = displayedState.deviceById(localId)
-        val phone = host?.takeIf {
-            it.available &&
-                (model.isPhoneRoute(selectedId) || selectedId == localId) &&
-                (linked == null || linked.isThisPhone(localId))
-        }
+        val local = model?.phone?.uiState()
+        val link = local?.link
+        val phone = local?.takeIf { it.available && selectedId == ThisPhoneId }
         val device =
             if (phone == null) displayedState.deviceById(selectedId)
-            else linked ?: phoneEntry(android.os.Build.MODEL)
-        val localState = local.takeIf { phone != null }
-        // The cached directory may arrive before the installation link. Keep revocation available.
-        val identityReady = device?.isAndroidHost != true || host == null || host.prepared
-        val canManagePhone =
-            phone == null || phone.hasSavedLink || phone.notice == PhoneNotice.Corrupt
+            else phone.link.deviceIn(displayedState) ?: phoneEntry(android.os.Build.MODEL)
+        val canManagePhone = phone == null || phone.link.canUnlink
         // A phone's cards stand 16 dp from the screen's edges, as every grouped page's do.
         val inset = if (wide) workspaceDetailHorizontalInset(true) else OkouSpace.lg
         val topPadding = workspaceDetailTopPadding(wide)
@@ -188,7 +178,7 @@ fun ComputerDetailHost(
         val now = rememberExpiryClock(expiries)
 
         val editor = model?.editor?.takeIf { it.availableFor(device) }
-        var deleteDialogOpen by remember { mutableStateOf(false) }
+        var deleteDialogOpen by remember(device?.id, phone?.link) { mutableStateOf(false) }
         var deleteError by remember { mutableStateOf<RemoteDeviceFeedbackKind?>(null) }
         var updateDialogOpen by remember { mutableStateOf(false) }
         var restoreFocus by remember { mutableStateOf<DetailFocusTarget?>(null) }
@@ -256,7 +246,7 @@ fun ComputerDetailHost(
                 !updating
         val canFocusSharing = device != null && device.canShare && device.sharing != null
         val canFocusAccess = device?.controlPolicy(now) != null
-        val canFocusManage = device != null && device.canManage
+        val canFocusManage = device != null && device.canManage && canManagePhone
         LaunchedWhenInteractive(
             restoreFocus,
             modalVisible,
@@ -345,8 +335,8 @@ fun ComputerDetailHost(
                             enabled =
                                 actionsEnabled &&
                                     !changing &&
-                                    identityReady &&
-                                    localState?.status != AndroidNodeHostStatus.Stopping,
+                                    (phone != null || link.canManageRemotely(device)) &&
+                                    phone?.status != AndroidNodeHostStatus.Stopping,
                             busy = openingChat,
                             focus = manageFocus,
                             onNewChat =
@@ -451,11 +441,10 @@ fun ComputerDetailHost(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
                             ) {
-                                ComputerIdentityHeader(device, presence, dates, localState)
-                                if (phone != null && localState != null) {
+                                ComputerIdentityHeader(device, presence, dates, phone)
+                                if (phone != null) {
                                     PhoneActions(
                                         phone,
-                                        localState,
                                         model,
                                         actionsEnabled && !mutating,
                                     )
@@ -478,13 +467,14 @@ fun ComputerDetailHost(
                             }
                         }
 
-                        if (phone != null && localState != null) {
+                        if (phone != null) {
                             PhoneConnection(
                                 phone,
-                                localState,
                                 actionsEnabled && !mutating,
                                 onUnlink = { deleteDialogOpen = true },
-                                onRetryUnlink = { model.unlinkPhone { onDeleted(selectedId) } },
+                                onRetryUnlink = {
+                                    model.unlinkPhone(phone.link) { onDeleted(selectedId) }
+                                },
                             )
                         }
                         val help = computerConnectionHelp(device, presence)
@@ -579,7 +569,7 @@ fun ComputerDetailHost(
                     if (accessVisible && controlPolicy != null) {
                         ComputerAccessSheet(
                             device = device,
-                            allowGrants = identityReady && phone == null,
+                            allowGrants = link.allowsGrants(device),
                             active =
                                 controlPolicy is RemoteDeviceControlPolicy.Allow ||
                                     controlPolicy is RemoteDeviceControlPolicy.Partial,
@@ -657,16 +647,16 @@ fun ComputerDetailHost(
                             confirmEnabled =
                                 actionsEnabled &&
                                     !mutating &&
-                                    localState?.status != AndroidNodeHostStatus.Stopping,
+                                    phone.status != AndroidNodeHostStatus.Stopping,
                             onDismiss = { deleteDialogOpen = false },
                             onConfirm = {
                                 deleteDialogOpen = false
-                                model.unlinkPhone { onDeleted(selectedId) }
+                                model.unlinkPhone(phone.link) { onDeleted(selectedId) }
                             },
                         ) {
                             Text(
                                 stringResource(
-                                    if (phone.notice == PhoneNotice.Corrupt) R.string.phone_corrupt
+                                    if (phone.link == PhoneLink.Corrupt) R.string.phone_corrupt
                                     else R.string.phone_unlink_body,
                                 ),
                             )
@@ -743,7 +733,7 @@ private fun ComputerIdentityHeader(
     device: RemoteDeviceItem,
     presence: RemoteDeviceHostPresence?,
     dates: LocalActivityDates,
-    local: AndroidNodeHostState?,
+    local: PhoneUiState?,
 ) {
     val colors = MaterialTheme.colorScheme
     val statusText =
