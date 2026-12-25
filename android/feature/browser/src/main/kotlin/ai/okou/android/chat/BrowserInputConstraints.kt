@@ -151,6 +151,13 @@ private fun browserTemporalValue(type: InputType, value: String): BigDecimal? {
     }
 }
 
+private fun BigDecimal.roundPositiveToInt(): BigDecimal =
+    when {
+        this <= BigDecimal.ONE -> BigDecimal.ONE
+        scale() <= 0 -> this
+        else -> setScale(0, RoundingMode.HALF_UP)
+    }
+
 internal fun BrowserUserActionControl.validBrowserDateTime(value: String): Boolean {
     val time = browserTemporalValue(inputType, value) ?: return false
     val minimum = min?.let { browserTemporalValue(inputType, it) }
@@ -165,9 +172,10 @@ internal fun BrowserUserActionControl.validBrowserDateTime(value: String): Boole
     val duration =
         when (inputType) {
             InputType.TIME,
-            InputType.DATETIME_LOCAL -> (increment ?: BigDecimal(60)) * BigDecimal(1000)
-            InputType.WEEK -> (increment ?: BigDecimal.ONE) * BigDecimal(7)
-            else -> increment ?: BigDecimal.ONE
+            InputType.DATETIME_LOCAL ->
+                increment?.scaleByPowerOfTen(3)?.roundPositiveToInt() ?: BigDecimal(60_000)
+            InputType.WEEK -> (increment?.roundPositiveToInt() ?: BigDecimal.ONE) * BigDecimal(7)
+            else -> increment?.roundPositiveToInt() ?: BigDecimal.ONE
         }
     return time.onStep(minimum, duration)
 }

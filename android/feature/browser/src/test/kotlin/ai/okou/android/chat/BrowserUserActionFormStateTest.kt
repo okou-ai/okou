@@ -279,6 +279,149 @@ class BrowserUserActionFormStateTest {
     }
 
     @Test
+    fun temporalFormSubmissionAlignsFractionalStepsWithChromium() {
+        fun submit(
+            type: InputType,
+            candidate: String,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ): BrowserFormSubmission {
+            val field =
+                browserInputField("when", FieldKind.DATE_TIME, type) {
+                    it.copy(min = min, max = max, step = step)
+                }
+            return BrowserInputForm(
+                    browserInputResponse(field),
+                    mapOf("when" to BrowserFieldEdit.Text(candidate)),
+                )
+                .submission()
+        }
+
+        fun assertValid(
+            type: InputType,
+            candidate: String,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ) {
+            val result = submit(type, candidate, min, max, step)
+            val label = "$type min=$min max=$max step=$step val=$candidate"
+            assertTrue(label, result.invalid.isEmpty())
+            val expected = listOf(ApplyValue.Scalar("when", candidate))
+            assertEquals(label, expected, result.body.values)
+        }
+
+        fun assertInvalid(
+            type: InputType,
+            candidate: String,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ) {
+            val result = submit(type, candidate, min, max, step)
+            val label = "$type min=$min max=$max step=$step val=$candidate"
+            assertEquals(label, setOf("when"), result.invalid)
+            assertTrue(label, result.body.values.isEmpty())
+        }
+
+        // Issue #59598 reproduction cases: false rejections and false acceptances.
+        assertValid(InputType.DATE, "2026-01-03", min = "2026-01-01", step = "1.5")
+        assertInvalid(InputType.DATE, "2026-01-02", min = "2026-01-01", step = "1.5")
+        assertInvalid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "1.5")
+
+        assertValid(InputType.MONTH, "2026-03", min = "2026-01", step = "1.5")
+        assertInvalid(InputType.MONTH, "2026-02", min = "2026-01", step = "1.5")
+        assertInvalid(InputType.MONTH, "2026-04", min = "2026-01", step = "1.5")
+
+        assertValid(InputType.WEEK, "2026-W03", min = "2026-W01", step = "1.5")
+        assertInvalid(InputType.WEEK, "2026-W02", min = "2026-W01", step = "1.5")
+        assertInvalid(InputType.WEEK, "2026-W04", min = "2026-W01", step = "1.5")
+
+        assertValid(InputType.TIME, "09:00:01", min = "09:00", step = "1.0001")
+        assertInvalid(InputType.TIME, "09:00:01.001", min = "09:00", step = "1.0001")
+
+        assertValid(
+            InputType.DATETIME_LOCAL,
+            "2026-03-01T10:00:01",
+            min = "2026-03-01T10:00",
+            step = "1.0001",
+        )
+        assertInvalid(
+            InputType.DATETIME_LOCAL,
+            "2026-03-01T10:00:01.001",
+            min = "2026-03-01T10:00",
+            step = "1.0001",
+        )
+
+        // HALF_UP rounding ties and decimal precision.
+        assertValid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "2.5")
+        assertInvalid(InputType.DATE, "2026-01-03", min = "2026-01-01", step = "2.5")
+        assertValid(InputType.DATE, "2026-01-03", min = "2026-01-01", step = "2.4999999999999999")
+        assertInvalid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "2.4999999999999999")
+        assertValid(InputType.TIME, "09:00:01.001", min = "09:00", step = "1.0005")
+        assertInvalid(InputType.TIME, "09:00:01", min = "09:00", step = "1.0005")
+        assertValid(InputType.TIME, "09:00:00.123", min = "09:00", step = "0.1225")
+        assertInvalid(InputType.TIME, "09:00:00.122", min = "09:00", step = "0.1225")
+        assertValid(
+            InputType.DATETIME_LOCAL,
+            "2026-03-01T10:00:01.001",
+            min = "2026-03-01T10:00",
+            step = "1.0005",
+        )
+        assertInvalid(
+            InputType.DATETIME_LOCAL,
+            "2026-03-01T10:00:01",
+            min = "2026-03-01T10:00",
+            step = "1.0005",
+        )
+
+        // Sub-unit positive steps clamp to 1 unit (not default step); weeks round in whole weeks.
+        assertValid(InputType.DATE, "2026-01-02", min = "2026-01-01", step = "0.4")
+        assertValid(InputType.MONTH, "2026-02", min = "2026-01", step = "0.4")
+        assertValid(InputType.WEEK, "2026-W02", min = "2026-W01", step = "0.4")
+        assertValid(InputType.WEEK, "2026-W02", min = "2026-W01", step = "1.1428571428571428")
+        assertValid(InputType.TIME, "09:00:00.001", min = "09:00", step = "0.0004")
+        assertValid(
+            InputType.DATETIME_LOCAL,
+            "2026-03-01T10:00:00.001",
+            min = "2026-03-01T10:00",
+            step = "0.0004",
+        )
+
+        // Preserved integer steps, millisecond fractions, any, overnight ranges, and unknown base.
+        assertValid(InputType.DATE, "2026-01-03", min = "2026-01-01", step = "2")
+        assertInvalid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "2")
+        assertValid(InputType.TIME, "09:00:00.25", min = "09:00", step = "0.25")
+        assertInvalid(InputType.TIME, "09:00:00.1", min = "09:00", step = "0.25")
+        assertValid(InputType.TIME, "09:00:00.001", min = "09:00", step = "0.001")
+        assertValid(
+            InputType.DATETIME_LOCAL,
+            "2026-03-01T10:00:01.5",
+            min = "2026-03-01T10:00",
+            step = "1.5",
+        )
+        assertInvalid(
+            InputType.DATETIME_LOCAL,
+            "2026-03-01T10:00:01",
+            min = "2026-03-01T10:00",
+            step = "1.5",
+        )
+        assertValid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "any")
+        assertValid(InputType.TIME, "01:15", min = "22:00", max = "02:00", step = "900.0004")
+        assertInvalid(InputType.TIME, "01:01", min = "22:00", max = "02:00", step = "900.0004")
+        assertValid(InputType.TIME, "22:15:00.001", min = "22:00", max = "02:00", step = "900.0005")
+        assertInvalid(InputType.TIME, "01:15", min = "22:00", max = "02:00", step = "900.0005")
+        assertValid(InputType.DATE, "2026-01-04", step = "1.5")
+        assertValid(InputType.TIME, "09:00:01.001", step = "1.0001")
+        assertValid(InputType.TIME, "09:00:00.001", min = "09:00", step = "1e-400")
+        assertValid(InputType.DATE, "2026-01-01", min = "2026-01-01", step = "1e308")
+        assertInvalid(InputType.DATE, "2026-01-02", min = "2026-01-01", step = "1e308")
+        assertValid(InputType.TIME, "09:00", min = "09:00", step = "1e308")
+        assertInvalid(InputType.TIME, "09:00:01", min = "09:00", step = "1e308")
+    }
+
+    @Test
     fun nativeChoicesUseEveryObservedValueAndResetDriftedEditors() {
         val fields =
             arrayOf(
