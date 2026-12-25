@@ -48,16 +48,23 @@ import ai.okou.android.chat.LocalSendMotion
 import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.SendFlightOverlay
 import ai.okou.android.chat.SendMotion
+import ai.okou.android.chat.WorkspaceArtifactParser
+import ai.okou.android.chat.WorkspaceExternalActions
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.allowsComputerLink
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.conversationAttachmentPickerAction
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationInteraction
+import ai.okou.android.chat.rememberConversationLinkHost
 import ai.okou.android.chat.rememberConversationQueueCount
 import ai.okou.android.chat.rememberWorkspaceComposerAttachmentPreviews
 import ai.okou.android.chat.rememberWorkspaceComposerDestination
 import ai.okou.android.chat.rememberWorkspaceComposerModelControls
+import ai.okou.android.chat.rememberWorkspaceExternalActions
+import ai.okou.android.chat.toConversationPresentation
+import ai.okou.android.chat.toModelLabelMap
+import ai.okou.android.chat.workspaceConversationUsageRows
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.browser.R as BrowserR
@@ -832,6 +839,8 @@ internal fun WorkspaceConversationSubpageHost(
                     visit,
                     htmlPreviewEnabled = models.htmlPreviewEnabled,
                     chatFormsEnabled = models.chatFormsEnabled,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
                     history =
                         retainLivePageContent(
                             interactive,
@@ -1122,6 +1131,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                     pageReplyShare,
                     models.workspaceName,
                     chatFormsEnabled = models.chatFormsEnabled,
+                    artifactParser = WorkspaceArtifactParser,
                     onDone = { state.actions.finishShare(pageReplyShare) },
                 )
             }
@@ -1313,6 +1323,40 @@ private fun WorkspaceConversationTranscriptHost(
                     }
                 val controls =
                     if (currentMain) session.runPresentation(models.composerInput) else null
+                val historyAvailable =
+                    if (chatTarget == null) session.provisionalChat != null
+                    else if (currentMain) !session.awaitingCreatedChat else pageThread != null
+                val artifacts =
+                    remember(artifactActions) { artifactActions?.toConversationPresentation() }
+                val modelOptions =
+                    models.defaultModel?.state?.collectAsStateWithLifecycle()?.value?.options
+                val modelLabels = remember(modelOptions) { modelOptions.toModelLabelMap() }
+                val externalActions =
+                    rememberWorkspaceExternalActions(
+                        remoteAccessVerified = frame.workspaceReady,
+                        allowTriggers = hasComposer && confirmedTarget != null,
+                    )
+                val externalLinks =
+                    rememberConversationLinkHost(
+                        threadId = threadId,
+                        historyAvailable = historyAvailable,
+                        overlayDismissEpoch = frame.deepLinkEpoch,
+                        onQuoteSelection =
+                            if (
+                                hasComposer &&
+                                    composer != null &&
+                                    confirmedTarget != null &&
+                                    pageContext.pageShareVisit == null &&
+                                    pageContext.pageReplyShare == null &&
+                                    canQuoteDraft
+                            ) {
+                                { selection ->
+                                    composer.addFeedback(confirmedTarget, selection).also {
+                                        if (it) state.platform.cancelNotificationRouting()
+                                    }
+                                }
+                            } else null,
+                    )
                 ConversationRoute(
                     history,
                     threadId,
@@ -1328,9 +1372,7 @@ private fun WorkspaceConversationTranscriptHost(
                         composer?.let {
                             { eventId -> composerLink.retryRejectedSend(threadId, eventId) }
                         },
-                    historyAvailable =
-                        if (chatTarget == null) session.provisionalChat != null
-                        else if (currentMain) !session.awaitingCreatedChat else pageThread != null,
+                    historyAvailable = historyAvailable,
                     controls = controls,
                     workflowOpen = chrome.workflowOverlay.open,
                     feedback =
@@ -1351,8 +1393,7 @@ private fun WorkspaceConversationTranscriptHost(
                     underComposer = hasComposer && pageContext.pageShareVisit == null,
                     codeReading = frame.codeReading.takeIf { chatTarget != null },
                     readVisit = session.conversationReadVisit.takeIf { currentMain },
-                    modelOptions =
-                        models.defaultModel?.state?.collectAsStateWithLifecycle()?.value?.options,
+                    modelLabels = modelLabels,
                     actionOrgId = models.actionOrgId,
                     actionUserId = models.actionUserId,
                     shareVisit = pageContext.pageShareVisit,
@@ -1396,7 +1437,10 @@ private fun WorkspaceConversationTranscriptHost(
                     chatFormsEnabled = models.chatFormsEnabled,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     onPickAttachment = onPickAttachment,
-                    artifactActions = artifactActions,
+                    artifacts = artifacts,
+                    externalActions = externalActions,
+                    externalLinks = externalLinks,
+                    formatUsageRows = { usage -> workspaceConversationUsageRows(usage) },
                     findTarget =
                         if (pageContext.findMatch) {
                             retainLivePageContent(
@@ -1561,6 +1605,7 @@ private fun WorkspaceConversationBottomBar(
                     visit,
                     models.workspaceName,
                     chatFormsEnabled = models.chatFormsEnabled,
+                    artifactParser = WorkspaceArtifactParser,
                     onDone = { actions.finishShare(visit) },
                 )
             }

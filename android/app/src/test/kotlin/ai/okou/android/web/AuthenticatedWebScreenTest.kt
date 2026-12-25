@@ -214,10 +214,10 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                 supportedOverride = true,
             )
         val locals =
-            listOfNotNull(
-                    cards?.let { LocalConversationActionCards provides it },
-                    LocalAuthenticatedWebOpener provides opener,
-                )
+            buildList {
+                    cards?.let { addAll(conversationActionCardLocals(it)) }
+                    add(LocalAuthenticatedWebOpener provides opener)
+                }
                 .toTypedArray()
         CompositionLocalProvider(*locals) {
             Box(Modifier.fillMaxWidth()) {

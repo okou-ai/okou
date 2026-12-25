@@ -387,6 +387,8 @@ class ConversationFindTest {
                     imageNames = emptyMap(),
                     keyword = keyword,
                     actionContext = context,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
                 )
 
             assertTrue(find("connectors/accounts").isEmpty())

@@ -72,4 +72,6 @@
     <string name="chat_attachment_type_image">इमेज</string>
     <string name="chat_attachment_type_text">टेक्स्ट</string>
     <string name="chat_attachments">अटैचमेंट</string>
+    <string name="artifact_site">वेबसाइट</string>
+    <string name="artifact_image">चित्र</string>
 </resources>

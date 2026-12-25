@@ -82,7 +82,9 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val directory = MutableStateFlow(ConnectorUiState())
         val workspace = mutableStateOf(directory)
         compose.setSystemThemedContent {
-            CompositionLocalProvider(LocalWorkflowRecapCatalog provides workspace.value) {
+            val connectorNames =
+                remember(workspace.value) { workflowRecapConnectorNames(workspace.value) }
+            CompositionLocalProvider(LocalWorkflowRecapConnectorNames provides connectorNames) {
                 if (share.value) ConversationShareMessage(row.message)
                 else ConversationMessageRow(row)
             }
@@ -195,7 +197,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val row = mutableStateOf(reply(first, second, recapEvent(3, "Saved")))
         setThemedContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ConversationMessageRow(row.value, testArtifactActions())
+                ConversationMessageRow(row.value, testArtifactActions().toConversationPresentation())
             }
         }
         val firstCard = tag("message_${first.id}").bounds()

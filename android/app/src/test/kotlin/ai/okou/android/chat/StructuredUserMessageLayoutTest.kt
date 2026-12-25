@@ -127,7 +127,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             UserMessageActions(
                 ConversationActionContext(CHAT_PERSONAL),
                 triggerLinks({ true }) { opened += it },
-                testArtifactActions { id, _ -> artifacts += id },
+                testArtifactActions { id, _ -> artifacts += id }.toConversationPresentation(),
             ) {
                 true
             }

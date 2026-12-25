@@ -6,12 +6,12 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberCopyConfirmation
 import ai.okou.android.rememberOkouHaptics
@@ -205,7 +205,7 @@ internal fun resolveTurnActions(
 internal fun ConversationReplyActions(
     actions: ResolvedTurnActions,
     optionsText: () -> OptionsText? = { null },
-    artifacts: ChatArtifactActions? = null,
+    artifacts: ConversationArtifactPresentation? = null,
     onCopyFeedback: (CopyFeedbackNotice) -> Unit = {},
     canInvoke: () -> Boolean = { true },
     onShare: (String) -> Boolean = { false },
@@ -289,7 +289,7 @@ internal fun ConversationReplyActions(
                 val copyJob = rememberConversationCopyJob()
                 val clipboard = LocalClipboard.current
                 val haptics = rememberOkouHaptics()
-                val imageLabel = stringResource(ArtifactsR.string.artifact_image)
+                val imageLabel = stringResource(MediaR.string.artifact_image)
                 val timeFormat = LocalMarkdownTimeFormat.current
                 val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
                 // As on iOS, a copied reply confirms in place: the glyph is a check for a moment.
@@ -501,7 +501,7 @@ private fun ReplyIconButton(
 
 internal suspend fun List<HistoryMessage>.copyText(
     imageLabel: String,
-    artifacts: ChatArtifactActions?,
+    artifacts: ConversationArtifactPresentation?,
     timeFormat: MarkdownTimeFormat?,
     optionsText: OptionsText? = null,
     htmlPreviewEnabled: Boolean = false,
@@ -525,6 +525,7 @@ internal suspend fun List<HistoryMessage>.copyText(
                                     streaming = message.streaming,
                                     htmlPreviewEnabled =
                                         htmlPreviewEnabled && message.role == HistoryRole.Assistant,
+                                    artifacts = artifacts,
                                 )
                                 .takeIf { it.isNotEmpty() }
                         else -> null
@@ -535,10 +536,10 @@ internal suspend fun List<HistoryMessage>.copyText(
     }
 
 internal suspend fun <T> withCurrentCopyImages(
-    artifacts: ChatArtifactActions?,
+    artifacts: ConversationArtifactPresentation?,
     format: (Map<String, String>) -> T,
 ): T {
-    fun authorizedImages() = artifacts?.images?.authorizedNames(artifacts.threadId).orEmpty()
+    fun authorizedImages() = artifacts?.authorizedCopyImageNames().orEmpty()
 
     var authorized: Map<String, String>
     var copy: T

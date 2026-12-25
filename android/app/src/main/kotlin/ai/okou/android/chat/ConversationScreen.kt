@@ -26,7 +26,6 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
 import ai.okou.android.underFloatingBars
@@ -137,13 +136,17 @@ internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
 internal class ConversationInteraction(
     val threadId: String?,
     private val feedback: ResponseFeedbackModel?,
-    private val cards: ConversationActionCards?,
+    private val builtInCards: ConversationBuiltInCards?,
     private val isCurrentDestination: () -> Boolean,
 ) {
     var usageRunId by mutableStateOf<String?>(null)
 
     fun canAct(): Boolean {
-        if (!isCurrentDestination() || usageRunId != null || cards?.hasOpenPanel == true)
+        if (
+            !isCurrentDestination() ||
+                usageRunId != null ||
+                builtInCards?.overlays?.hasOpenPanel == true
+        )
             return false
         val rating = feedback?.state?.value
         return rating?.threadId != threadId || rating?.draft == null
@@ -157,10 +160,10 @@ internal fun rememberConversationInteraction(
     feedback: ResponseFeedbackModel?,
     isCurrentDestination: () -> Boolean = { true },
 ): ConversationInteraction {
-    val cards = LocalConversationActionCards.current
-    return key(threadId, overlayDismissEpoch, feedback, cards) {
+    val builtInCards = LocalConversationBuiltInCards.current
+    return key(threadId, overlayDismissEpoch, feedback, builtInCards) {
         val current by rememberUpdatedState(isCurrentDestination)
-        remember { ConversationInteraction(threadId, feedback, cards) { current() } }
+        remember { ConversationInteraction(threadId, feedback, builtInCards) { current() } }
     }
 }
 
@@ -195,7 +198,7 @@ internal fun ConversationRoute(
     dismissQueue: () -> Unit = {},
     codeReading: ConversationCodeReading? = null,
     readVisit: State<ConversationReadSession?>? = null,
-    artifactActions: ChatArtifactActions? = null,
+    artifacts: ConversationArtifactPresentation? = null,
     findTarget: ConversationFindTarget? = null,
     linkPosition: ConversationLinkPosition? = null,
     onLink: ((ConversationLink, ConversationLinkSource) -> Unit)? = null,
@@ -211,7 +214,7 @@ internal fun ConversationRoute(
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
     onPickAttachment: (() -> Unit)? = null,
-    modelOptions: DefaultModelOptions? = null,
+    modelLabels: Map<String, String> = emptyMap(),
     actionOrgId: String? = null,
     actionUserId: String? = null,
     shareVisit: ConversationShareVisit? = null,
@@ -230,6 +233,9 @@ internal fun ConversationRoute(
     underComposer: Boolean = false,
     interaction: ConversationInteraction =
         rememberConversationInteraction(threadId, overlayDismissEpoch, model.responseFeedback),
+    externalActions: ConversationExternalActions? = null,
+    externalLinks: ConversationExternalLinkHost? = null,
+    formatUsageRows: ConversationUsageRowsFormatter = ::defaultConversationUsageRows,
     recovery: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
@@ -249,23 +255,21 @@ internal fun ConversationRoute(
                     ?: key(model, threadId) {
                         remember { model.observe(threadId) }.collectAsStateWithLifecycle().value
                     }
-            val actionCards = LocalConversationActionCards.current
-            val linkHost =
-                rememberConversationLinkHost(threadId, historyAvailable, overlayDismissEpoch)
+            val builtInCards = LocalConversationBuiltInCards.current
             var handledDismissEpoch by
-                remember(actionCards) { mutableIntStateOf(overlayDismissEpoch) }
+                remember(builtInCards) { mutableIntStateOf(overlayDismissEpoch) }
             if (overlayDismissEpoch != handledDismissEpoch) {
-                LaunchedEffect(actionCards, overlayDismissEpoch) {
+                LaunchedEffect(builtInCards, overlayDismissEpoch) {
                     handledDismissEpoch = overlayDismissEpoch
-                    actionCards?.dismissOverlays()
+                    builtInCards?.overlays?.dismissOverlays()
                     model.responseFeedback?.dismiss()
                 }
             }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
             val shareOptionsText =
-                remember(shareVisit, actionCards, chatFormsEnabled) {
+                remember(shareVisit, builtInCards, chatFormsEnabled) {
                     shareVisit?.let {
-                        actionCards?.optionsActions.textFor(it.threadId, chatFormsEnabled)
+                        builtInCards?.optionsActions.textFor(it.threadId, chatFormsEnabled)
                     }
                 }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
@@ -328,25 +332,7 @@ internal fun ConversationRoute(
                     it.runId == summarizeRun
                 }
             val conversationRow by rememberConversationRow(listState, threadId)
-            val gmailActionsEnabled = thread != null && !missing && shareVisit == null
-            val gmailAttachmentsEnabled =
-                gmailActionsEnabled &&
-                    actionCards
-                        ?.gmailAttachments
-                        ?.switches
-                        ?.collectAsStateWithLifecycle()
-                        ?.value
-                        ?.get(GmailReviewSwitch) == true
-            val gmailTriggersEnabled =
-                gmailActionsEnabled &&
-                    remoteAccessVerified &&
-                    onFollowup != null &&
-                    actionCards
-                        ?.gmailTriggers
-                        ?.switches
-                        ?.collectAsStateWithLifecycle()
-                        ?.value
-                        ?.get(GmailReviewSwitch) == true
+            val confirmedThread = thread != null && !missing && shareVisit == null
             val rowActionContext =
                 remember(
                     threadId,
@@ -354,8 +340,7 @@ internal fun ConversationRoute(
                     actionUserId,
                     htmlPreviewEnabled,
                     chatFormsEnabled,
-                    gmailAttachmentsEnabled,
-                    gmailTriggersEnabled,
+                    confirmedThread,
                 ) {
                     ConversationActionContext(
                         threadId = threadId,
@@ -363,17 +348,16 @@ internal fun ConversationRoute(
                         userId = actionUserId,
                         htmlPreviewEnabled = htmlPreviewEnabled,
                         chatFormsEnabled = chatFormsEnabled,
-                        gmailAttachmentsEnabled = gmailAttachmentsEnabled,
-                        gmailTriggersEnabled = gmailTriggersEnabled,
+                        confirmedThread = confirmedThread,
                     )
                 }
             val completion = presentation?.completion?.takeIf { activity == null }
             val candidate = completion?.takeIf {
                 it.followupKey != null && onFollowup != null && shareVisit == null
             }
-            val interactiveLinks = onLink != null || linkHost.hasNativeLinks
-            val artifactCards = artifactActions != null
-            val inlineImages = artifactActions?.images != null
+            val interactiveLinks = onLink != null || externalLinks?.hasNativeLinks == true
+            val artifactCards = artifacts != null
+            val inlineImages = artifacts?.hasInlineImages == true
             val markdownTimeFormat = rememberMarkdownTimeFormat()
             // A fixed suggestion can contradict a preview the reader can still change.
             val hasOptions =
@@ -384,6 +368,8 @@ internal fun ConversationRoute(
                     artifactCards,
                     inlineImages,
                     markdownTimeFormat,
+                    artifacts?.parser,
+                    externalActions,
                 ) {
                     candidate?.replies?.any {
                         it.hasOptionsCard(
@@ -392,6 +378,8 @@ internal fun ConversationRoute(
                             artifactCards = artifactCards,
                             inlineImages = inlineImages,
                             timeFormat = markdownTimeFormat,
+                            artifactParser = artifacts?.parser,
+                            externalActions = externalActions,
                         )
                     } == true
                 }
@@ -1118,31 +1106,56 @@ internal fun ConversationRoute(
                             }
                         }
                     }
-                val restoringLink = linkHost.restoreKey ?: linkFocusKey
+                val restoringLink = externalLinks?.restoreKey ?: linkFocusKey
                 val linkRestored = {
-                    if (linkHost.restoreKey != null) linkHost.restored() else onLinkFocusRestored()
+                    if (externalLinks?.restoreKey != null) externalLinks.restored()
+                    else onLinkFocusRestored()
                 }
+                val readingAnchor: () -> ConversationAnchor? = {
+                    position
+                        .firstVisibleMessage()
+                        ?.takeIf { position.canScrollBackward }
+                        ?.readingAnchor(density)
+                }
+                val activeLinkRestoreKey =
+                    restoringLink.takeIf { destinationResumed && readingReady }
                 val links =
                     if (interactiveLinks) {
-                        linkHost.rememberActions(
-                            onLink = onLink,
-                            readingAnchor = {
-                                position
-                                    .firstVisibleMessage()
-                                    ?.takeIf { position.canScrollBackward }
-                                    ?.readingAnchor(density)
-                            },
-                            restoreKey =
-                                restoringLink.takeIf { destinationResumed && readingReady },
-                            restored = linkRestored,
-                            canOpenTrigger = canOpenTriggerLink,
-                        )
+                        if (externalLinks != null) {
+                            externalLinks.rememberActions(
+                                onLink = onLink,
+                                readingAnchor = readingAnchor,
+                                restoreKey = activeLinkRestoreKey,
+                                restored = linkRestored,
+                                canOpenTrigger = canOpenTriggerLink,
+                            )
+                        } else {
+                            val currentOnLink by rememberUpdatedState(onLink)
+                            val currentReadingAnchor by rememberUpdatedState(readingAnchor)
+                            val currentRestored by rememberUpdatedState(linkRestored)
+                            val currentCanOpenTrigger by rememberUpdatedState(canOpenTriggerLink)
+                            val canOpenNonMail = onLink != null
+                            remember(activeLinkRestoreKey, canOpenNonMail) {
+                                ConversationLinkActions(
+                                    open = { link, key ->
+                                        currentOnLink?.invoke(
+                                            link,
+                                            ConversationLinkSource(key, currentReadingAnchor()),
+                                        )
+                                    },
+                                    restoreKey = activeLinkRestoreKey,
+                                    restored = { currentRestored() },
+                                    canOpenTrigger = { currentCanOpenTrigger(it) },
+                                    canOpenNonMail = canOpenNonMail,
+                                )
+                            }
+                        }
                     } else null
                 val browserUnavailable =
                     remember(onBrowserUnavailable, threadId) {
                         onBrowserUnavailable?.let { report -> { report(threadId) } }
                     }
-                val sourceFocus = artifactActions?.restoreKey ?: restoringLink
+                val sourceFocus = artifacts?.restoreKey ?: restoringLink
                 val imageReply = imageFocusReply(sourceFocus)
                 val attachmentMessage = attachmentFocusMessage(sourceFocus)
                 val artifactTurn = artifactCardFocusTurn(sourceFocus)
@@ -1160,7 +1173,7 @@ internal fun ConversationRoute(
                         }
                         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
                         if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
-                            if (artifactActions?.restoreKey != null) artifactActions.restored()
+                            if (artifacts?.restoreKey != null) artifacts.restored()
                             else linkRestored()
                         } else if (index >= 0 && !position.shows(visibleTimeline[index].key)) {
                             position.scrollToItem(index + 1)
@@ -1169,8 +1182,8 @@ internal fun ConversationRoute(
                 }
                 val visibleArtifacts =
                     if (!destinationResumed || (returnMessage != null && !readingReady)) {
-                        artifactActions?.copy(restoreKey = null)
-                    } else artifactActions
+                        artifacts?.withoutRestoreKey()
+                    } else artifacts
                 val userActions =
                     if (
                         links != null &&
@@ -1183,11 +1196,12 @@ internal fun ConversationRoute(
                     ) {
                         val currentCanInvoke by rememberUpdatedState(canInvokeReplyAction)
                         val currentCanOpenReference by rememberUpdatedState(canOpenUserReference)
-                        remember(rowActionContext, links, visibleArtifacts) {
+                        remember(rowActionContext, links, visibleArtifacts, externalActions) {
                             UserMessageActions(
                                 rowActionContext,
                                 links,
                                 visibleArtifacts,
+                                externalActions = externalActions,
                                 canInvoke = { currentCanInvoke() },
                                 canOpenReference = { currentCanOpenReference(it) },
                             )
@@ -1222,7 +1236,7 @@ internal fun ConversationRoute(
                     }
                 val currentShareReply by rememberUpdatedState(onShareReply)
                 val currentForkReply by rememberUpdatedState(onForkReply)
-                val currentCards by rememberUpdatedState(actionCards)
+                val currentBuiltInCards by rememberUpdatedState(builtInCards)
                 val currentCanInvoke by rememberUpdatedState(canInvokeReplyAction)
                 val replyActionBar =
                     remember(
@@ -1239,7 +1253,10 @@ internal fun ConversationRoute(
                         ReplyActionBarHost(
                             htmlPreviewEnabled = htmlPreviewEnabled,
                             optionsText = {
-                                currentCards?.optionsActions.textFor(threadId, chatFormsEnabled)
+                                currentBuiltInCards?.optionsActions.textFor(
+                                    threadId,
+                                    chatFormsEnabled,
+                                )
                             },
                             artifacts = visibleArtifacts,
                             onCopyFeedback = copyActions.feedback,
@@ -1578,7 +1595,7 @@ internal fun ConversationRoute(
                                                             message,
                                                             entry = entry,
                                                             optionsText = shareOptionsText,
-                                                            artifactActions = visibleArtifacts,
+                                                            artifacts = visibleArtifacts,
                                                             enabled = sharing.canChoose,
                                                             selected =
                                                                 message.id in sharing.selected,
@@ -1668,7 +1685,7 @@ internal fun ConversationRoute(
                                                     ConversationModelNotice(
                                                         conversationModelNoticeLabel(
                                                             it,
-                                                            modelOptions,
+                                                            modelLabels,
                                                         ),
                                                         Modifier.padding(bottom = OkouSpace.sm),
                                                     )
@@ -1709,7 +1726,7 @@ internal fun ConversationRoute(
                                                     ) {
                                                         ConversationMessageRow(
                                                             entry,
-                                                            artifactActions = visibleArtifacts,
+                                                            artifacts = visibleArtifacts,
                                                             retryRejectedSend =
                                                                 if (
                                                                     entry.preview?.rejectedSend !=
@@ -1740,6 +1757,7 @@ internal fun ConversationRoute(
                                                                     onQuoteSelection
                                                                 else null,
                                                             onForkSelection = onForkSelection,
+                                                            externalActions = externalActions,
                                                             failureContent = recovery,
                                                             motion = motion.forRow(entry),
                                                         )
@@ -1877,15 +1895,12 @@ internal fun ConversationRoute(
                     remoteAccessVerified = remoteAccessVerified,
                     missing = missing,
                     shareSelectionActive = shareSelectionActive,
+                    formatUsageRows = formatUsageRows,
                 )
                 if (interactive && shareVisit == null && ratingModel != null && ratings != null) {
                     ResponseFeedbackSheet(ratings, ratingModel)
                 }
-                linkHost.Overlay(
-                    missing = missing,
-                    onLink = onLink,
-                    onQuoteSelection = onQuoteSelection.takeIf { shareVisit == null },
-                )
+                externalLinks?.Overlay(missing = missing, onLink = onLink)
             }
         }
     }
@@ -2377,7 +2392,7 @@ private fun MessageTopSpacer(
 private class ReplyActionBarHost(
     private val htmlPreviewEnabled: Boolean,
     private val optionsText: () -> OptionsText?,
-    private val artifacts: ChatArtifactActions?,
+    private val artifacts: ConversationArtifactPresentation?,
     private val onCopyFeedback: (CopyFeedbackNotice) -> Unit,
     private val canInvoke: () -> Boolean,
     private val onShare: (String) -> Boolean,
@@ -2494,6 +2509,7 @@ private fun ConversationUsageOverlay(
     remoteAccessVerified: Boolean,
     missing: Boolean,
     shareSelectionActive: Boolean,
+    formatUsageRows: ConversationUsageRowsFormatter,
 ) {
     val usageRunId = interaction.usageRunId ?: return
     val selectedUsage by
@@ -2527,7 +2543,11 @@ private fun ConversationUsageOverlay(
         if (selectedUsage == null) interaction.usageRunId = null
     }
     selectedUsage?.let { usage ->
-        ConversationUsagePanel(usage, onDismiss = { interaction.usageRunId = null })
+        ConversationUsagePanel(
+            usage,
+            onDismiss = { interaction.usageRunId = null },
+            formatRows = formatUsageRows,
+        )
     }
 }
 

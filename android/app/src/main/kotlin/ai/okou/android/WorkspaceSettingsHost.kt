@@ -11,7 +11,7 @@ import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.LocalReplyMarkdownCache
-import ai.okou.android.chat.LocalWorkflowRecapCatalog
+import ai.okou.android.chat.LocalWorkflowRecapConnectorNames
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.ProjectCreationHost
 import ai.okou.android.chat.ProjectRename
@@ -20,6 +20,7 @@ import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.rememberReplyMarkdownCache
 import ai.okou.android.chat.startChatWebView
+import ai.okou.android.chat.workflowRecapConnectorNames
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.feature.settings.R as SettingsR
@@ -366,11 +367,15 @@ internal fun WorkspaceScaffoldHost(
             }
         } else null
     val replyMarkdownCache = rememberReplyMarkdownCache(models.history)
+    val workflowRecapConnectorNames =
+        remember(models.connectors?.uiState) {
+            workflowRecapConnectorNames(models.connectors?.uiState)
+        }
     CompositionLocalProvider(
         LocalConversationMermaidRenderer provides models.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
         LocalReplyMarkdownCache provides replyMarkdownCache,
-        LocalWorkflowRecapCatalog provides models.connectors?.uiState,
+        LocalWorkflowRecapConnectorNames provides workflowRecapConnectorNames,
     ) {
         Box(Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay)) {
             WorkspaceOuterHost(

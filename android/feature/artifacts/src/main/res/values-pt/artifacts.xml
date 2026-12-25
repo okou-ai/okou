@@ -32,8 +32,6 @@
     <string name="artifact_filter_sites">Sites</string>
     <string name="artifact_filter_images">Imagens</string>
     <string name="artifact_filter_presentations">Apresentações</string>
-    <string name="artifact_site">Site</string>
-    <string name="artifact_image">Imagem</string>
     <string name="artifact_shared_chat">Conversa compartilhada</string>
     <string name="artifact_empty">Ainda não há artefatos</string>
     <string name="artifact_empty_type">Nenhum artefato deste tipo</string>

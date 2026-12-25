@@ -45,17 +45,15 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                         )
                     }
                 }
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                     OkouTheme(dark = false) {
                         if (visible.value)
                             ActionCardMarkdown(
                                 source = "[Review attachments]($url)",
-                                actionContext =
-                                    ConversationActionContext(
-                                        thread,
-                                        gmailAttachmentsEnabled = true,
-                                    ),
+                                actionContext = ConversationActionContext(thread),
                                 messageId = event,
+                                externalActions =
+                                    WorkspaceExternalActions(gmailAttachmentsEnabled = true),
                             )
                     }
                 }

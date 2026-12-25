@@ -40,7 +40,13 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         file: ChatAttachmentReference,
         images: InlineArtifactImages?,
         local: File? = null,
-    ) = ChatAttachmentImage(file, images, CHAT_PERSONAL, local, Modifier.size(180.dp))
+    ) =
+        ChatAttachmentImage(
+            file,
+            images?.let { WorkspaceAttachmentVisualSource(it, CHAT_PERSONAL) },
+            local,
+            Modifier.size(180.dp),
+        )
 
     private fun b64(value: String): ByteArray = Base64.decode(value, Base64.DEFAULT)
 
@@ -179,7 +185,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                             ChatMessageAttachments(
                                 messageId = "msg-${attachment.id}",
                                 attachments = listOf(attachment),
-                                actions = artifactActions(),
+                                actions = artifactActions().toConversationPresentation(),
                                 localFiles = mapOf(attachment.id to file),
                             )
                         }
@@ -567,7 +573,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                 ChatMessageAttachments(
                     messageId = "msg-1",
                     attachments = listOf(imageAttachment, docAttachment),
-                    actions = actions,
+                    actions = actions.toConversationPresentation(),
                     localFiles = mapOf(imageAttachment.id to imageFile),
                 )
             }

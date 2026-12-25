@@ -477,7 +477,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 compose.setOkouContent {
                     CompositionLocalProvider(
                         LocalDestinationInteractive provides interactive,
-                        LocalConversationActionCards provides cards,
+                        *conversationActionCardLocals(cards),
                     ) {
                         BankingConversationCard(bankingBlock, "message")
                     }

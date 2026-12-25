@@ -52,9 +52,9 @@ internal fun OptionsActionCard(
     modifier: Modifier = Modifier,
     links: ConversationLinkActions? = null,
 ) {
-    val cards = LocalConversationActionCards.current
-    val model = cards?.optionsActions
-    if (cards == null || model == null) {
+    val builtIn = LocalConversationBuiltInCards.current
+    val model = builtIn?.optionsActions
+    if (builtIn == null || model == null) {
         ConversationActionWithoutModel(modifier)
         return
     }
@@ -67,7 +67,7 @@ internal fun OptionsActionCard(
     val pickerFocus =
         if (hasMultipleOptions) {
             rememberCardOverlayFocus(
-                cards,
+                builtIn.overlays,
                 request,
                 busy = state.isSubmitting,
                 enabled = !state.controlsDisabled,
@@ -91,7 +91,7 @@ internal fun OptionsActionCard(
                         Modifier.focusRequester(pickerFocus.requester)
                             .testTag("options-action-selector"),
                     enabled = !state.controlsDisabled,
-                    onClick = { pickerFocus.open(ConversationCardOverlay.Options(request)) },
+                    onClick = { pickerFocus.open(ConversationOptionsOverlay(request, model)) },
                 )
             }
         }

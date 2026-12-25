@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.chat.ConversationActionBlock as Block
+import ai.okou.android.chat.ExternalConversationActionBlock as Block
 import ai.okou.android.connectors.*
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice as AccountPolicyChoice
 import ai.okou.android.politeLiveRegion
@@ -98,7 +98,7 @@ internal class ConnectorConversationFixture(
         rule.setContent {
             CompositionLocalProvider(
                 LocalLifecycleOwner provides lifecycleOwner,
-                LocalConversationActionCards provides cards,
+                *conversationActionCardLocals(cards),
             ) {
                 OkouTheme(dark = dark) {
                     content()

@@ -75,11 +75,11 @@ private class WorkspaceComposerAttachmentPreviews(
 ) : ComposerAttachmentPreviews {
     override val uploadedImageThumbnail: UploadedAttachmentThumbnail? =
         inlineImages?.let { images ->
+            val visuals = WorkspaceAttachmentVisualSource(images, threadId)
             { reference, modifier ->
                 ChatAttachmentImage(
                     reference,
-                    images,
-                    threadId,
+                    visuals,
                     localFile = null,
                     modifier = modifier,
                     describe = false,

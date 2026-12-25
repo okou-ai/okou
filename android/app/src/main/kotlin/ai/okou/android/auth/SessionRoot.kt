@@ -31,6 +31,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.chat.LocalConversationActionCards
+import ai.okou.android.chat.LocalConversationBuiltInCards
 import ai.okou.android.chat.LocalConversationCardModelsPending
 import ai.okou.android.chat.LocalConversationMathRenderer
 import ai.okou.android.chat.RaTeXMathRenderer
@@ -520,6 +521,7 @@ internal fun SessionRoot(
                         LocalConversationCardModelsPending provides
                             (ready == null && cached != null),
                         LocalConversationActionCards provides actionCards,
+                        LocalConversationBuiltInCards provides actionCards?.builtInCards,
                         LocalAuthenticatedWebOpener provides authenticatedWebOpener,
                     ) {
                         presentation.SaveableStateProvider("workspace", workspaceContent)

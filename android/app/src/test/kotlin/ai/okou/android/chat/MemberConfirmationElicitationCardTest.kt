@@ -95,7 +95,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(baseDensity.density, fontScale),
-                LocalConversationActionCards provides cards,
+                *conversationActionCardLocals(cards),
                 LocalConversationFollowup provides onFollowup,
             ) {
                 OkouTheme(dark = false) {
@@ -187,7 +187,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)
             val response = backend.answers.single().response as ElicitationResponse.Accept
-            assertEquals(grant.payload.grant, backend.answers.single().grant)
+            assertEquals(grant.payload.grant?.toMemberToolGrant(), backend.answers.single().grant)
             assertEquals(JsonPrimitive("1h"), response.content["duration"])
         }
     }

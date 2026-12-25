@@ -18,11 +18,12 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
 
     private fun artifactActions(threadId: String = CHAT_PERSONAL) =
         ChatArtifactActions(
-            open = { _, _ -> },
-            restoreKey = null,
-            restored = {},
-            threadId = threadId,
-        )
+                open = { _, _ -> },
+                restoreKey = null,
+                restored = {},
+                threadId = threadId,
+            )
+            .toConversationPresentation()
 
     private fun key(
         messageId: String = "reply-1",
@@ -46,6 +47,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             interactiveLinks = true,
             showCode = false,
             readOnlyHtmlPreview = false,
+            artifactParserKey = WorkspaceArtifactParser.cacheKey,
         )
 
     private fun parsed(key: ReplyMarkdownCache.Key): ReplyMarkdown =
@@ -54,7 +56,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             interactiveLinks = key.interactiveLinks,
             earlier =
                 if (key.artifactCards && key.earlier.isNotEmpty())
-                    earlierReplyArtifacts(key.earlier)
+                    earlierReplyArtifacts(key.earlier, WorkspaceArtifactParser)
                 else emptyList(),
             requireUrlTerminator = key.requireUrlTerminator,
             actionContext = key.actionContext,
@@ -66,6 +68,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             messageId = key.messageId,
             readOnlyOptions = key.readOnlyOptions,
             readOnlyHtmlPreview = key.readOnlyHtmlPreview,
+            artifactParser = WorkspaceArtifactParser,
         )
 
     private val replyMounted = mutableStateOf(true)

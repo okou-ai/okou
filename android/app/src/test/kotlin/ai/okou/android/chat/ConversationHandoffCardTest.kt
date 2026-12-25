@@ -555,7 +555,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
         compose.setContent {
             val cards =
                 viewModel(viewModelStoreOwner = owner) { Cards.forTesting(build = buildStores) }
-            CompositionLocalProvider(LocalConversationActionCards provides cards) {
+            CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                 OkouTheme(dark = false) { content(cards) }
             }
         }

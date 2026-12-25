@@ -137,6 +137,8 @@ internal class ConversationFindVisit(
     private var resultTimeFormat: MarkdownTimeFormat? = null
     private var resultOptions: OptionsText? = null
     private var resultHtmlPreviewEnabled = false
+    private var resultArtifactParserKey: Any? = null
+    private var resultExternalActionsKey: Any? = null
     private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
 
     val needsSnapshot: Boolean
@@ -217,10 +219,20 @@ internal class ConversationFindVisit(
         timeFormats: Flow<MarkdownTimeFormat?> = flowOf(null),
         htmlPreviewEnabled: Boolean = false,
         readOptions: () -> OptionsText? = { null },
+        artifactParser: ConversationArtifactParser? = null,
+        externalActions: ConversationExternalActions? = null,
     ) {
         val textCache = ConversationFindTextCache(cacheDirectory)
         try {
-            collectResults(dispatcher, textCache, timeFormats, htmlPreviewEnabled, readOptions)
+            collectResults(
+                dispatcher,
+                textCache,
+                timeFormats,
+                htmlPreviewEnabled,
+                readOptions,
+                artifactParser,
+                externalActions,
+            )
         } finally {
             withContext(NonCancellable + dispatcher) { textCache.close() }
         }
@@ -232,11 +244,15 @@ internal class ConversationFindVisit(
         timeFormats: Flow<MarkdownTimeFormat?>,
         htmlPreviewEnabled: Boolean,
         readOptions: () -> OptionsText?,
+        artifactParser: ConversationArtifactParser?,
+        externalActions: ConversationExternalActions?,
     ) {
         val loaded = snapshotFlow { snapshot }.filterNotNull().first()
         val actionContext = loaded.actionContext?.copy(htmlPreviewEnabled = htmlPreviewEnabled)
         // A restored visit needs the transcript receipts before picking the visible previews.
         val optionsText = readOptions()
+        val artifactParserKey = artifactParser?.cacheKey
+        val externalActionsKey = externalActions?.cacheKey
         combine(
                 snapshotFlow { query },
                 loaded.imageNames ?: flowOf(emptyMap()),
@@ -249,6 +265,8 @@ internal class ConversationFindVisit(
                     resultOptions != optionsText ||
                         resultHtmlPreviewEnabled != htmlPreviewEnabled ||
                         resultTimeFormat != timeFormat ||
+                        resultArtifactParserKey != artifactParserKey ||
+                        resultExternalActionsKey != externalActionsKey ||
                         resultImageNames.orEmpty().any { (source, name) -> names[source] != name }
                 ) {
                     results = null
@@ -268,6 +286,8 @@ internal class ConversationFindVisit(
                             actionContext,
                             timeFormat,
                             optionsText,
+                            artifactParser = artifactParser,
+                            externalActions = externalActions,
                         )
                     }
                 if (input.composition != null) {
@@ -282,6 +302,8 @@ internal class ConversationFindVisit(
                     resultTimeFormat = timeFormat
                     resultOptions = optionsText
                     resultHtmlPreviewEnabled = htmlPreviewEnabled
+                    resultArtifactParserKey = artifactParserKey
+                    resultExternalActionsKey = externalActionsKey
                     results = matches
                 }
             }
@@ -394,15 +416,30 @@ private const val FindTextCacheBudget = 128 * 1024
 internal class ConversationFindTextCache(private val directory: File? = null) : AutoCloseable {
     private var imageNames: Map<String, String> = emptyMap()
     private var timeFormat: MarkdownTimeFormat? = null
+    private var artifactParserKey: Any? = null
+    private var externalActionsKey: Any? = null
     private var remaining = FindTextCacheBudget
     private val entries = mutableMapOf<String, FindText>()
     private var spool: ConversationFindSpool? = null
     private var canSpill = directory != null
 
-    internal fun forRenderInputs(names: Map<String, String>, format: MarkdownTimeFormat?) {
-        if (imageNames == names && timeFormat == format) return
+    internal fun forRenderInputs(
+        names: Map<String, String>,
+        format: MarkdownTimeFormat?,
+        artifactParserKey: Any? = null,
+        externalActionsKey: Any? = null,
+    ) {
+        if (
+            imageNames == names &&
+                timeFormat == format &&
+                this.artifactParserKey == artifactParserKey &&
+                this.externalActionsKey == externalActionsKey
+        )
+            return
         imageNames = names
         timeFormat = format
+        this.artifactParserKey = artifactParserKey
+        this.externalActionsKey = externalActionsKey
         entries.clear()
         discardSpool()
         remaining = FindTextCacheBudget
@@ -466,9 +503,16 @@ internal suspend fun conversationFindResults(
     actionContext: ConversationActionContext? = null,
     timeFormat: MarkdownTimeFormat? = null,
     optionsText: OptionsText? = null,
+    artifactParser: ConversationArtifactParser? = null,
+    externalActions: ConversationExternalActions? = null,
 ): List<FindResult> {
     val context = currentCoroutineContext()
-    cache.forRenderInputs(imageNames, timeFormat)
+    cache.forRenderInputs(
+        imageNames,
+        timeFormat,
+        artifactParser?.cacheKey,
+        externalActions?.cacheKey,
+    )
     val byId = messages.associateBy { it.id }
     return rows
         .asReversed()
@@ -487,6 +531,8 @@ internal suspend fun conversationFindResults(
                         withPassages = false,
                         context = context,
                         actionContext = actionContext,
+                        artifactParser = artifactParser,
+                        externalActions = externalActions,
                     )
                 } else {
                     cache.text(message.id) {
@@ -498,6 +544,8 @@ internal suspend fun conversationFindResults(
                             actionContext = actionContext,
                             timeFormat = timeFormat,
                             optionsText = optionsText,
+                            artifactParser = artifactParser,
+                            externalActions = externalActions,
                         )
                     }
                 }
@@ -564,6 +612,8 @@ private fun HistoryMessage.findText(
     actionContext: ConversationActionContext? = null,
     timeFormat: MarkdownTimeFormat? = null,
     optionsText: OptionsText? = null,
+    artifactParser: ConversationArtifactParser? = null,
+    externalActions: ConversationExternalActions? = null,
 ): FindText {
     if (isWorkflowRecap) return FindText(normalizeFindText(blocks.single().text), emptyList())
     val buffer = StringBuilder()
@@ -582,6 +632,8 @@ private fun HistoryMessage.findText(
                         timeFormat = timeFormat?.takeIf { block.text.mayContainMarkdownTime() },
                         messageKey = optionsText?.let { "$id/$bodyIndex" },
                         optionsText = optionsText,
+                        artifactParser = artifactParser,
+                        externalActions = externalActions,
                     )
                 for (part in parts) {
                     val normalized = normalizeFindText(part.text)
@@ -704,6 +756,8 @@ internal fun ConversationFind(
     history: ConversationUiState? = null,
     chatFormsEnabled: Boolean = false,
     htmlPreviewEnabled: Boolean = false,
+    artifactParser: ConversationArtifactParser? = null,
+    externalActions: ConversationExternalActions? = null,
     onClose: () -> Unit,
 ) {
     val cacheDirectory = LocalContext.current.cacheDir
@@ -712,13 +766,23 @@ internal fun ConversationFind(
     val inputFocus = remember { FocusRequester() }
     val resultFocus = remember { FocusRequester() }
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
-    val options = LocalConversationActionCards.current?.optionsActions
-    LaunchedWhileInteractive(visit, cacheDirectory, chatFormsEnabled, htmlPreviewEnabled, options) {
+    val options = LocalConversationBuiltInCards.current?.optionsActions
+    LaunchedWhileInteractive(
+        visit,
+        cacheDirectory,
+        chatFormsEnabled,
+        htmlPreviewEnabled,
+        options,
+        artifactParser,
+        externalActions,
+    ) {
         visit.search(
             cacheDirectory,
             timeFormats = snapshotFlow { timeFormat },
             htmlPreviewEnabled = htmlPreviewEnabled,
             readOptions = { options.textFor(visit.threadId, chatFormsEnabled) },
+            artifactParser = artifactParser,
+            externalActions = externalActions,
         )
     }
     ObserveCommittedSearchInput(visit.input, visit::onComposingChange, visit::commitQuery)

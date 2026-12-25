@@ -53,7 +53,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             wrapApi = wrapApi,
         ) { harness ->
             compose.setOkouContent {
-                CompositionLocalProvider(LocalConversationActionCards provides harness.cards) {
+                CompositionLocalProvider(*conversationActionCardLocals(harness.cards)) {
                     if (includeOverlay) ConversationCardOverlayHost(harness.cards)
                     if (showPanel.value)
                         AssistantRecoveryPanel(

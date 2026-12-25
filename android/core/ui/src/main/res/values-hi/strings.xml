@@ -160,4 +160,18 @@
     <string name="updates_open_settings">सेटिंग खोलें</string>
     <string name="voice_clip">क्लिप %1$d / %2$d</string>
     <string name="voice_message">वॉइस मैसेज</string>
+    <string name="approval_service">सेवा</string>
+    <string name="browser_input_clear">साफ़ करें</string>
+    <string name="browser_input_choose_date">तारीख चुनें</string>
+    <string name="browser_input_choose_time">समय चुनें</string>
+    <string name="browser_input_picker_confirm">चुनें</string>
+    <string name="mail_review_deny_send">अनुमति न दें</string>
+    <string name="mail_review_allow_any_recipient">किसी भी प्राप्तकर्ता को भेजने की हमेशा अनुमति दें</string>
+    <string name="mail_review_allow_once">एक बार अनुमति दें</string>
+    <string name="mail_review_allow_recipient">सिर्फ़ इस प्राप्तकर्ता को भेजने की हमेशा अनुमति दें</string>
+    <string name="mail_review_allow_recipients">सिर्फ़ इन प्राप्तकर्ताओं को भेजने की हमेशा अनुमति दें</string>
+    <string name="mail_review_read_draft">ईमेल का ड्राफ़्ट पढ़ें</string>
+    <string name="mail_review_allow_draft">Okou को ईमेल के ड्राफ़्ट पढ़ने की हमेशा अनुमति दें</string>
+    <string name="mail_review_allow_owner">इस व्यक्ति के स्वामित्व वाली सामग्री को ऐक्सेस करने की हमेशा अनुमति दें</string>
+    <string name="mail_review_allow_owners">इन लोगों के स्वामित्व वाली सामग्री को ऐक्सेस करने की हमेशा अनुमति दें</string>
 </resources>

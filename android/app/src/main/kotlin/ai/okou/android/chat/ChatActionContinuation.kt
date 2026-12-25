@@ -6,8 +6,11 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
+import ai.okou.android.auth.FeatureSwitchSnapshot
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -35,7 +38,7 @@ internal fun ConversationUiState.recordedInput(
 internal class ChatActionContinuation(
     private val composer: ChatComposerService,
     private val history: StateFlow<ConversationUiState>? = null,
-) : ConversationActionContinuation {
+) : ConversationDocumentContinuation {
     override fun recorded(threadId: String, actionId: String): FollowupDelivery? =
         recorded(threadId, actionId, history?.value)
 
@@ -71,12 +74,12 @@ internal class ChatActionContinuation(
             sortEventId = sortEventId,
         )
 
-    internal suspend fun sendDocument(
+    override suspend fun sendDocument(
         threadId: String,
         actionId: String,
         prompt: String,
         userMessage: SendRequestVariant1UserMessage,
-        sortEventId: String = actionId,
+        sortEventId: String,
     ): FollowupDelivery {
         recorded(threadId, actionId)?.let {
             return it
@@ -95,7 +98,53 @@ internal class ChatActionContinuation(
         if (receipt.threadId != threadId) throw ApiFailure.IncompatibleResponse()
         return recorded(threadId, actionId) ?: FollowupDelivery.Sent
     }
+
+    override suspend fun observeInput(
+        threadId: String,
+        eventId: String,
+    ): ConversationInputObservation {
+        val observed = composer.observeInput(threadId, eventId)
+        return ConversationInputObservation(
+            threadId = observed.threadId,
+            eventId = observed.eventId,
+            disposition = observed.disposition,
+        )
+    }
 }
+
+internal fun OptionsActionModel(
+    composer: ChatComposerService,
+    history: StateFlow<ConversationUiState>,
+    onAccepted: (String) -> Unit,
+    onSessionFailure: (ApiFailure) -> Unit,
+    scope: CoroutineScope,
+): OptionsActionModel =
+    OptionsActionModel(
+        continuation = ChatActionContinuation(composer, history),
+        history = history,
+        onAccepted = onAccepted,
+        onSessionFailure = onSessionFailure,
+        scope = scope,
+    )
+
+internal fun ElicitationActionModel(
+    composer: ChatComposerService,
+    history: StateFlow<ConversationUiState>,
+    onAccepted: (String) -> Unit,
+    onSessionFailure: (ApiFailure) -> Unit,
+    scope: CoroutineScope,
+    memberConfirmations: ElicitationConfirmationClient? = null,
+    featureSwitches: StateFlow<FeatureSwitchSnapshot> = MutableStateFlow(FeatureSwitchSnapshot()),
+): ElicitationActionModel =
+    ElicitationActionModel(
+        continuation = ChatActionContinuation(composer, history),
+        history = history,
+        onAccepted = onAccepted,
+        onSessionFailure = onSessionFailure,
+        scope = scope,
+        memberConfirmations = memberConfirmations,
+        featureSwitches = featureSwitches,
+    )
 
 internal fun TextDisposition.toFollowupState(): FollowupState =
     when (this) {

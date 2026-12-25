@@ -5,7 +5,6 @@ import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.okouAnimateContentSize
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -158,7 +157,7 @@ internal fun ElicitationActionField(
                         change(JsonPrimitive(it))
                     }
                 } else if (!required && state.text.isNotEmpty()) {
-                    BrowserClearButton(enabled) {
+                    ConversationClearButton(enabled) {
                         state.setTextAndPlaceCursorAtEnd("")
                         change(JsonPrimitive(""))
                     }
@@ -189,7 +188,7 @@ internal fun ElicitationActionField(
                 (field.kind is ElicitationFieldKind.SingleChoice ||
                     field.kind == ElicitationFieldKind.BooleanValue)
         ) {
-            BrowserClearButton(enabled) {
+            ConversationClearButton(enabled) {
                 writeIn?.clearText()
                 change(null)
             }
@@ -273,7 +272,7 @@ private fun ElicitationTextField(
     val hint =
         when (format) {
             ElicitationStringFormat.Date ->
-                stringResource(BrowserR.string.browser_input_date_format)
+                stringResource(UiR.string.browser_input_date_format)
             ElicitationStringFormat.DateTime ->
                 stringResource(R.string.elicitation_date_time_format)
             else -> null

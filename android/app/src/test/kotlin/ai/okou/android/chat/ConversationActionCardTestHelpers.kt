@@ -111,6 +111,7 @@ internal fun ActionCardMarkdown(
     artifactTurnKey: String = messageId,
     links: ConversationLinkActions? = null,
     requireUrlTerminator: Boolean = false,
+    externalActions: ConversationExternalActions? = WorkspaceExternalActions(),
 ) =
     HistoryMarkdown(
         source,
@@ -121,6 +122,7 @@ internal fun ActionCardMarkdown(
         actionContext = actionContext,
         links = links,
         requireUrlTerminator = requireUrlTerminator,
+        externalActions = externalActions,
     )
 
 internal fun ComposeContentTestRule.renderMarkdownActionCard(
@@ -147,11 +149,11 @@ internal fun ComposeContentTestRule.renderMarkdownActionCard(
     }
     if (fontScale != null)
         CompositionLocalProvider(
-            LocalConversationActionCards provides cards,
+            *conversationActionCardLocals(cards),
             LocalDensity provides Density(1f, fontScale),
             content = body,
         )
-    else CompositionLocalProvider(LocalConversationActionCards provides cards, content = body)
+    else CompositionLocalProvider(*conversationActionCardLocals(cards), content = body)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -330,7 +332,7 @@ internal fun ComposeContentTestRule.setRemoteDeviceCardContent(
     onCards(cards)
     val providers =
         listOfNotNull(
-            LocalConversationActionCards provides cards,
+            *conversationActionCardLocals(cards),
             density?.let { LocalDensity provides it },
         )
     CompositionLocalProvider(*providers.toTypedArray()) {

@@ -113,9 +113,12 @@ internal fun memberGrantForm() =
                     """"duration":{"type":"string","enum":["1h","24h","7d","always"],"default":"1h"}""",
                 required = """"duration"""",
             )
-            .copy(grant = MemberToolGrant("gmail", "create_label")),
+            .copy(grant = ElicitationToolGrant("gmail", "create_label")),
         source = MemberConfirmationSource.Okou,
     )
+
+private fun Confirmation.toElicitation(): ElicitationConfirmationCallback =
+    ElicitationConfirmationCallback(message = message, refused = refused)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class MemberConfirmationModelTestFixture {
@@ -294,7 +297,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
             onRead { answeredMemberForm(callback) }
             activate()
             val state = card()
-            assertEquals(Answered(memberPayload(), callback), state.memberConfirmation)
+            assertEquals(Answered(memberPayload(), callback.toElicitation()), state.memberConfirmation)
             assertEquals(Idle, state.entry)
             assertTrue(composer.writes.isEmpty())
         }
@@ -352,7 +355,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
             runCurrent()
 
             assertEquals("$source/$action", 0, backend.reverifyCount)
-            assertEquals(target.payload.grant, backend.answers.single().grant)
+            assertEquals(target.payload.grant?.toMemberToolGrant(), backend.answers.single().grant)
             assertEquals("$source/$action", action, backend.answers.single().response.action)
             assertEquals("$source/$action", Sent, card(target).entry)
             assertEquals("$source/$action", 1, composer.writes.size)
@@ -406,7 +409,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
         val failed = card()
         assertEquals(Failed, failed.entry)
         assertNull(failed.editor)
-        assertEquals(Answered(formPayload, callback), failed.memberConfirmation)
+        assertEquals(Answered(formPayload, callback.toElicitation()), failed.memberConfirmation)
         assertEquals(0, backend.reverifyCount)
         assertEquals(1, backend.answers.size)
 
@@ -442,7 +445,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
             submit(grant)
             val reconciled = card(grant)
             assertEquals(Idle, reconciled.entry)
-            val expected = Answered(memberGrantForm().payload, savedCallback)
+            val expected = Answered(memberGrantForm().payload, savedCallback.toElicitation())
             assertEquals(expected, reconciled.memberConfirmation)
             assertEquals(1, backend.reverifyCount)
             assertEquals(1, backend.answers.size)
@@ -475,7 +478,7 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
             onRead { answeredMemberForm(callback, payload) }
             submit()
             assertEquals(Idle, card().entry)
-            assertEquals(Answered(payload, callback), card().memberConfirmation)
+            assertEquals(Answered(payload, callback.toElicitation()), card().memberConfirmation)
             assertTrue(composer.writes.isEmpty())
         }
         runWithModel {
@@ -642,9 +645,9 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
 
                     val pending =
                         service.readForm(CHAT_PERSONAL, ElicitationTestId)
-                            as MemberConfirmationForm.Pending
+                            as ElicitationConfirmationForm.Pending
                     assertEquals(MemberConfirmationTestToken, pending.token)
-                    assertEquals(MemberConfirmationSource.Okou, pending.source)
+                    assertEquals(ElicitationConfirmationSource.Okou, pending.source)
                     assertEquals(
                         JsonPrimitive("1h"),
                         pending.payload.schema.fields.getValue("duration").default,
@@ -663,14 +666,17 @@ internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelT
                             ),
                             pending.payload.grant,
                         )
-                    assertEquals(Confirmation("Approved share.", false), callback)
+                    assertEquals(ElicitationConfirmationCallback("Approved share.", false), callback)
 
                     val answered =
                         service.readForm(CHAT_PERSONAL, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
-                            as MemberConfirmationForm.Answered
+                            as ElicitationConfirmationForm.Answered
                     val expectedText = "google-drive · share · drive · user@example.com"
                     assertEquals(expectedText, answered.payload.toolContext)
-                    assertEquals(Confirmation("Refused share.", true), answered.callback)
+                    assertEquals(
+                        ElicitationConfirmationCallback("Refused share.", true),
+                        answered.callback,
+                    )
 
                     val badPayloadError = runCatching {
                         service.readForm(CHAT_PERSONAL, ElicitationTestId)
@@ -890,7 +896,7 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             }
             runCurrent()
             assertEquals(1, backend.reads.size)
-            assertEquals(Answered(memberPayload(), callback), card().memberConfirmation)
+            assertEquals(Answered(memberPayload(), callback.toElicitation()), card().memberConfirmation)
         }
         runWithModel {
             val firstGate = CompletableDeferred<Unit>()
@@ -935,7 +941,7 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             val answered = card()
             assertEquals(2, backend.reads.size)
             assertEquals(1, composer.observations.size)
-            assertEquals(Answered(formPayload, callback), answered.memberConfirmation)
+            assertEquals(Answered(formPayload, callback.toElicitation()), answered.memberConfirmation)
             assertEquals(Idle, answered.entry)
             assertNull(answered.editor)
             assertEquals("", input.state.text.toString())
@@ -1132,7 +1138,7 @@ internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestF
             onRead { answeredMemberForm(callback, memberGrantForm().payload) }
             resync()
             assertEquals(Idle, card(grant).entry)
-            val expected = Answered(memberGrantForm().payload, callback)
+            val expected = Answered(memberGrantForm().payload, callback.toElicitation())
             assertEquals(expected, card(grant).memberConfirmation)
             assertEquals(1, backend.reverifyCount)
             assertEquals(1, backend.answers.size)

@@ -74,7 +74,8 @@ class ChatActionContinuationTest {
         val link =
             "https://app.okou.ai/connectors/github/reconnect/f0000000-0000-4000-8000-000000000022?threadId=$thread&callbackPrompt=Continue+account+maintenance"
         val block =
-            classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
+            classifyConversationActionUrl(link, context)
+                as ExternalConversationActionBlock.Connector
         val actual = connectorConversationId(block, "review-copy/0")
         assertEquals("9148b345-42a2-3383-bf30-32e5410143d0", actual)
     }
@@ -92,7 +93,8 @@ class ChatActionContinuationTest {
             )
         for ((link, webId) in links) {
             val block =
-                classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
+                classifyConversationActionUrl(link, context)
+                    as ExternalConversationActionBlock.Connector
             val id = connectorConversationId(block, "capability-first-assistant/0")
             assertEquals(webId, id)
             val prompt = checkNotNull(block.request.prompt)

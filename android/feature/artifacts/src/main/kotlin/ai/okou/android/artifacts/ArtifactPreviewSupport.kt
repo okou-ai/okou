@@ -4,7 +4,6 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactImageViewerState
@@ -98,7 +97,7 @@ internal fun artifactPreviewDescription(
     val kind = preview?.item?.kind ?: fallbackKind
     return stringResource(
         when (mode) {
-            ArtifactPreviewMode.Image -> R.string.artifact_image
+            ArtifactPreviewMode.Image -> MediaR.string.artifact_image
             ArtifactPreviewMode.Video ->
                 if (kind == ArtifactKind.Avatar) MediaR.string.artifact_avatar
                 else MediaR.string.artifact_video

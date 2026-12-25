@@ -25,6 +25,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
             ConversationActionContext(CHAT_PERSONAL),
             testLinkActions { link, _ -> opened += link },
             artifacts = null,
+            externalActions = WorkspaceExternalActions(),
             canInvoke = { !sharing },
         ) {
             allowed.value &&

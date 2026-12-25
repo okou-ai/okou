@@ -72,4 +72,6 @@
     <string name="chat_attachment_type_image">图片</string>
     <string name="chat_attachment_type_text">文本</string>
     <string name="chat_attachments">附件</string>
+    <string name="artifact_site">网站</string>
+    <string name="artifact_image">图片</string>
 </resources>

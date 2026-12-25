@@ -326,7 +326,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             )
         withMailCards(mailDraftService) { cards, model ->
             val lifecycle = mountScoped {
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                     Column {
                         MailReviewCard(
                             review = MailReviewLink.Single(draftId),

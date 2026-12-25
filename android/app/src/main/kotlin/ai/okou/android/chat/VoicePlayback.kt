@@ -10,6 +10,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -42,7 +43,7 @@ internal class VoicePlayback(
     private val authorized: () -> Boolean = { true },
     private val onSessionFailure: (Exception) -> Unit = {},
     val sentVoiceSeconds: (String) -> Int? = { null },
-) : ComposerVoicePlayback {
+) : ComposerVoicePlayback, ConversationVoicePlayback {
     private val resolvedService =
         (service as? CanonicalVoiceService)?.withReadGate(authorized) ?: service
 
@@ -89,6 +90,17 @@ internal class VoicePlayback(
             enabled = enabled,
             onRetry = onRetry,
         )
+    }
+
+    @Composable
+    override fun MessagePlayer(clipIds: List<String>) {
+        if (LocalVoicePlayback.current === this) {
+            VoiceMessagePlayer(clipIds)
+        } else {
+            CompositionLocalProvider(LocalVoicePlayback provides this) {
+                VoiceMessagePlayer(clipIds)
+            }
+        }
     }
 
     internal fun isAuthorized(): Boolean = authorized()
@@ -140,6 +152,14 @@ internal val UnboundComposerVoicePlayback: ComposerVoicePlayback =
                 enabled = enabled,
                 onRetry = onRetry,
             )
+        }
+    }
+
+internal val UnboundConversationVoicePlayback: ConversationVoicePlayback =
+    object : ConversationVoicePlayback {
+        @Composable
+        override fun MessagePlayer(clipIds: List<String>) {
+            VoiceMessagePlayer(clipIds)
         }
     }
 

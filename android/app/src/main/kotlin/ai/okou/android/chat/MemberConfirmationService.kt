@@ -5,6 +5,7 @@ import ai.okou.android.connectors.ConnectorMemberConfirmationService
 import ai.okou.android.connectors.MemberConfirmationAnswer
 import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.connectors.MemberToolGrant
 
 /** Adapts chat elicitation payloads and responses to the workspace's connector service. */
@@ -21,7 +22,7 @@ internal constructor(
             ElicitationResponse,
             MemberToolGrant?,
         ) -> MemberConfirmationCallback,
-) {
+) : ElicitationConfirmationClient {
     internal constructor(
         service: ConnectorMemberConfirmationService,
     ) : this(
@@ -47,20 +48,44 @@ internal constructor(
         },
     )
 
-    internal suspend fun readForm(
+    override suspend fun readForm(
         threadId: String,
         requestId: String,
-    ): MemberConfirmationForm<McpElicitationPayload> = readFormAction(threadId, requestId)
+    ): ElicitationConfirmationForm<McpElicitationPayload> =
+        readFormAction(threadId, requestId).toElicitationForm()
 
-    internal suspend fun reverify() {
+    override suspend fun reverify() {
         reverifyAction()
     }
 
-    internal suspend fun answerForm(
+    override suspend fun answerForm(
         threadId: String,
         requestId: String,
         token: String,
         response: ElicitationResponse,
-        grant: MemberToolGrant?,
-    ): MemberConfirmationCallback = answerFormAction(threadId, requestId, token, response, grant)
+        grant: ElicitationToolGrant?,
+    ): ElicitationConfirmationCallback =
+        answerFormAction(threadId, requestId, token, response, grant?.toMemberToolGrant())
+            .toElicitationCallback()
 }
+
+internal fun ElicitationToolGrant.toMemberToolGrant(): MemberToolGrant =
+    MemberToolGrant(slug = slug, toolName = toolName)
+
+private fun MemberConfirmationSource.toElicitationSource(): ElicitationConfirmationSource =
+    when (this) {
+        MemberConfirmationSource.Okou -> ElicitationConfirmationSource.Okou
+        MemberConfirmationSource.Provider -> ElicitationConfirmationSource.Provider
+    }
+
+private fun MemberConfirmationCallback.toElicitationCallback(): ElicitationConfirmationCallback =
+    ElicitationConfirmationCallback(message = message, refused = refused)
+
+private fun MemberConfirmationForm<McpElicitationPayload>.toElicitationForm():
+    ElicitationConfirmationForm<McpElicitationPayload> =
+    when (this) {
+        is MemberConfirmationForm.Pending ->
+            ElicitationConfirmationForm.Pending(payload, token, source.toElicitationSource())
+        is MemberConfirmationForm.Answered ->
+            ElicitationConfirmationForm.Answered(payload, callback.toElicitationCallback())
+    }
