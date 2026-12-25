@@ -149,11 +149,20 @@ class ArtifactCatalogModel(
         val cachedAt: TimeMark,
     )
 
+    private data class ThreadWorkflowReferences(
+        val ids: Set<String>,
+        val requestedAtOrder: Long,
+    )
+
     private var activeCatalogState = ArtifactCatalogState()
     private val catalogs = LinkedHashMap<ArtifactQuery, CachedCatalog>(8, 0.75f, true)
     private val relatedChatsCache = LinkedHashMap<String, ConfirmedRelatedChats>(8, 0.75f, true)
-    private val workflowsCache =
-        LinkedHashMap<String, Pair<Set<String>, ConfirmedWorkflowResources>>(8, 0.75f, true)
+    private val workflowReferences = LinkedHashMap<String, ThreadWorkflowReferences>(8, 0.75f, true)
+    private var workspaceWorkflows: ConfirmedWorkflowResources? = null
+    private var workspaceWorkflowsConfirmedOrder = -1L
+    private var workspaceWorkflowsDenied = false
+    private var workflowRevision = 0L
+    private var workflowReadOrder = 0L
 
     val actions = sharedActions ?: ArtifactActions(this, onArtifactsUnavailable)
     private val ownsLinkEditors = sharedLinkEditors == null
@@ -201,7 +210,6 @@ class ArtifactCatalogModel(
     private var catalogWrite: Job? = null
     private val relatedRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
     private val workflowRefresh = ResourceRefresh(viewModelScope, ::isAuthorized)
-    private var workflowReferences: Pair<String, Set<String>>? = null
     var historyUnavailableThreads: Set<String> = emptySet()
         private set
 
@@ -240,13 +248,16 @@ class ArtifactCatalogModel(
         relatedRefresh.cancel()
         workflowRefresh.cancel()
         previewStore.clear()
-        workflowReferences = null
+        workflowReferences.clear()
+        workspaceWorkflows = null
+        workspaceWorkflowsConfirmedOrder = -1L
+        workspaceWorkflowsDenied = false
+        workflowRevision++
         historyUnavailableThreads = emptySet()
         catalogMissingChats.clear()
         workspaceCatalogDenied = false
         catalogs.clear()
         relatedChatsCache.clear()
-        workflowsCache.clear()
         if (ownsLinkEditors) linkEditors.clear()
         thumbnails.evictAll()
         activeCatalogState = ArtifactCatalogState()
@@ -343,6 +354,23 @@ class ArtifactCatalogModel(
         }
     }
 
+    private fun ConfirmedWorkflowResources.forThread(ids: Set<String>): ConfirmedWorkflowResources =
+        copy(items = items.filter { it.id in ids })
+
+    private fun workflowStateFor(threadId: String?, peek: Boolean): WorkflowResourcesState {
+        val references =
+            threadId?.let { if (peek) workflowReferences.peekKey(it) else workflowReferences[it] }
+        if (references == null || references.ids.isEmpty()) return WorkflowResourcesState()
+        if (workspaceWorkflowsDenied) return WorkflowResourcesState(denied = true)
+        val confirmed =
+            workspaceWorkflows?.forThread(references.ids) ?: return WorkflowResourcesState()
+        val confirmedIds =
+            references.ids.takeIf {
+                workspaceWorkflowsConfirmedOrder >= references.requestedAtOrder
+            }
+        return WorkflowResourcesState(confirmed = confirmed, confirmedIds = confirmedIds)
+    }
+
     private fun cachedResourceStates(
         threadId: String?,
         peek: Boolean,
@@ -351,13 +379,7 @@ class ArtifactCatalogModel(
             threadId
                 ?.let { if (peek) relatedChatsCache.peekKey(it) else relatedChatsCache[it] }
                 ?.let { RelatedChatResourcesState(confirmed = it) } ?: RelatedChatResourcesState()
-        val workflows =
-            threadId
-                ?.let { if (peek) workflowsCache.peekKey(it) else workflowsCache[it] }
-                ?.let { (ids, confirmed) ->
-                    WorkflowResourcesState(confirmed = confirmed, confirmedIds = ids)
-                } ?: WorkflowResourcesState()
-        return related to workflows
+        return related to workflowStateFor(threadId, peek)
     }
 
     private fun resolveCatalog(query: ArtifactQuery): ArtifactCatalogState {
@@ -554,44 +576,40 @@ class ArtifactCatalogModel(
     }
 
     fun relatedWorkflowIds(threadId: String, ids: Set<String>) {
-        val previous = workflowReferences
-        if (previous?.first == threadId && previous.second == ids) return
-        workflowReferences = threadId to ids
-        workflowRefresh.cancel()
+        val previous = workflowReferences.peekKey(threadId)
         if (ids.isEmpty()) {
-            workflowsCache.remove(threadId)
-            val query = ArtifactQuery(chatThreadId = threadId)
-            if (activeCatalogState.query != query) catalogObservers.sync(query)
+            if (previous == null) return
+            workflowReferences.remove(threadId)
+            if (activeCatalogState.query.chatThreadId == threadId) {
+                workflowRefresh.cancel()
+                updateCatalog { it.copy(workflows = WorkflowResourcesState()) }
+            } else {
+                catalogObservers.sync(ArtifactQuery(chatThreadId = threadId))
+            }
+            return
+        }
+        if (previous?.ids == ids) return
+        workflowReferences.remember(
+            threadId,
+            ThreadWorkflowReferences(ids, requestedAtOrder = ++workflowReadOrder),
+            8,
+        ) {
+            activeCatalogState.query.chatThreadId == it ||
+                catalogObservers.isMounted(ArtifactQuery(chatThreadId = it))
         }
         if (activeCatalogState.query.chatThreadId == threadId) {
-            val cached = if (ids.isNotEmpty()) workflowsCache[threadId] else null
-            updateCatalog {
-                val confirmed =
-                    when {
-                        ids.isEmpty() -> null
-                        previous?.first == threadId -> it.workflows.confirmed
-                        else -> it.workflows.confirmed ?: cached?.second
-                    }
-                val confirmedIds =
-                    when {
-                        ids.isEmpty() -> null
-                        previous?.first == threadId ->
-                            it.workflows.confirmedIds.takeIf { prev -> prev == ids }
-                        else ->
-                            (it.workflows.confirmedIds ?: cached?.first)?.takeIf { prev ->
-                                prev == ids
-                            }
-                    }
-                it.copy(
-                    workflows =
-                        WorkflowResourcesState(
-                            confirmed = confirmed,
-                            confirmedIds = confirmedIds,
-                        ),
-                )
-            }
+            workflowRefresh.cancel()
+            val nextWorkflows =
+                if (workspaceCatalogDenied || chatFailure(threadId) != null) {
+                    WorkflowResourcesState()
+                } else {
+                    workflowStateFor(threadId, peek = false)
+                }
+            updateCatalog { it.copy(workflows = nextWorkflows) }
+            refreshWorkflows()
+        } else {
+            catalogObservers.sync(ArtifactQuery(chatThreadId = threadId))
         }
-        refreshWorkflows()
     }
 
     internal fun retainedArtifactIds(): Sequence<String> = sequence {
@@ -874,14 +892,14 @@ class ArtifactCatalogModel(
         }
 
     private fun refreshWorkflows() {
-        val (threadId, ids) = workflowReferences ?: return
         val current = activeCatalogState
+        val threadId = current.query.chatThreadId ?: return
+        val ids = workflowReferences[threadId]?.ids ?: return
         if (
             !isAuthorized() ||
                 !catalogVisible ||
                 !foreground ||
                 ids.isEmpty() ||
-                threadId != current.query.chatThreadId ||
                 threadId in historyUnavailableThreads ||
                 current.failedRead == ArtifactCatalogFailure.ChatUnavailable
         )
@@ -892,10 +910,26 @@ class ArtifactCatalogModel(
     private suspend fun readWorkflows(threadId: String, ids: Set<String>) {
         if (!isAuthorized()) return
         val startedAt = wallMillis()
+        val readRevision = workflowRevision
+        if (workspaceWorkflows == null && !workspaceWorkflowsDenied) {
+            val restored = restoreWorkflows()
+            currentCoroutineContext().ensureActive()
+            if (!isAuthorized() || readRevision != workflowRevision) return
+            if (restored != null && workspaceWorkflows == null && !workspaceWorkflowsDenied) {
+                workspaceWorkflows = restored
+                catalogObservers.syncAll()
+            }
+        }
         val previous = activeCatalogState.workflows
-        val baseline = previous.confirmed ?: restoreWorkflows(threadId)
-        currentCoroutineContext().ensureActive()
-        if (!isAuthorized()) return
+        val baseline = if (workspaceWorkflowsDenied) null else workspaceWorkflows?.forThread(ids)
+        val confirmedIds =
+            workflowReferences.peekKey(threadId)?.let { ref ->
+                ref.ids.takeIf {
+                    it == ids &&
+                        !workspaceWorkflowsDenied &&
+                        workspaceWorkflowsConfirmedOrder >= ref.requestedAtOrder
+                }
+            }
         val state =
             WorkflowResourcesState(
                 confirmed = baseline,
@@ -903,23 +937,14 @@ class ArtifactCatalogModel(
                 syncingStale =
                     baseline != null && contentReadCacheIsStale(baseline.confirmedAt, startedAt),
                 readStart = markContentReadStart(snapshotClock),
-                confirmedIds = previous.confirmedIds.takeIf { it == ids },
-                refreshFailure = previous.refreshFailure,
+                confirmedIds = confirmedIds,
+                refreshFailure = previous.refreshFailure.takeIf { baseline != null },
             )
         updateCatalog { it.copy(workflows = state) }
-        val result =
+        val requestStartedOrder = ++workflowReadOrder
+        val items =
             try {
-                val items =
-                    retryArtifactOperation(canRetry = ::isAuthorized) {
-                        service.relatedWorkflows(ids)
-                    }
-                val followUpPending = workflowRefresh.hasPending
-                WorkflowResourcesState(
-                    confirmed = ConfirmedWorkflowResources(items, wallMillis()),
-                    checking = followUpPending,
-                    readStart = state.readStart.takeIf { followUpPending },
-                    confirmedIds = ids,
-                )
+                retryArtifactOperation(canRetry = ::isAuthorized) { service.visibleWorkflows() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -927,47 +952,85 @@ class ArtifactCatalogModel(
                 handleSessionFailure(error)
                 if (error.isAccessDeniedFailure()) {
                     workflowRefresh.discardPending()
-                    workflowsCache.remove(threadId)
-                    cache?.let { lease ->
-                        storeCatalog(allowUnauthorized = true) {
-                            lease.saveWorkflowResources(threadId, null)
+                    if (readRevision != workflowRevision) return
+                    val writeRevision = ++workflowRevision
+                    workspaceWorkflows = null
+                    workspaceWorkflowsConfirmedOrder = -1L
+                    workspaceWorkflowsDenied = true
+                    val writeJob =
+                        cache?.let { lease ->
+                            storeCatalog(allowUnauthorized = true) {
+                                if (writeRevision == workflowRevision) {
+                                    lease.saveWorkflowResources(null)
+                                }
+                            }
                         }
+                    if (!cleared && writeJob != null) {
+                        activeCatalogState =
+                            activeCatalogState.copy(
+                                workflows = WorkflowResourcesState(checking = true),
+                            )
+                        catalogObservers.syncAll()
+                        writeJob.join()
                     }
-                    if (!cleared) {
-                        updateCatalog { it.copy(workflows = WorkflowResourcesState(denied = true)) }
+                    if (!cleared && writeRevision == workflowRevision) {
+                        activeCatalogState =
+                            activeCatalogState.copy(
+                                workflows = WorkflowResourcesState(denied = true),
+                            )
+                        catalogObservers.syncAll()
                     }
                     return
                 }
                 if (error.isWorkspaceSessionFailure()) {
                     workflowRefresh.discardPending()
                 }
-                if (!isAuthorized()) return
+                if (!isAuthorized() || readRevision != workflowRevision) return
                 if (workflowRefresh.hasPending) return
-                WorkflowResourcesState(
-                    confirmed = baseline,
-                    failed = baseline == null,
-                    confirmedIds = state.confirmedIds,
-                    refreshFailure = baseline?.let { ArtifactRefreshFailure() },
-                )
+                val failureState =
+                    WorkflowResourcesState(
+                        confirmed = baseline,
+                        failed = baseline == null,
+                        confirmedIds = state.confirmedIds,
+                        refreshFailure = baseline?.let { ArtifactRefreshFailure() },
+                    )
+                updateCatalog { it.copy(workflows = failureState) }
+                return
             }
         currentCoroutineContext().ensureActive()
-        if (!isAuthorized()) return
-        val confirmed = result.confirmed
-        if (confirmed != null && result.refreshFailure == null) {
-            workflowsCache.remember(threadId, ids to confirmed, 8) {
-                catalogObservers.isMounted(ArtifactQuery(chatThreadId = it))
-            }
+        if (!isAuthorized() || readRevision != workflowRevision) return
+        val confirmed = ConfirmedWorkflowResources(items, wallMillis())
+        val writeRevision = ++workflowRevision
+        workspaceWorkflows = confirmed
+        workspaceWorkflowsConfirmedOrder = requestStartedOrder
+        workspaceWorkflowsDenied = false
+        val writeJob =
             cache?.let { lease ->
-                storeCatalog { lease.saveWorkflowResources(threadId, confirmed) }
+                storeCatalog {
+                    if (writeRevision == workflowRevision) {
+                        lease.saveWorkflowResources(confirmed)
+                    }
+                }
             }
-        }
-        updateCatalog { it.copy(workflows = result) }
+        writeJob?.join()
+        currentCoroutineContext().ensureActive()
+        if (!isAuthorized() || writeRevision != workflowRevision) return
+        val followUpPending = workflowRefresh.hasPending
+        val result =
+            WorkflowResourcesState(
+                confirmed = confirmed.forThread(ids),
+                checking = followUpPending,
+                readStart = state.readStart.takeIf { followUpPending },
+                confirmedIds = ids,
+            )
+        activeCatalogState = activeCatalogState.copy(workflows = result)
+        catalogObservers.syncAll()
     }
 
-    private suspend fun restoreWorkflows(threadId: String): ConfirmedWorkflowResources? =
+    private suspend fun restoreWorkflows(): ConfirmedWorkflowResources? =
         try {
             catalogWrite?.join()
-            cache?.loadWorkflowResources(threadId)
+            cache?.loadWorkflowResources()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -1163,7 +1226,7 @@ class ArtifactCatalogModel(
         }
         catalogs.keys.removeAll { it.chatThreadId == threadId }
         relatedChatsCache.remove(threadId)
-        workflowsCache.remove(threadId)
+        workflowReferences.remove(threadId)
 
         val activeCatalogMatches = activeCatalogState.query.chatThreadId == threadId
         val evictActiveByCatalog = activeCatalogMatches && catalogVisible
@@ -1201,7 +1264,10 @@ class ArtifactCatalogModel(
         linkEditors.clear()
         catalogs.clear()
         relatedChatsCache.clear()
-        workflowsCache.clear()
+        workspaceWorkflows = null
+        workspaceWorkflowsConfirmedOrder = -1L
+        workspaceWorkflowsDenied = true
+        val writeRevision = ++workflowRevision
         thumbnails.evictAll()
         thumbnailRevision++
         inlineImages.invalidate()
@@ -1209,6 +1275,9 @@ class ArtifactCatalogModel(
             storeCatalog(allowUnauthorized = true) {
                 it.deleteArtifactCatalog()
                 it.deleteRelatedResources(null)
+                if (writeRevision == workflowRevision) {
+                    it.saveWorkflowResources(null)
+                }
             }
         }
         activeCatalogState =
@@ -1230,20 +1299,23 @@ class ArtifactCatalogModel(
         }
     }
 
-    private fun storeCatalog(allowUnauthorized: Boolean = false, write: suspend () -> Unit) {
-        if (!allowUnauthorized && !isAuthorized()) return
+    private fun storeCatalog(allowUnauthorized: Boolean = false, write: suspend () -> Unit): Job? {
+        if (!allowUnauthorized && !isAuthorized()) return null
         val previous = catalogWrite
-        catalogWrite = viewModelScope.launch {
-            previous?.join()
-            if (!allowUnauthorized && !isAuthorized()) return@launch
-            try {
-                write()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                Log.w("ArtifactCatalog", "Could not update the confirmed chat artifact catalog")
+        val job =
+            viewModelScope.launch {
+                previous?.join()
+                if (!allowUnauthorized && !isAuthorized()) return@launch
+                try {
+                    write()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Log.w("ArtifactCatalog", "Could not update the confirmed chat artifact catalog")
+                }
             }
-        }
+        catalogWrite = job
+        return job
     }
 
     internal suspend fun readPage(

@@ -57,18 +57,18 @@ class WorkflowServiceTest {
         }
 
     @Test
-    fun relatedWorkflowsFiltersRequestedIdsAndExcludesOfficialWorkflows() =
+    fun visibleWorkflowsExcludesOfficialWorkflows() =
         withService(
             ("[${summaryJson(workflowId, "release-review", "Release checklist")}," +
                     "${summaryJson(officialId, "official-flow", "Official", official = """{"definitionName":"official-flow","installationState":"installed","definitionLifecycle":"active","readOnly":true}""")}]")
                 .toJsonResponse(),
         ) { server, service ->
-            val related = service.relatedWorkflows(setOf(workflowId, officialId))
+            val visible = service.visibleWorkflows()
             server.assertRequest("GET", "/api/workflows")
-            assertEquals(workflowId, related.single().id)
-            assertEquals("Release checklist", related.single().displayName)
-            assertEquals(WorkflowVisibility.Private, related.single().visibility)
-            assertTrue(related.single().canUse)
+            assertEquals(workflowId, visible.single().id)
+            assertEquals("Release checklist", visible.single().displayName)
+            assertEquals(WorkflowVisibility.Private, visible.single().visibility)
+            assertTrue(visible.single().canUse)
         }
 
     @Test

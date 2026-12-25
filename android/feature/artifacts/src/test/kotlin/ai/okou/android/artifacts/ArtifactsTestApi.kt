@@ -98,12 +98,9 @@ internal class RecordingResourceCache(private val trackRelated: Boolean) :
         check(relatedSaved.trySend(data).isSuccess)
     }
 
-    override suspend fun loadWorkflowResources(threadId: String) = storedWorkflows
+    override suspend fun loadWorkflowResources() = storedWorkflows
 
-    override suspend fun saveWorkflowResources(
-        threadId: String,
-        data: ConfirmedWorkflowResources?,
-    ) {
+    override suspend fun saveWorkflowResources(data: ConfirmedWorkflowResources?) {
         storedWorkflows = data
         check(workflowSaved.trySend(data).isSuccess)
     }
@@ -319,11 +316,11 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
                             )
                         }
 
-            override suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
+            override suspend fun visibleWorkflows(): List<WorkflowResource> =
                 transport
                     .read(crossDomain) { workflows(it) }
                     .mapNotNull {
-                        if (it.id in ids && it.official == null) {
+                        if (it.official == null) {
                             WorkflowResource(
                                 it.id,
                                 it.displayName?.takeIf(String::isNotBlank) ?: it.name,

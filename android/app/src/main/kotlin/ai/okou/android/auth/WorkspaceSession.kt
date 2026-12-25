@@ -456,8 +456,8 @@ private constructor(
                     }
                 }
 
-            override suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
-                workflowService.relatedWorkflows(ids).map {
+            override suspend fun visibleWorkflows(): List<WorkflowResource> =
+                workflowService.visibleWorkflows().map {
                     WorkflowResource(it.id, workflowDisplayTitle(it.name, it.displayName))
                 }
 

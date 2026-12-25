@@ -63,7 +63,12 @@ private val SQLITE_ERROR_CODE = Regex("^Error code: ([0-9]+)(?:,|$)")
 private data class CachedChatRelations(
     val created: ConfirmedRelatedChatRead? = null,
     val communicating: ConfirmedRelatedChatRead? = null,
-    val workflows: ConfirmedWorkflowResources? = null,
+)
+
+@Serializable
+private data class WorkflowCacheRecord(
+    val authorization: String,
+    val snapshot: ConfirmedWorkflowResources,
 )
 
 @Serializable
@@ -96,6 +101,7 @@ internal constructor(
 
     @Volatile private var writer: PendingWrite? = null
     private val unreadLock = Mutex()
+    private val workflowsLock = Mutex()
     private val readingLock = Mutex()
     private val removalDirectory = directory.resolve("history-removals")
     @Volatile private var removals = HistoryRemovals(removalDirectory)
@@ -302,12 +308,15 @@ internal constructor(
         private val historyRevisions =
             Collections.newSetFromMap(WeakHashMap<HistoryCacheRevision, Boolean>())
         private val unreadFile = AtomicFile(directory.resolve("$key-unread.json"))
+        private val workflowsFile = AtomicFile(directory.resolve("$key-workflows.json"))
 
         // Confirmed lists compare this with their last persisted snapshot's epoch.
         override val databaseEpoch: Long
             get() = this@ChatCacheStore.databaseEpoch
 
-        private fun current() = !retired && active.get() === this && authorized()
+        private fun leaseActive() = !retired && active.get() === this
+
+        private fun current() = leaseActive() && authorized()
 
         internal fun checkCurrent() {
             if (!current()) throw CancellationException("Chat cache owner retired")
@@ -460,8 +469,28 @@ internal constructor(
                 }
             }
 
-        override suspend fun loadWorkflowResources(threadId: String): ConfirmedWorkflowResources? =
-            loadChatRelations(threadId)?.workflows
+        override suspend fun loadWorkflowResources(): ConfirmedWorkflowResources? =
+            withContext(dispatcher) {
+                workflowsLock.withLock {
+                    checkCurrent()
+                    val record =
+                        try {
+                            OkouPersistenceJson.decodeFromString<WorkflowCacheRecord>(
+                                workflowsFile.readFully().decodeToString(),
+                            )
+                        } catch (_: FileNotFoundException) {
+                            return@withLock null
+                        } catch (_: IOException) {
+                            Log.w("ChatCacheStore", "Could not read workflow resources cache")
+                            return@withLock null
+                        } catch (_: SerializationException) {
+                            Log.w("ChatCacheStore", "Could not decode workflow resources cache")
+                            return@withLock null
+                        }
+                    checkCurrent()
+                    record.snapshot.takeIf { record.authorization == authorization }
+                }
+            }
 
         private suspend fun loadChatRelations(threadId: String): CachedChatRelations? =
             withContext(dispatcher) {
@@ -486,11 +515,38 @@ internal constructor(
             }
         }
 
-        override suspend fun saveWorkflowResources(
-            threadId: String,
-            data: ConfirmedWorkflowResources?,
-        ) {
-            updateChatRelations(threadId) { it.copy(workflows = data) }
+        override suspend fun saveWorkflowResources(data: ConfirmedWorkflowResources?) {
+            withContext(dispatcher) {
+                workflowsLock.withLock {
+                    if (data == null) {
+                        if (!leaseActive()) throw CancellationException("Chat cache owner retired")
+                        workflowsFile.delete()
+                        if (workflowsFile.baseFile.exists()) {
+                            throw IOException("Could not remove workflow resources cache")
+                        }
+                        return@withLock
+                    }
+                    checkCurrent()
+                    val encoded =
+                        OkouPersistenceJson.encodeToString(
+                            WorkflowCacheRecord(authorization, data),
+                        )
+                    ensureDirectory()
+                    val output = workflowsFile.startWrite()
+                    var committed = false
+                    try {
+                        output.write(encoded.encodeToByteArray())
+                        currentCoroutineContext().ensureActive()
+                        checkCurrent()
+                        workflowsFile.finishWrite(output)
+                        committed = true
+                        if (!current()) workflowsFile.delete()
+                        checkCurrent()
+                    } finally {
+                        if (!committed) workflowsFile.failWrite(output)
+                    }
+                }
+            }
         }
 
         private suspend fun updateChatRelations(
