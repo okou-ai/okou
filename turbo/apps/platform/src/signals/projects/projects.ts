@@ -2,6 +2,7 @@ import pLimit from "p-limit";
 import { syncVisibleGitFolders$ } from "./project-git.ts";
 import { sameMetadataEvents } from "../chat-database/same-metadata-events.ts";
 import { metadataEventCursor } from "../external/idb-metadata-event-store.ts";
+import { setupProjectArtifactCandidates$ } from "./project-artifact-candidates.ts";
 import { rememberProjectHome$ } from "./project-path.ts";
 import { createOptimisticEdits } from "../chat-database/optimistic-edits.ts";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
@@ -331,6 +332,7 @@ export const syncProjects$ = command(({ get, set }, signal: AbortSignal) => {
 });
 export const initializeProjectEventSource$ = command(
   ({ get, set }, signal: AbortSignal) => {
+    set(setupProjectArtifactCandidates$, signal);
     return set(get(projectState$).initialize$, signal);
   },
 );
