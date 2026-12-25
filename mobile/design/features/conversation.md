@@ -790,9 +790,9 @@ deleted rules or unavailable workflow groups immediately while keeping system
 rules and unrelated rule edits intact). Show the full-page empty state when no
 rules deliver here.
 
-- `View rule` opens the workflow's Automations tab at that rule for management
-  and connection recovery. Back returns to the originating row, then the
-  original chat with its draft and reading position intact.
+- `View automation` opens the workflow's Automations tab at that rule for
+  management and connection recovery. Back returns to the originating row, then
+  the original chat with its draft and reading position intact.
 - `Run now` submits a single run, even when paused. Keep the action in place
   while pending. Confirm queueing with a Snackbar. Leave schedule and status
   unchanged. Follow progress in the existing conversation and queue. When
@@ -854,8 +854,8 @@ rules deliver here.
     renewal), compact `32dp` reply action bar (`Copy reply` / `Share reply` /
     thumbs / `⋮` / `Credit usage`), response feedback (live movement, reopen
     reads, cancellation, failure), Find date grouping, Conversation Resources
-    focus return, and Chat automations (`View rule`, `Run now`, cross-view sync)
-    across narrow/wide screens, light/dark, RTL, and `200%` font scale.
+    focus return, and Chat automations (`View automation`, `Run now`, cross-view
+    sync) across narrow/wide screens, light/dark, RTL, and `200%` font scale.
 - On iOS:
   - Verify titleless glass header over `.soft` scroll-edge blur (`menu` with
     unread dot, `chevron-left` from For You, `…` menu titled with chat name),

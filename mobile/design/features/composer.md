@@ -762,10 +762,10 @@ submitted draft, attachments, destination, and any follow-up edits.
 ### Queue and Stop
 
 - **Stop (shared):** `Stop` occupies the send slot in the
-  [composer](#input-layout) while a run is active and the draft is empty
-  (`Couldn’t stop the task.` on failure on Android; unconfirmed stops surface
-  the shared `"Stopping has not been confirmed."` banner above the composer on
-  both platforms).
+  [composer](#input-layout) while a run is active and the draft is empty;
+  failed or unconfirmed stops surface the shared `"Stopping has not been
+  confirmed."` banner (`Check status` / `Stop again`) above the composer on both
+  platforms.
 - **Automation Queue (currently implemented on Android):** Show `Queue` (`20dp`
   `clock` icon in a `48dp` floating circle + upper-end `OnSurface`/`Surface`
   numeric `Badge`, `99+` cap with exact TalkBack count) beside the `⋮` overflow

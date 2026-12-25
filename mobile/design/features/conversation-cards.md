@@ -39,16 +39,20 @@ previews free of active links. Long press selects text.
   review active; linked images still open in the gallery if their outer link is
   unavailable.
 - **Tables & invalid action links:** Inside Markdown tables, keep bare artifact
-  and valid action links inline (invalid actions render as plain text). Outside
-  tables, Android renders malformed, retired, cross-chat, or cross-member action
-  URLs as a read-only `Action unavailable` card using the shared summary/action
-  card container, omitting empty wrapper punctuation or quote borders around
+  and valid action links inline (on Android, invalid actions render as plain
+  text; on iOS, table links remain ordinary Markdown links). Outside tables,
+  Android renders malformed, retired, cross-chat, or cross-member action URLs as
+  a read-only `Action unavailable` card using the shared summary/action card
+  container, omitting empty wrapper punctuation or quote borders around
   standalone cards. On iOS, invalid, cross-chat, or cross-member permission
   links render a read-only `Permission request unavailable` card
-  (`shield-alert`), invalid or cross-chat elicitations and ineligible
-  plan-upgrade cards render `Action unavailable`, and other malformed or
-  cross-chat action URLs fall back to ordinary Markdown links without stripping
-  surrounding punctuation or quote borders.
+  (`shield-alert`); invalid, retired, or cross-chat connector action links
+  (`link` icon), invalid or cross-chat elicitations, and ineligible plan-upgrade
+  cards render read-only `Action unavailable`; malformed or cross-chat Cloud
+  Browser and Shell authorization URLs render as `Cloud Browser` / `Shell
+  access` cards failing validation (`Check request status`); and other
+  unrecognized or cross-chat action URLs fall back to ordinary Markdown links
+  without stripping surrounding punctuation or quote borders.
 - **Artifacts in replies:** Keep artifact cards in reading order (including
   previewable inline links inside tables in the
   [reply preview sequence](artifacts.md#continuous-browsing)). Retain artifacts
@@ -698,15 +702,15 @@ and a primary filled `Choose file` button:
     [Authenticated first-party in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
     (falling back to Custom Tabs) when upgrades are available. Presentation
     paywall upgrade links promote to the same card preserving their destination
-    URL and keeping `Compare plans` available on limited free workspaces
+    URL and keeping `Compare plans on Web` available on limited free workspaces
     (absent/malformed upgrade links follow standard availability).
   - **Link Wallet cards (consent, spend approval, hosted verification):** Show
     the `250ms` skeleton (`Checking request…`) before first status, open
-    the provider link in Custom Tabs (`Open Link` for fallback/hosted actions),
+    the provider link in Custom Tabs (`Open in Link` for fallback/hosted actions),
     and recheck on return or wallet updates. On uncached read error show
     `Couldn’t check authorization.` while keeping the link reachable (disabling
-    `Open Link` with `Checking request…` while refreshing). Distinguish pending
-    from `Approved. Waiting to continue.` and require explicit `Continue` for
+    `Open in Link` with `Checking request…` while refreshing). Distinguish pending
+    from `Approved · Continuing` and require explicit `Continue` for
     post-consent follow-up.
 - **iOS:**
   - Ships both cards without App Store suppression using the shared summary
@@ -758,8 +762,9 @@ and a primary filled `Choose file` button:
 - On iOS:
   - Verify plain `link`-colored inline chat and run links (`Unable to open
     chat` when unavailable), `Permission request unavailable` (`shield-alert`)
-    vs. `Action unavailable` card fallbacks, Cloud Browser session summary card
-    + approval sheet (`Extend lease`,
+    vs. `Action unavailable` (connector, elicitation, plan-upgrade) vs.
+    `Cloud Browser` / `Shell access` (`Check request status`) card fallbacks,
+    Cloud Browser session summary card + approval sheet (`Extend lease`,
     `Open live view`, `Resume browser`, `Open on Web`), `Shell access` (`Allow
     for 1 hour` / `Deny` / `Revoke access`) alongside `Cloud Browser`
     (`Authorize`), `Banking access` card shipping without App Store suppression
