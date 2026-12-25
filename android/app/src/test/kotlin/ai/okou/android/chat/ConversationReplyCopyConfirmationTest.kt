@@ -14,8 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,7 +48,8 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
         assertEquals(32.dp, idleBounds.bottom - idleBounds.top)
         val idlePixels = copy.pixels().buffer.copyOf()
 
-        copy.performClick()
+        // Semantics click avoids Android RippleDrawable wall-clock tinting during virtual advances.
+        copy.performSemanticsAction(SemanticsActions.OnClick)
         waitIdle { clipboard.attempts == 1 }
         compose.waitForIdle()
         val copiedAt = clipboard.lastWriteTimeMillis
@@ -55,14 +57,13 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
         assertTrue(notices.none { it.isError })
         assertEquals(idleBounds, copy.bounds())
 
-        val duration = OkouMotion.confirmationMillis.toLong()
-        advanceUntil(copiedAt + RippleSettleMillis)
         val confirmedPixels = copy.pixels().buffer.copyOf()
         assertFalse(
             "Expected reply copy glyph to change to confirmation check",
             confirmedPixels.contentEquals(idlePixels),
         )
 
+        val duration = OkouMotion.confirmationMillis.toLong()
         advanceUntil(copiedAt + duration - BoundaryMarginMillis)
         assertTrue(
             "Expected reply confirmation check to stay visible before shared duration ends",
@@ -94,13 +95,12 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
         val idlePixels = copy.pixels().buffer.copyOf()
         val duration = OkouMotion.confirmationMillis.toLong()
 
-        copy.performClick()
+        copy.performSemanticsAction(SemanticsActions.OnClick)
         waitIdle { clipboard.attempts == 1 }
         compose.waitForIdle()
         val firstCopiedAt = clipboard.lastWriteTimeMillis
         assertEquals("First copy", clipboard.clipText())
 
-        advanceUntil(firstCopiedAt + RippleSettleMillis)
         val confirmedPixels = copy.pixels().buffer.copyOf()
         assertFalse(confirmedPixels.contentEquals(idlePixels))
 
@@ -108,7 +108,7 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
         assertTrue(copy.pixels().buffer.contentEquals(confirmedPixels))
 
         compose.runOnIdle { replyText.value = "Second copy" }
-        copy.performClick()
+        copy.performSemanticsAction(SemanticsActions.OnClick)
         waitIdle { clipboard.attempts == 2 }
         compose.waitForIdle()
         val secondCopiedAt = clipboard.lastWriteTimeMillis
@@ -119,7 +119,7 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
             secondCopiedAt < firstDeadline,
         )
 
-        advanceUntil(maxOf(firstCopiedAt + duration + 150L, secondCopiedAt + RippleSettleMillis))
+        advanceUntil(firstDeadline + BoundaryMarginMillis)
         assertTrue(
             "Expected second copy to keep confirmation active past first interval",
             copy.pixels().buffer.contentEquals(confirmedPixels),
@@ -156,15 +156,13 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
         val copy = desc("Copy reply").assertIsDisplayed()
         val idlePixels = copy.pixels().buffer.copyOf()
 
-        copy.performClick()
+        copy.performSemanticsAction(SemanticsActions.OnClick)
         waitIdle { clipboard.attempts == 1 && notices.size == 1 }
         compose.waitForIdle()
         assertEquals(
             listOf(CopyFeedbackNotice(R.string.conversation_reply_copy_failed, isError = true)),
             notices,
         )
-
-        advanceUntil(clipboard.lastWriteTimeMillis + RippleSettleMillis)
         assertTrue(
             "Expected failed reply copy to retain the default copy glyph",
             copy.pixels().buffer.contentEquals(idlePixels),
@@ -199,7 +197,6 @@ internal class ConversationReplyCopyConfirmationTest : ContentComposeFixture() {
     }
 
     private companion object {
-        const val RippleSettleMillis = 450L
         const val BoundaryMarginMillis = 100L
     }
 }

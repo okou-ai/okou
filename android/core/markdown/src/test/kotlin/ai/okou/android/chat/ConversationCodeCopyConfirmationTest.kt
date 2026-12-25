@@ -18,13 +18,14 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
@@ -72,21 +73,21 @@ class ConversationCodeCopyConfirmationTest {
         assertEquals(OkouControl.codeHeaderHeight, idleBounds.bottom - idleBounds.top)
         val idlePixels = copy.captureToImage().toPixelMap().buffer.copyOf()
 
-        copy.performClick()
+        // Semantics click avoids Android RippleDrawable wall-clock tinting during virtual advances.
+        copy.performSemanticsAction(SemanticsActions.OnClick)
         waitForAttempts(clipboard, 1)
         val copiedAt = clipboard.lastWriteTimeMillis
         assertEquals(source.text, clipboard.clipText())
         assertTrue(notices.none { it.isError })
         assertEquals(idleBounds, copy.getUnclippedBoundsInRoot())
 
-        val duration = OkouMotion.confirmationMillis.toLong()
-        advanceUntil(copiedAt + RippleSettleMillis)
         val confirmedPixels = copy.captureToImage().toPixelMap().buffer.copyOf()
         assertFalse(
             "Expected code copy glyph to change to confirmation check",
             confirmedPixels.contentEquals(idlePixels),
         )
 
+        val duration = OkouMotion.confirmationMillis.toLong()
         advanceUntil(copiedAt + duration - BoundaryMarginMillis)
         assertTrue(
             "Expected code confirmation check to stay visible before shared duration ends",
@@ -127,12 +128,11 @@ class ConversationCodeCopyConfirmationTest {
         val idlePixels = copy.captureToImage().toPixelMap().buffer.copyOf()
         val duration = OkouMotion.confirmationMillis.toLong()
 
-        copy.performClick()
+        copy.performSemanticsAction(SemanticsActions.OnClick)
         waitForAttempts(clipboard, 1)
         val firstCopiedAt = clipboard.lastWriteTimeMillis
         assertEquals("val first = 1\n", clipboard.clipText())
 
-        advanceUntil(firstCopiedAt + RippleSettleMillis)
         val confirmedPixels = copy.captureToImage().toPixelMap().buffer.copyOf()
         assertFalse(confirmedPixels.contentEquals(idlePixels))
 
@@ -140,7 +140,7 @@ class ConversationCodeCopyConfirmationTest {
         assertTrue(copy.captureToImage().toPixelMap().buffer.contentEquals(confirmedPixels))
 
         compose.runOnIdle { codeText.value = "val second = 2\n" }
-        copy.performClick()
+        copy.performSemanticsAction(SemanticsActions.OnClick)
         waitForAttempts(clipboard, 2)
         val secondCopiedAt = clipboard.lastWriteTimeMillis
         assertEquals("val second = 2\n", clipboard.clipText())
@@ -150,7 +150,7 @@ class ConversationCodeCopyConfirmationTest {
             secondCopiedAt < firstDeadline,
         )
 
-        advanceUntil(maxOf(firstCopiedAt + duration + 150L, secondCopiedAt + RippleSettleMillis))
+        advanceUntil(firstDeadline + BoundaryMarginMillis)
         assertTrue(
             "Expected second copy to keep confirmation active past first interval",
             copy.captureToImage().toPixelMap().buffer.contentEquals(confirmedPixels),
@@ -196,14 +196,12 @@ class ConversationCodeCopyConfirmationTest {
         val copy = compose.onNodeWithContentDescription("Copy code").assertIsDisplayed()
         val idlePixels = copy.captureToImage().toPixelMap().buffer.copyOf()
 
-        copy.performClick()
+        copy.performSemanticsAction(SemanticsActions.OnClick)
         waitForAttempts(clipboard, 1) { notices.size == 1 }
         assertEquals(
             listOf(CopyFeedbackNotice(UiR.string.conversation_code_copy_failed, isError = true)),
             notices,
         )
-
-        advanceUntil(clipboard.lastWriteTimeMillis + RippleSettleMillis)
         assertTrue(
             "Expected failed code copy to retain the default copy glyph",
             copy.captureToImage().toPixelMap().buffer.contentEquals(idlePixels),
@@ -244,19 +242,18 @@ class ConversationCodeCopyConfirmationTest {
         val copy = compose.onNodeWithContentDescription("Copy diagram source").assertIsDisplayed()
         val idlePixels = copy.captureToImage().toPixelMap().buffer.copyOf()
 
-        copy.performClick()
+        copy.performSemanticsAction(SemanticsActions.OnClick)
         waitForAttempts(clipboard, 1)
         val copiedAt = clipboard.lastWriteTimeMillis
         assertEquals(source.text, clipboard.clipText())
 
-        val duration = OkouMotion.confirmationMillis.toLong()
-        advanceUntil(copiedAt + RippleSettleMillis)
         val confirmedPixels = copy.captureToImage().toPixelMap().buffer.copyOf()
         assertFalse(
             "Expected diagram copy glyph to change to confirmation check",
             confirmedPixels.contentEquals(idlePixels),
         )
 
+        val duration = OkouMotion.confirmationMillis.toLong()
         advanceUntil(copiedAt + duration - BoundaryMarginMillis)
         assertTrue(
             "Expected diagram confirmation check to stay visible before shared duration ends",
@@ -326,7 +323,6 @@ class ConversationCodeCopyConfirmationTest {
     }
 
     private companion object {
-        const val RippleSettleMillis = 450L
         const val BoundaryMarginMillis = 100L
     }
 }
