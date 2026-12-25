@@ -639,7 +639,6 @@ private fun ClerkAuthentication(email: String, close: () -> Unit) {
                 initialIdentifier = email,
                 isDismissible = true,
                 persistIdentifiers = false,
-                preferGoogleOneTap = false,
                 onDismiss = close,
             )
         }
