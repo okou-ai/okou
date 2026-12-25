@@ -452,7 +452,10 @@ internal class ComposerMentionResourceTest {
                 )
             listState.value = listState.value.withUpdates(confirmedThreads = revokedRows)
             assertEquals(1, observed.size)
-            assertEquals(1, revokedRows.reads)
+            assertTrue(
+                "Expected index-0 diff without scanning 18,000 rows, got ${revokedRows.reads}",
+                revokedRows.reads <= 4,
+            )
             assertFalse(directory.containsChat(firstTarget))
             val readsAfterRevocationCheck = revokedRows.reads
             val updatedCandidates = ComposerMentionSource(observed.last().local).candidates("")

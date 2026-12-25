@@ -766,19 +766,10 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
 
     @Test
     fun inlineMentionPickerReusesInitialSnapshotDeliversPreCollectionChangesAndRevalidatesRevocation() {
-        val betaId = "a1b2c3d4-0000-4000-8000-000000000002"
         val gammaId = "a1b2c3d4-0000-4000-8000-000000000003"
-        val project = ConfirmedProject(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
         val alphaChat = testConfirmedChat(CHAT_PERSONAL, title = "Alpha chat")
-        val betaChat = testConfirmedChat(betaId, title = "Beta chat")
         val gammaChat = testConfirmedChat(gammaId, title = "Gamma chat")
-        val listState =
-            MutableStateFlow(
-                ChatListUiState(
-                    projectList = ProjectListUiState(rows = listOf(project)),
-                    confirmedThreads = listOf(alphaChat, betaChat),
-                ),
-            )
+        val listState = MutableStateFlow(ChatListUiState(confirmedThreads = listOf(alphaChat)))
         val rawDirectory = listState.composerMentionDirectory()
         val pauseUpdates = MutableStateFlow<CompletableDeferred<Unit>?>(null)
         var injectedBeforeCollection = false
@@ -793,7 +784,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                         // Mutate after initial read and before collection starts.
                         listState.value =
                             listState.value.withUpdates(
-                                confirmedThreads = listOf(alphaChat, betaChat, gammaChat),
+                                confirmedThreads = listOf(gammaChat, alphaChat),
                             )
                     }
                     return ComposerMentionCatalogObservation(
@@ -827,19 +818,18 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
 
                 val input = tag("message_input")
                 input.performClick().performTextInput("@")
-                waitDesc("Alpha chat, chat")
                 // Change published between initial read and flow collection reaches the picker.
                 waitDesc("Gamma chat, chat")
+                waitDesc("Alpha chat, chat")
                 assertEquals(1, listState.subscriptionCount.value)
 
-                // Pause UI update delivery, then hide Alpha chat before tapping it.
+                // Pause UI update delivery, then hide Gamma chat before tapping it.
                 pauseUpdates.value = gate
                 listState.value =
                     listState.value.withUpdates(
-                        confirmedThreads =
-                            listOf(alphaChat.copy(hidden = true), betaChat, gammaChat),
+                        confirmedThreads = listOf(gammaChat.copy(hidden = true), alphaChat),
                     )
-                desc("Alpha chat, chat").performClick()
+                desc("Gamma chat, chat").performClick()
                 compose.waitForIdle()
                 assertTrue(model.uiState.value.mentions(target).isEmpty())
 
@@ -847,14 +837,14 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                 pauseUpdates.value = null
                 waitMainIdle {
                     compose
-                        .onAllNodesWithContentDescription("Alpha chat, chat")
+                        .onAllNodesWithContentDescription("Gamma chat, chat")
                         .fetchSemanticsNodes()
                         .isEmpty()
                 }
-                desc("Beta chat, chat").performClick()
+                desc("Alpha chat, chat").performClick()
                 waitMainIdle {
                     model.uiState.value.mentions(target).singleOrNull()?.target ==
-                        ComposerMentionTarget.Chat(betaId, "Beta chat")
+                        ComposerMentionTarget.Chat(CHAT_PERSONAL, "Alpha chat")
                 }
                 waitMainIdle { listState.subscriptionCount.value == 0 }
             }
@@ -866,13 +856,10 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
     fun compactMentionSheetDeliversPreCollectionChangesAndRejectsRevokedSelection() {
-        val betaId = "a1b2c3d4-0000-4000-8000-000000000012"
         val gammaId = "a1b2c3d4-0000-4000-8000-000000000013"
         val alphaChat = testConfirmedChat(CHAT_PERSONAL, title = "Alpha chat")
-        val betaChat = testConfirmedChat(betaId, title = "Beta chat")
         val gammaChat = testConfirmedChat(gammaId, title = "Gamma chat")
-        val listState =
-            MutableStateFlow(ChatListUiState(confirmedThreads = listOf(alphaChat, betaChat)))
+        val listState = MutableStateFlow(ChatListUiState(confirmedThreads = listOf(alphaChat)))
         val rawDirectory = listState.composerMentionDirectory()
         val pauseUpdates = MutableStateFlow<CompletableDeferred<Unit>?>(null)
         var injectedBeforeCollection = false
@@ -886,7 +873,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                         injectedBeforeCollection = true
                         listState.value =
                             listState.value.withUpdates(
-                                confirmedThreads = listOf(alphaChat, betaChat, gammaChat),
+                                confirmedThreads = listOf(gammaChat, alphaChat),
                             )
                     }
                     return ComposerMentionCatalogObservation(
@@ -921,17 +908,15 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                 val input = tag("message_input")
                 input.performClick().performTextInput("@")
                 waitExists(hasTestTag("composer-mention-search"))
-                waitDesc("Alpha chat, chat")
                 waitDesc("Gamma chat, chat")
                 assertEquals(1, listState.subscriptionCount.value)
 
                 pauseUpdates.value = gate
                 listState.value =
                     listState.value.withUpdates(
-                        confirmedThreads =
-                            listOf(alphaChat.copy(hidden = true), betaChat, gammaChat),
+                        confirmedThreads = listOf(gammaChat.copy(hidden = true), alphaChat),
                     )
-                desc("Alpha chat, chat").performClick()
+                desc("Gamma chat, chat").performClick()
                 compose.waitForIdle()
                 assertTrue(model.uiState.value.mentions(target).isEmpty())
 
@@ -939,14 +924,15 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                 pauseUpdates.value = null
                 waitMainIdle {
                     compose
-                        .onAllNodesWithContentDescription("Alpha chat, chat")
+                        .onAllNodesWithContentDescription("Gamma chat, chat")
                         .fetchSemanticsNodes()
                         .isEmpty()
                 }
-                desc("Gamma chat, chat").performClick()
+                waitDesc("Alpha chat, chat")
+                desc("Alpha chat, chat").performClick()
                 waitMainIdle {
                     model.uiState.value.mentions(target).singleOrNull()?.target ==
-                        ComposerMentionTarget.Chat(gammaId, "Gamma chat")
+                        ComposerMentionTarget.Chat(CHAT_PERSONAL, "Alpha chat")
                 }
                 waitMainIdle { listState.subscriptionCount.value == 0 }
             }
