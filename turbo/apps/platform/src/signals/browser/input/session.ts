@@ -12,6 +12,7 @@ import type { CdpClient, CdpEvent } from "../cdp/client.ts";
 import { CdpFault, isRecord, requestDetails } from "../cdp/errors.ts";
 import type { NavigationAction, NavigationReceipt } from "../viewer/types.ts";
 import type { DisplayViewport } from "../display/viewport.ts";
+import { NavigationFault } from "../navigation/action.ts";
 import type { NavigationData } from "../navigation/data.ts";
 import { NativeNavigationFault } from "../navigation/rejection.ts";
 import type { EditingContext, NativeInputHost } from "./port.ts";
@@ -1096,6 +1097,40 @@ function createNavigationAdmission(graph: SessionActions) {
   );
 }
 
+function navigationReceipt(
+  scope: object,
+  action: NavigationAction,
+  result: unknown,
+): NavigationReceipt {
+  if (result instanceof CdpFault) {
+    throw new NavigationFault(scope, result);
+  }
+  if (isRecord(result) && result.errorText) {
+    throw new NavigationFault(
+      scope,
+      new NativeNavigationFault(result.errorText),
+    );
+  }
+  if (typeof action === "string") {
+    return { kind: "ack" };
+  }
+  if (!isRecord(result) || typeof result.frameId !== "string") {
+    throw new NavigationFault(
+      scope,
+      new CdpFault("protocol", "The navigation receipt is invalid."),
+    );
+  }
+  const identity = {
+    frameId: result.frameId,
+    ...(typeof result.loaderId === "string"
+      ? { loaderId: result.loaderId }
+      : {}),
+  };
+  return result.isDownload === true
+    ? { kind: "download", ...identity }
+    : { kind: "ack", ...identity };
+}
+
 function createSessionNavigation(graph: SessionActions) {
   const checkNavigation$ = createNavigationAdmission(graph);
   const {
@@ -1116,14 +1151,20 @@ function createSessionNavigation(graph: SessionActions) {
     ): Promise<NavigationReceipt> => {
       signal.throwIfAborted();
       if (!get(accepting$)) {
-        throw new CdpFault("input", "Input is unavailable.");
+        throw new NavigationFault(
+          navigation.scope,
+          new CdpFault("input", "Input is unavailable."),
+        );
       }
       const url =
         typeof action === "string" ? "" : navigationAddress(action.url);
       if (typeof action !== "string" && !url) {
-        throw new CdpFault(
-          "input",
-          "Enter a page address, such as example.com or about:blank.",
+        throw new NavigationFault(
+          navigation.scope,
+          new CdpFault(
+            "input",
+            "Enter a page address, such as example.com or about:blank.",
+          ),
         );
       }
       const lifetime = get(lifetime$);
@@ -1160,6 +1201,9 @@ function createSessionNavigation(graph: SessionActions) {
         const history = await set(navigation.readHistory$, signal);
         signal.throwIfAborted();
         set(checkNavigation$, gate, lifetime, owner);
+        if (history instanceof CdpFault) {
+          throw new NavigationFault(navigation.scope, history);
+        }
         const entry =
           history.entries[history.currentIndex + (action === "back" ? -1 : 1)];
         if (!entry) {
@@ -1180,27 +1224,7 @@ function createSessionNavigation(graph: SessionActions) {
       // Document events caused by this navigation replace the input owner, not
       // this protocol receipt. Authority/scope revocation still cancels it.
       set(checkNavigation$, gate, lifetime);
-      if (result instanceof CdpFault) {
-        throw result;
-      }
-      if (isRecord(result) && result.errorText) {
-        throw new NativeNavigationFault(result.errorText);
-      }
-      if (typeof action === "string") {
-        return { kind: "ack" };
-      }
-      if (!isRecord(result) || typeof result.frameId !== "string") {
-        throw new CdpFault("protocol", "The navigation receipt is invalid.");
-      }
-      const identity = {
-        frameId: result.frameId,
-        ...(typeof result.loaderId === "string"
-          ? { loaderId: result.loaderId }
-          : {}),
-      };
-      return result.isDownload === true
-        ? { kind: "download", ...identity }
-        : { kind: "ack", ...identity };
+      return navigationReceipt(navigation.scope, action, result);
     },
   );
 

@@ -816,19 +816,6 @@ function createCaptureExclusive(
 ) {
   const { alive$, halted$, reservation$ } = graph;
   const { releaseLane$, acquireLane$, reconcile$ } = ports;
-  const runExclusive$ = command(
-    async (
-      { get, set },
-      operation$: Command<Promise<void>, [AbortSignal]>,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      signal.throwIfAborted();
-      if (get(alive$) && !get(halted$)) {
-        await set(operation$, signal);
-        signal.throwIfAborted();
-      }
-    },
-  );
   const releaseReservation$ = command(({ get, set }, identity: object) => {
     set(releaseLane$, identity);
     if (get(reservation$) === identity) {
@@ -838,9 +825,9 @@ function createCaptureExclusive(
   const exclusive$ = command(
     async (
       { get, set },
-      operation$: Command<Promise<void>, [AbortSignal]>,
+      restart$: Command<Promise<void | CdpFault>, [AbortSignal]>,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<void | CdpFault> => {
       signal.throwIfAborted();
       if (get(halted$)) {
         throw new CdpFault(
@@ -864,8 +851,13 @@ function createCaptureExclusive(
         };
         await set(acquireLane$, identity, "exclusive", signal);
         signal.throwIfAborted();
-        await set(runExclusive$, operation$, signal);
-        signal.throwIfAborted();
+        if (get(alive$) && !get(halted$)) {
+          const refusal = await set(restart$, signal);
+          signal.throwIfAborted();
+          if (refusal) {
+            return refusal;
+          }
+        }
       }
       await set(reconcile$, signal);
       signal.throwIfAborted();
@@ -936,13 +928,16 @@ function createCaptureRetry(
   const retryLane$ = command(
     async (
       { get, set },
-      prepare$: Command<Promise<void>, [AbortSignal]>,
+      prepare$: Command<Promise<void | CdpFault>, [AbortSignal]>,
       starting$: Command<void, []>,
       signal: AbortSignal,
     ): Promise<void | CdpFault> => {
       signal.throwIfAborted();
-      await set(prepare$, signal);
+      const blocked = await set(prepare$, signal);
       signal.throwIfAborted();
+      if (blocked) {
+        return blocked;
+      }
       if (!get(alive$)) {
         return;
       }
@@ -958,10 +953,10 @@ function createCaptureRetry(
   const retry$ = command(
     async (
       { get, set },
-      prepare$: Command<Promise<void>, [AbortSignal]>,
+      prepare$: Command<Promise<void | CdpFault>, [AbortSignal]>,
       starting$: Command<void, []>,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<void | CdpFault> => {
       signal.throwIfAborted();
       await set(quiesce$, signal);
       signal.throwIfAborted();
@@ -990,7 +985,7 @@ function createCaptureRetry(
       }
       if (refusal) {
         await set(fail$, refusal, signal);
-        throw refusal;
+        return refusal;
       }
       await set(reconcile$, signal);
       signal.throwIfAborted();

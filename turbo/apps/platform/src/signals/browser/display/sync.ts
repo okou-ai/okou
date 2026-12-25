@@ -698,23 +698,21 @@ function createManualSync(context: SyncScheduling) {
         done: createDeferredPromise<void>(lifetime),
       };
       set(manual$, request);
+      using _manual = {
+        [Symbol.dispose]: () => {
+          if (get(manual$) === request) {
+            set(cancelManual$);
+            set(schedule$);
+          }
+        },
+      };
       set(schedule$);
-      await request.done.promise.finally(() => {
-        // Capture supersession before retiring our own mutual-exclusion lifetime.
-        const superseded = lifetime.aborted;
-        const cancellation = lifetime.reason;
-        if (get(manual$) === request) {
-          set(cancelManual$);
-          set(schedule$);
-        }
-        signal.throwIfAborted();
-        if (client.signal.aborted || get(policy$).execution.kind === "closed") {
-          throw cancelled();
-        }
-        if (superseded) {
-          throw cancellation;
-        }
-      });
+      await request.done.promise;
+      signal.throwIfAborted();
+      lifetime.throwIfAborted();
+      if (client.signal.aborted || get(policy$).execution.kind === "closed") {
+        throw cancelled();
+      }
     },
   );
   return { syncDisplay$ };

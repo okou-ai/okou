@@ -15,7 +15,7 @@ import {
 } from "../reporting.ts";
 import {
   createDeferredPromise,
-  isAbortError,
+  throwIfAbort,
   Reason,
   resetSignal,
 } from "../../utils.ts";
@@ -52,6 +52,7 @@ import {
 } from "@okouai/browser-extension-client";
 import { createInputSession } from "../input/session.ts";
 import type { NativeInputHost } from "../input/port.ts";
+import { NavigationFault } from "../navigation/action.ts";
 import { createNavigationData } from "../navigation/data.ts";
 import type { InputStop } from "../input/lifecycle.ts";
 import {
@@ -479,51 +480,53 @@ function createSessionRestart(
     stream,
     captureFailed$,
   } = nodes;
-  return command(async ({ get, set }, signal: AbortSignal): Promise<void> => {
-    signal.throwIfAborted();
-    const intent = get(refreshIntent$);
-    if (!intent || !get(alive$)) {
-      throw cancelled();
-    }
-    const stopped = await set(stream.stop$, signal);
-    signal.throwIfAborted();
-    if (stopped) {
-      if (get(alive$) && stopped.code !== undefined) {
-        set(stream.resume$, signal);
-      }
-      throw stopped;
-    }
-    if (!get(alive$)) {
-      throw cancelled();
-    }
-    await set(waitForAdmission$, signal);
-    signal.throwIfAborted();
-    await set(intent.prepare$, signal);
-    signal.throwIfAborted();
-    if (!get(alive$)) {
-      throw cancelled();
-    }
-    const refused = await set(stream.begin$, get(settings$), signal);
-    signal.throwIfAborted();
-    if (!refused) {
-      return;
-    }
-    if (get(alive$)) {
-      // A failed start can leave a native stream. Quiesce it on the
-      // original wire, then try the last acknowledged settings once.
-      const stopFault = await set(stream.stop$, attached.frames.signal);
+  return command(
+    async ({ get, set }, signal: AbortSignal): Promise<void | CdpFault> => {
       signal.throwIfAborted();
+      const intent = get(refreshIntent$);
+      if (!intent || !get(alive$)) {
+        throw cancelled();
+      }
+      const stopped = await set(stream.stop$, signal);
+      signal.throwIfAborted();
+      if (stopped) {
+        if (get(alive$) && stopped.code !== undefined) {
+          set(stream.resume$, signal);
+        }
+        return stopped;
+      }
+      if (!get(alive$)) {
+        throw cancelled();
+      }
+      await set(waitForAdmission$, signal);
+      signal.throwIfAborted();
+      await set(intent.prepare$, signal);
+      signal.throwIfAborted();
+      if (!get(alive$)) {
+        throw cancelled();
+      }
+      const refused = await set(stream.begin$, get(settings$), signal);
+      signal.throwIfAborted();
+      if (!refused) {
+        return;
+      }
       if (get(alive$)) {
-        const restoreFault =
-          stopFault ?? (await set(stream.begin$, get(settings$), signal));
+        // A failed start can leave a native stream. Quiesce it on the
+        // original wire, then try the last acknowledged settings once.
+        const stopFault = await set(stream.stop$, attached.frames.signal);
         signal.throwIfAborted();
-        if (restoreFault && get(alive$)) {
-          await set(captureFailed$, restoreFault, signal);
+        if (get(alive$)) {
+          const restoreFault =
+            stopFault ?? (await set(stream.begin$, get(settings$), signal));
+          signal.throwIfAborted();
+          if (restoreFault && get(alive$)) {
+            await set(captureFailed$, restoreFault, signal);
+          }
         }
       }
-    }
-    throw refused;
-  });
+      return refused;
+    },
+  );
 }
 
 function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
@@ -536,7 +539,7 @@ function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
       { get, set },
       prepare$: Command<Promise<void>, [AbortSignal]>,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<void | CdpFault> => {
       const operation = set(nodes.scope$, signal);
       if (get(refreshIntent$)) {
         throw new CdpFault(
@@ -553,23 +556,33 @@ function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
           }
         },
       };
-      await set(stream.exclusive$, restartExclusive$, operation);
+      const refusal = await set(
+        stream.exclusive$,
+        restartExclusive$,
+        operation,
+      );
       signal.throwIfAborted();
       operation.throwIfAborted();
       if (!get(alive$)) {
         throw cancelled();
       }
+      return refusal;
     },
   );
   const prepareRetry$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    async ({ get, set }, signal: AbortSignal): Promise<void | CdpFault> => {
       signal.throwIfAborted();
       await set(waitForAdmission$, signal);
       if (!get(alive$)) {
         throw cancelled();
       }
-      await set(directory.assertMember$, attached.owner.targetId, signal);
+      const before = membershipRefusal(
+        await set(directory.contains$, attached.owner.targetId, signal),
+      );
       signal.throwIfAborted();
+      if (before) {
+        return before;
+      }
       if (!get(alive$)) {
         throw cancelled();
       }
@@ -581,13 +594,18 @@ function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
       );
       signal.throwIfAborted();
       if (boundary instanceof CdpFault) {
-        throw boundary;
+        return boundary;
       }
       if (boundary === null || !get(alive$)) {
         throw cancelled();
       }
-      await set(directory.assertMember$, attached.owner.targetId, signal);
+      const after = membershipRefusal(
+        await set(directory.contains$, attached.owner.targetId, signal),
+      );
       signal.throwIfAborted();
+      if (after) {
+        return after;
+      }
       if (!get(alive$)) {
         throw cancelled();
       }
@@ -1483,12 +1501,16 @@ function createDisplayGraph(
       { get, set },
       prepare$: Command<Promise<void>, [AbortSignal]>,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<void | CdpFault> => {
       const selected = get(get(links$).selectedSession$);
       if (!selected || !get(selected.alive$)) {
         throw cancelled();
       }
-      await set(selected.refresh$, prepare$, signal);
+      const refusal = await set(selected.refresh$, prepare$, signal);
+      signal.throwIfAborted();
+      if (refusal) {
+        return refusal;
+      }
       set(get(links$).scheduleCapture$);
     },
   );
@@ -2178,7 +2200,7 @@ function createDomainAdmission() {
       for (const result of results) {
         if (result.status === "fulfilled") {
           refusal ??= result.value;
-        } else if (!domains.aborted || !isAbortError(result.reason)) {
+        } else if (!domains.aborted || result.reason !== domains.reason) {
           throw result.reason;
         }
       }
@@ -2288,9 +2310,10 @@ function createAttachmentInitialization(
     ): Promise<void | CdpFault> => {
       const { owner, client, frames, sessionId } = attached;
       const selected = get(get(links$).selectedSession$)!;
+      const presentation = set(selected.presentation.scope$, frames.signal);
       const [inputResult, captureResult] = await Promise.allSettled([
         set(selected.input.start$, client.signal),
-        set(selected.presentation.start$, frames.signal),
+        set(selected.stream.start$, presentation),
       ]);
       signal.throwIfAborted();
       set(assertCurrent$, owner, signal);
@@ -2301,12 +2324,25 @@ function createAttachmentInitialization(
         throw inputResult.reason;
       }
       set(selected.readiness.transition$, "input-initialized");
+      // A bad first frame records its fault before retiring its own presentation.
+      // Only that presentation's cancellation can refer to the recorded fault.
+      frames.signal.throwIfAborted();
+      const failure = get(selected.failure$);
+      if (
+        failure instanceof CdpFault &&
+        presentation.aborted &&
+        (captureResult.status === "fulfilled" ||
+          captureResult.reason === presentation.reason)
+      ) {
+        return failure;
+      }
       if (captureResult.status === "rejected") {
         if (captureResult.reason instanceof CdpFault) {
           return captureResult.reason;
         }
         throw captureResult.reason;
       }
+      presentation.throwIfAborted();
       const display = get(get(links$).displayGraph$);
       if (display) {
         set(display.setTarget$, {
@@ -4090,19 +4126,19 @@ function createTabCreationGraph(
       };
       const createdId = await set(tabOpening.open$, operation);
       if (signal.aborted) {
-        throw new CreatedTabFault(createdId, cancelled());
+        throw new CreatedTabFault(createdId, signal.reason);
       }
       opened = true;
-      return await set(
+      const published = await set(
         publish$,
         createdId,
         { client, intent, creation },
         signal,
-      ).finally(() => {
-        if (signal.aborted) {
-          throw new CreatedTabFault(createdId, cancelled());
-        }
-      });
+      );
+      if (signal.aborted) {
+        throw new CreatedTabFault(createdId, signal.reason);
+      }
+      return published;
     },
   );
   return { createTab$, creatingTab$ };
@@ -4276,13 +4312,24 @@ function createCrashedPageReload(
       const refusal = await set(get(links$).waitRetirement$, targetId, signal);
       signal.throwIfAborted();
       if (refusal) {
-        throw refusal;
+        throw new NavigationFault(crash, refusal);
       }
       current();
-      const membership = { targetId, onChange: "recheck" } as const;
-      await set(directory.assertMember$, membership, signal);
+      const confirmWindow = async () => {
+        const member = await set(
+          directory.contains$,
+          { targetId, onChange: "recheck" },
+          signal,
+        );
+        current();
+        const fault = membershipRefusal(member);
+        if (fault) {
+          throw new NavigationFault(crash, fault);
+        }
+      };
+      await confirmWindow();
       current();
-      const attached: unknown = await client.request(
+      const attached = await client.exchange(
         "Target.attachToTarget",
         { targetId, flatten: true },
         undefined,
@@ -4293,6 +4340,10 @@ function createCrashedPageReload(
         },
         signal,
       );
+      if (attached instanceof CdpFault) {
+        current();
+        throw new NavigationFault(crash, attached);
+      }
       const sessionId = attachmentSessionId(
         attached,
         "The browser returned an invalid recovery session.",
@@ -4303,17 +4354,21 @@ function createCrashedPageReload(
         },
       };
       current();
-      await set(directory.assertMember$, membership, signal);
+      await confirmWindow();
       current();
       // This is the user's explicit Reload, issued once. Reattachment alone
       // cannot revive a retained crashed renderer, and must not replay navigation.
-      await client.request(
+      const result = await client.exchange(
         "Page.reload",
         undefined,
         sessionId,
         undefined,
         receipt,
       );
+      receipt.throwIfAborted();
+      if (result instanceof CdpFault) {
+        throw new NavigationFault(crash, result);
+      }
     },
   );
   return command(
@@ -4391,7 +4446,10 @@ function createNavigationGraph(
       }
       const input = get(get(links$).input$);
       if (!input) {
-        throw new CdpFault("input", "Remote input is unavailable.");
+        throw new NavigationFault(
+          get(navigationScope$),
+          new CdpFault("input", "Remote input is unavailable."),
+        );
       }
       return await set(input.navigate$, navigation, signal);
     },
@@ -4399,21 +4457,11 @@ function createNavigationGraph(
   return { navigate$, navigation$, history$, navigationScope$ };
 }
 
-function createImageRetryGraph(
-  context: ControllerContext<
-    "assertAvailable$" | "framesState$" | "model" | "selectedOwner$"
-  >,
-  links$: ControllerDependencies<
-    | "imageEvent$"
-    | "retireCurrent$"
-    | "selectTab$"
-    | "selectedSession$"
-    | "waitReady$"
-    | "waitRetirement$"
-  >,
-): Pick<ControllerLinks, "retryImage$"> {
-  const { model, selectedOwner$, framesState$, assertAvailable$ } = context;
-  const retryStartingGraph$ = computed((get) => {
+function createImageRetryStart(
+  { model }: ControllerContext<"model">,
+  links$: ControllerDependencies<"selectedSession$" | "imageEvent$">,
+) {
+  return computed((get) => {
     const selected = get(get(links$).selectedSession$);
     const image = get(model.imageRecovery$);
     if (!selected || !image) {
@@ -4430,6 +4478,22 @@ function createImageRetryGraph(
       }),
     };
   });
+}
+
+function createImageRetryGraph(
+  context: ControllerContext<
+    "assertAvailable$" | "framesState$" | "model" | "selectedOwner$"
+  >,
+  links$: ControllerDependencies<
+    | "imageEvent$"
+    | "retireCurrent$"
+    | "select$"
+    | "selectedSession$"
+    | "waitRetirement$"
+  >,
+): Pick<ControllerLinks, "retryImage$"> {
+  const { model, selectedOwner$, framesState$, assertAvailable$ } = context;
+  const retryStartingGraph$ = createImageRetryStart(context, links$);
   const retryImage$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
       set(assertAvailable$, signal);
@@ -4457,7 +4521,10 @@ function createImageRetryGraph(
           });
           return;
         }
-        await set(get(links$).selectTab$, image.targetId, signal);
+        // A lost replacement wire supersedes this attachment and publishes
+        // the next image state. Only the caller owns the recovery lifetime.
+        await set(get(links$).select$, image.targetId, signal);
+        signal.throwIfAborted();
         return;
       }
       const operation = set(selected.presentation.replace$, signal);
@@ -4505,9 +4572,26 @@ function createImageRetryGraph(
       ) {
         throw cancelled();
       }
-      await set(selected.presentation.retry$, retry.starting$, operation);
+      const refusal = await set(
+        selected.presentation.retry$,
+        retry.starting$,
+        operation,
+      );
       signal.throwIfAborted();
+      // The stream publishes a refused native start before retiring its
+      // presentation. A preparation refusal still belongs to this image.
+      if (refusal && get(selected.failure$) === refusal) {
+        return;
+      }
       operation.throwIfAborted();
+      if (refusal) {
+        set(get(links$).imageEvent$, {
+          type: "image-blocked",
+          owner: image.owner,
+          error: diagnostic(refusal),
+        });
+        return;
+      }
       if (!get(selected.alive$)) {
         throw cancelled();
       }
@@ -4776,16 +4860,7 @@ function createVisibilitySettingsGraph(
         set(display.setSuspended$, !!retained || paused || !get(authorized$));
       }
       if (retained) {
-        const failed = async (error: unknown) => {
-          if (get(retained.alive$) && !get(retained.failure$)) {
-            await set(
-              get(links$).captureFailed$,
-              retained.attached.owner,
-              error,
-              retained.attached.client.signal,
-            );
-          }
-        };
+        let failure: CdpFault | undefined;
         if (paused) {
           const receipt = await set(
             retained.presentation.pause$,
@@ -4793,14 +4868,23 @@ function createVisibilitySettingsGraph(
           );
           signal.throwIfAborted();
           if (receipt.status === "rejected") {
-            if (isAbortError(receipt.reason)) {
+            throwIfAbort(receipt.reason);
+            if (!(receipt.reason instanceof CdpFault)) {
               throw receipt.reason;
             }
-            await failed(receipt.reason);
+            failure = receipt.reason;
           }
         } else {
-          await set(retained.presentation.resume$, signal);
+          failure = await set(retained.presentation.resume$, signal);
           signal.throwIfAborted();
+        }
+        if (failure && get(retained.alive$) && !get(retained.failure$)) {
+          await set(
+            get(links$).captureFailed$,
+            retained.attached.owner,
+            failure,
+            retained.attached.client.signal,
+          );
         }
       } else if (!paused && !get(context.bootstrapping$)) {
         await set(restoreSelection$, signal);
@@ -5013,6 +5097,51 @@ type DisposalContext = ControllerContext<
   | "wake$"
 >;
 
+function createTransportCleanup(
+  { clientState$, framesState$, nativeState$ }: DisposalContext,
+  input: ReturnType<typeof createDisposalInputDrain>,
+) {
+  const closeExtension$ = command(
+    async ({ get }, fault: CdpFault | undefined, signal: AbortSignal) => {
+      const native = get(nativeState$);
+      let reason: BrowserBridgeError | undefined;
+      if (native && !native.signal.aborted && ownsBrowserFailure(fault)) {
+        // Installed native clients completed bootstrap. Give their pending
+        // calls the original resource report owner, not a fresh close error.
+        reason = new BrowserBridgeError("unavailable", {
+          stage: "ready",
+          reason: "closed",
+        });
+        claimBrowserFailure(reason);
+      }
+      await native?.close(reason);
+      signal.throwIfAborted();
+    },
+  );
+  const closeSockets$ = command(
+    async ({ get, set }, fault: CdpFault | undefined, signal: AbortSignal) => {
+      {
+        using _control = {
+          [Symbol.dispose]: () => {
+            get(clientState$)?.close(fault);
+          },
+        };
+        get(framesState$)?.close(fault);
+      }
+      // The sockets have rejected pending requests. Join local continuations
+      // before owner cancellation can replace the original input diagnosis.
+      const receipts = await set(input.settleInput$);
+      signal.throwIfAborted();
+      for (const receipt of receipts) {
+        if (receipt.status === "rejected") {
+          throw receipt.reason;
+        }
+      }
+    },
+  );
+  return { closeExtension$, closeSockets$ };
+}
+
 function createDisposalGraph(
   context: DisposalContext,
   links$: ControllerDependencies<
@@ -5023,9 +5152,6 @@ function createDisposalGraph(
     model,
     resetOwner$,
     sink,
-    clientState$,
-    nativeState$,
-    framesState$,
     connectedState$,
     disposedState$,
     disconnectingState$,
@@ -5038,6 +5164,10 @@ function createDisposalGraph(
   } = context;
   const resetClosing$ = resetSignal();
   const input = createDisposalInputDrain(context);
+  const { closeExtension$, closeSockets$ } = createTransportCleanup(
+    context,
+    input,
+  );
   const closeTransport$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
       // Normal disposal gives original input receipts a bounded chance to
@@ -5058,33 +5188,16 @@ function createDisposalGraph(
         get(disconnectingState$) && failure instanceof CdpFault
           ? failure
           : undefined;
-      const native = get(nativeState$);
-      let reason: BrowserBridgeError | undefined;
-      if (native && !native.signal.aborted && ownsBrowserFailure(fault)) {
-        // Installed native clients completed bootstrap. Give their pending
-        // calls the original resource report owner, not a fresh close error.
-        reason = new BrowserBridgeError("unavailable", {
-          stage: "ready",
-          reason: "closed",
-        });
-        claimBrowserFailure(reason);
-      }
-      const nativeClosed = native?.close(reason);
-      get(framesState$)?.close(fault);
-      get(clientState$)?.close(fault);
-      // Closed wires have rejected every pending request. Join their local
-      // input continuations before owner cancellation can replace the cause;
-      // this no longer waits for any peer acknowledgement.
-      const [nativeCleanup] = await Promise.allSettled([
-        nativeClosed,
-        set(input.settleInput$),
+      const [extension, sockets] = await Promise.allSettled([
+        set(closeExtension$, fault, signal),
+        set(closeSockets$, fault, signal),
       ]);
       signal.throwIfAborted();
       // The ended sockets have rejected their pending receipts. Let native
       // cleanup settle before aborting their owner, preserving those failures.
       set(resetOwner$);
       // Publish only after local retirement, never after a peer acknowledgement.
-      set(closedState$, nativeCleanup);
+      set(closedState$, extension.status === "rejected" ? extension : sockets);
       set(wake$);
       set(resetClosing$);
     },

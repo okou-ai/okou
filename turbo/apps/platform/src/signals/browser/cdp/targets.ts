@@ -49,7 +49,7 @@ export interface TargetDirectory {
   readonly probeWindow$: Command<Promise<CdpFault | null>, [AbortSignal]>;
   readonly contains$: Command<
     Promise<boolean | CdpFault>,
-    [string, AbortSignal]
+    [MembershipCheck, AbortSignal]
   >;
   readonly assertMember$: Command<
     Promise<void>,

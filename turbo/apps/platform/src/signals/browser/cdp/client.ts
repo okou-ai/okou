@@ -54,6 +54,7 @@ type ReceiptMethod =
   | "Emulation.setDeviceMetricsOverride"
   | "Emulation.clearDeviceMetricsOverride"
   | "Page.getLayoutMetrics"
+  | "Page.getNavigationHistory"
   | "Input.dispatchKeyEvent"
   | "Input.dispatchMouseEvent"
   | "Input.insertText"
@@ -159,15 +160,19 @@ function createWire(connection: Connection) {
       }
     }
     connection.pending.clear();
-    // Native subscribers may remove themselves or reenter while close publishes.
+    // A subscriber can reenter, unsubscribe or throw. In every case the
+    // original socket must be released after its pending requests are retired.
+    using _wire = {
+      [Symbol.dispose]: () => {
+        connection.closeListeners.clear();
+        connection.listeners.clear();
+        connection.socket.close();
+      },
+    };
     const subscribers = [...connection.closeListeners];
     for (const listener of subscribers) {
       listener(fault);
     }
-    connection.closeListeners.clear();
-    connection.listeners.clear();
-    // Last, so a failing native close cannot skip the protocol teardown above.
-    connection.socket.close();
   }
   function send(message: Message): boolean {
     if (connection.failure || connection.socket.readyState !== 1) {

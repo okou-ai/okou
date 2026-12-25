@@ -40,7 +40,7 @@ export interface DisplayEffects {
   readonly windowId: number;
   readonly capturePending$: Computed<boolean>;
   readonly refresh$: Command<
-    Promise<void>,
+    Promise<void | CdpFault>,
     [Command<Promise<void>, [AbortSignal]>, AbortSignal]
   >;
 }
@@ -194,13 +194,13 @@ function createCaptureRefresh(
       if (kind === "native") {
         set(target.geometry.fenceNative$, Infinity);
       }
-      await set(
+      const refusal = await set(
         host.refresh$,
         kind === "native" ? prepareNative$ : preparePresentation$,
         signal,
       );
       signal.throwIfAborted();
-      return set(current$, signal) ? get(captureFence$) : null;
+      return set(current$, signal) ? (refusal ?? get(captureFence$)) : null;
     },
   );
   const refreshNative$ = command(
@@ -736,7 +736,8 @@ function createTransactionExecution(
       const outcome = await set(perform$, policy, signal);
       signal.throwIfAborted();
       if (outcome.kind === "failed") {
-        return set(recover$, policy, outcome.error, signal);
+        // Recovery still owns this transaction until its geometry is proven.
+        return await set(recover$, policy, outcome.error, signal);
       }
       return outcome;
     },
