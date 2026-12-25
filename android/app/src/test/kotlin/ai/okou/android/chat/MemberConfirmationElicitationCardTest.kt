@@ -720,6 +720,74 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
     }
 
     @Test
+    fun deferredReadFailureHoldsNoticeDuringFollowUpAndAnnouncesAfterFinalExhaustion() {
+        val firstFinalGate = SuspendGate()
+        val recoveryFollowUpGate = SuspendGate()
+        val secondFinalGate = SuspendGate()
+        val failingFollowUpGate = SuspendGate()
+        var reads = 0
+        api.observe = { thread, event ->
+            when (++reads) {
+                1,
+                2 -> throw httpError(503, retryAfter = 0)
+                3 -> {
+                    firstFinalGate.hold()
+                    throw httpError(503, retryAfter = 0)
+                }
+                4 -> {
+                    recoveryFollowUpGate.hold()
+                    InputObservation(thread, event, disposition = null)
+                }
+                5,
+                6 -> throw httpError(503, retryAfter = 0)
+                7 -> {
+                    secondFinalGate.hold()
+                    throw httpError(503, retryAfter = 0)
+                }
+                8 -> {
+                    failingFollowUpGate.hold()
+                    throw httpError(503, retryAfter = 0)
+                }
+                else -> throw httpError(503, retryAfter = 0)
+            }
+        }
+        val notice = "Couldn’t check this request. You can still submit."
+        val cards = renderOptions()
+        completeOnExit(
+            firstFinalGate.release,
+            recoveryFollowUpGate.release,
+            secondFinalGate.release,
+            failingFollowUpGate.release,
+        ) {
+            compose.waitUntil(5_000) { firstFinalGate.started.isCompleted }
+            resync(cards)
+            onIdle { firstFinalGate.release.complete(Unit) }
+            compose.waitUntil(5_000) { recoveryFollowUpGate.started.isCompleted }
+            assertMissing(notice)
+            tag("options-action-confirm").assertDoesNotExist()
+
+            onIdle { recoveryFollowUpGate.release.complete(Unit) }
+            awaitConfirmEnabled()
+            assertMissing(notice)
+
+            tag("options-action-selector").performClick()
+            awaitCardText("Warm intro").performClick()
+            resync(cards)
+            compose.waitUntil(5_000) { secondFinalGate.started.isCompleted }
+            resync(cards)
+            onIdle { secondFinalGate.release.complete(Unit) }
+            compose.waitUntil(5_000) { failingFollowUpGate.started.isCompleted }
+            assertMissing(notice)
+
+            onIdle { failingFollowUpGate.release.complete(Unit) }
+            awaitCardText(notice).assert(politeLiveRegion)
+            tag("options-action-confirm").assertIsEnabled().performClick()
+            awaitTag("options-action-confirmed")
+            tag("options-action-confirmed").assert(hasText("Warm intro"))
+        }
+    }
+
+    @Test
     fun unavailableOptionsRecoverAndDismissThePickerOnRenewedAccessLoss() {
         api.observe = { _, _ -> throw httpError(404, message = "Not found") }
         val cards = renderOptions()

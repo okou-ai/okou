@@ -364,6 +364,10 @@ open class OkouApplication :
             scope = applicationScope,
         )
 
+    protected open fun startBrandTypefacePrewarm() {
+        applicationScope.launch { prewarmBrandTypefaces(this@OkouApplication) }
+    }
+
     protected open fun startCrashReporting() = CrashReporting.start(this)
 
     protected open fun startPushRegistration() {
@@ -403,7 +407,7 @@ open class OkouApplication :
             }
             chatCache.removeLegacyReadingAnchors()
         }
-        applicationScope.launch { prewarmBrandTypefaces(this@OkouApplication) }
+        startBrandTypefacePrewarm()
         startCrashReporting()
         authentication.initialize()
         startPushRegistration()

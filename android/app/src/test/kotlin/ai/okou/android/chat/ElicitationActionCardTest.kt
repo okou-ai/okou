@@ -736,6 +736,72 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         compose.onAllNodesWithText("Skipped").assertCountEquals(2)
     }
 
+    @Test
+    fun deferredReadFailureHoldsNoticeDuringFollowUpAndPreservesChoiceAfterFinalExhaustion() {
+        val firstFinalGate = SuspendGate()
+        val recoveryFollowUpGate = SuspendGate()
+        val secondFinalGate = SuspendGate()
+        val failingFollowUpGate = SuspendGate()
+        var reads = 0
+        api.observe = { thread, event ->
+            when (++reads) {
+                1,
+                2 -> throw httpError(503, retryAfter = 0)
+                3 -> {
+                    firstFinalGate.hold()
+                    throw httpError(503, retryAfter = 0)
+                }
+                4 -> {
+                    recoveryFollowUpGate.hold()
+                    InputObservation(thread, event, disposition = null)
+                }
+                5,
+                6 -> throw httpError(503, retryAfter = 0)
+                7 -> {
+                    secondFinalGate.hold()
+                    throw httpError(503, retryAfter = 0)
+                }
+                8 -> {
+                    failingFollowUpGate.hold()
+                    throw httpError(503, retryAfter = 0)
+                }
+                else -> throw httpError(503, retryAfter = 0)
+            }
+        }
+        val notice = "Couldn’t check this request. You can still submit."
+        val cards = renderQuestion(regionForm())
+        completeOnExit(
+            firstFinalGate.release,
+            recoveryFollowUpGate.release,
+            secondFinalGate.release,
+            failingFollowUpGate.release,
+        ) {
+            compose.waitUntil(5_000) { firstFinalGate.started.isCompleted }
+            resync(cards)
+            onIdle { firstFinalGate.release.complete(Unit) }
+            compose.waitUntil(5_000) { recoveryFollowUpGate.started.isCompleted }
+            assertMissing(notice, "Submit")
+
+            onIdle { recoveryFollowUpGate.release.complete(Unit) }
+            await("Submit")
+            assertMissing(notice)
+
+            text("USA").performClick().assertIsSelected()
+            resync(cards)
+            compose.waitUntil(5_000) { secondFinalGate.started.isCompleted }
+            resync(cards)
+            onIdle { secondFinalGate.release.complete(Unit) }
+            compose.waitUntil(5_000) { failingFollowUpGate.started.isCompleted }
+            assertMissing(notice)
+
+            onIdle { failingFollowUpGate.release.complete(Unit) }
+            awaitCardText(notice).assert(politeLiveRegion)
+            text("USA").assertIsSelected()
+            text("Submit").assertEnabledAndClick()
+            checkQuestionReceipt("accept", """{"region":"USA"}""")
+        }
+    }
+
     private var receipt by mutableStateOf<List<HistoryBlock>?>(null)
 
     private fun regionForm(
