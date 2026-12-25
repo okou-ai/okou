@@ -1256,6 +1256,7 @@
       "continue": "繼續",
       "copied": "已複製！",
       "copy": "複製",
+      "copyLinkManually": "無法自動複製，請手動複製已選取的網址。",
       "copyMessage": "複製訊息",
       "delete": "刪除",
       "downloadPdf": "下載 PDF",

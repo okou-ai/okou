@@ -1268,6 +1268,7 @@
       "continue": "Continuer",
       "copied": "Copié !",
       "copy": "Copier",
+      "copyLinkManually": "Copie automatique impossible. Copiez le lien sélectionné manuellement.",
       "copyMessage": "Copier le message",
       "delete": "Supprimer",
       "downloadPdf": "Télécharger le PDF",

@@ -1256,6 +1256,7 @@
       "continue": "Lanjutkan",
       "copied": "Disalin!",
       "copy": "Salin",
+      "copyLinkManually": "Tidak dapat menyalin otomatis. Salin tautan yang dipilih secara manual.",
       "copyMessage": "Salin pesan",
       "delete": "Hapus",
       "downloadPdf": "Unduh PDF",

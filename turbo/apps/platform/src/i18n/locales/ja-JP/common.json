@@ -1256,6 +1256,7 @@
       "continue": "続ける",
       "copied": "コピーしました！",
       "copy": "コピー",
+      "copyLinkManually": "自動コピーできませんでした。選択されたリンクを手動でコピーしてください。",
       "copyMessage": "メッセージをコピーする",
       "delete": "削除",
       "downloadPdf": "PDFをダウンロード",

@@ -224,6 +224,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: true,
   },
+  [FeatureSwitchKey.ChatExternalLinkCopy]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Copy the destination of an external link in a chat reply on hover or keyboard focus.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChatReplyNameLine]: {
     maintainer: "tongx@okou.ai",
     description:

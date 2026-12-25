@@ -1256,6 +1256,7 @@
       "continue": "继续",
       "copied": "已复制！",
       "copy": "复制",
+      "copyLinkManually": "无法自动复制，请手动复制选中的网址。",
       "copyMessage": "复制消息",
       "delete": "删除",
       "downloadPdf": "下载 PDF",

@@ -31,6 +31,8 @@ import { useTranslation } from "react-i18next";
 import { iso } from "zod";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { cn } from "@okouai/ui";
+import { CopyLinkHoverCard } from "@okouai/ui/components/ui/copy-link-hover-card";
+import { chatExternalLinkCopy$ } from "../../signals/external/feature-switch.ts";
 import { parseMarkdownTree } from "../../lib/markdown/pipeline.ts";
 import { parseChatThreadLink } from "../../lib/chat-thread-link.ts";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
@@ -385,14 +387,67 @@ function ArtifactTextLink({
   );
 }
 
+function isTextLinkNode(node: Element | undefined): boolean {
+  return node !== undefined && !containsMarkdownImage(node);
+}
+
+function MailDraftLink({
+  card,
+  ...props
+}: MarkdownAnchorProps & {
+  readonly card: Extract<MarkdownCardRef, { kind: "mail-draft" }>;
+}) {
+  const openMailDraft = useSet(openThreadMailDraft$);
+  const page = useGet(pageSignal$);
+  return (
+    <PlainLink
+      {...props}
+      onClick={(event) => {
+        if (!shouldUseNativeAnchorNavigation(event)) {
+          event.preventDefault();
+          openMailDraft(card.signals.threadId, card.signals.mailDraftId, page);
+        }
+      }}
+    />
+  );
+}
+
+function ArtifactMediaLink({
+  card,
+  href,
+  children,
+  hoverCard,
+  ...rest
+}: MediaLinkProps & {
+  readonly card: Extract<MarkdownCardRef, { kind: "artifact" }>;
+}) {
+  const link = (
+    <ArtifactTextLink card={card} href={href} {...rest}>
+      {children}
+    </ArtifactTextLink>
+  );
+  if (!hoverCard) {
+    return link;
+  }
+  const offset = rest.node?.position?.start?.offset;
+  const hoverCardKey = `${card.threadId}:${card.eventId}:${card.signals.url}:${String(offset ?? "")}`;
+  const label = rest.node ? markdownNodeText(rest.node).trim() : "";
+  return (
+    <ArtifactLinkHoverCard
+      card={card}
+      hoverCardKey={hoverCardKey}
+      label={label === "" ? undefined : label}
+      trigger={link}
+    />
+  );
+}
+
 function MediaLink({
   href,
   children,
   hoverCard = false,
   ...rest
 }: MediaLinkProps) {
-  const openMailDraft = useSet(openThreadMailDraft$);
-  const page = useGet(pageSignal$);
   const card = rest.node?.data?.card;
   if (!card && href && isPresentationUpgradeLink(href)) {
     return (
@@ -408,48 +463,70 @@ function MediaLink({
       </MailDraftBatchLink>
     );
   }
-  if (card?.kind !== "artifact") {
+  if (card?.kind === "mail-draft") {
     return (
-      <PlainLink
+      <MailDraftLink card={card} href={href} {...rest}>
+        {children}
+      </MailDraftLink>
+    );
+  }
+  if (card?.kind === "artifact") {
+    return (
+      <ArtifactMediaLink
+        card={card}
         href={href}
+        hoverCard={hoverCard}
         {...rest}
-        onClick={(event) => {
-          if (
-            card?.kind === "mail-draft" &&
-            !shouldUseNativeAnchorNavigation(event)
-          ) {
-            event.preventDefault();
-            openMailDraft(
-              card.signals.threadId,
-              card.signals.mailDraftId,
-              page,
-            );
-          }
-        }}
       >
         {children}
-      </PlainLink>
+      </ArtifactMediaLink>
     );
   }
-  const link = (
-    <ArtifactTextLink card={card} href={href} {...rest}>
-      {children}
-    </ArtifactTextLink>
-  );
-  if (hoverCard) {
-    const offset = rest.node?.position?.start?.offset;
-    const hoverCardKey = `${card.threadId}:${card.eventId}:${card.signals.url}:${String(offset ?? "")}`;
-    const label = rest.node ? markdownNodeText(rest.node).trim() : "";
+  if (hoverCard && href && isTextLinkNode(rest.node)) {
     return (
-      <ArtifactLinkHoverCard
-        card={card}
-        hoverCardKey={hoverCardKey}
-        label={label === "" ? undefined : label}
-        trigger={link}
-      />
+      <ChatTextLink href={href} {...rest}>
+        {children}
+      </ChatTextLink>
     );
   }
-  return link;
+  return (
+    <PlainLink href={href} {...rest}>
+      {children}
+    </PlainLink>
+  );
+}
+
+function ChatTextLink({
+  href,
+  ...rest
+}: MarkdownAnchorProps & { href: string }) {
+  const enabled = useGet(chatExternalLinkCopy$);
+  const { t } = useTranslation();
+  const link = <PlainLink href={href} {...rest} />;
+  const url = enabled ? URL.parse(href, window.location.href) : null;
+  if (
+    !url ||
+    (url.protocol !== "https:" && url.protocol !== "http:") ||
+    url.origin === window.location.origin
+  ) {
+    return link;
+  }
+  return (
+    <CopyLinkHoverCard
+      key={url.href}
+      trigger={link}
+      href={url.href}
+      copyLabel={t(($) => {
+        return $.artifacts.sharing.copyLink;
+      })}
+      copiedLabel={t(($) => {
+        return $.artifacts.sharing.copied;
+      })}
+      manualLabel={t(($) => {
+        return $.chat.actions.copyLinkManually;
+      })}
+    />
+  );
 }
 
 function MediaLinkWithHoverCard(props: MarkdownAnchorProps) {
