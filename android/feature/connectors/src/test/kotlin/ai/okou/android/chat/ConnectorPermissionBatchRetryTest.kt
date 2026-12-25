@@ -23,6 +23,7 @@ import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -81,6 +82,7 @@ class ConnectorPermissionBatchRetryTest {
 
     private class TrackingTransportDispatcher(private val delegate: CoroutineDispatcher) :
         CoroutineDispatcher() {
+        private val completedJobs = ConcurrentHashMap.newKeySet<Job>()
         private val completions = MutableStateFlow(0)
         val completed: Int
             get() = completions.value
@@ -90,7 +92,10 @@ class ConnectorPermissionBatchRetryTest {
                 try {
                     block.run()
                 } finally {
-                    completions.update { it + 1 }
+                    val job = context[Job]
+                    if (job != null && job.isCompleted && completedJobs.add(job)) {
+                        completions.update { it + 1 }
+                    }
                 }
             }
         }
@@ -339,16 +344,16 @@ class ConnectorPermissionBatchRetryTest {
             trigger()
             for (signal in seenGroups.values) signal.await()
             slackArrived.await()
-            // Each completed group performs catalog (2) + grants (2) = 4 transport dispatches;
-            // slack finishes catalog (2) and enters grants (1) before blocking on releaseSlack.
-            env.transportDispatcher.awaitCompletions(before + completedGroups.size * 4 + 3)
+            // Each completed group finishes catalog + grants (2 requests);
+            // slack finishes catalog (1 request) before blocking in grants on releaseSlack.
+            env.transportDispatcher.awaitCompletions(before + completedGroups.size * 2 + 1)
             runCurrent()
             whileHeld()
         } finally {
-            releaseSlack.countDown()
             env.api.onGrants = previousGrants
+            releaseSlack.countDown()
         }
-        env.transportDispatcher.awaitCompletions(before + completedGroups.size * 4 + 4)
+        env.transportDispatcher.awaitCompletions(before + completedGroups.size * 2 + 2)
         runCurrent()
     }
 
@@ -427,8 +432,8 @@ class ConnectorPermissionBatchRetryTest {
         advanceTimeBy(1)
         runCurrent()
         slackAttempt2Arrived.await()
-        // Attempt 2 retries only slack: catalog (2) + grants (2) = 4 dispatches.
-        env.transportDispatcher.awaitCompletions(beforeAttempt2 + 4)
+        // Attempt 2 retries only slack: catalog + grants (2 requests).
+        env.transportDispatcher.awaitCompletions(beforeAttempt2 + 2)
         runCurrent()
         assertEquals(Phase.Reading, env.policy.entries.value[id]?.phase)
         assertNull(env.policy.entries.value[id]?.review)
@@ -703,7 +708,7 @@ class ConnectorPermissionBatchRetryTest {
             releaseFirstFour.countDown()
             for (signal in seenCompleted.values) signal.await()
             slackArrived.await()
-            env.transportDispatcher.awaitCompletions(completedSlugs.size * 4 + 3)
+            env.transportDispatcher.awaitCompletions(completedSlugs.size * 2 + 1)
             runCurrent()
         } finally {
             releaseFirstFour.countDown()
@@ -825,8 +830,9 @@ class ConnectorPermissionBatchRetryTest {
             linearSeen.await()
             githubArrived.await()
             slackArrived.await()
-            // linear finishes (4); github and slack finish catalog (2) and block in grants (1).
-            env.transportDispatcher.awaitCompletions(10)
+            // linear finishes catalog + grants (2); github and slack finish catalog (1 each) and
+            // block in grants.
+            env.transportDispatcher.awaitCompletions(4)
             runCurrent()
 
             // Revoke github while its attempt-1 grants call is still in flight.
@@ -836,12 +842,12 @@ class ConnectorPermissionBatchRetryTest {
 
             // Let github finish its stale allow response before slack fails with 503.
             releaseGithub.countDown()
-            env.transportDispatcher.awaitCompletions(11)
+            env.transportDispatcher.awaitCompletions(5)
             runCurrent()
         } finally {
+            env.api.onGrants = null
             releaseGithub.countDown()
             releaseSlack.countDown()
-            env.api.onGrants = null
         }
 
         val ready = env.policy.awaitPhase(id, Phase.Ready)
