@@ -22,7 +22,6 @@ import {
   isNotNull,
   isNull,
   lte,
-  not,
   notExists,
   or,
 } from "drizzle-orm";
@@ -1354,11 +1353,11 @@ const deleteOrphanedBrowserChats$ = command(
     const candidates = await db
       .select({ id: windows.chatThreadId })
       .from(windows)
-      .where(and(scope, isNull(windows.instanceId)))
+      .where(and(scope, isNull(windows.instanceId), orphanedWindow()))
       .orderBy(windows.updatedAt, windows.chatThreadId)
       .limit(BATCH_SIZE);
     signal.throwIfAborted();
-    // Candidate order does not order a batch DELETE/UPDATE's row locks. Commit
+    // Candidate order does not order a batch DELETE's row locks. Commit
     // each chat independently so overlapping sweeps cannot hold one chat while
     // waiting for another. Recheck ownership and inactivity after selection.
     for (const candidate of candidates) {
@@ -1374,18 +1373,9 @@ const deleteOrphanedBrowserChats$ = command(
           updatedAt: windows.updatedAt,
         }),
       );
-      // The live-parent predicate is disjoint from deletion in this statement's
-      // snapshot. Retained recovery still rotates through the bounded batch.
-      const retained = db.$with("retained_browser_chats").as(
-        db
-          .update(windows)
-          .set({ updatedAt: nowDate() })
-          .where(and(inactive, not(orphanedWindow())))
-          .returning({ id: windows.chatThreadId }),
-      );
       // Keep the exact deleted preview and its durable cleanup handoff atomic.
       await db
-        .with(removed, retained)
+        .with(removed)
         .insert(browserSessionScreenshotDeletions)
         .select(
           new QueryBuilder()
@@ -1412,7 +1402,9 @@ export const reconcileBrowsers$ = command(
       set(reconcileBrowserWindows$, owner, signal),
     ]);
     signal.throwIfAborted();
-    await set(deleteOrphanedBrowserChats$, owner, signal);
+    if (!owner?.chatThreadId) {
+      await set(deleteOrphanedBrowserChats$, owner, signal);
+    }
     return {
       checked: creation.checked + windows.checked,
       stopped: creation.stopped + windows.stopped,
