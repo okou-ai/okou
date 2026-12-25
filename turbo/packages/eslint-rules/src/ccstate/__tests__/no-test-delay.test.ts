@@ -39,6 +39,10 @@ ruleTester.run("no-test-delay", rule, {
       code: `mockNow(() => { const log = () => Date.now(); return current; }, signal);`,
     },
     // Reading a clock need not control the loop.
+    {
+      code: `while (queue.length && queue[0]!.expiresAt <= performance.now()) { queue.shift(); }`,
+    },
+    { code: `let n = 0; while (n < limit) { n = n + 1; }` },
     { code: `for (let i = 0; i < count; i++) { record(performance.now()); }` },
     {
       code: `while (jobs.length) { schedule(jobs.pop(), () => Date.now() >= deadline); }`,
@@ -169,6 +173,9 @@ ruleTester.run("no-test-delay", rule, {
       `function wait() { for (;;) { if (monotonicNow() - start >= 10) return; } }`,
       `do { if (performance.now() < deadline) continue; break; } while (true);`,
       `for (;;) { performance.now(); }`,
+      `while (true) { const t = performance.now(); const dt = t - start; if (dt > 10) break; }`,
+      `while (!signal.aborted) { count++; if (performance.now() >= end) break; }`,
+      `import * as time from "./time"; while (time.monotonicNow() < end) {}`,
       `while (true) { const sample = performance.now(); }`,
       `while (!done) { const elapsed = performance.now() - start; if (elapsed >= 20) break; }`,
       `let sample = 0; do { sample = Date.now(); } while (sample < deadline);`,
@@ -179,6 +186,7 @@ ruleTester.run("no-test-delay", rule, {
     ...[
       `mockNow(() => Date.now(), context.signal);`,
       `mockNow(Date.now, signal);`,
+      `import { mockMonotonicNow as setClock } from "./time"; setClock(() => performance.now() * 10, signal);`,
       `const sample = () => globalThis.Date.now(); time.mockNow(sample, signal);`,
       `function read() { const t = performance.now(); return t * 10; } mockMonotonicNow(read, signal);`,
       `mockMonotonicNow(() => performance.now(), context.signal);`,

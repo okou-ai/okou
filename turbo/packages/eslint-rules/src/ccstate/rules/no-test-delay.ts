@@ -172,16 +172,38 @@ export default createRule<Options, MessageIds>({
       );
     }
 
+    function clockCallName({
+      callee,
+    }: TSESTree.CallExpression): string | undefined {
+      if (callee.type === AST_NODE_TYPES.MemberExpression) {
+        return memberName(callee);
+      }
+      if (!ASTUtils.isIdentifier(callee)) {
+        return undefined;
+      }
+      const definition = ASTUtils.findVariable(
+        context.sourceCode.getScope(callee),
+        callee,
+      )?.defs[0];
+      if (definition?.node.type === AST_NODE_TYPES.ImportSpecifier) {
+        const { imported } = definition.node;
+        return ASTUtils.isIdentifier(imported) ? imported.name : imported.value;
+      }
+      return definition ? undefined : callee.name;
+    }
+
     function isRealClockMock(node: TSESTree.CallExpression): boolean {
-      const { callee } = node;
-      const name =
-        callee.type === AST_NODE_TYPES.Identifier
-          ? callee.name
-          : callee.type === AST_NODE_TYPES.MemberExpression
-            ? memberName(callee)
-            : undefined;
       let reader: TSESTree.Node | null = node.arguments[0];
-      if (!reader || (name !== "mockNow" && name !== "mockMonotonicNow")) {
+      if (
+        !reader ||
+        (!ASTUtils.isFunction(reader) &&
+          !ASTUtils.isIdentifier(reader) &&
+          reader.type !== AST_NODE_TYPES.MemberExpression)
+      ) {
+        return false;
+      }
+      const name = clockCallName(node);
+      if (name !== "mockNow" && name !== "mockMonotonicNow") {
         return false;
       }
       if (reader.type === AST_NODE_TYPES.Identifier) {
@@ -258,7 +280,10 @@ export default createRule<Options, MessageIds>({
       const unbounded =
         !test || (test.type === AST_NODE_TYPES.Literal && Boolean(test.value));
 
-      function readsClock(node: TSESTree.Node, followWrites = true): boolean {
+      function readsClock(
+        node: TSESTree.Node,
+        seen = new Set<TSESTree.Node>(),
+      ): boolean {
         switch (node.type) {
           case AST_NODE_TYPES.CallExpression:
             if (
@@ -266,36 +291,29 @@ export default createRule<Options, MessageIds>({
               ASTUtils.isIdentifier(node.callee.object) &&
               node.callee.object.name === "Math"
             ) {
-              return node.arguments.some((arg) =>
-                readsClock(arg, followWrites),
-              );
+              return node.arguments.some((arg) => readsClock(arg, seen));
             }
             return (
-              isWallClockNow(node) ||
-              (ASTUtils.isIdentifier(node.callee) &&
-                node.callee.name === "monotonicNow" &&
-                isClockBinding(node.callee))
+              isWallClockNow(node) || clockCallName(node) === "monotonicNow"
             );
           case AST_NODE_TYPES.BinaryExpression:
           case AST_NODE_TYPES.LogicalExpression:
-            return (
-              readsClock(node.left, followWrites) ||
-              readsClock(node.right, followWrites)
-            );
+            return readsClock(node.left, seen) || readsClock(node.right, seen);
           case AST_NODE_TYPES.UnaryExpression:
-            return readsClock(node.argument, followWrites);
+            return readsClock(node.argument, seen);
           case AST_NODE_TYPES.ChainExpression:
           case AST_NODE_TYPES.TSAsExpression:
           case AST_NODE_TYPES.TSNonNullExpression:
-            return readsClock(node.expression, followWrites);
+            return readsClock(node.expression, seen);
           case AST_NODE_TYPES.AssignmentExpression:
-            return readsClock(node.right, followWrites);
+            return readsClock(node.right, seen);
           case AST_NODE_TYPES.Identifier: {
-            if (!followWrites) {
+            // Follow only writes made during this loop, including intermediate
+            // calculations. Stop on cycles such as n = n + 1.
+            if (seen.has(node)) {
               return false;
             }
-            // Follow one local sample per iteration, never a fixed start time
-            // from before the loop, a for initializer, or a nested callback.
+            seen.add(node);
             const scope = context.sourceCode.getScope(node);
             const variable = ASTUtils.findVariable(scope, node.name);
             return (
@@ -305,7 +323,7 @@ export default createRule<Options, MessageIds>({
                   from.variableScope === scope.variableScope &&
                   writeExpr.range[0] >= (update ?? body).range[0] &&
                   writeExpr.range[1] <= body.range[1] &&
-                  readsClock(writeExpr, false),
+                  readsClock(writeExpr, seen),
               ) ?? false
             );
           }
@@ -347,15 +365,12 @@ export default createRule<Options, MessageIds>({
         }
         return (
           statement.type === AST_NODE_TYPES.VariableDeclaration &&
-          statement.declarations.every(
-            ({ init }) => init && readsClock(init, false),
-          )
+          statement.declarations.every(({ init }) => init && readsClock(init))
         );
       }
 
-      // Counted loops and queue consumers can legitimately filter expired
-      // items. With a separate loop condition, require a body made only of
-      // clock samples and guards before treating it as a spin.
+      // Counting spins is still a wait. Counted for-loops and queue
+      // consumers can instead use time to filter the current item.
       const statements =
         body.type === AST_NODE_TYPES.BlockStatement ? body.body : [body];
       const guardsOnly =
@@ -363,12 +378,23 @@ export default createRule<Options, MessageIds>({
         statements.every(
           (statement) =>
             statement.type === AST_NODE_TYPES.IfStatement ||
+            (statement.type === AST_NODE_TYPES.ExpressionStatement &&
+              statement.expression.type === AST_NODE_TYPES.UpdateExpression) ||
             isClockSample(statement),
+        );
+      const filtersItems =
+        !guardsOnly &&
+        test?.type === AST_NODE_TYPES.LogicalExpression &&
+        test.operator === "&&" &&
+        [test.left, test.right].some(
+          (part) =>
+            part.type === AST_NODE_TYPES.MemberExpression &&
+            (memberName(part) === "length" || memberName(part) === "size"),
         );
       const spins =
         unbounded && statements.length > 0 && statements.every(isClockSample);
       if (
-        (test && readsClock(test)) ||
+        (test && !filtersItems && readsClock(test)) ||
         ((unbounded || guardsOnly) && hasTimedJump(body)) ||
         spins
       ) {
