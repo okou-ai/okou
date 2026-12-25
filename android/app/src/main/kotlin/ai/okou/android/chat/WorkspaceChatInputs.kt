@@ -12,6 +12,7 @@ import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workflows.WorkflowRepository
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
@@ -175,7 +176,9 @@ internal fun composerChromeProfiles(
                         return@launch
                     }
                     val grant =
-                        directory.firstOrNull { it.id == deviceId }?.chromeProfileGrant(now())
+                        directory
+                            .firstOrNull { it.id.equals(deviceId, ignoreCase = true) }
+                            ?.chromeProfileGrant(now())
                     if (grant == null) {
                         invalidate()
                         return@launch
@@ -210,10 +213,11 @@ internal fun composerChromeProfiles(
                         retireWithoutUnavailable()
                         return@launch
                     }
+                    val distinct = profiles.distinctBy { it.profileId.lowercase(Locale.ROOT) }
                     val published =
                         synchronized(publishLock) {
                             if (active.get() && current()) {
-                                trySend(ComposerChromeProfileRead.Available(profiles, ::current))
+                                trySend(ComposerChromeProfileRead.Available(distinct, ::current))
                                 true
                             } else {
                                 false
