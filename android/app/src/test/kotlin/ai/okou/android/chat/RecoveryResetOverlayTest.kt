@@ -5,12 +5,16 @@ import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.politeLiveRegion
+import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.runtime.*
 import androidx.compose.runtime.State
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
@@ -649,6 +653,226 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             compose.onNodeWithText(resetAccountId, substring = true).assertDoesNotExist()
         }
 
+    @Test
+    fun resetCardAssociatesPerWindowRenewalTimesAndRetainsTimeOnlyWindows() =
+        withResetFixture { fixture ->
+            val shortReset = "2099-12-25T12:00:00Z"
+            val weekReset = "2099-12-30T12:00:00Z"
+            val changes = changeFlow()
+            val payload =
+                AtomicReference(
+                    subscriptionResponse(
+                        1,
+                        subscriptionUsageJson =
+                            usageJson(
+                                fiveHour = windowJson(20, 80, shortReset, 18000),
+                                weekly = windowJson(40, 60, weekReset, 604800),
+                            ),
+                        subscriptionResetPeriod = "weekly",
+                        subscriptionNextResetAt = weekReset,
+                    ),
+                )
+            fixture.stubResetApi(onRead = { payload.get() })
+            renderResetCard(fixture, invalidations = changes)
+            openReset()
+            val expectedShort = expectedQuotaResetLabel(shortReset)
+            val expectedWeek = expectedQuotaResetLabel(weekReset)
+            assertNotEquals(expectedShort, expectedWeek)
+            compose.waitForCardText(expectedShort)
+            compose.waitForCardText(expectedWeek)
+            node(
+                    hasText("5-hour limit") and
+                        hasText("20% remaining") and
+                        hasText(expectedShort) and
+                        !hasText(expectedWeek) and
+                        inApprovalSheet,
+                )
+                .assertIsDisplayed()
+            node(
+                    hasText("Weekly limit") and
+                        hasText("40% remaining") and
+                        hasText(expectedWeek) and
+                        !hasText(expectedShort) and
+                        inApprovalSheet,
+                )
+                .assertIsDisplayed()
+            assertSingleSheetOccurrence(expectedShort)
+            assertSingleSheetOccurrence(expectedWeek)
+            assertMissing("Usage resets")
+
+            onIdle {
+                payload.set(
+                    subscriptionResponse(
+                        1,
+                        subscriptionUsageJson =
+                            usageJson(
+                                fiveHour = windowJson(null, null, shortReset, 18000),
+                                weekly = windowJson(40, 60, weekReset, 604800),
+                            ),
+                        subscriptionResetPeriod = "weekly",
+                        subscriptionNextResetAt = weekReset,
+                    ),
+                )
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitUntilDoesNotExist(hasText("20% remaining") and inApprovalSheet, 10_000)
+            node(
+                    hasText("5-hour limit") and
+                        hasText(expectedShort) and
+                        !hasText(expectedWeek) and
+                        inApprovalSheet,
+                )
+                .assertIsDisplayed()
+            node(
+                    hasText("Weekly limit") and
+                        hasText("40% remaining") and
+                        hasText(expectedWeek) and
+                        !hasText(expectedShort) and
+                        inApprovalSheet,
+                )
+                .assertIsDisplayed()
+            assertSingleSheetOccurrence(expectedShort)
+            assertSingleSheetOccurrence(expectedWeek)
+            assertMissing("Usage resets")
+        }
+
+    @Test
+    fun resetCardHandlesSummaryOnlyDataAndExhaustedWeeklyWindows() =
+        withResetFixture { fixture ->
+            val shortReset = "2099-12-25T12:00:00Z"
+            val weekReset = "2099-12-30T12:00:00Z"
+            val changes = changeFlow()
+            val payload =
+                AtomicReference(
+                    subscriptionResponse(
+                        1,
+                        subscriptionUsageJson = "null",
+                        subscriptionResetPeriod = "weekly",
+                        subscriptionNextResetAt = weekReset,
+                    ),
+                )
+            fixture.stubResetApi(onRead = { payload.get() })
+            renderResetCard(fixture, invalidations = changes)
+            openReset()
+            val expectedShort = expectedQuotaResetLabel(shortReset)
+            val expectedWeek = expectedQuotaResetLabel(weekReset)
+            val expectedSummary = expectedSummaryResetDate(weekReset)
+            compose.waitForCardText(expectedWeek)
+            node(hasText("Weekly limit") and hasText(expectedWeek) and inApprovalSheet)
+                .assertIsDisplayed()
+            assertSingleSheetOccurrence(expectedWeek)
+            assertMissing("Usage resets", "5-hour limit")
+
+            onIdle {
+                payload.set(
+                    subscriptionResponse(
+                        1,
+                        subscriptionUsageJson =
+                            usageJson(
+                                fiveHour = windowJson(20, 80, null, 18000),
+                                weekly = windowJson(40, 60, null, 604800),
+                            ),
+                        subscriptionResetPeriod = "weekly",
+                        subscriptionNextResetAt = weekReset,
+                    ),
+                )
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitForCardText(expectedSummary)
+            node(
+                    hasText("5-hour limit") and
+                        hasText("20% remaining") and
+                        !hasText(expectedSummary) and
+                        inApprovalSheet,
+                )
+                .assertIsDisplayed()
+            node(
+                    hasText("Weekly limit") and
+                        hasText("40% remaining") and
+                        !hasText(expectedSummary) and
+                        inApprovalSheet,
+                )
+                .assertIsDisplayed()
+            node(hasText("Usage resets") and hasText(expectedSummary) and inApprovalSheet)
+                .assertIsDisplayed()
+            assertSingleSheetOccurrence(expectedSummary)
+            assertMissing(expectedWeek)
+
+            onIdle {
+                payload.set(
+                    subscriptionResponse(
+                        1,
+                        subscriptionUsageJson =
+                            usageJson(
+                                fiveHour = windowJson(20, 80, shortReset, 18000),
+                                weekly = windowJson(0, 100, weekReset, 604800),
+                            ),
+                        subscriptionResetPeriod = "weekly",
+                        subscriptionNextResetAt = weekReset,
+                    ),
+                )
+                check(changes.tryEmit(Unit))
+            }
+            compose.waitForCardText("Limit reached")
+            compose.waitForCardText(expectedShort)
+            node(
+                    hasText("5-hour limit") and
+                        hasText("Limit reached") and
+                        hasText(expectedShort) and
+                        !hasText(expectedWeek) and
+                        inApprovalSheet,
+                )
+                .assertIsDisplayed()
+            node(
+                    hasText("Weekly limit") and
+                        hasText("Limit reached") and
+                        hasText(expectedWeek) and
+                        !hasText(expectedShort) and
+                        inApprovalSheet,
+                )
+                .assertIsDisplayed()
+            assertSingleSheetOccurrence(expectedShort)
+            assertSingleSheetOccurrence(expectedWeek)
+            assertMissing("20% remaining", "Usage resets", expectedSummary)
+        }
+
+    private fun assertSingleSheetOccurrence(text: String) {
+        compose
+            .onAllNodes(hasText(text, substring = true) and inApprovalSheet, useUnmergedTree = true)
+            .assertCountEquals(1)
+    }
+
+    private fun expectedQuotaResetLabel(iso: String): String {
+        val context = compose.activity
+        val locale = context.resources.configuration.locales[0]
+        val hour = if (AndroidDateFormat.is24HourFormat(context)) "Hm" else "hm"
+        val pattern = AndroidDateFormat.getBestDateTimePattern(locale, "MMMd$hour")
+        val moment =
+            SimpleDateFormat(pattern, locale)
+                .apply { timeZone = TimeZone.getDefault() }
+                .format(Date(chatTime(iso)))
+        return "Resets $moment"
+    }
+
+    private fun expectedSummaryResetDate(iso: String): String {
+        val context = compose.activity
+        val locale = context.resources.configuration.locales[0]
+        return formatShortDateTime(context, locale, chatTime(iso))
+    }
+
+    private fun windowJson(
+        remainingPercent: Int?,
+        usedPercent: Int?,
+        resetAt: String?,
+        windowSeconds: Int,
+    ): String {
+        val resetJson = resetAt?.let { """"$it"""" } ?: "null"
+        return """{"remainingPercent":$remainingPercent,"usedPercent":$usedPercent,"resetAt":$resetJson,"windowSeconds":$windowSeconds}"""
+    }
+
+    private fun usageJson(fiveHour: String? = null, weekly: String? = null): String =
+        """{"weekly":${weekly ?: "null"},"fiveHour":${fiveHour ?: "null"}}"""
+
     private fun openReset() = compose.openApproval("conversation_codex_reset")
 
     private fun tapInReset(label: String) {
@@ -716,9 +940,18 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         type: String = "codex-oauth-token",
         framework: String = "codex",
         weeklyRemaining: Int = 62,
+        subscriptionUsageJson: String =
+            usageJson(
+                fiveHour = windowJson(40, 60, null, 18000),
+                weekly = windowJson(weeklyRemaining, 100 - weeklyRemaining, null, 604800),
+            ),
+        subscriptionResetPeriod: String? = null,
+        subscriptionNextResetAt: String? = null,
     ): MockResponse {
         val emailJson = email?.let { """"$it"""" } ?: "null"
-        return """{"id":"$resetAccountId","type":"$type","framework":"$framework","accountEmail":$emailJson,"createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":$weeklyRemaining,"usedPercent":${100 - weeklyRemaining},"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}"""
+        val periodJson = subscriptionResetPeriod?.let { """"$it"""" } ?: "null"
+        val nextResetJson = subscriptionNextResetAt?.let { """"$it"""" } ?: "null"
+        return """{"id":"$resetAccountId","type":"$type","framework":"$framework","accountEmail":$emailJson,"createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionResetPeriod":$periodJson,"subscriptionNextResetAt":$nextResetJson,"subscriptionUsage":$subscriptionUsageJson}"""
             .toJsonResponse()
     }
 }
