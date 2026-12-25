@@ -934,7 +934,8 @@ class AndroidNodeHostControllerTest {
         assertEquals(HostError.Network, blockedUnlinkController.state.value.error)
         blockedUnlinkController.close()
 
-        // 4. clear() IOException after server delete still surfaces Error (not Idle).
+        // 4. Cancellation on the way back from a failed clear must keep the local retry.
+        var cancelOnClear: Job? = null
         val failingClearStore =
             object : AndroidHostIdentityStore {
                 override fun read(): StoredAndroidHostIdentity =
@@ -948,12 +949,17 @@ class AndroidNodeHostControllerTest {
                 override fun updateHostId(installationId: String, hostId: String) = Unit
 
                 override fun clear() {
+                    cancelOnClear?.cancel()
                     throw IOException("read-only storage")
                 }
             }
         val (clearFailController, clearFailApi, _) =
             newController(identityStore = failingClearStore)
-        settleAfter { clearFailController.unlink() }
+        val unlink = launch { clearFailController.unlink() }
+        cancelOnClear = unlink
+        advanceUntilIdle()
+        assertTrue(unlink.isCancelled)
+        cancelOnClear = null
         assertEquals(listOf("host-clear-fail"), clearFailApi.deleteCalls)
         assertEquals(AndroidNodeHostStatus.Error, clearFailController.state.value.status)
         assertEquals(

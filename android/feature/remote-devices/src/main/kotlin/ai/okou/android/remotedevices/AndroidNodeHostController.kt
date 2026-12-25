@@ -364,7 +364,6 @@ class AndroidNodeHostController(
             val job = detachSessionJobLocked()
             val prevHost = detachActiveHost()
             val prevIdentity = takePendingIdentity()
-            var finalized = false
             try {
                 withContext(NonCancellable) {
                     if (prevIdentity != 0L) engine.close(prevIdentity)
@@ -391,7 +390,6 @@ class AndroidNodeHostController(
                                     error = mapError(error),
                                 ),
                             )
-                            finalized = true
                             return
                         }
                 if (!isCurrent(retired)) return
@@ -409,7 +407,6 @@ class AndroidNodeHostController(
                                     error = mapError(error),
                                 ),
                             )
-                            finalized = true
                             return
                         }
                     } catch (error: ApiFailure) {
@@ -422,7 +419,6 @@ class AndroidNodeHostController(
                                 error = mapError(error),
                             ),
                         )
-                        finalized = true
                         return
                     } catch (error: IllegalStateException) {
                         // CanonicalWorkspaceSession.close() closes ApiTransport concurrently.
@@ -432,9 +428,9 @@ class AndroidNodeHostController(
                 }
                 if (!isCurrent(retired)) return
                 clearLink(retired, hostId)
-                finalized = true
             } finally {
-                if (!finalized) {
+                // Cancellation can resume here after clearLink has already published its result.
+                if (mutableState.value.status == AndroidNodeHostStatus.Stopping) {
                     publishStateIfCurrent(
                         retired,
                         AndroidNodeHostState(
