@@ -1,5 +1,6 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingControlDefaults
 import ai.okou.android.designsystem.foundations.LocalOkouColors
@@ -7,6 +8,7 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.remotedevices.R
+import ai.okou.android.showFeedbackFailure
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.AndroidEmbeddedExternalSurface
@@ -42,6 +44,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -70,6 +74,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -86,6 +91,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 
@@ -152,6 +158,18 @@ internal fun DesktopViewer(
     val owner = controls?.control?.collectAsStateWithLifecycle()?.value
     val controlling = owner != null
     var keyboard by remember(owner) { mutableStateOf(false) }
+    val feedback = remember(session) { SnackbarHostState() }
+    val resources by rememberUpdatedState(LocalResources.current)
+    LaunchedEffect(controls) {
+        controls?.textRejections?.collectLatest { reason ->
+            val label =
+                when (reason) {
+                    DesktopTextResult.Rejected.TooLong -> R.string.computer_viewer_paste_too_long
+                    DesktopTextResult.Rejected.QueueBusy -> R.string.computer_viewer_paste_busy
+                }
+            feedback.showFeedbackFailure(resources.getString(label))
+        }
+    }
     val keys =
         if (controls != null && controlling && keyboard) {
             remember(owner) { DesktopKeys(controls) }
@@ -270,6 +288,10 @@ internal fun DesktopViewer(
             if (keys != null) {
                 DesktopKeyboard(keys, onDismiss = { keyboard = false })
             }
+            WorkspaceFeedbackHost(
+                feedback,
+                Modifier.align(Alignment.BottomCenter).padding(bottom = OkouSpace.sm),
+            )
         }
         if (controls != null && !fullscreen) {
             if (keys != null) {
@@ -509,18 +531,24 @@ private const val EmptyInput = "\u200b"
 internal class DesktopKeys(private val input: DesktopInput) {
     val field = TextFieldState(EmptyInput)
 
-    fun flush() {
-        if (field.composition != null) return
+    fun flush(): Boolean {
+        if (field.composition != null) return true
         val text = field.text.toString()
-        if (text == EmptyInput) return
-        if (text.isEmpty()) input.key(0xff08) else input.text(text.removePrefix(EmptyInput))
+        if (text == EmptyInput) return true
+        val accepted =
+            if (text.isEmpty()) {
+                input.key(0xff08)
+                true
+            } else {
+                input.text(text.removePrefix(EmptyInput)) == DesktopTextResult.Accepted
+            }
         field.setTextAndPlaceCursorAtEnd(EmptyInput)
+        return accepted
     }
 
     // An IME action or hardware key can arrive before the text observer runs.
     fun send(symbol: Int) {
-        flush()
-        input.key(symbol)
+        if (flush()) input.key(symbol)
     }
 }
 

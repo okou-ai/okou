@@ -112,7 +112,12 @@ zoom; `Take control` (`monitor`) resumes input.
     (`Esc`, `Tab`, and arrows) sits above the IME: borderless Material buttons
     `>= 48dp` square on `TonalFill` at `8dp` corners with `bodyMedium` medium
     labels, `4dp` apart in `8 × 4dp` padding (latched `Ctrl` is offered in
-    [Remote terminal](#remote-terminal) rather than Desktop).
+    [Remote terminal](#remote-terminal) rather than Desktop). Committed pastes
+    beyond the bounded input limit or remaining queue capacity are rejected
+    before sending any part without disconnecting the session, showing a
+    [floating feedback bar](../shared/state-and-feedback.md#floating-feedback-and-undo)
+    `8dp` above the bottom bar (`Couldn’t send text. Paste a shorter piece.` or
+    `Couldn’t send text while earlier input is catching up. Try again.`).
   - **Fullscreen:** The display and `Exit fullscreen` icons float in one flat
     capsule (the shared
     [floating surface](../shared/components.md#floating-controls), no shadow).

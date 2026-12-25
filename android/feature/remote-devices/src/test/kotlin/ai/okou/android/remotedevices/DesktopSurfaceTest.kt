@@ -223,4 +223,56 @@ internal class DesktopSurfaceTest {
             assertArrayEquals(byteArrayOf(3, 1, 0, 100, 0, 100, 3, 0, 0, 100, 0, 100), wire.sent)
         }
     }
+
+    @Test
+    fun rejectedPasteClearsHiddenFieldSkipsTrailingKeyAndAllowsFollowUpInput() = runTest {
+        val input = DesktopInput(DisplaySpec(320, 180, Avc), true)
+        val keys = DesktopKeys(input)
+        val wire = WireFixture()
+
+        keys.field.setTextAndPlaceCursorAtEnd("x".repeat(32_769))
+        keys.send(0xff0d)
+        assertEquals("\u200b", keys.field.text.toString())
+        input.acknowledge()
+        input.writeNext(wire)
+        assertArrayEquals(byteArrayOf(0), wire.sent)
+
+        keys.field.setTextAndPlaceCursorAtEnd("ok")
+        keys.send(0xff0d)
+        input.acknowledge()
+        repeat(3) { input.writeNext(wire) }
+        assertArrayEquals(
+            byteArrayOf(0) +
+                byteArrayOf(2, 1, 0, 0, 0, 'o'.code.toByte(), 2, 0, 0, 0, 0, 'o'.code.toByte()) +
+                byteArrayOf(2, 1, 0, 0, 0, 'k'.code.toByte(), 2, 0, 0, 0, 0, 'k'.code.toByte()) +
+                byteArrayOf(2, 1, 0, 0, -1, 13, 2, 0, 0, 0, -1, 13, 0),
+            wire.sent,
+        )
+    }
+
+    @Test
+    fun rejectedPasteShowsRecoverableFeedbackInViewerWithoutDisconnecting() {
+        val session = DesktopSession()
+        val spec = DisplaySpec(320, 180, Avc)
+        val sender = DesktopInput(spec, false)
+        val catalog = DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true)))
+        session.targets.configure(catalog, sender)
+        session.targets.present(sender, spec, catalog)
+        compose.setOkouContent(dark = true) { DesktopViewer(session, false, {}) { _, _ -> } }
+
+        val controls = checkNotNull(session.targets.state.value.input)
+        compose.runOnIdle {
+            assertEquals(DesktopTextResult.Rejected.TooLong, controls.text("x".repeat(32_769)))
+        }
+        compose.onNodeWithText("Couldn’t send text. Paste a shorter piece.").assertIsDisplayed()
+
+        compose.runOnIdle {
+            repeat(128) { controls.key(65) }
+            assertEquals(DesktopTextResult.Rejected.QueueBusy, controls.text("hello"))
+        }
+        compose
+            .onNodeWithText("Couldn’t send text while earlier input is catching up. Try again.")
+            .assertIsDisplayed()
+        compose.onNodeWithText("Keyboard").assertIsDisplayed()
+    }
 }
