@@ -190,10 +190,23 @@ cat >"${FAKE_BIN}/gh" <<'SH'
 set -euo pipefail
 
 case "${1:-} ${2:-}" in
+  "pr list")
+    if [ "${MOCK_PR_LIST_FAILURE:-false}" = true ]; then
+      echo "simulated pr list api failure" >&2
+      exit 1
+    fi
+    if [ -n "${MOCK_PR_LIST_JSON:-}" ]; then
+      printf '%s\n' "$MOCK_PR_LIST_JSON"
+    else
+      printf '[{"number":42,"state":"%s","isCrossRepository":%s,"headRefOid":"%s","headRefName":"release-valid","baseRefOid":"%s","baseRefName":"main"}]\n' \
+        "${MOCK_PR_STATE:-OPEN}" "${MOCK_PR_CROSS_REPO:-false}" "$MOCK_PR_HEAD" "$MOCK_MAIN_HEAD"
+    fi
+    ;;
   "pr view")
     head=$MOCK_PR_HEAD
     if [ "${3:-}" = 42 ]; then head=${MOCK_LIVE_HEAD:-$head}; fi
-    printf '{"number":42,"headRefOid":"%s","headRefName":"release-valid","baseRefOid":"%s","baseRefName":"main"}\n' "$head" "$MOCK_MAIN_HEAD"
+    printf '{"number":42,"state":"%s","headRefOid":"%s","headRefName":"release-valid","baseRefOid":"%s","baseRefName":"main"}\n' \
+      "${MOCK_LIVE_STATE:-OPEN}" "$head" "$MOCK_MAIN_HEAD"
     ;;
   "workflow run")
     printf '%s\n' "$*" >>"$MOCK_GH_LOG"
@@ -454,28 +467,79 @@ grep -Eq 'name=ci-gate-ios .*conclusion=failure' "$GH_LOG" || fail "latest valid
 : >"$GH_LOG"
 MOCK_LIVE_HEAD="$VALID_HEAD" MOCK_MAIN_IOS_PROOF=true run_gates "$IOS_METADATA_HEAD" >/dev/null 2>&1
 [ ! -s "$GH_LOG" ] || fail "a superseded head must not schedule validation or publish checks"
+
+: >"$GH_LOG"
+no_open_output=$(MOCK_PR_LIST_JSON='[]' run_gates "$VALID_HEAD" 2>&1) || {
+  echo "$no_open_output" >&2
+  fail "absent open release PR should skip cleanly"
+}
+assert_contains "$no_open_output" "No open release PR found, skipping"
+[ ! -s "$GH_LOG" ] || fail "absent open release PR must not publish checks"
+
+: >"$GH_LOG"
+merged_only_output=$(MOCK_PR_STATE=MERGED run_gates "$VALID_HEAD" 2>&1) || {
+  echo "$merged_only_output" >&2
+  fail "already-merged release PR should skip cleanly"
+}
+assert_contains "$merged_only_output" "No open release PR found, skipping"
+[ ! -s "$GH_LOG" ] || fail "already-merged release PR must not publish checks"
+
+: >"$GH_LOG"
+fork_only_output=$(MOCK_PR_CROSS_REPO=true run_gates "$VALID_HEAD" 2>&1) || {
+  echo "$fork_only_output" >&2
+  fail "cross-repository PR should be ignored"
+}
+assert_contains "$fork_only_output" "No open release PR found, skipping"
+[ ! -s "$GH_LOG" ] || fail "cross-repository PR must not publish checks"
+
+: >"$GH_LOG"
+if MOCK_PR_LIST_FAILURE=true run_gates "$VALID_HEAD" >/dev/null 2>&1; then
+  fail "release PR lookup failure must fail closed"
+fi
+[ ! -s "$GH_LOG" ] || fail "failed release PR lookup must not publish checks"
+
+: >"$GH_LOG"
+duplicate_prs=$(jq -nc --arg head "$VALID_HEAD" --arg base "$MAIN_HEAD" '[
+  {number:42,state:"OPEN",isCrossRepository:false,headRefOid:$head,headRefName:"release-valid",baseRefOid:$base,baseRefName:"main"},
+  {number:43,state:"OPEN",isCrossRepository:false,headRefOid:$head,headRefName:"release-valid",baseRefOid:$base,baseRefName:"main"}
+]')
+if duplicate_output=$(MOCK_PR_LIST_JSON="$duplicate_prs" run_gates "$VALID_HEAD" 2>&1); then
+  fail "multiple open release PRs must fail closed"
+fi
+assert_contains "$duplicate_output" "Expected at most one open release PR"
+[ ! -s "$GH_LOG" ] || fail "multiple open release PRs must not publish checks"
+
+: >"$GH_LOG"
+closed_midflight_output=$(MOCK_LIVE_STATE=MERGED MOCK_MAIN_IOS_PROOF=true run_gates "$IOS_METADATA_HEAD" 2>&1) || {
+  echo "$closed_midflight_output" >&2
+  fail "release PR closed mid-flight should skip cleanly"
+}
+assert_contains "$closed_midflight_output" "Release PR changed or is no longer open"
+[ ! -s "$GH_LOG" ] || fail "release PR closed mid-flight must not publish checks"
+
 : >"$GH_LOG"
 if MOCK_IOS_LOOKUP_FAILURE=true run_gates "$IOS_METADATA_HEAD" >/dev/null 2>&1; then fail "an API failure must not be treated as absent validation"; fi
 [ ! -s "$GH_LOG" ] || fail "failed validation lookup produced an unearned check"
 
 command -v yq >/dev/null || fail "yq is required"
 security_json=$(yq -o=json '.' "$SECURITY_WORKFLOW")
-for workflow in release-please.yml release-please-refresh.yml; do
-  yq -o=json '.' "${SOURCE_REPO_ROOT}/.github/workflows/${workflow}" | jq -e '
-    .jobs["refresh-release-pull-request"].concurrency |
-    .group == "release-please-pr-validation" and ."cancel-in-progress" == false
-  ' >/dev/null || fail "release callers must serialize validation scheduling"
-done
+yq -o=json '.' "${SOURCE_REPO_ROOT}/.github/workflows/release-please.yml" | jq -e '
+  (.jobs | has("refresh-release-pull-request") | not)
+' >/dev/null || fail "release-please.yml must not retain the post-release refresh job"
 yq -o=json '.' "${SOURCE_REPO_ROOT}/.github/workflows/release-please-refresh.yml" | jq -e '
-  .jobs["refresh-release-pull-request"].steps as $steps |
+  .jobs["refresh-release-pull-request"] as $job |
+  $job.steps as $steps |
   ([$steps | to_entries[] | select((.value.run // "") | contains(".github/scripts/release/check-release-refresh-ready.sh")) | .key] | first) as $ready_idx |
   ([$steps | to_entries[] | select((.value.uses // "") | startswith("okou-ai/release-please-action@")) | .key] | first) as $rp_idx |
   (has("concurrency") | not) and
-  (.on | has("workflow_dispatch")) and
+  ($job.concurrency.group == "release-please-pr-validation" and $job.concurrency["cancel-in-progress"] == false) and
+  ((.on | keys) == ["workflow_dispatch"]) and
+  (($job.if // "") | contains("refs/heads/main")) and
   ($ready_idx != null and $rp_idx != null and $ready_idx < $rp_idx) and
-  (($steps[$ready_idx].if // "") | contains("workflow_dispatch")) and
-  ($steps[$rp_idx]["continue-on-error"] != true)
-' >/dev/null || fail "release-please-refresh must support fail-loud serialized workflow_dispatch with readiness guard"
+  (($steps[$ready_idx] | has("if")) | not) and
+  (($steps[$rp_idx] | has("continue-on-error")) | not) and
+  (all($steps[]; ((.run // "") | contains("::warning::release-please")) | not))
+' >/dev/null || fail "release-please-refresh must run fail-loud serialized workflow_dispatch only with unconditional readiness guard"
 jq -e '
   .jobs["release-workspace-coverage"] as $validation |
   .jobs["action-pins"] as $pins |
