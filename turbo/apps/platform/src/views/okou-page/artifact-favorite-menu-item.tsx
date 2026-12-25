@@ -1,6 +1,7 @@
 import type { Command } from "ccstate";
 import { Button, DropdownMenuItem, cn } from "@okouai/ui";
-import { useLoadable } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { Loader2, Star, StarOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -25,6 +26,7 @@ export function ArtifactFavoriteButton({
   const enabled = useLoadable(artifactFavoritesEnabled$);
   const [operation, change] = useLoadableSet(changeArtifactFavorite$);
   const signal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
   }
@@ -51,7 +53,7 @@ export function ArtifactFavoriteButton({
       )}
       onClick={() => {
         detach(
-          change(artifactId, !favorited, signal),
+          change(artifactId, !favorited, rootSignal, signal),
           Reason.DomCallback,
           "change artifact favorite",
         );
@@ -81,6 +83,7 @@ export function ArtifactFavoriteMenuItem({
   const enabled = useLoadable(artifactFavoritesEnabled$);
   const [operation, change] = useLoadableSet(toggleFavoriteFromMenu$);
   const signal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   if (enabled.state !== "hasData" || !enabled.data) {
     return null;
   }
@@ -91,7 +94,7 @@ export function ArtifactFavoriteMenuItem({
       disabled={operation.state === "loading"}
       onClick={() => {
         detach(
-          change(artifactId, favorited, dismiss$, signal),
+          change({ artifactId, favorited }, dismiss$, rootSignal, signal),
           Reason.DomCallback,
           "change artifact favorite",
         );
@@ -119,6 +122,7 @@ export function ArtifactPreviewFavoriteMenuItem({
   const target = resolved.state === "hasData" ? resolved.data : null;
   const [operation, toggle] = useLoadableSet(session.toggle$);
   const signal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   if (!target) {
     return null;
   }
@@ -128,7 +132,11 @@ export function ArtifactPreviewFavoriteMenuItem({
     <DropdownMenuItem
       disabled={operation.state === "loading"}
       onClick={() => {
-        detach(toggle(signal), Reason.DomCallback, "change preview favorite");
+        detach(
+          toggle(rootSignal, signal),
+          Reason.DomCallback,
+          "change preview favorite",
+        );
       }}
     >
       <Icon

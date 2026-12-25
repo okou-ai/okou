@@ -21,6 +21,7 @@ import {
   useLastLoadable,
   type Loadable,
 } from "ccstate-react";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, Filter } from "lucide-react";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
@@ -332,6 +333,7 @@ function DirectoryControls() {
   const customScope = useGet(connectorDirectoryCustomScope$);
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
+  const pageSignal = useGet(pageSignal$);
   const categoryFilter = useGet(connectorsCategoryFilter$);
   const setCategoryFilter = useSet(setConnectorsCategoryFilter$);
   const catalog = useLastLoadable(connectorCatalogDiscovery$);
@@ -364,7 +366,9 @@ function DirectoryControls() {
                 : $.connectors.catalog.search;
           })}
           value={search}
-          onChange={setSearch}
+          onChange={(value) => {
+            setSearch(value, pageSignal);
+          }}
         />
         {scope === "connected" ? null : scope === "custom" ? (
           <NewCustomConnectorButton />
@@ -709,6 +713,7 @@ function SettingsConnectorCard({
     useBuiltinConnectorConnectHandlers();
   const openAccountManager = useSet(signals.openAccountManager$);
   const manageAccess = useSet(signals.manageAccess$);
+  const pageSignal = useGet(pageSignal$);
   const accessButton =
     inventoryStatus === "ready" &&
     hasAccounts &&
@@ -717,7 +722,9 @@ function SettingsConnectorCard({
         variant="quiet"
         size="xs"
         className="px-2 text-xs font-normal"
-        onClick={manageAccess}
+        onClick={() => {
+          manageAccess(pageSignal);
+        }}
       >
         {t(($) => {
           return $.connectorChatAccess.permissions;
@@ -732,7 +739,9 @@ function SettingsConnectorCard({
       inventoryStatus={inventoryStatus}
       busy={polling || connecting}
       connect={accountConnectHandlers(connector)}
-      onManage={openAccountManager}
+      onManage={() => {
+        openAccountManager(pageSignal);
+      }}
       manageAccess={accessButton}
     />
   );

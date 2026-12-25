@@ -1,4 +1,5 @@
 import { command, computed, state } from "ccstate";
+import { setPageSignal$ } from "./page-signal.ts";
 
 const innerRootSignal$ = state<AbortSignal | undefined>(undefined);
 const innerRootVersion$ = state(0);
@@ -20,6 +21,8 @@ export const rootSignal$ = computed((get) => {
 
 export const setRootSignal$ = command(({ set }, signal: AbortSignal) => {
   set(innerRootSignal$, signal);
+  // Public callbacks can render before the first route installs its lifetime.
+  set(setPageSignal$, signal);
   set(innerRootVersion$, (version) => {
     return version + 1;
   });

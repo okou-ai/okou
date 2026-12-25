@@ -37,6 +37,7 @@ import {
   memberUsagePackOptionsAsync$,
   startConcurrencyCheckout$,
 } from "../../signals/okou-page/billing.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgrade.ts";
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
@@ -746,6 +747,7 @@ function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
   const inDialog = useGet(computerCapacityDialogOpen$);
   const { t } = useTranslation();
   const viewSignal = useViewSignal();
+  const pageSignal = useGet(pageSignal$);
   const [planCheckoutLoadable, checkout] = useLoadableSet(
     startQueuePlanUpgrade$,
   );
@@ -758,7 +760,10 @@ function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
         <UpgradeCard
           loading={planCheckoutLoading}
           onCheckout={(newTab) => {
-            detach(checkout(newTab, viewSignal), Reason.DomCallback);
+            detach(
+              checkout(newTab, pageSignal, viewSignal),
+              Reason.DomCallback,
+            );
           }}
           tierColor={tierColor}
           upgrade={upgrade}

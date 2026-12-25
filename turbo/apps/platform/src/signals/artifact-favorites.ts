@@ -6,7 +6,6 @@ import { accept } from "../lib/accept.ts";
 import { i18n } from "../i18n/index.ts";
 import { apiClient$, type ApiClientFactory } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
-import { rootSignal$ } from "./root-signal.ts";
 import { navigateTo$ } from "./route.ts";
 import { ROUTES } from "./route-paths.ts";
 import { onDomEventFn, resetSignal } from "./utils.ts";
@@ -25,6 +24,7 @@ export const changeArtifactFavorite$ = command(
     { get, set },
     artifactId: string,
     favorited: boolean,
+    rootSignal: AbortSignal,
     signal: AbortSignal,
   ): Promise<boolean> => {
     const owner = get(authenticatedSessionKey$);
@@ -67,7 +67,10 @@ export const changeArtifactFavorite$ = command(
                 return $.artifacts.favorites.view;
               }),
               onClick: onDomEventFn(async () => {
-                if (await get(artifactFavoritesEnabled$)) {
+                if (
+                  owner === get(authenticatedSessionKey$) &&
+                  !rootSignal.aborted
+                ) {
                   await set(
                     navigateTo$,
                     ROUTES.artifacts,
@@ -76,7 +79,7 @@ export const changeArtifactFavorite$ = command(
                         collection: "favorites",
                       }),
                     },
-                    get(rootSignal$),
+                    rootSignal,
                   );
                 }
               }),
@@ -156,22 +159,25 @@ function createArtifactFavoriteSession(source: ArtifactFavoriteSource) {
         };
       });
     }),
-    toggle$: command(async ({ get, set }, signal: AbortSignal) => {
-      const target = await get(target$);
-      signal.throwIfAborted();
-      if (!target) {
-        return;
-      }
-      const changed = await set(
-        changeArtifactFavorite$,
-        target.artifactId,
-        !target.favorited,
-        signal,
-      );
-      if (changed) {
-        set(confirmed$, { ...target, favorited: !target.favorited });
-      }
-    }),
+    toggle$: command(
+      async ({ get, set }, rootSignal: AbortSignal, signal: AbortSignal) => {
+        const target = await get(target$);
+        signal.throwIfAborted();
+        if (!target) {
+          return;
+        }
+        const changed = await set(
+          changeArtifactFavorite$,
+          target.artifactId,
+          !target.favorited,
+          rootSignal,
+          signal,
+        );
+        if (changed) {
+          set(confirmed$, { ...target, favorited: !target.favorited });
+        }
+      },
+    ),
   };
 }
 
@@ -234,15 +240,21 @@ export function artifactFavoriteScope(surface: keyof typeof scopes) {
 export const toggleFavoriteFromMenu$ = command(
   async (
     { set },
-    artifactId: string,
-    favorited: boolean,
+    { artifactId, favorited }: ArtifactFavoriteTarget,
     dismiss$: Command<void, []> | undefined,
+    rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
     if (dismiss$) {
       set(dismiss$);
     }
-    await set(changeArtifactFavorite$, artifactId, !favorited, signal);
+    await set(
+      changeArtifactFavorite$,
+      artifactId,
+      !favorited,
+      rootSignal,
+      signal,
+    );
   },
 );

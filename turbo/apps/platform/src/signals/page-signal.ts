@@ -1,5 +1,4 @@
 import { command, computed, state } from "ccstate";
-import { rootSignal$ } from "./root-signal.ts";
 
 const innerPageSignal$ = state<AbortSignal | undefined>(undefined);
 export const setPageSignal$ = command(({ set }, signal: AbortSignal) => {
@@ -8,7 +7,10 @@ export const setPageSignal$ = command(({ set }, signal: AbortSignal) => {
 
 // eslint-disable-next-line ccstate/no-computed-signal -- migrate this computed away from AbortSignal ownership
 export const pageSignal$ = computed((get) => {
-  // Public callbacks can render before the first route installs its lifetime.
   // eslint-disable-next-line ccstate/no-get-signal
-  return get(innerPageSignal$) ?? get(rootSignal$);
+  const signal = get(innerPageSignal$);
+  if (!signal) {
+    throw new Error("No page signal");
+  }
+  return signal;
 });

@@ -48,7 +48,6 @@ import {
   workflowReloadVersion$,
 } from "./workflow-reload.ts";
 import { detach, onRef, Reason } from "../utils.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import {
   prepareRecentWorkflowIds$,
   recordRecentWorkflowUse$,
@@ -1066,6 +1065,7 @@ export const runWorkflowAutomationNow$ = command(
   async (
     { get, set },
     automationId: string,
+    recencySignal: AbortSignal,
     signal: AbortSignal,
   ): Promise<{ chatThreadId: string; runId: string | null }> => {
     const workflowId = get(currentWorkflowId$);
@@ -1073,7 +1073,6 @@ export const runWorkflowAutomationNow$ = command(
       ? set(prepareRecentWorkflowIds$, [workflowId], signal)
       : null;
     signal.throwIfAborted();
-    const recencySignal = get(rootSignal$);
     const client = get(apiClient$)(workflowAutomationsContract);
     const result = await accept(
       client.run({

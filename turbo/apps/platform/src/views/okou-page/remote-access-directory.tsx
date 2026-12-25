@@ -1,4 +1,5 @@
 import { useGet, useSet } from "ccstate-react";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useTranslation } from "react-i18next";
 import { authenticatedSessionKey$ } from "../../signals/auth.ts";
 import {
@@ -12,6 +13,7 @@ export function ResourceControls() {
   const { t } = useTranslation();
   const search = useGet(connectorsSearch$);
   const setSearch = useSet(setConnectorsSearch$);
+  const pageSignal = useGet(pageSignal$);
 
   return (
     <div className="flex min-w-0 max-w-sm flex-1 basis-72 items-center gap-2">
@@ -21,7 +23,9 @@ export function ResourceControls() {
             return $.remoteDevices.find;
           })}
           value={search}
-          onChange={setSearch}
+          onChange={(value) => {
+            setSearch(value, pageSignal);
+          }}
         />
       </div>
     </div>
