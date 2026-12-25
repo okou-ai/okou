@@ -172,25 +172,12 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         withCustomModel(
             configure = { fixture ->
                 fixture.defaultCustomAccountDisplayName = false
+                fixture.addCustomConnector(billingConnector(NAMING_CUSTOM_HTTP_ID))
                 fixture.addCustomConnector(
-                    FixtureCustomConnector(
-                        id = NAMING_CUSTOM_HTTP_ID,
-                        slug = "_billing_api",
-                        displayName = "Billing API",
-                        prefixTemplates = listOf("https://billing.internal/v1"),
-                        fields = listOf(FixtureCustomField("api_key", "API Key")),
-                    ),
-                )
-                fixture.addCustomConnector(
-                    FixtureCustomConnector(
-                        id = NAMING_CUSTOM_MCP_ID,
-                        slug = "_auto_mcp",
-                        displayName = "Auto MCP",
-                        kind = "mcp",
-                        endpoint = "https://mcp.internal/mcp",
-                        prefixTemplates = emptyList(),
-                        authMode = "automatic",
-                        fields = emptyList(),
+                    automaticMcpConnector(
+                        NAMING_CUSTOM_MCP_ID,
+                        "_auto_mcp",
+                        "https://mcp.internal/mcp",
                     ),
                 )
             },

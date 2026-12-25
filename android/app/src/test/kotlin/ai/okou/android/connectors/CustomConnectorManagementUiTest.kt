@@ -208,7 +208,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     fun phoneDeleteLastCustomConnectorRestoresFallbackFocusInEmptyCustomScope() =
         compose.withKeyboardInput {
             compose.withConnectorHub(
-                configure = { it.addCustomConnector(mcpConnector(MGMT_OWNER_MCP_ID)) },
+                configure = { it.addCustomConnector(docsMcpConnector(MGMT_OWNER_MCP_ID)) },
             ) { _, _ ->
                 openCustomDeleteDialog(Target.Custom(MGMT_OWNER_MCP_ID).rowKey).performClick()
                 compose.waitText("No custom connectors yet")
@@ -677,12 +677,10 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     fun automaticOAuthErrorDisplaysActionableCopyAndRemainsRetryableInSheet() =
         compose.withConnectorHub({ fixture ->
             fixture.addCustomConnector(
-                mcpConnector(
+                automaticMcpConnector(
                     EDITOR_OTHER_ID,
-                    slug = "_mcp_auto_ui",
-                    displayName = "Auto MCP",
-                    endpoint = "https://mcp.example.com/mcp",
-                    authMode = "automatic",
+                    "_mcp_auto_ui",
+                    "https://mcp.example.com/mcp",
                 ),
             )
         }) { fixture, _ ->
@@ -784,7 +782,6 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     private fun httpConnector(
         id: String,
         displayName: String,
-        slug: String = "_${displayName.lowercase().replace(' ', '_')}",
         prefix: String = "https://${displayName.substringBefore(' ').lowercase()}.internal/v1",
         authMode: String = "none",
         accessMode: String = "private",
@@ -797,7 +794,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     ) =
         FixtureCustomConnector(
             id,
-            slug,
+            "_${displayName.lowercase().replace(' ', '_')}",
             displayName,
             prefixTemplates = listOf(prefix),
             authMode = authMode,
@@ -806,24 +803,6 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             fields = fields,
             headerInjections = headerInjections,
             oauthConfig = oauthConfig,
-        )
-
-    private fun mcpConnector(
-        id: String,
-        slug: String = "_docs_mcp",
-        displayName: String = "Docs MCP",
-        endpoint: String = "https://mcp.internal/sse",
-        authMode: String = "none",
-    ) =
-        FixtureCustomConnector(
-            id,
-            slug,
-            displayName,
-            kind = "mcp",
-            endpoint = endpoint,
-            prefixTemplates = emptyList(),
-            authMode = authMode,
-            fields = emptyList(),
         )
 
     private fun seedOwnershipFixture(fixture: ConnectorApiFixture) {
@@ -851,7 +830,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             name = "Prod Billing",
             email = "billing@internal.example",
         )
-        fixture.addCustomConnector(mcpConnector(MGMT_OWNER_MCP_ID))
+        fixture.addCustomConnector(docsMcpConnector(MGMT_OWNER_MCP_ID))
     }
 
     private fun seedCustomFixture(fixture: ConnectorApiFixture) {
@@ -873,7 +852,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             email = "billing@internal.example",
             configuredFieldKeys = listOf("api_key"),
         )
-        fixture.addCustomConnector(mcpConnector(UI_CUSTOM_MCP_ID))
+        fixture.addCustomConnector(docsMcpConnector(UI_CUSTOM_MCP_ID))
         val customConnector =
             FixtureCustomConnector(
                 id = UI_CUSTOM_FEISHU_ID,

@@ -61,15 +61,12 @@ data class FixtureCustomField(
 
 data class FixtureCustomInjection(val name: String, val valueTemplate: String)
 
-private fun List<FixtureCustomInjection>.toJson() =
-    JsonArray(
-        map { injection ->
-            buildJsonObject {
-                put("name", injection.name)
-                put("valueTemplate", injection.valueTemplate)
-            }
-        },
-    )
+private fun List<FixtureCustomInjection>.toJson() = buildJsonArray {
+    for (injection in this@toJson) addJsonObject {
+        put("name", injection.name)
+        put("valueTemplate", injection.valueTemplate)
+    }
+}
 
 data class FixtureCustomOAuthConfig(
     val providerAdapter: String = "standard",
@@ -112,50 +109,39 @@ data class FixtureCustomConnector(
         endpoint?.let { put("endpoint", it) }
         put("prefixTemplates", JsonArray(prefixTemplates.map(::JsonPrimitive)))
         if (accessMode != null && providerAdapter != "feishu") {
-            val jsonObject = buildJsonObject {
+            putJsonObject("access") {
                 put("mode", accessMode)
                 put("owner", accessOwner)
             }
-            put("access", jsonObject)
         }
         if (iconDataUrl != null) put("iconDataUrl", iconDataUrl)
         put("authMode", authMode)
-        val jsonArray =
-            JsonArray(
-                fields.map { field ->
-                    buildJsonObject {
-                        put("key", field.key)
-                        put("label", field.label)
-                        put("kind", field.kind)
-                        put("required", field.required)
-                        field.description?.let { put("description", it) }
-                    }
-                },
-            )
-        put("fields", jsonArray)
+        putJsonArray("fields") {
+            for (field in fields) addJsonObject {
+                put("key", field.key)
+                put("label", field.label)
+                put("kind", field.kind)
+                put("required", field.required)
+                field.description?.let { put("description", it) }
+            }
+        }
         put("headerInjections", headerInjections.toJson())
         put("queryInjections", queryInjections.toJson())
         val effectiveOAuth =
             oauthConfig ?: providerAdapter?.let { OAuthConfig(providerAdapter = it) }
         if (effectiveOAuth != null)
-            put(
-                "oauthConfig",
-                buildJsonObject {
-                    put("providerAdapter", effectiveOAuth.providerAdapter)
-                    put("clientId", effectiveOAuth.clientId)
-                    put("authorizationUrl", effectiveOAuth.authorizationUrl)
-                    put("tokenUrl", effectiveOAuth.tokenUrl)
-                    put("tokenEndpointAuthMethod", effectiveOAuth.tokenEndpointAuthMethod)
-                    put("pkceMethod", effectiveOAuth.pkceMethod)
-                    put("scopes", JsonArray(effectiveOAuth.scopes.map(::JsonPrimitive)))
-                    put(
-                        "authorizationParams",
-                        buildJsonObject {
-                            for ((k, v) in effectiveOAuth.authorizationParams) put(k, v)
-                        },
-                    )
-                },
-            )
+            putJsonObject("oauthConfig") {
+                put("providerAdapter", effectiveOAuth.providerAdapter)
+                put("clientId", effectiveOAuth.clientId)
+                put("authorizationUrl", effectiveOAuth.authorizationUrl)
+                put("tokenUrl", effectiveOAuth.tokenUrl)
+                put("tokenEndpointAuthMethod", effectiveOAuth.tokenEndpointAuthMethod)
+                put("pkceMethod", effectiveOAuth.pkceMethod)
+                put("scopes", JsonArray(effectiveOAuth.scopes.map(::JsonPrimitive)))
+                putJsonObject("authorizationParams") {
+                    for ((k, v) in effectiveOAuth.authorizationParams) put(k, v)
+                }
+            }
         if (providerAdapter == "feishu") {
             put("connected", managedConnected)
             managedAccountId?.let { put("connectedAccountId", it) }
@@ -165,6 +151,29 @@ data class FixtureCustomConnector(
         for ((k, v) in extra) put(k, v)
     }
 }
+
+fun billingConnector(id: String) =
+    FixtureCustomConnector(
+        id,
+        "_billing_api",
+        "Billing API",
+        prefixTemplates = listOf("https://billing.internal/v1"),
+    )
+
+fun docsMcpConnector(id: String) =
+    FixtureCustomConnector(
+        id,
+        "_docs_mcp",
+        "Docs MCP",
+        kind = "mcp",
+        endpoint = "https://mcp.internal/sse",
+        prefixTemplates = emptyList(),
+        authMode = "none",
+    )
+
+fun automaticMcpConnector(id: String, slug: String, endpoint: String) =
+    docsMcpConnector(id)
+        .copy(slug = slug, displayName = "Auto MCP", endpoint = endpoint, authMode = "automatic")
 
 class ConnectorApiFixture(
     includeGrantExamples: Boolean = false,
@@ -312,45 +321,44 @@ class ConnectorApiFixture(
     val disconnectRequests = AtomicInteger()
     val manualRequests = AtomicInteger()
     private val entries = buildList {
-        val catalogEntry =
+        add(
             CatalogEntry(
                 CONNECTOR_CALENDAR,
                 "Google Calendar",
                 "查看日程、查找空闲时间和创建会议。",
                 "meetings-scheduling",
                 0,
-            )
-        add(catalogEntry)
+            ),
+        )
         if (includeGrantExamples) {
-            add(
-                CatalogEntry(
-                    CONNECTOR_DEVICE_EXAMPLE,
-                    "Device authorization sample",
-                    "Connect using a code supplied by the service.",
-                    "engineering-team-execution",
-                    null,
-                    grantKind = "device-auth",
-                ),
+            fun sample(slug: String, name: String, description: String, grant: String) {
+                add(
+                    CatalogEntry(
+                        slug,
+                        name,
+                        description,
+                        "engineering-team-execution",
+                        grantKind = grant,
+                    ),
+                )
+            }
+            sample(
+                CONNECTOR_DEVICE_EXAMPLE,
+                "Device authorization sample",
+                "Connect using a code supplied by the service.",
+                "device-auth",
             )
-            add(
-                CatalogEntry(
-                    CONNECTOR_MANUAL_EXAMPLE,
-                    "Manual setup sample",
-                    "Set up a sample workspace account.",
-                    "engineering-team-execution",
-                    null,
-                    grantKind = "manual",
-                ),
+            sample(
+                CONNECTOR_MANUAL_EXAMPLE,
+                "Manual setup sample",
+                "Set up a sample workspace account.",
+                "manual",
             )
-            add(
-                CatalogEntry(
-                    CONNECTOR_EXTERNAL_EXAMPLE,
-                    "External code sample",
-                    "Connect with an authorization code from the provider.",
-                    "engineering-team-execution",
-                    null,
-                    grantKind = "external-code",
-                ),
+            sample(
+                CONNECTOR_EXTERNAL_EXAMPLE,
+                "External code sample",
+                "Connect with an authorization code from the provider.",
+                "external-code",
             )
         }
         add(CatalogEntry("gmail", "Gmail", "查找邮件、整理往来记录和起草回复。", "email", 1))
@@ -362,7 +370,6 @@ class ConnectorApiFixture(
                     "Strava",
                     "Sync workouts and athlete profile data.",
                     "health-fitness",
-                    null,
                 ),
             )
         add(
@@ -371,7 +378,6 @@ class ConnectorApiFixture(
                 "Google Drive",
                 "找到文件并阅读已有资料。",
                 "docs-files-knowledge",
-                null,
             ),
         )
         listOf("meetings-scheduling", "email", "communication-collaboration").forEachIndexed {
@@ -423,23 +429,24 @@ class ConnectorApiFixture(
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val url = checkNotNull(request.requestUrl)
-                    if (url.encodedPath.startsWith("/fixture-icons/")) return rejected(404)
+                    val path = url.encodedPath
+                    val parts = url.pathSegments
+                    if (path.startsWith("/fixture-icons/")) return rejected(404)
                     if (request.getHeader("Authorization") != "Bearer connector-test")
                         return rejected(401)
-                    when (url.encodedPath) {
+                    when (path) {
                         "/api/connector-account-access" ->
                             chatConnectorReads.add(
-                                url.encodedPath to url.queryParameter("threadId"),
+                                path to url.queryParameter("threadId"),
                             )
                         "/api/connector-accounts/connections",
                         "/api/connector-account-access/policies" ->
                             chatConnectorReads.add(
-                                url.encodedPath to url.queryParameter("connectorSlug"),
+                                path to url.queryParameter("connectorSlug"),
                             )
                     }
-                    if (url.encodedPath == "/api/connector-accounts/connections")
-                        accountsReplyGate?.await()
-                    if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
+                    if (path == "/api/connector-accounts/connections") accountsReplyGate?.await()
+                    if (path == "/api/custom-connectors" && request.method == "GET") {
                         customConnectorRequests.incrementAndGet()
                         val gate = customConnectorsReplyGate
                         customConnectorsReplyStarted?.countDown()
@@ -450,21 +457,19 @@ class ConnectorApiFixture(
                     }
                     if (
                         request.method == "GET" &&
-                            url.pathSegments.getOrNull(1) == "connector-catalog" &&
-                            url.pathSegments.getOrNull(3) == "permissions"
+                            parts.getOrNull(1) == "connector-catalog" &&
+                            parts.getOrNull(3) == "permissions"
                     ) {
                         val gate = firewallCatalogGate
                         firewallCatalogStarted?.countDown()
                         gate?.await()
                     }
-                    if (
-                        request.method == "PUT" && url.encodedPath == "/api/connector-permissions"
-                    ) {
+                    if (request.method == "PUT" && path == "/api/connector-permissions") {
                         val gate = firewallWriteGate
                         firewallWriteStarted.countDown()
                         gate?.await()
                     }
-                    if (url.encodedPath == "/api/connector-catalog/discovery") {
+                    if (path == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
                         val category = url.queryParameter("category")
                         if (keyword == null && category == null) {
@@ -499,23 +504,19 @@ class ConnectorApiFixture(
                                     category != null ||
                                     it.slug !in omittedFromDefaultBrowse)
                         }
-                        val jsonObject = buildJsonObject {
+                        return json {
                             put("connectors", JsonArray(matched.map { it.body(icon(it.slug)) }))
                             put("totalConnectorCount", available.size)
-                            put(
-                                "categoryConnectorCounts",
-                                buildJsonObject {
-                                    for ((key, entry) in available.groupBy { it.category }) put(
-                                        key,
-                                        entry.size,
-                                    )
-                                },
-                            )
+                            putJsonObject("categoryConnectorCounts") {
+                                for ((key, entry) in available.groupBy { it.category }) put(
+                                    key,
+                                    entry.size,
+                                )
+                            }
                         }
-                        return json(jsonObject)
                     }
                     if (request.method == "GET") {
-                        when (url.encodedPath) {
+                        when (path) {
                             "/api/connector-accounts/$CONNECTOR_EXTERNAL_ACCOUNT" -> {
                                 externalAccountReadStarted.countDown()
                                 externalAccountReplyGate?.await()
@@ -535,60 +536,51 @@ class ConnectorApiFixture(
                         }
                     }
                     val response = synchronized(accounts) { respond(request) }
-                    if (url.encodedPath == "/api/connector-accounts/connections")
-                        onAccountListReply?.invoke()
-                    if (url.encodedPath == "/api/connector-account-access") {
+                    if (path == "/api/connector-accounts/connections") onAccountListReply?.invoke()
+                    if (path == "/api/connector-account-access") {
                         overviewRequests.incrementAndGet()
                         val gate = overviewReplyGate
                         overviewReplyStarted?.countDown()
                         gate?.await()
                     }
-                    if (url.pathSegments.getOrNull(2) == "oauth-completions") {
+                    if (parts.getOrNull(2) == "oauth-completions") {
                         val attempt = oauthCompletionRequests.incrementAndGet()
                         val gate = oauthCompletionReplyGate
                         oauthCompletionReplyStarted?.countDown()
                         if (attempt >= oauthCompletionReplyGateAttempt) gate?.await()
                     }
-                    if (url.encodedPath == "/api/connector-accounts/inspect")
-                        inspectionReplyGate?.await()
-                    if (url.encodedPath == "/api/connector-account-access/policies")
+                    if (path == "/api/connector-accounts/inspect") inspectionReplyGate?.await()
+                    if (path == "/api/connector-account-access/policies")
                         policyReadReplyGate?.await()
-                    if (url.pathSegments.size == 3 && url.pathSegments[1] == "connector-catalog")
-                        detailReplyGate?.await()
-                    if (request.method == "POST" && url.encodedPath == DEVICE_POLL_PATH) {
+                    if (parts.size == 3 && parts[1] == "connector-catalog") detailReplyGate?.await()
+                    if (request.method == "POST" && path == DEVICE_POLL_PATH) {
                         devicePollReplyStarted.countDown()
                         devicePollReplyGate?.await()
                     }
-                    if (request.method == "POST" && url.encodedPath == EXTERNAL_COMPLETE_PATH)
+                    if (request.method == "POST" && path == EXTERNAL_COMPLETE_PATH)
                         externalCodeReplyGate?.await()
                     if (
                         request.method == "GET" &&
-                            (url.encodedPath == "/api/connectors/gmail/callback" ||
-                                url.encodedPath == "/api/connectors/$CONNECTOR_CALENDAR/callback")
+                            (path == "/api/connectors/gmail/callback" ||
+                                path == "/api/connectors/$CONNECTOR_CALENDAR/callback")
                     ) {
                         googleNativeCallbackStarted?.countDown()
                         googleNativeCallbackReplyGate?.await()
                     }
-                    if (request.method == "POST" && url.encodedPath == MANUAL_GRANT_PATH) {
+                    if (request.method == "POST" && path == MANUAL_GRANT_PATH) {
                         manualReplyStarted.countDown()
                         manualReplyGate?.await()
                     }
-                    if (
-                        request.method == "PATCH" &&
-                            url.pathSegments.getOrNull(1) == "connector-accounts"
-                    )
+                    if (request.method == "PATCH" && parts.getOrNull(1) == "connector-accounts")
                         renameReplyGate?.await()
-                    if (
-                        request.method == "DELETE" &&
-                            url.pathSegments.getOrNull(1) == "connector-accounts"
-                    )
+                    if (request.method == "DELETE" && parts.getOrNull(1) == "connector-accounts")
                         disconnectReplyGate?.await()
                     if (
                         request.method == "PUT" &&
-                            url.pathSegments.getOrNull(1) == "connector-account-access" &&
-                            url.pathSegments.last() == "policy"
+                            parts.getOrNull(1) == "connector-account-access" &&
+                            parts.last() == "policy"
                     ) {
-                        val id = url.pathSegments[2]
+                        val id = parts[2]
                         policyWriteReplyStarted.countDown()
                         policyWriteReplyGate?.await()
                         onPolicyWriteReply?.invoke(id)
@@ -677,7 +669,7 @@ class ConnectorApiFixture(
         val payload = if (write) body(request) else null
         val targetSlug =
             if (payload == null) slug
-            else payload["target"]?.jsonObject?.get("connectorSlug")?.jsonPrimitive?.contentOrNull
+            else payload["target"]?.jsonObject?.textOrNull("connectorSlug")
         if (targetSlug == null) return rejected(400)
         if (payload != null && payload["target"] != target(targetSlug)) return rejected(400)
         if (!write) {
@@ -699,7 +691,7 @@ class ConnectorApiFixture(
             val now = Clock.System.now()
             val grants = firewallRules.getOrPut(targetSlug, ::mutableMapOf)
             grants.values.removeAll { rule ->
-                rule["expiresAt"]?.jsonPrimitive?.contentOrNull?.let(Instant::parse)?.let {
+                rule.textOrNull("expiresAt")?.let(Instant::parse)?.let {
                     it <= now
                 } == true
             }
@@ -710,29 +702,24 @@ class ConnectorApiFixture(
                     val name = rule.getValue("permission").jsonPrimitive.content
                     val action = rule.getValue("action").jsonPrimitive.content
                     val expiresAt =
-                        when (rule["expiresIn"]?.jsonPrimitive?.contentOrNull) {
+                        when (rule.textOrNull("expiresIn")) {
                             "1h" -> now + 1.hours
                             "24h" -> now + 24.hours
                             "7d" -> now + 168.hours
                             null ->
-                                grants[name]
-                                    ?.get("expiresAt")
-                                    ?.jsonPrimitive
-                                    ?.contentOrNull
-                                    ?.let(Instant::parse)
-                                    .takeIf { action == "allow" }
+                                grants[name]?.textOrNull("expiresAt")?.let(Instant::parse).takeIf {
+                                    action == "allow"
+                                }
                             else -> null
                         }
                     grants[name] = firewallRule(name, action, expiresAt)
                 }
                 if (loseFirewallReply) return rejected(503)
             }
-            json(
-                buildJsonObject {
-                    put("target", target(targetSlug))
-                    put("grants", JsonArray(grants.values.toList()))
-                },
-            )
+            json {
+                put("target", target(targetSlug))
+                put("grants", JsonArray(grants.values.toList()))
+            }
         }
     }
 
@@ -779,6 +766,25 @@ class ConnectorApiFixture(
                 )
         }
 
+    private fun Connector.createAccount(
+        name: String? = null,
+        configuredKeys: List<String> = emptyList(),
+        isDefault: Boolean = true,
+    ): String {
+        val connectionId =
+            "30000000-0000-4000-8000-%012d".format(nextCustomAccountSequence.incrementAndGet())
+        addCustomAccount(
+            connectionId,
+            id,
+            name = name ?: displayName.takeIf { defaultCustomAccountDisplayName },
+            email = "",
+            authMethod = authMode,
+            isDefault = isDefault,
+            configuredFieldKeys = configuredKeys,
+        )
+        return connectionId
+    }
+
     private fun icon(slug: String): JsonObject {
         val artwork = icons[slug]
         return buildJsonObject {
@@ -799,8 +805,8 @@ class ConnectorApiFixture(
     }
 
     private fun saveCustomConnector(requestBody: JsonObject, existing: Connector?): MockResponse {
-        val kind = requestBody["kind"]?.jsonPrimitive?.contentOrNull ?: existing?.kind ?: "http"
-        val displayName = requestBody["displayName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        val kind = requestBody.textOrNull("kind") ?: existing?.kind ?: "http"
+        val displayName = requestBody.textOrNull("displayName")?.trim().orEmpty()
         if (displayName.isEmpty()) return rejected(400)
         val prefixes =
             requestBody["prefixTemplates"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
@@ -813,7 +819,7 @@ class ConnectorApiFixture(
             when {
                 existing != null && "iconDataUrl" !in requestBody -> existing.iconDataUrl
                 requestBody["iconDataUrl"] is JsonNull -> null
-                else -> requestBody["iconDataUrl"]?.jsonPrimitive?.contentOrNull
+                else -> requestBody.textOrNull("iconDataUrl")
             }
         val oauth = parseFixtureOAuthConfig(requestBody)
         val base =
@@ -830,12 +836,9 @@ class ConnectorApiFixture(
             base.copy(
                 displayName = displayName,
                 kind = kind,
-                endpoint = requestBody["endpoint"]?.jsonPrimitive?.contentOrNull,
+                endpoint = requestBody.textOrNull("endpoint"),
                 prefixTemplates = if (kind == "http") prefixes else emptyList(),
-                authMode =
-                    requestBody["authMode"]?.jsonPrimitive?.contentOrNull
-                        ?: existing?.authMode
-                        ?: "none",
+                authMode = requestBody.textOrNull("authMode") ?: existing?.authMode ?: "none",
                 iconDataUrl = iconDataUrl,
                 fields = parseFixtureFields(requestBody),
                 headerInjections = requestBody.injections("headerInjections"),
@@ -851,10 +854,7 @@ class ConnectorApiFixture(
             requestBody["oauthConfig"]
                 ?.takeUnless { it is JsonNull }
                 ?.jsonObject
-                ?.get("clientSecret")
-                ?.takeUnless { it is JsonNull }
-                ?.jsonPrimitive
-                ?.contentOrNull
+                ?.textOrNull("clientSecret")
                 ?.isNotBlank() == true
         val disconnectedOAuth =
             existing.authMode == "oauth" &&
@@ -880,13 +880,17 @@ class ConnectorApiFixture(
         val queryKind = url.queryParameter("kind")
         val querySlug = url.queryParameter("connectorSlug")
         val queryCustomId = url.queryParameter("customConnectorId")
+        val customPath = parts.getOrNull(0) == "api" && parts.getOrNull(1) == "custom-connectors"
+        fun matchesTarget(account: FixtureAccount) =
+            if (queryKind == "custom")
+                account.customConnectorId?.equals(queryCustomId, ignoreCase = true) == true
+            else account.customConnectorId == null && account.slug == querySlug
+
         return when {
             path == "/api/feature-switches/enabled" -> """{"enabled":[]}""".toJsonResponse()
             path == "/api/custom-connectors" && request.method == "GET" -> {
                 val snapshot = customConnectors.values.toList()
-                json(
-                    buildJsonObject { put("connectors", JsonArray(snapshot.map { it.toJson() })) },
-                )
+                json { put("connectors", JsonArray(snapshot.map { it.toJson() })) }
             }
             path == "/api/custom-connectors" && request.method == "POST" -> {
                 val requestBody = body(request)
@@ -896,10 +900,7 @@ class ConnectorApiFixture(
                 }
                 saveCustomConnector(requestBody, existing = null)
             }
-            parts.size == 3 &&
-                parts[0] == "api" &&
-                parts[1] == "custom-connectors" &&
-                request.method == "PUT" -> {
+            customPath && parts.size == 3 && request.method == "PUT" -> {
                 val id = parts[2]
                 val requestBody = body(request)
                 customUpdateWrites += id to requestBody
@@ -914,21 +915,14 @@ class ConnectorApiFixture(
                     return rejected(403)
                 saveCustomConnector(requestBody, existing)
             }
-            parts.size == 3 &&
-                parts[0] == "api" &&
-                parts[1] == "custom-connectors" &&
-                request.method == "GET" -> {
+            customPath && parts.size == 3 && request.method == "GET" -> {
                 val connector = customConnectors[parts[2]] ?: return rejected(404)
                 json(connector.toJson())
             }
-            parts.size == 4 &&
-                parts[0] == "api" &&
-                parts[1] == "custom-connectors" &&
-                parts[3] == "access" &&
-                request.method == "PUT" -> {
+            customPath && parts.size == 4 && parts[3] == "access" && request.method == "PUT" -> {
                 val id = parts[2]
                 val requestBody = body(request)
-                val mode = requestBody["mode"]?.jsonPrimitive?.contentOrNull ?: return rejected(400)
+                val mode = requestBody.textOrNull("mode") ?: return rejected(400)
                 if (mode !in setOf("private", "viewer", "editor")) return rejected(400)
                 customShareWrites += id to mode
                 customShareStatus?.let {
@@ -940,10 +934,7 @@ class ConnectorApiFixture(
                 customConnectors[id] = connector.copy(accessMode = mode)
                 MockResponse().setResponseCode(204)
             }
-            parts.size == 3 &&
-                parts[0] == "api" &&
-                parts[1] == "custom-connectors" &&
-                request.method == "DELETE" -> {
+            customPath && parts.size == 3 && request.method == "DELETE" -> {
                 val id = parts[2]
                 customDeleteRequests += id
                 customDeleteStatus?.let {
@@ -956,25 +947,20 @@ class ConnectorApiFixture(
                 accounts.values.removeAll { it.customConnectorId == id }
                 MockResponse().setResponseCode(204)
             }
-            parts.size == 4 &&
-                parts[0] == "api" &&
-                parts[1] == "custom-connectors" &&
-                parts[3] == "values" &&
-                request.method == "PUT" -> {
+            customPath && parts.size == 4 && parts[3] == "values" && request.method == "PUT" -> {
                 val connector = customConnectors[parts[2]] ?: return rejected(404)
                 val requestBody = body(request)
                 customValuesWrites += connector.id to requestBody
                 val accountSpec = requestBody["account"]?.jsonObject ?: return rejected(400)
-                val intent = accountSpec["intent"]?.jsonPrimitive?.contentOrNull
+                val intent = accountSpec.textOrNull("intent")
                 val submittedKeys =
                     requestBody["values"]?.jsonArray.orEmpty().mapNotNull {
-                        it.jsonObject["key"]?.jsonPrimitive?.contentOrNull
+                        it.jsonObject.textOrNull("key")
                     }
                 val connectionId =
                     if (intent == "reconnect") {
                         val existingId =
-                            accountSpec["connectionId"]?.jsonPrimitive?.contentOrNull
-                                ?: return rejected(400)
+                            accountSpec.textOrNull("connectionId") ?: return rejected(400)
                         val existing = accounts[existingId] ?: return rejected(404)
                         accounts[existingId] =
                             existing.copy(
@@ -986,33 +972,19 @@ class ConnectorApiFixture(
                             )
                         existingId
                     } else {
-                        val seq = nextCustomAccountSequence.incrementAndGet()
-                        val newId = "30000000-0000-4000-8000-%012d".format(seq)
-                        accounts[newId] =
-                            FixtureAccount(
-                                slug = connector.id,
-                                name =
-                                    accountSpec["displayName"]?.jsonPrimitive?.contentOrNull
-                                        ?: connector.displayName.takeIf {
-                                            defaultCustomAccountDisplayName
-                                        },
-                                email = "",
-                                enabled = true,
-                                authMethod = connector.authMode,
-                                isDefault =
-                                    accounts.values.none {
-                                        it.customConnectorId == connector.id && it.isDefault
-                                    },
-                                customConnectorId = connector.id,
-                                configuredFieldKeys = submittedKeys,
-                            )
-                        newId
+                        connector.createAccount(
+                            name = accountSpec.textOrNull("displayName"),
+                            configuredKeys = submittedKeys,
+                            isDefault =
+                                accounts.values.none {
+                                    it.customConnectorId == connector.id && it.isDefault
+                                },
+                        )
                     }
                 json(connector.toJson(mapOf("connectionId" to JsonPrimitive(connectionId))))
             }
-            parts.size == 5 &&
-                parts[0] == "api" &&
-                parts[1] == "custom-connectors" &&
+            customPath &&
+                parts.size == 5 &&
                 parts[3] == "oauth2" &&
                 parts[4] == "start" &&
                 request.method == "POST" -> {
@@ -1026,8 +998,8 @@ class ConnectorApiFixture(
                     else rejected(status)
                 }
                 val accountSpec = body(request)["account"]?.jsonObject ?: return rejected(400)
-                val intent = accountSpec["intent"]?.jsonPrimitive?.contentOrNull
-                val existingId = accountSpec["connectionId"]?.jsonPrimitive?.contentOrNull
+                val intent = accountSpec.textOrNull("intent")
+                val existingId = accountSpec.textOrNull("connectionId")
                 if (connector.authMode == "automatic") {
                     val connectionId =
                         if (intent == "reconnect" && existingId != null) {
@@ -1035,40 +1007,19 @@ class ConnectorApiFixture(
                             accounts[existingId] =
                                 existing.copy(expired = false, reconnectReason = null)
                             existingId
-                        } else {
-                            val seq = nextCustomAccountSequence.incrementAndGet()
-                            val newId = "30000000-0000-4000-8000-%012d".format(seq)
-                            accounts[newId] =
-                                FixtureAccount(
-                                    slug = connector.id,
-                                    name =
-                                        connector.displayName.takeIf {
-                                            defaultCustomAccountDisplayName
-                                        },
-                                    email = "",
-                                    enabled = true,
-                                    authMethod = "automatic",
-                                    isDefault = true,
-                                    customConnectorId = connector.id,
-                                )
-                            newId
-                        }
-                    json(
-                        buildJsonObject {
-                            put("result", "connected")
-                            put("connector", connector.toJson())
-                            put("connectionId", connectionId)
-                        },
-                    )
+                        } else connector.createAccount()
+                    json {
+                        put("result", "connected")
+                        put("connector", connector.toJson())
+                        put("connectionId", connectionId)
+                    }
                 } else {
-                    json(
-                        buildJsonObject {
-                            put("result", "authorization")
-                            put("authorizationUrl", CONNECTOR_AUTHORIZATION_URL)
-                            existingId?.let { put("connectionId", it) }
-                            put("oauthAttemptId", CONNECTOR_OAUTH_ATTEMPT)
-                        },
-                    )
+                    json {
+                        put("result", "authorization")
+                        put("authorizationUrl", CONNECTOR_AUTHORIZATION_URL)
+                        existingId?.let { put("connectionId", it) }
+                        put("oauthAttemptId", CONNECTOR_OAUTH_ATTEMPT)
+                    }
                 }
             }
             path == "/api/connector-account-access" -> {
@@ -1076,51 +1027,29 @@ class ConnectorApiFixture(
                     return rejected(it)
                 }
                 if (failChatOverview) return rejected(503).setHeader("Retry-After", 0)
+                val groups =
+                    accounts.entries.groupBy { it.value.customConnectorId to it.value.slug }
                 json(
-                    JsonArray(
-                        accounts.entries
-                            .groupBy { it.value.customConnectorId to it.value.slug }
-                            .map { (groupKey, rows) ->
-                                val (customId, slug) = groupKey
-                                buildJsonObject {
-                                    if (customId != null) {
-                                        val custom = customConnectors[customId]
-                                        put("target", customTarget(customId))
-                                        put("label", custom?.displayName ?: customId)
-                                        put("icon", JsonNull)
-                                        put("hasPermissions", false)
-                                    } else {
-                                        put("target", target(slug))
-                                        put("label", entries.first { it.slug == slug }.name)
-                                        put("icon", icon(slug))
-                                        put("hasPermissions", true)
-                                    }
-                                    put(
-                                        "accounts",
-                                        JsonArray(
-                                            rows.map { (id, account) ->
-                                                buildJsonObject {
-                                                    put("connectionId", id)
-                                                    put("displayName", account.name)
-                                                    put("authMethod", account.authMethod)
-                                                    put(
-                                                        "externalId",
-                                                        Json.parseToJsonElement("null"),
-                                                    )
-                                                    put("externalUsername", account.username)
-                                                    put("externalEmail", account.email)
-                                                    put(
-                                                        "enabled",
-                                                        memberPolicies[id]?.first
-                                                            ?: account.enabled,
-                                                    )
-                                                }
-                                            },
-                                        ),
-                                    )
+                    buildJsonArray {
+                        for ((key, rows) in groups) addJsonObject {
+                            val (customId, slug) = key
+                            put("target", rows.first().value.targetJson())
+                            if (customId != null) {
+                                put("label", customConnectors[customId]?.displayName ?: customId)
+                                put("icon", JsonNull)
+                            } else {
+                                put("label", entries.first { it.slug == slug }.name)
+                                put("icon", icon(slug))
+                            }
+                            put("hasPermissions", customId == null)
+                            putJsonArray("accounts") {
+                                for ((id, account) in rows) {
+                                    val enabled = memberPolicies[id]?.first ?: account.enabled
+                                    add(account.overview(id, enabled))
                                 }
-                            },
-                    ),
+                            }
+                        }
+                    },
                 )
             }
             parts.getOrNull(1) == "connector-catalog" -> {
@@ -1157,56 +1086,25 @@ class ConnectorApiFixture(
                                 .joinToString(",")
                             """[{"id":"environment","kind":"select","label":"Environment","required":true,"defaultValue":null,"options":[$choices]}]"""
                         } else "[]"
-                    json(
-                        buildJsonObject {
-                            put("connector", entry.body(icon(entry.slug), startOptions))
-                        },
-                    )
+                    json {
+                        put("connector", entry.body(icon(entry.slug), startOptions))
+                    }
                 }
             }
             path == "/api/connector-permissions" -> firewallGrants(request, querySlug)
             path == "/api/connector-accounts/inspect" -> {
                 val selected = body(request).getValue("selections").jsonArray
-                json(
-                    buildJsonObject {
-                        put(
-                            "results",
-                            JsonArray(
-                                selected.mapNotNull {
-                                    val selection = it.jsonObject
-                                    val id =
-                                        selection.getValue("connectionId").jsonPrimitive.content
-                                    val account = accounts[id] ?: return@mapNotNull null
-                                    if (selection["target"] != account.targetJson())
-                                        return@mapNotNull null
-                                    val common =
-                                        account.row(id).filterKeys { key ->
-                                            key in
-                                                setOf(
-                                                    "target",
-                                                    "authMethod",
-                                                    "displayName",
-                                                    "externalId",
-                                                    "externalUsername",
-                                                    "externalEmail",
-                                                    "connectionStatus",
-                                                    "reconnectReason",
-                                                    "missingRequiredFields",
-                                                    "configuredFieldKeys",
-                                                )
-                                        }
-                                    JsonObject(
-                                        common +
-                                            buildJsonObject {
-                                                put("kind", "available")
-                                                put("connectionId", id)
-                                            },
-                                    )
-                                },
-                            ),
-                        )
-                    },
-                )
+                json {
+                    putJsonArray("results") {
+                        for (item in selected) {
+                            val selection = item.jsonObject
+                            val id = selection.getValue("connectionId").jsonPrimitive.content
+                            val account = accounts[id] ?: continue
+                            if (selection["target"] == account.targetJson())
+                                add(account.inspection(id))
+                        }
+                    }
+                }
             }
             path == "/api/connector-accounts/connections" -> {
                 accountListHandler?.invoke()?.let {
@@ -1220,69 +1118,34 @@ class ConnectorApiFixture(
                 }
                 val limit = url.queryParameter("limit")?.toIntOrNull()
                 if (limit == null || limit !in 1..100) return rejected(400)
-                val matching =
-                    when (queryKind) {
-                        "builtin" -> {
-                            if (
-                                querySlug == null ||
-                                    url.queryParameter("includeScopeMismatch") != "true"
-                            )
-                                return rejected(400)
-                            accounts
-                                .filterValues {
-                                    it.customConnectorId == null && it.slug == querySlug
-                                }
-                                .map { (id, account) -> account.row(id) }
-                        }
-                        "custom" -> {
-                            if (queryCustomId == null) return rejected(400)
-                            accounts
-                                .filterValues {
-                                    it.customConnectorId?.equals(
-                                        queryCustomId,
-                                        ignoreCase = true,
-                                    ) == true
-                                }
-                                .map { (id, account) -> account.row(id) }
-                        }
-                        else -> return rejected(400)
-                    }
-                json(
-                    buildJsonObject {
-                        put("connections", JsonArray(matching.take(limit)))
-                        put("nextCursor", Json.parseToJsonElement("null"))
-                        put(
-                            "defaultConnection",
-                            matching.firstOrNull { it["isDefault"] == JsonPrimitive(true) }
-                                ?: Json.parseToJsonElement("null"),
+                when (queryKind) {
+                    "builtin" ->
+                        if (
+                            querySlug == null ||
+                                url.queryParameter("includeScopeMismatch") != "true"
                         )
-                    },
-                )
+                            return rejected(400)
+                    "custom" -> if (queryCustomId == null) return rejected(400)
+                    else -> return rejected(400)
+                }
+                val matching =
+                    accounts.filterValues(::matchesTarget).map { (id, account) -> account.row(id) }
+                json {
+                    put("connections", JsonArray(matching.take(limit)))
+                    put("nextCursor", JsonNull)
+                    put(
+                        "defaultConnection",
+                        matching.firstOrNull { it["isDefault"] == JsonPrimitive(true) } ?: JsonNull,
+                    )
+                }
             }
             path == "/api/connector-account-access/policies" -> {
                 rejectPolicyReadStatus?.let {
                     return rejected(it)
                 }
                 if (denyPolicyReads) return rejected(403)
-                val ids =
-                    when (queryKind) {
-                        "builtin" ->
-                            accounts
-                                .filterValues {
-                                    it.customConnectorId == null && it.slug == querySlug
-                                }
-                                .keys
-                        "custom" ->
-                            accounts
-                                .filterValues {
-                                    it.customConnectorId?.equals(
-                                        queryCustomId,
-                                        ignoreCase = true,
-                                    ) == true
-                                }
-                                .keys
-                        else -> return rejected(403)
-                    }
+                if (queryKind != "custom" && queryKind != "builtin") return rejected(403)
+                val ids = accounts.filterValues(::matchesTarget).keys
                 json(JsonArray(ids.map(::policy)))
             }
             parts.getOrNull(1) == "connector-account-access" && parts.getOrNull(3) == "approve" -> {
@@ -1292,8 +1155,7 @@ class ConnectorApiFixture(
                 if (request.method != "POST" || requestBody["target"] != account.targetJson())
                     return rejected(403)
                 memberApprovals += id
-                memberApprovalDurations +=
-                    id to requestBody["expiresIn"]?.jsonPrimitive?.contentOrNull
+                memberApprovalDurations += id to requestBody.textOrNull("expiresIn")
                 memberPolicies[id] = true to (Clock.System.now() + 1.hours).toString()
                 if (loseMemberApprovalReply) rejected(503) else json(policy(id))
             }
@@ -1303,7 +1165,7 @@ class ConnectorApiFixture(
                 val requestBody = body(request)
                 if (request.method != "PUT" || requestBody["target"] != account.targetJson())
                     return rejected(403)
-                val choice = requestBody["policy"]?.jsonPrimitive?.contentOrNull
+                val choice = requestBody.textOrNull("policy")
                 if (choice != null) policyWriteChoices.add(id to choice)
                 policyWriteHandler?.invoke(id, choice.orEmpty())?.let {
                     return it
@@ -1337,14 +1199,8 @@ class ConnectorApiFixture(
                 if (failOauthCompletion) return rejected(503)
                 val id = oauthCompletion ?: return rejected(404)
                 val account = accounts[id] ?: return rejected(404)
-                val matchesTarget =
-                    when (queryKind) {
-                        "custom" ->
-                            account.customConnectorId?.equals(queryCustomId, ignoreCase = true) ==
-                                true
-                        else -> account.customConnectorId == null && account.slug == querySlug
-                    }
-                if (parts.last() != latestOauthAttemptId || !matchesTarget) return rejected(404)
+                if (parts.last() != latestOauthAttemptId || !matchesTarget(account))
+                    return rejected(404)
                 """{"connectionId":"$id"}""".toJsonResponse()
             }
             request.method == "POST" &&
@@ -1367,18 +1223,14 @@ class ConnectorApiFixture(
                     }
                 val reconnect = reconnectAccountId != null
                 val intent = if (reconnect) "reconnect" else "add"
-                val nativeAppAuthorization =
-                    requestBody["nativeAppAuthorization"]?.jsonPrimitive?.contentOrNull
+                val nativeAppAuthorization = requestBody.textOrNull("nativeAppAuthorization")
                 oauthStartNativeAuthorizations += slug to nativeAppAuthorization
                 if (
-                    requestBody["authMethod"]?.jsonPrimitive?.contentOrNull != "oauth" ||
-                        requestBody["nativeCallback"]?.jsonPrimitive?.contentOrNull !=
-                            "android-https" ||
+                    requestBody.textOrNull("authMethod") != "oauth" ||
+                        requestBody.textOrNull("nativeCallback") != "android-https" ||
                         (nativeAppAuthorization != null && nativeAppAuthorization != "android") ||
-                        account["intent"]?.jsonPrimitive?.contentOrNull != intent ||
-                        reconnect &&
-                            account["connectionId"]?.jsonPrimitive?.contentOrNull !=
-                                reconnectAccountId
+                        account.textOrNull("intent") != intent ||
+                        reconnect && account.textOrNull("connectionId") != reconnectAccountId
                 )
                     return rejected(400)
                 val scopes =
@@ -1408,35 +1260,27 @@ class ConnectorApiFixture(
                     if (isFallbackAttempt) CONNECTOR_FALLBACK_OAUTH_ATTEMPT
                     else CONNECTOR_OAUTH_ATTEMPT
                 latestOauthAttemptId = attemptId
-                json(
-                    buildJsonObject {
-                        put(
-                            "authorizationUrl",
-                            if (useStravaNative)
-                                stravaNativeAuthorizationUrlOverride ?: CONNECTOR_STRAVA_MOBILE_URL
-                            else CONNECTOR_AUTHORIZATION_URL,
-                        )
-                        put("oauthAttemptId", attemptId)
-                        if (useGoogleNative) {
-                            put(
-                                "nativeAppAuthorization",
-                                buildJsonObject {
-                                    put("provider", "google")
-                                    put("serverClientId", CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID)
-                                    put("scopes", JsonArray(scopes.map(::JsonPrimitive)))
-                                    put("state", CONNECTOR_GOOGLE_NATIVE_STATE)
-                                },
-                            )
-                        } else if (useStravaNative) {
-                            put(
-                                "nativeAppAuthorization",
-                                buildJsonObject {
-                                    put("provider", stravaNativeProviderOverride ?: "strava")
-                                },
-                            )
+                json {
+                    put(
+                        "authorizationUrl",
+                        if (useStravaNative)
+                            stravaNativeAuthorizationUrlOverride ?: CONNECTOR_STRAVA_MOBILE_URL
+                        else CONNECTOR_AUTHORIZATION_URL,
+                    )
+                    put("oauthAttemptId", attemptId)
+                    if (useGoogleNative) {
+                        putJsonObject("nativeAppAuthorization") {
+                            put("provider", "google")
+                            put("serverClientId", CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID)
+                            put("scopes", JsonArray(scopes.map(::JsonPrimitive)))
+                            put("state", CONNECTOR_GOOGLE_NATIVE_STATE)
                         }
-                    },
-                )
+                    } else if (useStravaNative) {
+                        putJsonObject("nativeAppAuthorization") {
+                            put("provider", stravaNativeProviderOverride ?: "strava")
+                        }
+                    }
+                }
             }
             request.method == "GET" &&
                 (path == "/api/connectors/gmail/callback" ||
@@ -1454,30 +1298,23 @@ class ConnectorApiFixture(
                 )
                     return rejected(400)
                 googleNativeCallbackErrorMessage?.let { message ->
-                    return json(
-                        buildJsonObject {
-                            put("status", "error")
-                            put("message", message)
-                        },
-                    )
+                    return json {
+                        put("status", "error")
+                        put("message", message)
+                    }
                 }
                 if (slug == CONNECTOR_CALENDAR) reauthorizeCalendar() else authorizeGmail()
                 if (loseFirstGoogleNativeCallbackReply && googleNativeCallbackRequests.size == 1)
                     rejected(503)
                 else
-                    json(
-                        buildJsonObject {
-                            put("status", "success")
-                            put("username", "member@example.com")
-                            put(
-                                "nativeAppReturn",
-                                buildJsonObject {
-                                    put("platform", "android")
-                                    put("attemptId", CONNECTOR_OAUTH_ATTEMPT)
-                                },
-                            )
-                        },
-                    )
+                    json {
+                        put("status", "success")
+                        put("username", "member@example.com")
+                        putJsonObject("nativeAppReturn") {
+                            put("platform", "android")
+                            put("attemptId", CONNECTOR_OAUTH_ATTEMPT)
+                        }
+                    }
             }
             path == "/api/connectors/$CONNECTOR_DEVICE_EXAMPLE/oauth/device/sessions" &&
                 request.method == "POST" -> {
@@ -1485,15 +1322,9 @@ class ConnectorApiFixture(
                 if (
                     input["authMethod"]?.jsonPrimitive?.content != "device-auth" ||
                         requireDeviceEnvironment &&
-                            input["options"]
-                                ?.jsonObject
-                                ?.get("environment")
-                                ?.jsonPrimitive
-                                ?.contentOrNull
-                                .let { value ->
-                                    value != "test" &&
-                                        !(value == "live" && offerLiveDeviceEnvironment)
-                                }
+                            input["options"]?.jsonObject?.textOrNull("environment").let { value ->
+                                value != "test" && !(value == "live" && offerLiveDeviceEnvironment)
+                            }
                 )
                     return rejected(400)
                 deviceStartRequests.incrementAndGet()
@@ -1566,12 +1397,7 @@ class ConnectorApiFixture(
                 val requestBody = body(request)
                 if (
                     requestBody["authMethod"]?.jsonPrimitive?.content != "manual" ||
-                        requestBody["values"]
-                            ?.jsonObject
-                            ?.get("workspace")
-                            ?.jsonPrimitive
-                            ?.contentOrNull
-                            .isNullOrBlank()
+                        requestBody["values"]?.jsonObject?.textOrNull("workspace").isNullOrBlank()
                 )
                     return rejected(400)
                 manualRequests.incrementAndGet()
@@ -1599,17 +1425,7 @@ class ConnectorApiFixture(
                 }
                 when (request.method) {
                     "GET" -> {
-                        val matchesTarget =
-                            when (queryKind) {
-                                "custom" ->
-                                    account.customConnectorId?.equals(
-                                        queryCustomId,
-                                        ignoreCase = true,
-                                    ) == true
-                                else ->
-                                    account.customConnectorId == null && querySlug == account.slug
-                            }
-                        if (!matchesTarget) return rejected(404)
+                        if (!matchesTarget(account)) return rejected(404)
                         if (parts.last() == "deletion-impact") {
                             """{"connectionId":"$id","explicitSelectionCount":2,"hasSibling":true}"""
                                 .toJsonResponse()
@@ -1625,7 +1441,7 @@ class ConnectorApiFixture(
                         if (requestBody["target"] != account.targetJson()) return rejected(400)
                         renameRequests.incrementAndGet()
                         if (rejectRename) return rejected(503)
-                        val name = requestBody["displayName"]?.jsonPrimitive?.contentOrNull
+                        val name = requestBody.textOrNull("displayName")
                         account.name = name
                         if (loseRenameReply) rejected(503) else json(account.row(id))
                     }
@@ -1674,7 +1490,7 @@ class ConnectorApiFixture(
         val name: String,
         val description: String,
         val category: String,
-        val rank: Int?,
+        val rank: Int? = null,
         val grantKind: String = "auth-code",
     ) {
         fun body(icon: JsonObject, startOptions: String = "[]"): JsonObject {
@@ -1724,27 +1540,46 @@ class ConnectorApiFixture(
         fun targetJson(): JsonObject =
             if (customConnectorId != null) customTarget(customConnectorId) else target(slug)
 
-        fun row(id: String) = buildJsonObject {
-            val effectiveReason =
-                reconnectReason ?: if (expired) "authorization_expired_or_revoked" else null
-            put("id", id)
-            put("target", targetJson())
+        private fun JsonObjectBuilder.putProfile() {
             put("authMethod", authMethod)
             put("displayName", name)
-            put("isDefault", isDefault)
-            put("externalId", Json.parseToJsonElement("null"))
+            put("externalId", JsonNull)
             put("externalUsername", username)
             put("externalEmail", email)
-            put("scopeMismatch", scopeMismatch)
-            put("oauthScopes", Json.parseToJsonElement("null"))
-            put("reconnectReason", effectiveReason)
-            val key = "connectionStatus"
-            put(key, if (effectiveReason != null) "reconnect-required" else "connected")
-            put("tokenExpiresAt", Json.parseToJsonElement("null"))
-            put("createdAt", "2026-11-01T00:00:00.000Z")
-            put("updatedAt", "2026-11-01T00:00:00.000Z")
+        }
+
+        private fun JsonObjectBuilder.putConnection() {
+            put("target", targetJson())
+            putProfile()
+            val reason =
+                reconnectReason ?: if (expired) "authorization_expired_or_revoked" else null
+            put("reconnectReason", reason)
+            put("connectionStatus", if (reason != null) "reconnect-required" else "connected")
             put("missingRequiredFields", JsonArray(missingRequiredFields.map(::JsonPrimitive)))
             put("configuredFieldKeys", JsonArray(configuredFieldKeys.map(::JsonPrimitive)))
+        }
+
+        fun overview(id: String, allowed: Boolean) = buildJsonObject {
+            put("connectionId", id)
+            putProfile()
+            put("enabled", allowed)
+        }
+
+        fun inspection(id: String) = buildJsonObject {
+            putConnection()
+            put("kind", "available")
+            put("connectionId", id)
+        }
+
+        fun row(id: String) = buildJsonObject {
+            put("id", id)
+            putConnection()
+            put("isDefault", isDefault)
+            put("scopeMismatch", scopeMismatch)
+            put("oauthScopes", JsonNull)
+            put("tokenExpiresAt", JsonNull)
+            put("createdAt", "2026-11-01T00:00:00.000Z")
+            put("updatedAt", "2026-11-01T00:00:00.000Z")
         }
     }
 
@@ -1771,17 +1606,13 @@ class ConnectorApiFixture(
                 FixtureCustomField(
                     key = obj.getValue("key").jsonPrimitive.content,
                     label = obj.getValue("label").jsonPrimitive.content,
-                    kind = obj["kind"]?.jsonPrimitive?.contentOrNull ?: "secret",
-                    required =
-                        obj["required"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull()
-                            ?: true,
-                    description =
-                        obj["description"]
-                            ?.takeUnless { it is JsonNull }
-                            ?.jsonPrimitive
-                            ?.contentOrNull,
+                    kind = obj.textOrNull("kind") ?: "secret",
+                    required = obj.textOrNull("required")?.toBooleanStrictOrNull() ?: true,
+                    description = obj.textOrNull("description"),
                 )
             }
+
+        private fun JsonObject.textOrNull(key: String) = this[key]?.jsonPrimitive?.contentOrNull
 
         private fun JsonObject.injections(key: String) =
             get(key)?.jsonArray.orEmpty().map { element ->
@@ -1795,15 +1626,13 @@ class ConnectorApiFixture(
         private fun parseFixtureOAuthConfig(body: JsonObject): OAuthConfig? {
             val obj = body["oauthConfig"]?.takeUnless { it is JsonNull }?.jsonObject ?: return null
             return OAuthConfig(
-                providerAdapter =
-                    obj["providerAdapter"]?.jsonPrimitive?.contentOrNull ?: "standard",
+                providerAdapter = obj.textOrNull("providerAdapter") ?: "standard",
                 clientId = obj.getValue("clientId").jsonPrimitive.content,
                 authorizationUrl = obj.getValue("authorizationUrl").jsonPrimitive.content,
                 tokenUrl = obj.getValue("tokenUrl").jsonPrimitive.content,
                 tokenEndpointAuthMethod =
-                    obj["tokenEndpointAuthMethod"]?.jsonPrimitive?.contentOrNull
-                        ?: "client_secret_post",
-                pkceMethod = obj["pkceMethod"]?.jsonPrimitive?.contentOrNull ?: "S256",
+                    obj.textOrNull("tokenEndpointAuthMethod") ?: "client_secret_post",
+                pkceMethod = obj.textOrNull("pkceMethod") ?: "S256",
                 scopes = obj["scopes"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content },
                 authorizationParams =
                     obj["authorizationParams"]?.jsonObject.orEmpty().mapValues { (_, v) ->
@@ -1812,8 +1641,9 @@ class ConnectorApiFixture(
             )
         }
 
-        private fun json(value: kotlinx.serialization.json.JsonElement) =
-            value.toString().toJsonResponse()
+        private fun json(build: JsonObjectBuilder.() -> Unit) = json(buildJsonObject(build))
+
+        private fun json(value: JsonElement) = value.toString().toJsonResponse()
 
         private fun target(slug: String) = buildJsonObject {
             put("kind", "builtin")

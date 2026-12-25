@@ -136,28 +136,6 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             headerInjections = headerInjections,
         )
 
-    private fun mcpConnector(
-        slug: String = "_docs_mcp",
-        displayName: String = "Docs MCP",
-        endpoint: String = "https://mcp.internal/sse",
-        authMode: String = "none",
-        accessMode: String = "private",
-        accessOwner: Boolean = true,
-        fields: List<FixtureCustomField> = emptyList(),
-    ) =
-        FixtureCustomConnector(
-            id = CUSTOM_MCP_ID,
-            slug = slug,
-            displayName = displayName,
-            kind = "mcp",
-            endpoint = endpoint,
-            prefixTemplates = emptyList(),
-            authMode = authMode,
-            accessMode = accessMode,
-            accessOwner = accessOwner,
-            fields = fields,
-        )
-
     private fun oauthHttpConnector(
         slug: String = "_oauth_shared",
         displayName: String = "Shared OAuth",
@@ -169,7 +147,6 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             id = CUSTOM_HTTP_ID,
             slug = slug,
             displayName = displayName,
-            kind = "http",
             prefixTemplates = listOf(prefix),
             authMode = "oauth",
             providerAdapter = "standard",
@@ -258,16 +235,17 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     @Test
     fun customDetailAndAccountsMapReconnectReasonsMetadataAndHidePermissions() =
         withCustomModel(
-            mcpConnector(
-                authMode = "manual",
-                accessMode = "editor",
-                accessOwner = false,
-                fields =
-                    listOf(
-                        FixtureCustomField("api_key", "API Key"),
-                        FixtureCustomField("tenant", "Tenant", kind = "variable"),
-                    ),
-            ),
+            docsMcpConnector(CUSTOM_MCP_ID)
+                .copy(
+                    authMode = "manual",
+                    accessMode = "editor",
+                    accessOwner = false,
+                    fields =
+                        listOf(
+                            FixtureCustomField("api_key", "API Key"),
+                            FixtureCustomField("tenant", "Tenant", kind = "variable"),
+                        ),
+                ),
             configure = { fixture ->
                 fixture.addCustomAccount(
                     connectionId = CUSTOM_MCP_INCOMPLETE,
@@ -409,7 +387,9 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun switchingTargetsDuringCustomReceiptReadbackDoesNotClobberNewSession() =
-        withCustomModel(httpConnector(authMode = "none"), mcpConnector()) { fixture, model ->
+        withCustomModel(httpConnector(authMode = "none"), docsMcpConnector(CUSTOM_MCP_ID)) {
+            fixture,
+            model ->
             val (firstTarget, _) = model.selectCustom(CUSTOM_HTTP_ID, requireAccounts = true)
 
             // Hold post-receipt readAccounts(firstTarget) while switching to secondTarget and
@@ -491,11 +471,12 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     fun ownerShareUpdatesAccessMetadataAndRejectsNoOpOrNonOwner() =
         withCustomModel(
             httpConnector(),
-            mcpConnector(
-                endpoint = "https://mcp.example/sse",
-                accessMode = "editor",
-                accessOwner = false,
-            ),
+            docsMcpConnector(CUSTOM_MCP_ID)
+                .copy(
+                    endpoint = "https://mcp.example/sse",
+                    accessMode = "editor",
+                    accessOwner = false,
+                ),
         ) { fixture, model ->
             val (ownerTarget, _) = model.selectCustom(CUSTOM_HTTP_ID, requireDirectory = true)
 
@@ -687,13 +668,14 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                 clientId = "client-1",
                 iconDataUrl = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL,
             ),
-            mcpConnector(
-                slug = "_viewer_mcp",
-                displayName = "Viewer MCP",
-                endpoint = "https://viewer.example.com/mcp",
-                accessMode = "viewer",
-                accessOwner = false,
-            ),
+            docsMcpConnector(CUSTOM_MCP_ID)
+                .copy(
+                    slug = "_viewer_mcp",
+                    displayName = "Viewer MCP",
+                    endpoint = "https://viewer.example.com/mcp",
+                    accessMode = "viewer",
+                    accessOwner = false,
+                ),
             configure = { it.addHttpAccount("Prod OAuth", authMethod = "oauth") },
         ) { fixture, model ->
             // Non-owner viewer cannot open edit.
@@ -801,7 +783,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     @Test
     fun updateAutomaticMcpEndpointRefreshesConnectedOverviewAndAccounts() =
         withCustomModel(
-            mcpConnector("_auto_mcp", "Auto MCP", "https://old-mcp.example.com/mcp", "automatic"),
+            automaticMcpConnector(CUSTOM_MCP_ID, "_auto_mcp", "https://old-mcp.example.com/mcp"),
             configure = {
                 it.addCustomAccount(
                     connectionId = CUSTOM_HTTP_ACCOUNT,
@@ -927,7 +909,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
         assertNull(automaticOAuthProblem(httpError(502)))
 
         withCustomModel(
-            mcpConnector("_mcp_auto", "Auto MCP", "https://mcp.example.com/mcp", "automatic"),
+            automaticMcpConnector(CUSTOM_MCP_ID, "_mcp_auto", "https://mcp.example.com/mcp"),
         ) { fixture, model ->
             model.selectCustom(CUSTOM_MCP_ID, requireAccounts = true)
             model.openCustomAuthorization(connectionId = null)

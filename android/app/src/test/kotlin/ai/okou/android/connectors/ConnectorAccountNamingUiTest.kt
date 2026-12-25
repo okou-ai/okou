@@ -522,15 +522,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
 
     private fun seedUnnamedCustomConnector(fixture: ConnectorApiFixture) {
         fixture.defaultCustomAccountDisplayName = false
-        fixture.addCustomConnector(
-            FixtureCustomConnector(
-                id = NAMING_UI_CUSTOM_ID,
-                slug = "_billing_api",
-                displayName = "Billing API",
-                prefixTemplates = listOf("https://billing.internal/v1"),
-                fields = listOf(FixtureCustomField("api_key", "API Key")),
-            ),
-        )
+        fixture.addCustomConnector(billingConnector(NAMING_UI_CUSTOM_ID))
     }
 
     private fun openConnectorRow(rowKey: String) {
