@@ -709,6 +709,7 @@ export function createComposerSignals(
     setup$: command(({ set }, signal: AbortSignal) => {
       set(create.restoreCheckout$, options.forwardComposer);
       set(voice.setup$, signal);
+      set(taskChips.home.setupHolidayCards$, signal);
       if (!options.forwardComposer) {
         set(subscribeProjectSkillsRealtime$, signal);
       }

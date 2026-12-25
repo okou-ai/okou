@@ -7,7 +7,6 @@ import {
   type State,
 } from "ccstate";
 import { restoreChatLayoutScroll$ } from "../chat-page/chat-layout.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import {
   onDomEventFn,
   onRef,
@@ -140,17 +139,36 @@ function createPromptActions(
       await set(actions.saveDraft$, signal);
     },
   );
+  // A route can keep the current composer and gallery. Rebind the frame
+  // to the new owner even when React keeps the same element mounted.
+  const cardOwner$ = state<{
+    createRef(): ReturnType<typeof createHolidayCardRef>;
+  } | null>(null);
   return {
     prepareExplore$: preparePrompt$,
-    bindHolidayCard$: createHolidayCardRef(preparePrompt$),
+    setupHolidayCards$: command(({ set }, signal: AbortSignal) => {
+      set(cardOwner$, {
+        createRef() {
+          return createHolidayCardRef(preparePrompt$, signal);
+        },
+      });
+    }),
+    bindHolidayCard$: computed((get) => {
+      const owner = get(cardOwner$);
+      if (!owner) {
+        throw new Error("Holiday cards require composer setup");
+      }
+      return owner.createRef();
+    }),
   };
 }
 
 function createHolidayCardRef(
   preparePrompt$: Command<Promise<void>, [string, AbortSignal]>,
+  composerSignal: AbortSignal,
 ) {
   return onRef(
-    command(({ get, set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
+    command(({ set }, frame: HTMLIFrameElement, signal: AbortSignal) => {
       const origin = new URL(frame.src).origin;
       window.addEventListener(
         "message",
@@ -158,6 +176,7 @@ function createHolidayCardRef(
           // The editor can only request the prompt supplied by the host.
           // Photos and edited text stay in the frame.
           if (
+            composerSignal.aborted ||
             event.data !== "holiday-card.customize" ||
             event.origin !== origin ||
             !frame.contentWindow ||
@@ -166,11 +185,8 @@ function createHolidayCardRef(
           ) {
             return;
           }
-          return set(
-            preparePrompt$,
-            frame.dataset.cardPrompt,
-            get(pageSignal$),
-          );
+          // Applying the prompt closes the iframe before the draft is saved.
+          return set(preparePrompt$, frame.dataset.cardPrompt, composerSignal);
         }),
         { signal },
       );
