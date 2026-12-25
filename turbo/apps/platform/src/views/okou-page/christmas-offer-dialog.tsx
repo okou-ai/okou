@@ -215,7 +215,6 @@ export function ChristmasOfferPricingBanner() {
         type="button"
         disabled={copyState.state === "loading"}
         aria-label={actionLabel}
-        title={actionLabel}
         className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-emerald-950/10 bg-card px-2.5 font-mono text-[11.5px] font-semibold tracking-wider text-foreground transition-colors hover:border-emerald-950/25 hover:bg-muted/40 disabled:opacity-60 dark:border-sky-200/20 dark:hover:border-sky-200/40 dark:hover:bg-sky-950"
         onClick={() => {
           detach(copyCode(pageSignal), Reason.DomCallback);
