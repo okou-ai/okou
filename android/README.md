@@ -1027,12 +1027,14 @@ driver revision. An upload failure leaves the fresh library available to this
 run. Fork and Dependabot PRs, as well as reusable capture callers that omit R2
 secrets, build from source without R2 credentials.
 
-Ordinary change selection (`scripts/ci-changed.sh`) includes Android sources and
-linked docs (`docs/android/`, `docs/docs.md`, `mobile/design/`,
-`scripts/check-mobile-design-docs*`), native JNI crate inputs,
+Ordinary change selection (`scripts/ci-changed.sh`) includes Android non-Markdown
+inputs, native JNI crate inputs,
 `android.yml` / `android-node.yml` workflow and APK/launcher scripts, shared
 Geist font assets, and Android version validator fixtures
-(`turbo/packages/api-contracts/src/validators/fixtures/`). Six jobs run the
+(`turbo/packages/api-contracts/src/validators/fixtures/`). Mobile design
+specification checks (`.github/scripts/checks/check-mobile-design-docs.py`) run
+once per PR and merge group in `Security Scanning` (`Workflow Lint`) rather than
+triggering Android builds. Six jobs run the
 Debug JVM suite. Separate Linux/KVM jobs run the
 three Debug device shards and the Release smoke tests. Device shard 2 retains
 the Debug application APK as `okou-android-debug-<revision>` for one day,

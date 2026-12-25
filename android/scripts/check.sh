@@ -96,7 +96,6 @@ start_python_check scripts/capture.test.py
 start_python_check scripts/check-saved-state.test.py
 start_python_check scripts/check-compose-effects.test.py
 start_python_check scripts/check-resources.test.py
-start_python_check ../scripts/check-mobile-design-docs.test.py
 start_python_check scripts/check-module-layers.test.py
 start_python_check scripts/check-jvm-test-counts.test.py
 start_python_check scripts/generate-open-source-licenses.test.py
@@ -104,7 +103,6 @@ start_python_check scripts/sync-design-assets.test.py
 start_python_check scripts/check-saved-state.py
 start_python_check scripts/check-compose-effects.py
 start_python_check scripts/check-resources.py
-start_python_check ../scripts/check-mobile-design-docs.py
 start_python_check scripts/check-module-layers.py
 start_python_check ../.github/scripts/checks/android_launcher.py ..
 

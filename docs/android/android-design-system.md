@@ -491,7 +491,7 @@ python3 android/scripts/sync-design-tokens.py
 python3 android/scripts/sync-design-assets.py
 python3 android/scripts/sync-design-tokens.py --check
 python3 android/scripts/sync-design-assets.py --check
-python3 scripts/check-mobile-design-docs.py
+python3 .github/scripts/checks/check-mobile-design-docs.py
 pnpm --dir android/scripts/theme install --frozen-lockfile --ignore-scripts
 (cd android && node scripts/theme/generate.mjs --check)
 ```

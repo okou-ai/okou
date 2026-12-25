@@ -348,8 +348,12 @@ def violations(repo_root: Path) -> list[str]:
     return sorted(errors)
 
 
+def default_repo_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
 def main(argv: list[str]) -> int:
-    root = Path(argv[1]).resolve() if len(argv) > 1 else Path(__file__).resolve().parents[1]
+    root = Path(argv[1]).resolve() if len(argv) > 1 else default_repo_root()
     errors = violations(root)
     if errors:
         print(
