@@ -692,11 +692,10 @@ fun MailReviewPanel(
         remember(members, memberReviews) {
             members
                 .filter { row ->
-                    val item = memberReviews[row.mailDraftId]
-                    row.isAvailable &&
-                        item != null &&
-                        item.canSend &&
-                        row.effectiveReviewStatus(item.summary) == MailDraftStatus.DRAFT
+                    row.canWriteBatchMember(
+                        memberReviews[row.mailDraftId],
+                        MailDraftModel.Write.Send,
+                    )
                 }
                 .mapTo(linkedSetOf()) { it.mailDraftId }
         }
@@ -1351,19 +1350,7 @@ fun MailReviewPanel(
     batchConfirmation?.let { confirmation ->
         if (id == null && batchLink != null) {
             val count = confirmation.drafts.size
-            val confirmValid =
-                !bulkBusy &&
-                    count > 0 &&
-                    confirmation.drafts.all { (mailId, reviewed) ->
-                        val item = memberReviews[mailId]
-                        val currentMember = memberById[mailId]
-                        item != null &&
-                            item.summary == reviewed &&
-                            currentMember.effectiveReviewStatus(item.summary) ==
-                                MailDraftStatus.DRAFT &&
-                            if (confirmation.action == MailDraftModel.Write.Send) item.canSend
-                            else item.canDelete
-                    }
+            val confirmValid = !bulkBusy && confirmation.isEligible(memberById, memberReviews)
             if (confirmation.action == MailDraftModel.Write.Send) {
                 OkouConfirmationDialog(
                     title =
