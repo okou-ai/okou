@@ -14,6 +14,20 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1364.0](https://github.com/okou-ai/okou/compare/app-v0.1363.0...app-v0.1364.0) (2026-12-25)
+
+
+### Features
+
+* **app:** give every chat approval card one frame and one control ([#59679](https://github.com/okou-ai/okou/issues/59679)) ([70d2ca5](https://github.com/okou-ai/okou/commit/70d2ca5eb3faf0317b64cc58d957b9673265ffa0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/ui bumped to 1.38.0
+
 ## [0.1363.0](https://github.com/okou-ai/okou/compare/app-v0.1362.0...app-v0.1363.0) (2026-12-25)
 
 

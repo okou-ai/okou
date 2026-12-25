@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.0](https://github.com/okou-ai/okou/compare/ios-v0.132.0...ios-v0.133.0) (2026-12-25)
+
+
+### Features
+
+* **ios:** control remote mac privacy screens from control center ([#59749](https://github.com/okou-ai/okou/issues/59749)) ([9adedcd](https://github.com/okou-ai/okou/commit/9adedcdb4dba99c0ce4c262ca6ddb613fab34ced))
+
 ## [0.132.0](https://github.com/okou-ai/okou/compare/ios-v0.131.7...ios-v0.132.0) (2026-12-25)
 
 
