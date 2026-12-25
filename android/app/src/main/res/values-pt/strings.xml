@@ -46,6 +46,17 @@
         <item quantity="one">%1$d anexo será removido do rascunho antes do envio:</item>
         <item quantity="other">%1$d anexos serão removidos do rascunho antes do envio:</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">Permitir que o Okou pesquise seus e-mails?</string>
+    <string name="elicitation_gmail_ask_thread">Permitir que o Okou leia esta conversa?</string>
+    <string name="elicitation_gmail_ask_email">Permitir que o Okou leia este e-mail?</string>
+    <string name="elicitation_gmail_external_sender">Remetente externo · %1$s</string>
+    <string name="elicitation_gmail_external_results">Resultados externos (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">Criar um rascunho de e-mail</string>
+    <string name="elicitation_gmail_forward">Encaminhar um e-mail</string>
+    <string name="elicitation_gmail_send">Enviar um e-mail</string>
+    <string name="elicitation_gmail_always">Sempre</string>
+    <string name="elicitation_gmail_allow_this_email">Sempre permitir para este e-mail</string>
+    <string name="elicitation_gmail_allow_this_thread">Sempre permitir para esta conversa</string>
     <string name="elicitation_gmail_policy_reason">Sua organização exige aprovação antes que o Okou possa ler estes e-mails.</string>
     <string name="elicitation_gmail_read_conversation">Ler conversas de e-mail</string>
     <string name="elicitation_gmail_read_email">Ler um e-mail</string>

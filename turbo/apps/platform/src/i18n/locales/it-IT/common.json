@@ -1812,6 +1812,7 @@
         "createDraft": "Crea bozze di email",
         "createFilter": "Crea un filtro",
         "createLabel": "Crea un’etichetta",
+        "externalResults": "Risultati esterni ({{total}})",
         "forwardAllowed": "Inoltro autorizzato",
         "forwardEmail": "Inoltra email",
         "name": "Gmail",

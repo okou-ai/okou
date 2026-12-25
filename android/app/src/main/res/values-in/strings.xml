@@ -44,6 +44,17 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">%1$d lampiran akan dihapus dari draf sebelum dikirim:</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">Izinkan Okou menelusuri email Anda?</string>
+    <string name="elicitation_gmail_ask_thread">Izinkan Okou membaca percakapan ini?</string>
+    <string name="elicitation_gmail_ask_email">Izinkan Okou membaca email ini?</string>
+    <string name="elicitation_gmail_external_sender">Pengirim eksternal · %1$s</string>
+    <string name="elicitation_gmail_external_results">Hasil eksternal (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">Buat draf email</string>
+    <string name="elicitation_gmail_forward">Teruskan email</string>
+    <string name="elicitation_gmail_send">Kirim email</string>
+    <string name="elicitation_gmail_always">Selalu</string>
+    <string name="elicitation_gmail_allow_this_email">Selalu izinkan untuk email ini</string>
+    <string name="elicitation_gmail_allow_this_thread">Selalu izinkan untuk percakapan ini</string>
     <string name="elicitation_gmail_policy_reason">Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.</string>
     <string name="elicitation_gmail_read_conversation">Baca rangkaian email</string>
     <string name="elicitation_gmail_read_email">Baca email</string>

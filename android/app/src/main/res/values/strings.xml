@@ -45,6 +45,17 @@
         <item quantity="one">%1$d attachment will be removed from this draft before sending:</item>
         <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">Allow Okou to search your email?</string>
+    <string name="elicitation_gmail_ask_thread">Allow Okou to read this thread?</string>
+    <string name="elicitation_gmail_ask_email">Allow Okou to read this email?</string>
+    <string name="elicitation_gmail_external_sender">External sender · %1$s</string>
+    <string name="elicitation_gmail_external_results">External results (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">Create an email draft</string>
+    <string name="elicitation_gmail_forward">Forward an email</string>
+    <string name="elicitation_gmail_send">Send an email</string>
+    <string name="elicitation_gmail_always">Always</string>
+    <string name="elicitation_gmail_allow_this_email">Always allow for this email</string>
+    <string name="elicitation_gmail_allow_this_thread">Always allow for this conversation</string>
     <string name="elicitation_gmail_policy_reason">Your organization requires approval before Okou can read these emails.</string>
     <string name="elicitation_gmail_read_conversation">Read email conversations</string>
     <string name="elicitation_gmail_read_email">Read an email</string>

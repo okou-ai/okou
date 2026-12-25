@@ -1793,6 +1793,7 @@
         "createDraft": "이메일 초안 작성",
         "createFilter": "필터 만들기",
         "createLabel": "라벨 만들기",
+        "externalResults": "외부 검색 결과({{total}}개)",
         "forwardAllowed": "전달 허용됨",
         "forwardEmail": "이메일 전달",
         "name": "Gmail",

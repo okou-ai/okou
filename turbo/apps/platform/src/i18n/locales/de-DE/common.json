@@ -1798,6 +1798,7 @@
         "createDraft": "E-Mail-Entwürfe erstellen",
         "createFilter": "Filter erstellen",
         "createLabel": "Label erstellen",
+        "externalResults": "Externe Ergebnisse ({{total}})",
         "forwardAllowed": "Weiterleitung erlaubt",
         "forwardEmail": "E-Mail weiterleiten",
         "name": "Gmail",

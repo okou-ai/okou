@@ -46,6 +46,17 @@
         <item quantity="one">%1$d pièce jointe sera retirée du brouillon avant l’envoi :</item>
         <item quantity="other">%1$d pièces jointes seront retirées du brouillon avant l’envoi :</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">Autoriser Okou à rechercher dans vos e-mails ?</string>
+    <string name="elicitation_gmail_ask_thread">Autoriser Okou à lire cette conversation ?</string>
+    <string name="elicitation_gmail_ask_email">Autoriser Okou à lire cet e-mail ?</string>
+    <string name="elicitation_gmail_external_sender">Expéditeur externe · %1$s</string>
+    <string name="elicitation_gmail_external_results">Résultats externes (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">Créer un brouillon d’e-mail</string>
+    <string name="elicitation_gmail_forward">Transférer un e-mail</string>
+    <string name="elicitation_gmail_send">Envoyer un e-mail</string>
+    <string name="elicitation_gmail_always">Toujours</string>
+    <string name="elicitation_gmail_allow_this_email">Toujours autoriser pour cet e-mail</string>
+    <string name="elicitation_gmail_allow_this_thread">Toujours autoriser pour cette conversation</string>
     <string name="elicitation_gmail_policy_reason">Votre organisation exige une autorisation avant qu’Okou puisse lire ces e-mails.</string>
     <string name="elicitation_gmail_read_conversation">Lire des fils de discussion par e-mail</string>
     <string name="elicitation_gmail_read_email">Lire un e-mail</string>
