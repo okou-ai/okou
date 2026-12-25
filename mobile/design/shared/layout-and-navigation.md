@@ -326,7 +326,8 @@ and restores focus while active write locks hold the panel open.
 - **iOS:**
   - On iPad, let the system transition between columns. Changing the selection
     in an expanded sidebar replaces the detail without pushing a new page.
-  - On iPhone, use native navigation-stack push/pop transitions and a single interactive
+  - On iPhone and in compact iPad windows, use native navigation-stack
+    push/pop transitions and a single interactive
     pop pan gesture between Sidebar, For You, and Chat, revealing live retained
     page hosts during the drag (crossfading under Reduce Motion) and reversing
     cleanly on cancel without losing drafts or scroll anchors.

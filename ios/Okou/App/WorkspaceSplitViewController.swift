@@ -1,31 +1,35 @@
 import UIKit
 
-/// UIKit owns both columns, including resizing, sidebar gestures and the compact transition.
-/// Keep the same navigation controllers installed when a window changes size.
-final class WorkspaceSplitViewController: UISplitViewController, UISplitViewControllerDelegate {
-  let primary = WorkspaceNavigationController()
-  let detail = WorkspaceNavigationController()
-  var reconcile: (() -> Void)?
+/// UIKit owns tiling, sidebar gestures and the transition to a single column.
+final class WorkspaceSplitViewController: UISplitViewController {
+  private let primary = UINavigationController()
+  private let detail = WorkspaceNavigationController()
+  private let compact = WorkspaceNavigationController()
+  private var usingCompact = false
   private let sidebar: SidebarInteraction
-  private var presentedPath: [WorkspacePage]
+  private let list: UIViewController
+  var reconcile: (() -> Void)?
+
+  var navigation: WorkspaceNavigationController { usingCompact ? compact : detail }
 
   init(sidebar: SidebarInteraction, list: UIViewController, pages: [UIViewController]) {
     self.sidebar = sidebar
-    presentedPath = sidebar.path
+    self.list = list
     super.init(style: .doubleColumn)
-    delegate = self
     preferredSplitBehavior = .tile
     preferredDisplayMode = .oneBesideSecondary
     preferredPrimaryColumnWidth = 320
     minimumSecondaryColumnWidth = 420
     // The workspace headers already provide the glass buttons on both pages.
     displayModeButtonVisibility = .never
+    for controller in [primary, detail, compact] {
+      controller.setNavigationBarHidden(true, animated: false)
+    }
     primary.setViewControllers([list], animated: false)
-    primary.setNavigationBarHidden(true, animated: false)
-    detail.setNavigationBarHidden(true, animated: false)
     detail.setViewControllers(pages, animated: false)
     setViewController(primary, for: .primary)
     setViewController(detail, for: .secondary)
+    setViewController(compact, for: .compact)
     sidebar.splitView = self
   }
 
@@ -34,34 +38,29 @@ final class WorkspaceSplitViewController: UISplitViewController, UISplitViewCont
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    guard view.window != nil, primary.popPan.transition == nil, detail.popPan.transition == nil
-    else { return }
+    guard view.window != nil, navigation.popPan.transition == nil else { return }
     sidebar.arrange(isCollapsed ? .stack : .split(showingList: displayMode != .secondaryOnly))
     reconcile?()
   }
 
   func presentSelection(_ pages: [UIViewController]) {
-    let previous = presentedPath
-    let path = sidebar.path
-    presentedPath = path
-    // A sidebar choice replaces the detail root. Only a source opened from a card
-    // goes on top of that root and has a real Back destination in the detail.
-    if !pages.isEmpty && detail.viewControllers != pages {
-      let nested = path.count > 1 || (previous.count > 1 && path == [.forYou])
-      detail.setViewControllers(pages, animated: nested)
+    let moving = usingCompact != isCollapsed
+    if moving {
+      // The collapsed column has its own navigation stack. Release the hosts from
+      // the old stack before installing them in the new one, preserving each visit.
+      let previous = navigation
+      let delegate = previous.delegate
+      previous.delegate = nil
+      previous.setViewControllers([], animated: false)
+      usingCompact = isCollapsed
+      primary.setViewControllers(usingCompact ? [] : [list], animated: false)
+      navigation.delegate = delegate
     }
-    guard path != previous else { return }
-    if path.isEmpty {
-      show(.primary)
-    } else if (isCollapsed && previous.isEmpty) || displayMode == .oneOverSecondary {
-      show(.secondary)
-    }
-  }
-
-  func splitViewController(
-    _ svc: UISplitViewController,
-    topColumnForCollapsingToProposedTopColumn proposedTopColumn: UISplitViewController.Column
-  ) -> UISplitViewController.Column {
-    sidebar.isOpen ? .primary : .secondary
+    let stack = usingCompact ? [list] + pages : pages
+    guard navigation.viewControllers != stack else { return }
+    // Only a source opened from a card goes on top of an expanded detail root.
+    let nested = stack.count > 1 || navigation.viewControllers.first === stack.last
+    let animate = !moving && (usingCompact || nested) && navigation.topViewController !== stack.last
+    navigation.setViewControllers(stack, animated: animate)
   }
 }
