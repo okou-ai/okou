@@ -7,6 +7,11 @@ import {
   readDisplays,
   type DesktopDisplays,
 } from "../lib/desktop/displays.ts";
+import {
+  privacyScreen,
+  type PrivacyStyle,
+  type DesktopPrivacy,
+} from "../lib/desktop/privacy.ts";
 import { desktopInput, mergeInput } from "../lib/desktop/input.ts";
 import { desktopCapabilities } from "./remote-desktop-video.ts";
 import { interactiveChannel } from "@okouai/core/node-tunnel/browser";
@@ -35,6 +40,8 @@ export interface DisplayMenu {
   readonly displays: DesktopDisplays["displays"];
   readonly selected: number;
   readonly ready: boolean;
+  readonly privacy: DesktopPrivacy | undefined;
+  readonly resolution: CaptureHeight;
 }
 
 export interface DesktopClient {
@@ -42,6 +49,8 @@ export interface DesktopClient {
   clipboard(signal: AbortSignal, events: ClipboardEvents): void;
   control(enabled: boolean): void;
   selectDisplay(id: number): void;
+  selectPrivacy(style: PrivacyStyle): void;
+  changeResolution(height: CaptureHeight): "reconnect" | "changed" | "busy";
   monitor(signal: AbortSignal, publish: (stats: DesktopStats) => void): void;
 }
 
@@ -147,6 +156,7 @@ async function receiveFrames(
   channel: Channel,
   video: {
     configure: ((next: DesktopDisplays) => void) | undefined;
+    privacy: ((data: Uint8Array) => void) | undefined;
     feedback: boolean;
     picture(data: ArrayBuffer, key: boolean, elapsed?: number): void;
     shape(data: Uint8Array<ArrayBuffer>): void;
@@ -172,6 +182,10 @@ async function receiveFrames(
       const next = readDisplays(await channel.read(size));
       lifetime.throwIfAborted();
       video.configure(next);
+    } else if (kind === 6 && video.privacy && size === 2) {
+      const status = await channel.read(size);
+      lifetime.throwIfAborted();
+      video.privacy(status);
     } else if (kind === 5 && video.feedback) {
       const { data, elapsed } = await readProbe(channel, size);
       video.picture(data, false, elapsed);
@@ -310,6 +324,8 @@ interface DesktopOptions {
   readonly watching: boolean;
   resetSurface(): AbortSignal;
   displays(menu: DisplayMenu): void;
+  readonly savedPrivacy: PrivacyStyle | undefined;
+  rememberPrivacy(style: PrivacyStyle): void;
 }
 
 interface SurfaceOptions {
@@ -444,7 +460,9 @@ function desktopServices(
 
 // Each stream owns one selection sequence. The menu follows the last request
 // while capture and input wait for the matching host reply and a new picture.
-function desktopTargets(update: DesktopOptions["displays"]) {
+function desktopTargets(
+  update: (catalog: Omit<DisplayMenu, "privacy" | "resolution">) => void,
+) {
   let catalog: DesktopDisplays | undefined;
   let pending: number | undefined;
   let selection = 0;
@@ -456,11 +474,11 @@ function desktopTargets(update: DesktopOptions["displays"]) {
     get recovering() {
       return recovering;
     },
-    reselect() {
+    reselect(reason: "quality" | "recovery") {
       if (!catalog?.active || pending !== undefined) {
         return undefined;
       }
-      recovering = true;
+      recovering = reason === "recovery";
       pending = catalog.active;
       selection += 1;
       return pending;
@@ -513,6 +531,94 @@ function desktopTargets(update: DesktopOptions["displays"]) {
   };
 }
 
+function displayControls(
+  options: DesktopOptions,
+  { switching, send, feedback, stop }: SurfaceOptions,
+  video: {
+    current(): ReturnType<typeof startSurface> | undefined;
+    retire(): void;
+    watch(): void;
+  },
+) {
+  const privacy =
+    switching &&
+    options.session.welcome.screenFeatures?.includes("privacyScreen")
+      ? privacyScreen(send, options.rememberPrivacy)
+      : undefined;
+  let resolution = options.resolution;
+  const targets = desktopTargets((catalog) => {
+    options.displays({ ...catalog, privacy: privacy?.status, resolution });
+  });
+  if (options.savedPrivacy) {
+    privacy?.request(options.savedPrivacy);
+  }
+
+  const commands: Pick<
+    DesktopClient,
+    "selectPrivacy" | "changeResolution" | "selectDisplay"
+  > = {
+    selectPrivacy(style) {
+      if (privacy && !targets.awaitingSelection) {
+        privacy.request(style);
+        targets.publish(video.current());
+      }
+    },
+    changeResolution(height) {
+      if (!privacy) {
+        return "reconnect";
+      }
+      if (
+        privacy.status.pending ||
+        !video.current()?.ready ||
+        !targets.reselect("quality")
+      ) {
+        return "busy";
+      }
+      video.watch();
+      video.retire();
+      resolution = height;
+      send(Uint8Array.of(9, captureHeights.indexOf(height) + 1));
+      targets.publish(video.current());
+      return "changed";
+    },
+    selectDisplay(id) {
+      if (!privacy?.status.pending && targets.select(id)) {
+        video.retire();
+        send(displayCommand(4, id));
+        targets.publish(video.current());
+      }
+    },
+  };
+  function recover() {
+    const surface = video.current();
+    if (targets.recovering) {
+      return;
+    }
+    const recovering = feedback ? targets.reselect("recovery") : undefined;
+    if (!surface || recovering === undefined) {
+      stop();
+      return;
+    }
+    surface.pause();
+    send(displayCommand(4, recovering));
+    targets.publish(surface);
+  }
+  return {
+    targets,
+    recover,
+    commands,
+    receivePrivacy: privacy
+      ? (bytes: Uint8Array) => {
+          privacy.receive(bytes);
+          if (privacy.status.event === "locked") {
+            video.watch();
+          }
+          targets.publish(video.current());
+        }
+      : undefined,
+  };
+}
+
 async function streamDesktop(
   options: DesktopOptions,
   settings: SurfaceOptions,
@@ -524,18 +630,24 @@ async function streamDesktop(
   let signal = options.resetSurface();
   const traffic = desktopTraffic(channel, { width, height, codec });
   let controlling = !options.watching;
-  const targets = desktopTargets(options.displays);
+  const { targets, commands, receivePrivacy, recover } = displayControls(
+    options,
+    settings,
+    {
+      current() {
+        return surface;
+      },
+      retire: retireSurface,
+      watch() {
+        client.control(false);
+      },
+    },
+  );
   let restoreFocus = false;
   let surface: ReturnType<typeof startSurface> | undefined;
   const client: DesktopClient = {
     resolution: options.resolution,
-    selectDisplay(id) {
-      if (targets.select(id)) {
-        retireSurface();
-        send(displayCommand(4, id));
-        targets.publish(surface);
-      }
-    },
+    ...commands,
     ...desktopServices(options, settings, traffic, lifetime, () => {
       return surface;
     }),
@@ -547,19 +659,6 @@ async function streamDesktop(
   };
   function publish() {
     update(controlling ? "controlling" : "watching", client);
-  }
-  function recover() {
-    if (targets.recovering) {
-      return;
-    }
-    const recovering = settings.feedback ? targets.reselect() : undefined;
-    if (!surface || recovering === undefined) {
-      settings.stop();
-      return;
-    }
-    surface.pause();
-    send(displayCommand(4, recovering));
-    targets.publish(surface);
   }
   function retireSurface() {
     if (surface) {
@@ -618,6 +717,7 @@ async function streamDesktop(
     {
       feedback: settings.feedback,
       configure: switching ? configure : undefined,
+      privacy: receivePrivacy,
       shape(data) {
         surface?.input.shape(data);
       },
