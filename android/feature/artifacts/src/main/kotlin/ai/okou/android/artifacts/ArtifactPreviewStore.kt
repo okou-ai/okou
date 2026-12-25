@@ -1327,17 +1327,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     private fun hydratePreview(recent: PreviewRecord): ArtifactPreviewState {
         val bitmap = recent.imageKey?.let(service.images::cachedBitmap)
         return if (bitmap == null) {
-            // A cover that left memory is read again; only a site known to have none shows as such.
-            if (recent.imageKey != null && recent.state.content is ArtifactContent.WebsiteCover)
-                recent.state.copy(content = null)
-            else recent.state
+            recent.state
         } else {
-            val image = ArtifactContent.Image(bitmap, recent.imageKey)
-            val content =
-                if (recent.state.content is ArtifactContent.WebsiteCover)
-                    ArtifactContent.WebsiteCover(image)
-                else image
-            recent.state.copy(content = content)
+            recent.state.copy(content = ArtifactContent.Image(bitmap, recent.imageKey))
         }
     }
 
@@ -1406,11 +1398,14 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                         sourceChatId = sourceChatId,
                         imageKey = content.memoryKey,
                     )
-                is ArtifactContent.WebsiteCover ->
+                is ArtifactContent.HostedWeb ->
                     active.copy(
-                        state = preview.copy(content = ArtifactContent.WebsiteCover(null)),
+                        state =
+                            preview.copy(
+                                content = null,
+                                info = preview.info?.copy(browserUrl = null),
+                            ),
                         sourceChatId = sourceChatId,
-                        imageKey = content.image?.memoryKey,
                     )
                 else ->
                     active.copy(
@@ -1537,6 +1532,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 target is PreviewTarget.ExternalMedia ||
                     (target as? PreviewTarget.MessageLink)?.artifact is
                         MessageArtifact.PublishedFile
+            val verifiedDetail =
+                !unverifiedTarget &&
+                    (target as? PreviewTarget.MessageLink)?.artifact !is MessageArtifact.HostedSite
             var stage = ReadStage.Unverified
             try {
                 updatePreview(id) { copy(problem = null, readStartedAt = startedAt) }
@@ -1545,13 +1543,12 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     stage = ReadStage.Unverified
                     val info = resolvePreviewInfo(id) ?: return@retryArtifactOperation
                     if (!catalog.isAuthorized()) return@retryArtifactOperation
-                    if (!unverifiedTarget) stage = ReadStage.Detail
+                    if (verifiedDetail) stage = ReadStage.Detail
                     applyResolvedInfo(id, info)
                     val content =
                         loadPreviewContent(
                             id = id,
                             info = info,
-                            before = before,
                             remainingRetries = remainingRetries,
                             onFileAccess = { if (!unverifiedTarget) stage = ReadStage.FileAccess },
                         )
@@ -1594,20 +1591,30 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
-    private fun resolveSiteBrowserUrl(
+    private fun resolveSitePreviewUrl(
         siteUrl: HttpUrl,
         authorized: HostedArtifactPreviewDetails,
     ): HttpUrl =
-        if (authorized.expiresAt != null) {
+        if (
+            siteUrl.encodedPath == "/" &&
+                siteUrl.encodedQuery == null &&
+                siteUrl.encodedFragment == null
+        ) {
+            authorized.url
+        } else {
             authorized.url
                 .newBuilder()
                 .encodedPath(siteUrl.encodedPath)
                 .encodedQuery(siteUrl.encodedQuery)
                 .encodedFragment(siteUrl.encodedFragment)
                 .build()
-        } else {
-            siteUrl
         }
+
+    private fun resolveSiteBrowserUrl(
+        siteUrl: HttpUrl,
+        authorized: HostedArtifactPreviewDetails,
+    ): HttpUrl =
+        if (authorized.expiresAt != null) resolveSitePreviewUrl(siteUrl, authorized) else siteUrl
 
     private suspend fun readInfo(id: String): ArtifactInfo {
         val visit = previewVisit
@@ -1623,35 +1630,28 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     private suspend fun resolvePreviewInfo(id: String): ArtifactInfo? {
         val details = readInfo(id)
         if (failClosedIfUnavailable(id, details)) return null
-        val site = details.resource as? ArtifactResource.Site
-        val info =
-            if (
-                site != null &&
-                    details.item.kind == ArtifactKind.Website &&
-                    details.browserUrl == null
-            ) {
-                // Check the site grant before replacing an authorized preview.
-                val authorized = service.sitePreview(site)
-                details.copy(
-                    item =
-                        details.item.copy(
-                            thumbnail = authorized.coverUrl ?: details.item.thumbnail,
-                        ),
-                    browserUrl = resolveSiteBrowserUrl(site.url, authorized),
-                )
-            } else details
-        if (failClosedIfUnavailable(id, info)) return null
-        return info
+        return details
     }
 
     private fun ArtifactPreviewState.withLoadedContent(
         loaded: ArtifactContent,
     ): ArtifactPreviewState {
-        if (loaded is ArtifactContent.HostedPresentation) {
+        if (loaded is ArtifactContent.HostedWeb) {
+            val updatedInfo =
+                info?.let { current ->
+                    current.copy(
+                        item =
+                            current.item.copy(
+                                thumbnail = loaded.coverUrl ?: current.item.thumbnail,
+                            ),
+                        browserUrl = loaded.browserUrl,
+                    )
+                }
             return copy(
+                item = updatedInfo?.item ?: item,
                 content = loaded,
                 problem = null,
-                info = info?.copy(browserUrl = loaded.browserUrl),
+                info = updatedInfo,
             )
         }
         val genericType = (loaded as? ArtifactContent.FilePreview).genericFileType
@@ -1716,26 +1716,22 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     private suspend fun loadPreviewContent(
         id: String,
         info: ArtifactInfo,
-        before: ArtifactPreviewState,
         remainingRetries: Int,
         onFileAccess: () -> Unit,
     ): ArtifactContent =
         when (val resource = info.resource) {
             is ArtifactResource.File -> loadFileContent(id, info, resource, onFileAccess)
-            is ArtifactResource.Site ->
-                if (info.item.kind == ArtifactKind.Website) websiteCover(info, before)
-                else {
-                    val authorized = service.sitePreview(resource)
-                    ArtifactContent.HostedPresentation(
-                        authorized.url,
-                        remainingRetries,
-                        browserUrl = resolveSiteBrowserUrl(resource.url, authorized),
-                    )
-                }
+            is ArtifactResource.Site -> {
+                val authorized = service.sitePreview(resource)
+                ArtifactContent.HostedWeb(
+                    url = resolveSitePreviewUrl(resource.url, authorized),
+                    remainingRetries = remainingRetries,
+                    browserUrl = resolveSiteBrowserUrl(resource.url, authorized),
+                    coverUrl = authorized.coverUrl,
+                )
+            }
             is ArtifactResource.ResolvedHtml ->
-                if (info.item.kind == ArtifactKind.Presentation)
-                    ArtifactContent.HostedPresentation(resource.url, remainingRetries)
-                else websiteCover(info, before)
+                ArtifactContent.HostedWeb(resource.url, remainingRetries)
             ArtifactResource.Unsupported -> ArtifactContent.Unsupported
         }
 
@@ -1996,13 +1992,17 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             }
             copy(
                 item = item.takeUnless { revoked && unverifiedTarget },
-                info = info.takeUnless { revoked && stage == ReadStage.Unverified },
+                info =
+                    when {
+                        revoked && stage == ReadStage.Unverified -> null
+                        revoked && stage == ReadStage.Detail -> info?.copy(browserUrl = null)
+                        else -> info
+                    },
                 content =
                     content.takeIf {
                         !discardContent &&
                             (hasReadableContent ||
                                 (content is ArtifactContent.LocalPdf && canUseLocalPdf(id)) ||
-                                content is ArtifactContent.HostedPresentation ||
                                 content is ArtifactContent.Media ||
                                 (content as? ArtifactContent.PreparedImage)?.bitmap != null)
                     },
@@ -2016,18 +2016,6 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     else errorType,
             )
         }
-    }
-
-    private suspend fun websiteCover(
-        info: ArtifactInfo,
-        previous: ArtifactPreviewState,
-    ): ArtifactContent.WebsiteCover {
-        val retained =
-            (previous.content as? ArtifactContent.WebsiteCover)?.image.takeIf {
-                previous.info?.resource == info.resource &&
-                    previous.info.thumbnailUrl == info.thumbnailUrl
-            }
-        return ArtifactContent.WebsiteCover(optionalPreviewThumbnail(info.thumbnailUrl, retained))
     }
 
     private suspend fun optionalPreviewThumbnail(

@@ -4,7 +4,9 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.api.boundedRetryDelayMillis
 import ai.okou.android.api.finiteReadRetryDelays
 import ai.okou.android.api.retryAfter
+import ai.okou.android.chat.parseMailtoUri
 import ai.okou.android.core.media.R
+import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.pageBottomInset
 import ai.okou.android.rememberContentReadSkeleton
@@ -63,8 +65,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-const val PresentationSkeletonAspectRatio = 16f / 9f
+const val HostedWebSkeletonAspectRatio = 16f / 9f
 
 @Stable
 class BrowserReturnFocus(private val restoreReturnState: MutableState<Boolean>) {
@@ -138,8 +141,8 @@ fun rememberBrowserReturnFocus(
 }
 
 @Composable
-fun PresentationViewerPage(
-    source: MediaPresentationSource,
+fun HostedWebViewerPage(
+    source: MediaHostedWebSource,
     description: String?,
     modifier: Modifier,
     active: Boolean,
@@ -148,9 +151,9 @@ fun PresentationViewerPage(
     chrome: ViewerPageChrome = ViewerPageChrome(),
     scrollPosition: MutableIntState = rememberSavedInt(),
 ) {
-    val presentation = source.presentation
+    val document = source.document
     val problem = source.problem
-    val documentUrl = presentation?.url
+    val documentUrl = document?.url
     var documentVisible by remember(documentUrl) { mutableStateOf(false) }
     val waitingForDocument = documentUrl != null && !documentVisible
     val waiting = problem == null && (!source.hasContent || waitingForDocument)
@@ -195,10 +198,10 @@ fun PresentationViewerPage(
             contentAlignment = Alignment.Center,
         ) {
             when {
-                presentation != null ->
-                    key(presentation.url) {
+                document != null ->
+                    key(document.url) {
                         HostedArtifactPreview(
-                            content = presentation,
+                            content = document,
                             scrollPosition = scrollPosition,
                             pendingProblem = problem.takeUnless { documentVisible },
                             showLoading = showLoading,
@@ -225,7 +228,7 @@ fun PresentationViewerPage(
                     )
                 showLoading ->
                     ViewerLoadingSkeleton(
-                        ratio = PresentationSkeletonAspectRatio,
+                        ratio = HostedWebSkeletonAspectRatio,
                         animationScale = skeletonAnimationScale,
                         announce = announceLoading,
                         loadingLabel = R.string.artifact_preview_loading,
@@ -244,7 +247,7 @@ fun PresentationViewerPage(
 
 @Composable
 private fun BoxWithConstraintsScope.HostedArtifactPreview(
-    content: HostedPresentation,
+    content: HostedWebDocument,
     scrollPosition: MutableIntState,
     pendingProblem: ArtifactProblem?,
     showLoading: Boolean,
@@ -354,7 +357,7 @@ private fun BoxWithConstraintsScope.HostedArtifactPreview(
             when {
                 showLoading ->
                     ViewerLoadingSkeleton(
-                        ratio = PresentationSkeletonAspectRatio,
+                        ratio = HostedWebSkeletonAspectRatio,
                         animationScale = skeletonAnimationScale,
                         announce = announceLoading,
                         loadingLabel = R.string.artifact_preview_loading,
@@ -397,14 +400,14 @@ private class HostedDocumentAttempt {
     }
 }
 
-enum class PresentationTouchOwner {
+enum class HostedWebTouchOwner {
     Undecided,
     WebView,
     Pager,
 }
 
 /**
- * Coordinates horizontal touch gestures between a hosted presentation [WebView] and an ancestor
+ * Coordinates horizontal touch gestures between a hosted [WebView] and an ancestor
  * `HorizontalPager`:
  * - Multi-touch gestures (pinch zoom) and vertical drags stay owned by the [WebView].
  * - Horizontal drags that start where the [WebView] can scroll in that direction stay owned by the
@@ -412,8 +415,8 @@ enum class PresentationTouchOwner {
  * - Horizontal drags that start already at a horizontal scroll boundary (or when there is no
  *   horizontal overflow) release interception so the ancestor pager can switch pages.
  */
-class PresentationHorizontalTouchCoordinator(private val touchSlopPx: Float) {
-    var owner: PresentationTouchOwner = PresentationTouchOwner.Undecided
+class HostedWebHorizontalTouchCoordinator(private val touchSlopPx: Float) {
+    var owner: HostedWebTouchOwner = HostedWebTouchOwner.Undecided
         private set
 
     private var downX = 0f
@@ -431,52 +434,51 @@ class PresentationHorizontalTouchCoordinator(private val touchSlopPx: Float) {
         downY = y
         initialCanScrollLeft = canScrollLeft
         initialCanScrollRight = canScrollRight
-        owner = PresentationTouchOwner.Undecided
+        owner = HostedWebTouchOwner.Undecided
         return canScrollLeft || canScrollRight
     }
 
     fun onPointerDown(): Boolean {
-        owner = PresentationTouchOwner.WebView
+        owner = HostedWebTouchOwner.WebView
         return true
     }
 
     fun onActionMove(x: Float, y: Float, pointerCount: Int): Boolean {
         if (pointerCount > 1) {
-            owner = PresentationTouchOwner.WebView
+            owner = HostedWebTouchOwner.WebView
             return true
         }
-        if (owner == PresentationTouchOwner.Undecided) {
+        if (owner == HostedWebTouchOwner.Undecided) {
             val dx = x - downX
             val dy = y - downY
             val absDx = abs(dx)
             val absDy = abs(dy)
             if (absDy > touchSlopPx && absDy > absDx) {
-                owner = PresentationTouchOwner.WebView
+                owner = HostedWebTouchOwner.WebView
             } else if (absDx > touchSlopPx && absDx >= absDy) {
                 val webCanScroll = if (dx > 0f) initialCanScrollLeft else initialCanScrollRight
                 owner =
-                    if (webCanScroll) PresentationTouchOwner.WebView
-                    else PresentationTouchOwner.Pager
+                    if (webCanScroll) HostedWebTouchOwner.WebView else HostedWebTouchOwner.Pager
             }
         }
         return when (owner) {
-            PresentationTouchOwner.WebView -> true
-            PresentationTouchOwner.Pager -> false
-            PresentationTouchOwner.Undecided -> initialCanScrollLeft || initialCanScrollRight
+            HostedWebTouchOwner.WebView -> true
+            HostedWebTouchOwner.Pager -> false
+            HostedWebTouchOwner.Undecided -> initialCanScrollLeft || initialCanScrollRight
         }
     }
 
     fun onGestureEnd(): Boolean {
-        owner = PresentationTouchOwner.Undecided
+        owner = HostedWebTouchOwner.Undecided
         initialCanScrollLeft = false
         initialCanScrollRight = false
         return false
     }
 }
 
-open class PresentationWebView(context: Context) : WebView(context) {
+open class HostedArtifactWebView(context: Context) : WebView(context) {
     private val touchCoordinator =
-        PresentationHorizontalTouchCoordinator(
+        HostedWebHorizontalTouchCoordinator(
             ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
         )
 
@@ -499,7 +501,7 @@ open class PresentationWebView(context: Context) : WebView(context) {
                     )
                 MotionEvent.ACTION_UP,
                 MotionEvent.ACTION_CANCEL -> touchCoordinator.onGestureEnd()
-                else -> touchCoordinator.owner == PresentationTouchOwner.WebView
+                else -> touchCoordinator.owner == HostedWebTouchOwner.WebView
             }
         val handled = super.dispatchTouchEvent(event)
         parent?.requestDisallowInterceptTouchEvent(disallowIntercept)
@@ -517,7 +519,7 @@ private fun isolatedPreview(
     onVisible: (WebView) -> Unit,
     onLoaded: (WebView) -> Unit,
 ): WebView =
-    PresentationWebView(context).apply {
+    HostedArtifactWebView(context).apply {
         layoutParams =
             ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -540,10 +542,18 @@ private fun isolatedPreview(
                     request: WebResourceRequest,
                 ): Boolean {
                     if (request.isForMainFrame && !request.isRedirect) openingDocument = false
-                    val next = request.url
-                    val port = if (next.port == -1) 443 else next.port
-                    return request.isForMainFrame &&
-                        (next.scheme != "https" || next.host != url.host || port != url.port)
+                    if (!request.isForMainFrame) return false
+                    val raw = request.url?.toString() ?: return true
+                    val parsed = raw.toHttpUrlOrNull()
+                    if (parsed != null && parsed.hasNoCredentials()) {
+                        if (parsed.isSameHttpsOrigin(url)) return false
+                        if (request.hasGesture()) openWebLink(context, parsed)
+                        return true
+                    }
+                    if (request.hasGesture()) {
+                        parseMailtoUri(raw)?.let { openMailLink(context, it) }
+                    }
+                    return true
                 }
 
                 override fun onReceivedError(
@@ -634,3 +644,8 @@ private fun isolatedPreview(
             }
         loadUrl(url.toString())
     }
+
+private fun HttpUrl.hasNoCredentials(): Boolean = username.isEmpty() && password.isEmpty()
+
+private fun HttpUrl.isSameHttpsOrigin(other: HttpUrl): Boolean =
+    scheme == "https" && host == other.host && port == other.port

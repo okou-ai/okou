@@ -823,6 +823,14 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         check("https://a.okou.io/abc1234567.mp4", null, video = true) {
             assertTrue(it is PreviewTarget.MessageLink)
         }
+        check("https://fixture.okou.app/", Kind.Website, video = false) {
+            assertTrue(it is PreviewTarget.MessageLink)
+            assertNull(it.inlineRevokeSource)
+        }
+        check("https://fixture.sites.vm0.io/", Kind.Website, video = false) {
+            assertTrue(it is PreviewTarget.MessageLink)
+            assertNull(it.inlineRevokeSource)
+        }
 
         val artifactId = "10000000-1000-4000-8000-000000000001"
         check(artifactId, null, video = false) {
@@ -839,7 +847,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         val std = ArtifactPreviewMode.Standard
         val img = ArtifactPreviewMode.Image
         val vid = ArtifactPreviewMode.Video
-        val pres = ArtifactPreviewMode.Presentation
+        val hosted = ArtifactPreviewMode.HostedWeb
         fun preview(name: String, kind: Kind) =
             ArtifactPreviewState(id, ArtifactItem(id, name, kind, null))
         for ((expected, target) in
@@ -849,11 +857,17 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 vid to attachId("att-vid", "clip.mp4", "video/mp4"),
                 img to externalMediaPreviewId("https://cdn.example.test/photo.jpg"),
                 vid to externalMediaPreviewId("https://cdn.example.test/demo.mp4"),
+                hosted to "https://fixture.okou.app/",
+                hosted to "https://fixture.sites.vm0.io/",
                 std to attachId("att-aud", "note.mp3", "audio/mpeg"),
             )) assertEquals(expected, resolveArtifactPreviewMode(null, std, target))
-        assertEquals(pres, resolveArtifactPreviewMode(null, pres, id))
+        assertEquals(hosted, resolveArtifactPreviewMode(null, hosted, id))
         assertEquals(vid, resolveArtifactPreviewMode(null, vid, null))
         assertEquals(std, resolveArtifactPreviewMode(preview("Notes", Kind.File), img, id))
-        assertEquals(pres, resolveArtifactPreviewMode(preview("Deck", Kind.Presentation), std, id))
+        assertEquals(hosted, resolveArtifactPreviewMode(preview("Site", Kind.Website), std, id))
+        assertEquals(
+            hosted,
+            resolveArtifactPreviewMode(preview("Deck", Kind.Presentation), std, id),
+        )
     }
 }

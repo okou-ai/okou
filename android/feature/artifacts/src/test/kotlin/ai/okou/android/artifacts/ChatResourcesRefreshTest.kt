@@ -4,8 +4,6 @@ import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactCatalogChange as CatalogChange
 import ai.okou.android.artifacts.ArtifactQuery as Query
 import ai.okou.android.artifacts.RelatedChatResource as ChatResource
-import android.graphics.Color
-import coil3.imageLoader
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
@@ -707,39 +705,51 @@ class ChatResourcesRefreshTest {
         }
 
     @Test
-    fun reopeningAWebsiteUsesCoilForItsCoverAfterMemoryEviction() =
+    fun reopeningAWebsiteRequestsAFreshPreviewGrantWithoutFetchingSiteCover() =
         withArtifactCatalogModel { api, model, _ ->
             val siteId = "10000000-1000-4000-8000-000000000010"
-            val png = samplePng(color = Color.parseColor("#8D4A35"))
             val requestedSiteCovers = AtomicInteger()
+            val grantReads = AtomicInteger()
             val coverUrl = api.server.url("/artifact-bytes/site-cover").toString()
             api.onPath("/api/artifacts/catalog/$siteId") {
                 websiteDetail(siteId, "Launch site", "fixture", thumbnailUrl = coverUrl)
             }
             api.onPath("/api/host/sites/fixture/preview") {
-                sitePreviewResponse("https://fixture.okou.app/", previewImageUrl = coverUrl)
+                val n = grantReads.incrementAndGet()
+                sitePreviewResponse(
+                    "https://pv-$n.okou.app/",
+                    expiresAt = "2099-01-01T00:00:00.000Z",
+                    previewImageUrl = coverUrl,
+                )
             }
             api.onPath("/artifact-bytes/site-cover") {
                 requestedSiteCovers.incrementAndGet()
-                pngResponse(png)
+                httpStatusResponse(500)
             }
             model.setActive(true, showCatalog = false)
             val site = model.observePreview(siteId)
-            fun cover(state: ArtifactPreviewState?) =
-                (state?.content as? ArtifactContent.WebsiteCover)?.bitmap
+            fun hostedUrl(state: ArtifactPreviewState?) =
+                (state?.content as? ArtifactContent.HostedWeb)?.url?.toString()
 
             model.select(siteId)
-            val first = checkNotNull(cover(site.first { cover(it) != null }))
-            model.select(null)
-            model.select(siteId)
-            assertSame(first, cover(site.value))
+            assertEquals(
+                "https://pv-1.okou.app/",
+                hostedUrl(site.first { hostedUrl(it) != null }),
+            )
+            assertEquals("https://pv-1.okou.app/", site.value?.info?.browserUrl?.toString())
+            assertEquals(0, requestedSiteCovers.get())
 
             model.select(null)
-            checkNotNull(artifactsTestContext().imageLoader.memoryCache).clear()
             model.select(siteId)
-            assertNull(cover(site.value))
-            assertNotSame(first, checkNotNull(cover(site.first { cover(it) != null })))
-            assertEquals(1, requestedSiteCovers.get())
+            // Cached metadata survives closing, while expiring preview URLs require a fresh grant.
+            assertNull(hostedUrl(site.value))
+            assertNull(site.value?.info?.browserUrl)
+            assertEquals(
+                "https://pv-2.okou.app/",
+                hostedUrl(site.first { hostedUrl(it) != null }),
+            )
+            assertEquals(2, grantReads.get())
+            assertEquals(0, requestedSiteCovers.get())
         }
 
     private fun ArtifactsTestApi.onCatalog(handler: (String?) -> MockResponse) {

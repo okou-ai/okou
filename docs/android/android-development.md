@@ -183,9 +183,9 @@ the system WebView runs Chromium `>= 138`; older WebViews fall back directly to
 Custom Tabs.
 
 - Bind the WebView to a dedicated AndroidX WebKit profile (`okou-auth-web`)
-  isolated from hosted presentation previews, clearing cookies and web storage
-  before each fresh `Clerk.auth.loadInWebView` SSO handoff and on sign-out or
-  account reset.
+  isolated from hosted website and presentation previews, clearing cookies and
+  web storage before each fresh `Clerk.auth.loadInWebView` SSO handoff and on
+  sign-out or account reset.
 - Restrict top-level in-WebView navigation to `WEB_ORIGIN` (blocking `/sign-in*`
   and `/sign-up*` routes) and the configured Clerk Frontend API host during SSO
   handoff; route external links and popups to Custom Tabs and `mailto:` to email

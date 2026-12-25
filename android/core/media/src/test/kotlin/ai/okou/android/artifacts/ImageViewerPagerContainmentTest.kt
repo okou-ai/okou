@@ -51,10 +51,10 @@ class ImageViewerPagerContainmentTest {
             node.config.getOrNull(SemanticsActions.CustomActions)?.any { it.label == label } == true
         }
 
-    private fun findPresentationWebView(view: View): PresentationWebView? {
-        if (view is PresentationWebView) return view
+    private fun findHostedWebView(view: View): HostedArtifactWebView? {
+        if (view is HostedArtifactWebView) return view
         if (view is ViewGroup) {
-            for (i in 0 until view.childCount) findPresentationWebView(view.getChildAt(i))?.let {
+            for (i in 0 until view.childCount) findHostedWebView(view.getChildAt(i))?.let {
                 return it
             }
         }
@@ -88,11 +88,11 @@ class ImageViewerPagerContainmentTest {
                         val pagingFocus =
                             ViewerPagingFocus(actions = pagingActions, focusForPaging = active)
                         if (index == 0 && page0PresentationUrl != null) {
-                            PresentationViewerPage(
+                            HostedWebViewerPage(
                                 source =
-                                    MediaPresentationSource(
-                                        presentation =
-                                            HostedPresentation(
+                                    MediaHostedWebSource(
+                                        document =
+                                            HostedWebDocument(
                                                 page0PresentationUrl.toHttpUrl(),
                                                 remainingRetries = 0,
                                             ),
@@ -268,8 +268,8 @@ class ImageViewerPagerContainmentTest {
         }
 
         compose.waitForIdle()
-        val webView = compose.runOnIdle { findPresentationWebView(rootView) }
-        assertNotNull("Expected PresentationWebView to mount on active page 0", webView)
+        val webView = compose.runOnIdle { findHostedWebView(rootView) }
+        assertNotNull("Expected HostedArtifactWebView to mount on active page 0", webView)
         val view = checkNotNull(webView)
         val childView = compose.runOnIdle {
             assertTrue(view.isFocusable)

@@ -475,13 +475,13 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 item.id,
                 item,
                 content =
-                    ArtifactContent.HostedPresentation(
+                    ArtifactContent.HostedWeb(
                         "https://slides.okou.app/started-deck".toHttpUrl(),
                         2,
                     ),
             )
         val lifecycle = mountScoped {
-            PresentationViewerPage(preview, item.title, Modifier.fillMaxSize(), active = true)
+            HostedWebViewerPage(preview, item.title, Modifier.fillMaxSize(), active = true)
         }
         fun mountedWebView(): WebView? = compose.runOnIdle {
             compose.activity.window.decorView.allViews.filterIsInstance<WebView>().singleOrNull()

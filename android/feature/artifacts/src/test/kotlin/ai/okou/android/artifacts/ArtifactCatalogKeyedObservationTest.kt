@@ -725,10 +725,10 @@ class ArtifactCatalogKeyedObservationTest {
                 model.setActive(true, showCatalog = false)
                 model.select(cachedId, sourceChatId = chatA)
                 val cachedSrc =
-                    checkNotNull(awaitContent<ArtifactContent.WebsiteCover>(cachedId)?.linkSource)
+                    checkNotNull(awaitContent<ArtifactContent.HostedWeb>(cachedId)?.linkSource)
                 model.select(healthyId, sourceChatId = chatB)
                 val healthySrc =
-                    checkNotNull(awaitContent<ArtifactContent.WebsiteCover>(healthyId)?.linkSource)
+                    checkNotNull(awaitContent<ArtifactContent.HostedWeb>(healthyId)?.linkSource)
 
                 val cachedEd = readyEditor(cachedSrc)
                 val healthyEd = readyEditor(healthySrc)
@@ -1080,7 +1080,7 @@ class ArtifactCatalogKeyedObservationTest {
             setUnavailable()
             pauseResume()
             val actualValue =
-                awaitContent<ArtifactContent.WebsiteCover>(siteId, clear = true)?.info?.item?.title
+                awaitContent<ArtifactContent.HostedWeb>(siteId, clear = true)?.info?.item?.title
             assertEquals("Hidden Site", actualValue)
             val actual = selectText("art-hidden-file", clear = true).textContent()
             assertEquals("Sensitive body", actual)
