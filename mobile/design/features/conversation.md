@@ -319,7 +319,9 @@ type so redactions survive viewing, copying, and sharing.
   - **Session reading position:** Retains scroll position in memory per resident
     chat during the session (not persisted across cold restarts across a 200-chat
     table) and opens cold chats at the latest turn unless navigated to a direct
-    message target.
+    message target. Show the first transcript frame at that destination. At the
+    same width, reopening a rendered HTML preview keeps the text below it in
+    place while its contents reload.
 
 ### Live transcript motion
 
@@ -867,6 +869,9 @@ rules deliver here.
     focus return, and Chat automations (`View automation`, `Run now`, cross-view
     sync) across narrow/wide screens, light/dark, RTL, and `200%` font scale.
 - On iOS:
+  - Switch away from and back to a long reply with an HTML preview. Check both
+    the latest turn and a saved reading position. Earlier turns must not flash
+    and the text below the preview must stay still at the same width.
   - Verify titleless glass header over `.soft` scroll-edge blur (`menu` with
     unread dot, `chevron-left` from For You, `…` menu titled with chat name),
     `2s` delayed pending spinner and `Delivery not confirmed` retry, `44pt`

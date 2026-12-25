@@ -22,7 +22,8 @@ final class ConversationScrollAnchor: NSObject {
   var isPresentedMarker: (@MainActor (ConversationRowMarker) -> Bool)?
   var preservedPosition: ConversationReadingPosition? { position }
 
-  override init() {
+  init(position: ConversationReadingPosition?) {
+    self.position = position
     super.init()
     NotificationCenter.default.addObserver(
       self, selector: #selector(keyboardWillChangeFrame(_:)),

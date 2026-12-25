@@ -2,50 +2,88 @@ import SwiftUI
 import Textual
 import WebKit
 
-struct MessageHTMLPlaceholder: View {
-  var body: some View {
-    RoundedRectangle(cornerRadius: OkouRadius.control)
-      .fill(OkouColor.stateHover)
-      .frame(maxWidth: .infinity)
-      .frame(height: 96)
-      .accessibilityHidden(true)
+/// One size per fence in the bounded Markdown plan. No WebKit objects survive reuse.
+@MainActor
+final class MessageHTMLPreviewSize {
+  var measured: CGSize?
+
+  nonisolated init() {}
+}
+
+/// The first proposal arrives before onGeometryChange. Reserve the same height in
+/// the offscreen measurement host and the visible row, including on a warm reopen.
+private struct MessageHTMLLayout: Layout {
+  let measured: CGSize?
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let width = proposal.replacingUnspecifiedDimensions().width
+    guard width.isFinite else { return measured ?? .zero }
+    if let measured, measured.width == width { return measured }
+    return CGSize(width: width, height: 96)
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
   }
 }
 
-/// Only mounted, closed fences reach WebKit. Offscreen measurement uses the same placeholder
-/// as a streaming fence and the conversation observes the final intrinsic height.
+struct MessageHTMLPlaceholder: View {
+  var measured: CGSize?
+
+  var body: some View {
+    MessageHTMLLayout(measured: measured) {
+      RoundedRectangle(cornerRadius: OkouRadius.control)
+        .fill(OkouColor.stateHover)
+    }
+    .frame(maxWidth: .infinity)
+    .accessibilityHidden(true)
+  }
+}
+
+/// Only mounted, closed fences reach WebKit. Always verify the reserved size on render.
 struct MessageHTMLPreview: View {
   let code: String
   let original: AttributedString
   let artifacts: MessageArtifactStore?
+  let size: MessageHTMLPreviewSize
+  let loadsContent: Bool
   @State private var width: CGFloat = 0
-  @State private var height: CGFloat?
+  @State private var rendered: CGSize?
   @State private var failed = false
 
   var body: some View {
     if failed {
       StructuredText(code, parser: PreparedMessageParser(content: original))
     } else {
-      ZStack {
-        if width > 0 {
-          StaticMessageDocument(code: code, artifacts: artifacts, complete: didMeasure)
-            .id(width)
-            .frame(height: height ?? 96)
+      MessageHTMLPlaceholder(measured: rendered ?? size.measured)
+        .overlay {
+          if loadsContent, width > 0 {
+            let requestedWidth = width
+            StaticMessageDocument(code: code, artifacts: artifacts) { height in
+              didMeasure(height, at: requestedWidth)
+            }
+            .id(requestedWidth)
             .allowsHitTesting(false)
+            .opacity(rendered?.width == width ? 1 : 0)
+          }
         }
-        if height == nil { MessageHTMLPlaceholder() }
-      }
-      .frame(maxWidth: .infinity)
-      .onGeometryChange(for: CGFloat.self) {
-        $0.size.width
-      } action: {
-        width = $0
-      }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+        .preference(
+          key: MessagePreparationPending.self, value: loadsContent && rendered?.width != width)
     }
   }
 
-  private func didMeasure(_ measured: CGFloat?) {
-    if let measured { height = measured } else { failed = true }
+  private func didMeasure(_ height: CGFloat?, at requestedWidth: CGFloat) {
+    guard width == requestedWidth else { return }
+    guard let height else {
+      failed = true
+      return
+    }
+    let measurement = CGSize(width: requestedWidth, height: height)
+    size.measured = measurement
+    rendered = measurement
   }
 }
 

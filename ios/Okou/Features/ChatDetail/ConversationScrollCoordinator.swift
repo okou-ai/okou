@@ -9,7 +9,7 @@ final class ConversationScrollCoordinator {
     case history
   }
 
-  let anchor = ConversationScrollAnchor()
+  let anchor: ConversationScrollAnchor
   let scroll = ConversationCollectionScroll()
   let sendTransition = ConversationSendTransition()
   private let conversation: ConversationStore
@@ -31,6 +31,10 @@ final class ConversationScrollCoordinator {
 
   init(conversation: ConversationStore) {
     self.conversation = conversation
+    // A cached snapshot can commit before the view's latest-message task starts.
+    let position = conversation.readingPosition
+    anchor = ConversationScrollAnchor(position: position)
+    if position != nil { intent = .history }
     sendTransition.didEnd = { [weak conversation] in conversation?.releaseRenderWindow() }
   }
 
