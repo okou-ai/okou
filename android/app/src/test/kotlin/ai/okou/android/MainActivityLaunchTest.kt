@@ -1,9 +1,7 @@
 package ai.okou.android
 
-import android.content.ComponentName
-import android.content.Intent
-import android.content.pm.ActivityInfo
-import android.content.pm.PackageManager
+import android.content.*
+import android.content.pm.*
 import android.view.ViewGroup
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
@@ -11,8 +9,7 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -74,8 +71,8 @@ class MainActivityLaunchTest {
                     statement.getValue("relation").jsonArray.map { it.jsonPrimitive.content }
                 assertEquals(listOf("delegate_permission/common.get_login_creds"), relations)
                 val target = statement.getValue("target").jsonObject
-                assertEquals("web", target.getValue("namespace").jsonPrimitive.content)
-                target.getValue("site").jsonPrimitive.content
+                assertEquals("web", target.str("namespace"))
+                target.str("site")
             }
         assertEquals(listOf("https://okou.ai", "https://app.okou.ai"), sites)
     }
@@ -138,8 +135,7 @@ class MainActivityLaunchTest {
             controller.setup()
             val activity = controller.get()
             val initialSession = activity.sessionModel()
-            val relaunch = launcherIntent()
-            controller.newIntent(relaunch)
+            controller.newIntent(launcherIntent())
             assertFalse(activity.isFinishing)
             assertEquals(Intent.ACTION_MAIN, activity.intent.action)
             assertTrue(activity.intent.hasCategory(Intent.CATEGORY_LAUNCHER))
@@ -196,10 +192,8 @@ class MainActivityLaunchTest {
                     .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
             ) + rejectedUris.map(::viewIntent)
         for (intent in rejected) {
-            assertNull(
-                "Expected rejection for $intent",
-                extractConnectorAuthorizationAttemptId(intent),
-            )
+            val diagnostic = "Expected rejection for $intent"
+            assertNull(diagnostic, extractConnectorAuthorizationAttemptId(intent))
         }
     }
 

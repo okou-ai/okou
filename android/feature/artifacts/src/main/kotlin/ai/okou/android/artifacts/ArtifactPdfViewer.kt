@@ -81,6 +81,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -110,6 +111,73 @@ fun pdfZoomLocksPaging(
 ): Boolean {
     val fitZoom = pdfFitToWidthZoom(viewportWidthPx, pageWidthPt, minZoom, maxZoom) ?: return false
     return zoom > fitZoom * PdfZoomLockFactor
+}
+
+internal fun pdfVisiblePageRange(
+    pageCount: Int,
+    firstVisiblePage: Int,
+    visiblePagesCount: Int,
+): IntRange {
+    if (pageCount <= 0) return IntRange.EMPTY
+    val start = firstVisiblePage.coerceIn(0, pageCount - 1)
+    val count = visiblePagesCount.coerceAtLeast(1)
+    val endInclusive =
+        (start.toLong() + count.toLong() - 1L).coerceAtMost((pageCount - 1).toLong()).toInt()
+    return start..endInclusive
+}
+
+internal class PdfPageWidthCache(private val maxEntries: Int = DefaultMaxEntries) {
+    init {
+        require(maxEntries > 0) { "maxEntries must be positive" }
+    }
+
+    private val lock = Any()
+    private val widthsByPage = LinkedHashMap<Int, Int>(16, 0.75f, true)
+
+    suspend fun resolveMaxWidth(pages: IntRange, loadPageWidth: suspend (Int) -> Int): Int {
+        if (pages.isEmpty()) return 0
+        var maxWidth = 0
+        for (page in pages) {
+            currentCoroutineContext().ensureActive()
+            val cached = synchronized(lock) { widthsByPage[page] }
+            val width =
+                if (cached != null) {
+                    cached
+                } else {
+                    val loaded =
+                        try {
+                            loadPageWidth(page)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            0
+                        }
+                    currentCoroutineContext().ensureActive()
+                    if (loaded > 0) {
+                        synchronized(lock) {
+                            widthsByPage[page] = loaded
+                            if (widthsByPage.size > maxEntries) {
+                                widthsByPage.keys.firstOrNull()?.let { eldest ->
+                                    widthsByPage.remove(eldest)
+                                }
+                            }
+                        }
+                        loaded
+                    } else {
+                        0
+                    }
+                }
+            if (width > maxWidth) {
+                maxWidth = width
+            }
+        }
+        currentCoroutineContext().ensureActive()
+        return maxWidth
+    }
+
+    companion object {
+        const val DefaultMaxEntries = 128
+    }
 }
 
 private class PinnedPdfSource(val source: ArtifactPdfFile) : RememberObserver {
@@ -412,7 +480,8 @@ fun PdfViewerPage(
 
     val needsViewportFocus =
         pagingFocus.focusForPaging || pagingFocus.onViewportFocusRestored != null
-    val label = description?.takeIf { it.isNotBlank() } ?: stringResource(R.string.artifact_pdf)
+    val label =
+        description?.takeIf { it.isNotBlank() } ?: stringResource(MediaR.string.artifact_pdf)
     val pagingModifier =
         Modifier.viewportPagingFocus(
             enabled = needsViewportFocus,
@@ -565,36 +634,26 @@ fun PdfViewerPage(
                         )
                     }
                 val hostView = LocalView.current
+                val pageWidthCache = remember(readyDocument) { PdfPageWidthCache() }
                 key(readyDocument, dark) {
                     val pdfState = rememberPdfViewerState()
                     val currentViewportWidthPx by rememberUpdatedState(viewportWidthPx)
                     val currentSelectionQuote by rememberUpdatedState(selectionQuote)
-                    var visiblePageWidthPt by remember(readyDocument) { mutableStateOf(0) }
-                    LaunchedEffect(
-                        readyDocument,
-                        pdfState.firstVisiblePage,
-                        pdfState.visiblePagesCount,
-                    ) {
-                        val pageCount = readyDocument.pageCount
-                        if (pageCount <= 0) {
+                    val visiblePageRange =
+                        pdfVisiblePageRange(
+                            pageCount = readyDocument.pageCount,
+                            firstVisiblePage = pdfState.firstVisiblePage,
+                            visiblePagesCount = pdfState.visiblePagesCount,
+                        )
+                    var visiblePageWidthPt by remember(readyDocument) { mutableIntStateOf(0) }
+                    LaunchedEffect(readyDocument, visiblePageRange) {
+                        if (visiblePageRange.isEmpty()) {
                             visiblePageWidthPt = 0
                             return@LaunchedEffect
                         }
-                        val start = pdfState.firstVisiblePage.coerceIn(0, pageCount - 1)
-                        val count = pdfState.visiblePagesCount.coerceAtLeast(1)
-                        val endExclusive = (start + count).coerceAtMost(pageCount)
                         val widest =
-                            try {
-                                var maxWidth = 0
-                                for (page in start until endExclusive) {
-                                    maxWidth =
-                                        maxOf(maxWidth, readyDocument.getPageInfo(page).width)
-                                }
-                                maxWidth
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                0
+                            pageWidthCache.resolveMaxWidth(visiblePageRange) { page ->
+                                readyDocument.getPageInfo(page).width
                             }
                         if (widest > 0) visiblePageWidthPt = widest
                     }

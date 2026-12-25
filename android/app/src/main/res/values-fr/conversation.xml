@@ -46,15 +46,12 @@
     </plurals>
     <string name="conversation_link_unavailable">Ce lien de conversation est indisponible</string>
     <string name="conversation_feedback_suggestion">Suggestion</string>
-    <string name="conversation_feedback_email_draft">un brouillon d’e-mail</string>
-    <string name="conversation_feedback_sent_email">un e-mail envoyé</string>
     <string name="conversation_feedback_reply_one">Cité depuis votre réponse</string>
     <plurals name="conversation_feedback_reply_many">
         <item quantity="one">%1$d partie citée depuis votre réponse</item>
         <item quantity="many">%1$d parties citées depuis votre réponse</item>
         <item quantity="other">%1$d parties citées depuis votre réponse</item>
     </plurals>
-    <string name="conversation_feedback_source_one">Cité depuis %1$s</string>
     <plurals name="conversation_feedback_source_many">
         <item quantity="one">%1$d partie citée depuis %2$s</item>
         <item quantity="many">%1$d parties citées depuis %2$s</item>
@@ -68,13 +65,6 @@
     </plurals>
     <string name="conversation_selection_quote">Citer</string>
     <string name="conversation_selection_fork">Créer une branche</string>
-    <string name="composer_quote_note_hint">Poser une question ou commenter cette citation</string>
-    <string name="composer_quote_remove">Retirer la citation</string>
-    <plurals name="composer_quote_count">
-        <item quantity="one">%1$d citation</item>
-        <item quantity="many">%1$d citations</item>
-        <item quantity="other">%1$d citations</item>
-    </plurals>
     <string name="response_feedback_good">Bonne réponse</string>
     <string name="response_feedback_bad">Mauvaise réponse</string>
     <string name="response_feedback_title">Que pourrait-on améliorer ?</string>
@@ -92,30 +82,30 @@
     <string name="response_feedback_save_failed">Impossible d’enregistrer votre avis.</string>
     <string-array name="conversation_taglines">
         <item>Bon retour.</item>
-        <item>Quel est le plan ?</item>
+        <item>Quel est le plan\u00A0?</item>
         <item>Content de te voir.</item>
-        <item>À quoi penses-tu ?</item>
-        <item>Prêt à y aller ?</item>
-        <item>Prêt à créer quelque chose ?</item>
-        <item>Sur quoi travaillons-nous ?</item>
+        <item>À quoi penses-tu\u00A0?</item>
+        <item>Prêt à y aller\u00A0?</item>
+        <item>Prêt à créer quelque chose\u00A0?</item>
+        <item>Sur quoi travaillons-nous\u00A0?</item>
     </string-array>
     <string-array name="conversation_taglines_named">
         <item>Bon retour, %1$s.</item>
-        <item>Quel est le plan, %1$s ?</item>
+        <item>Quel est le plan, %1$s\u00A0?</item>
         <item>Content de te voir, %1$s.</item>
-        <item>À quoi penses-tu, %1$s ?</item>
-        <item>Une autre victoire aujourd’hui, %1$s ?</item>
-        <item>Prêt à créer, %1$s ?</item>
+        <item>À quoi penses-tu, %1$s\u00A0?</item>
+        <item>Une autre victoire aujourd’hui, %1$s\u00A0?</item>
+        <item>Prêt à créer, %1$s\u00A0?</item>
         <item>%1$s a rejoint la conversation.</item>
         <item>J’ai gardé ta place, %1$s.</item>
         <item>Faisons en sorte que cette journée compte, %1$s.</item>
         <item>Le café est prêt, %1$s.</item>
         <item>Je savais que tu reviendrais, %1$s.</item>
-        <item>Qu’est-ce qui se prépare, %1$s ?</item>
-        <item>De nouvelles idées aujourd’hui, %1$s ?</item>
+        <item>Qu’est-ce qui se prépare, %1$s\u00A0?</item>
+        <item>De nouvelles idées aujourd’hui, %1$s\u00A0?</item>
         <item>Juste à l’heure, %1$s.</item>
-        <item>Sur quoi travaillons-nous, %1$s ?</item>
-        <item>Comme d’habitude, %1$s ?</item>
+        <item>Sur quoi travaillons-nous, %1$s\u00A0?</item>
+        <item>Comme d’habitude, %1$s\u00A0?</item>
     </string-array>
     <string-array name="conversation_finish_phrases">
         <item>Terminé le %1$s</item>

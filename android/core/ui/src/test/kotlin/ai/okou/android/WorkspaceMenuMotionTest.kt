@@ -6,31 +6,24 @@ import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 class WorkspaceMenuTransformOriginTest {
     @Test
@@ -110,11 +103,10 @@ internal class WorkspaceMenuMotionTest {
                         closes++
                         open = false
                     },
-                    back = {
-                        backs++
-                        open = false
-                    },
-                )
+                ) {
+                    backs++
+                    open = false
+                }
             }
 
             compose.onNodeWithText("First visit").assertIsDisplayed()
@@ -146,13 +138,12 @@ internal class WorkspaceMenuMotionTest {
             assertEquals(1, clicks)
             compose.runOnIdle {
                 val window = popupWindows().single()
-                for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
-                    assertTrue(
-                        window.dispatchKeyEvent(
-                            AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK),
-                        ),
-                    )
-                }
+                for (action in
+                    listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) assertTrue(
+                    window.dispatchKeyEvent(
+                        AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK),
+                    ),
+                )
             }
             assertEquals(1, backs)
             assertEquals(0, closes)
@@ -258,10 +249,8 @@ internal class WorkspaceMenuMotionTest {
             trigger { maxState = Lifecycle.State.STARTED }
             drawFrame()
             compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
-            assertTrue(
-                "Leaving RESUMED must drop the menu popup immediately without animating",
-                popupWindows().isEmpty(),
-            )
+            val message = "Leaving RESUMED must drop the menu popup immediately without animating"
+            assertTrue(message, popupWindows().isEmpty())
         }
     }
 
@@ -270,18 +259,17 @@ internal class WorkspaceMenuMotionTest {
     private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) =
         compose.setOkouContent {
             val wrapped: @Composable () -> Unit = { Box(Modifier.padding(24.dp)) { content() } }
-            if (keyboard) {
+            if (keyboard)
                 CompositionLocalProvider(
                     LocalPlatformAnimationScale provides scale,
                     LocalInputModeManager provides keyboardMode,
                     content = wrapped,
                 )
-            } else {
+            else
                 CompositionLocalProvider(
                     LocalPlatformAnimationScale provides scale,
                     content = wrapped,
                 )
-            }
         }
 
     private fun advanceAndSettle(millis: Long = 400) {
@@ -295,11 +283,8 @@ internal class WorkspaceMenuMotionTest {
         val isTouchable = (flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0
         val diagnostic = "Popup focusable mismatch (flags=0x${flags.toString(16)})"
         assertEquals(diagnostic, focusable, isFocusable)
-        assertEquals(
-            "Popup touchable mismatch (flags=0x${flags.toString(16)})",
-            touchable,
-            isTouchable,
-        )
+        val message = "Popup touchable mismatch (flags=0x${flags.toString(16)})"
+        assertEquals(message, touchable, isTouchable)
     }
 
     private fun popupWindows() =

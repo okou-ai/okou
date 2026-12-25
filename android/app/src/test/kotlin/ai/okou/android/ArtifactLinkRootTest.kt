@@ -1,31 +1,23 @@
 package ai.okou.android
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Intent
+import ai.okou.android.ArtifactApiFixture as ArtifactApi
+import android.content.*
 import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
@@ -209,10 +201,9 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         saveAndAwait("$summary · Viewer")
         viewer.assertIsSelected()
         save.assertIsNotEnabled()
-        assertEquals(
-            listOf(patch("private", "organization"), patch("organization", "private", "viewer")),
-            writes.map(::parse),
-        )
+        val expected =
+            listOf(patch("private", "organization"), patch("organization", "private", "viewer"))
+        assertEquals(expected, writes.map(::parse))
     }
 
     @Test
@@ -261,10 +252,9 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         restricted.set(true)
         pick("Viewer")
         assertSaveReportsRestricted()
-        assertEquals(
-            listOf(patch("public", "organization", "viewer"), patch("public", "public", "editor")),
-            writes.map(::parse),
-        )
+        val expected =
+            listOf(patch("public", "organization", "viewer"), patch("public", "public", "editor"))
+        assertEquals(expected, writes.map(::parse))
     }
 
     @Test
@@ -345,9 +335,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                 "/api/host/sites/fixture/url" -> {
                     assertEquals("fixture.okou.app", request.requestUrl?.queryParameter("hostname"))
                     val siteId = if (reassigned.get()) fixture.slides.id else fixture.site.id
-                    jsonResponse(
-                        """{"siteId":"$siteId","publicSlug":"fixture","url":"https://fixture.okou.app/","isActive":true,"effectiveUrl":"$siteAddress"}""",
-                    )
+                    """{"siteId":"$siteId","publicSlug":"fixture","url":"https://fixture.okou.app/","isActive":true,"effectiveUrl":"$siteAddress"}"""
+                        .toJsonResponse()
                 }
                 "/api/artifacts/${fixture.site.id}/visibility" ->
                     if (request.method == "GET") sitePolicy("public", "viewer")
@@ -418,9 +407,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         interceptCommands { request, previous ->
             when (request.requestUrl?.encodedPath.orEmpty()) {
                 "/api/artifact-references/legacy0001.html" ->
-                    jsonResponse(
-                        """{"url":"$legacyPreviewUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$legacyPreviewUrl","downloadAllowed":false,"filename":"index.html","contentType":"text/html","target":{"kind":"html","id":"$deploymentId"}}""",
-                    )
+                    """{"url":"$legacyPreviewUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$legacyPreviewUrl","downloadAllowed":false,"filename":"index.html","contentType":"text/html","target":{"kind":"html","id":"$deploymentId"}}"""
+                        .toJsonResponse()
                 "/api/artifacts/$deploymentId/visibility" ->
                     policy(
                         deploymentId,
@@ -461,9 +449,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
                         check(releaseSecond.await(15, TimeUnit.SECONDS))
                     }
                 else ->
-                    httpStatusResponse(404).also {
-                        check(releaseThird.await(15, TimeUnit.SECONDS))
-                    }
+                    httpStatusResponse(404).also { check(releaseThird.await(15, TimeUnit.SECONDS)) }
             }
         }
         releaseLatches(releaseSecond, releaseThird) {
@@ -471,9 +457,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
             fixture.checklistBody.lines().forEach { awaitText(it.substringAfter(". ")) }
             compose.waitUntil(5_000) { reads.get() == 1 }
             compose.waitForIdle()
-            fun assertConfirmedMenu(action: String) {
+            fun assertConfirmedMenu(action: String): Unit =
                 assertDisplayedWithout(text(action), text("Checking access…"))
-            }
             // First menu open reuses the prefetched access without a duplicate read.
             desc("More actions").performClick()
             awaitText("Copy link")
@@ -508,9 +493,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     private fun pick(label: String) = text(label).pick()
 
     private fun installFixture(imageDownloadAllowed: Boolean? = null) =
-        ArtifactApiFixture(app.fixture, imageDownloadAllowed = imageDownloadAllowed).apply {
-            install()
-        }
+        ArtifactApi(app.fixture, imageDownloadAllowed = imageDownloadAllowed).apply { install() }
 
     private fun interceptVisibility(id: String, handler: (RecordedRequest) -> MockResponse) =
         interceptCommands { request, previous ->
@@ -539,17 +522,14 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         text("Save").assertIsNotEnabled()
     }
 
-    private fun openArtifact(fixture: ArtifactApiFixture, title: String) {
+    private fun openArtifact(fixture: ArtifactApi, title: String) {
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         openArtifactsHub()
         clickAfter(title)
     }
 
-    private fun openAccess(
-        fixture: ArtifactApiFixture,
-        current: String = "Current access · $INVITED",
-    ) {
+    private fun openAccess(fixture: ArtifactApi, current: String = "Current access · $INVITED") {
         openArtifact(fixture, fixture.checklist.title)
         openMenu("Manage access", awaitButton = true)
         awaitText(current)
@@ -590,9 +570,8 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         val url = if (audience != "private") "\"$sharedUrl\"" else "null"
         val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
         val dep = version?.let { ""","deploymentVersion":$it""" }.orEmpty()
-        return jsonResponse(
-            """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$url,"shortUrl":$url$dep,"organization":{"id":"$orgId","name":"Launch team"}}""",
-        )
+        return """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$url,"shortUrl":$url$dep,"organization":{"id":"$orgId","name":"Launch team"}}"""
+            .toJsonResponse()
     }
 
     private fun patch(visibility: String, expected: String? = null, role: String? = null) =

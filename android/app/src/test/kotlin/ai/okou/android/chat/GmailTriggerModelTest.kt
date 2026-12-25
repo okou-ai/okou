@@ -1,11 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
-import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.GmailTriggerFixture.card
 import ai.okou.android.chat.GmailTriggerFixture.event
@@ -16,19 +14,11 @@ import ai.okou.android.chat.GmailTriggerFixture.thread
 import ai.okou.android.chat.GmailTriggerFixture.url
 import ai.okou.android.chat.GmailTriggerState.Unavailable
 import ai.okou.android.connectors.ConnectorAuthorization
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.SocketPolicy
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -45,8 +35,7 @@ internal object GmailTriggerFixture {
     val card = requireNotNull(GmailTriggerRequest.parse(thread, event, link))
 
     fun rejection(status: Int, code: String) =
-        jsonResponse("""{"error":{"code":"$code","message":"Request rejected"}}""")
-            .setResponseCode(status)
+        """{"error":{"code":"$code","message":"Request rejected"}}""".toJsonResponse(status)
 
     fun review(
         accounts: String = """{"id":"$inbox","email":"work@example.org","action":"use"}""",
@@ -55,9 +44,8 @@ internal object GmailTriggerFixture {
         config: String =
             """{"provider":"gmail","event":"new_message","match":{"subject":{"contains":"Invoice"}}}""",
     ) =
-        jsonResponse(
-            """{"sourceUrl":"$source","workflowName":"Track invoices","eventConfig":$config,"mailboxes":[$accounts],"created":$created}""",
-        )
+        """{"sourceUrl":"$source","workflowName":"Track invoices","eventConfig":$config,"mailboxes":[$accounts],"created":$created}"""
+            .toJsonResponse()
 }
 
 internal class GmailTriggerModelTest {
@@ -95,7 +83,7 @@ internal class GmailTriggerModelTest {
                         """{"id":"$connection","email":"home@example.org","action":"use"},{"id":"$inbox","email":"work@example.org","action":"use"}""",
                     ),
                 )
-                server.enqueue(jsonResponse("""{"id":"$id"}""").setResponseCode(201))
+                server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
                 val initial = model.load()
                 assertNull(initial.selected)
                 model.approve(card, initial, prompt)
@@ -129,10 +117,8 @@ internal class GmailTriggerModelTest {
                 assertEquals(id, request.chatThreadSortEventId)
                 assertEquals(prompt, request.prompt)
                 val parts = request.userMessage.parts
-                assertEquals(
-                    prompt,
-                    (parts.first() as SendRequestVariant1UserMessagePartsItemVariant1).text,
-                )
+                val actual = (parts.first() as SendRequestVariant1UserMessagePartsItemVariant1).text
+                assertEquals(prompt, actual)
                 val info = (parts.last() as SendRequestVariant1UserMessagePartsItemVariant7).text
                 assertTrue(info.contains(event))
                 assertTrue(info.contains("okou workflow automation show $id"))
@@ -173,7 +159,7 @@ internal class GmailTriggerModelTest {
                 server.enqueue(
                     review("""{"id":"$inbox","email":"work@example.org","action":"add"}"""),
                 )
-                server.enqueue(jsonResponse("""{"id":"$id"}""").setResponseCode(201))
+                server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
                 composer.send = { throw ApiFailure.IncompatibleResponse() }
                 model.approve(card, model.load(), prompt)
                 model.awaitCreated(FollowupState.Failed)
@@ -212,7 +198,7 @@ internal class GmailTriggerModelTest {
                 assertEquals(Unavailable.WrongMailbox, model.awaitFailure())
                 assertEquals(2, server.requestCount)
                 server.enqueue(review())
-                server.enqueue(jsonResponse("""{"id":"$event"}""").setResponseCode(201))
+                server.enqueue("""{"id":"$event"}""".toJsonResponse(201))
                 model.approve(card, model.load(), prompt)
                 assertEquals(Unavailable.Unconfirmed, model.awaitFailure())
                 assertTrue(composer.writes.isEmpty())
@@ -304,8 +290,7 @@ internal class GmailTriggerModelTest {
                 val model = model(transport)
                 model.approve(card, model.load(), prompt)
                 assertEquals("GET", server.requireRequest().method)
-                val post = withContext(Dispatchers.IO) { server.requireRequest() }
-                assertEquals("POST", post.method)
+                assertEquals("POST", withContext(Dispatchers.IO) { server.requireRequest() }.method)
                 history.value = historyWithInput(thread, id)
                 model.awaitCreated(FollowupState.Sent)
                 model.continueChat(card, prompt)

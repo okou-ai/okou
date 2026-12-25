@@ -1,15 +1,11 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.connectors.ConnectorMemberApprovalTarget as ApprovalTarget
 import ai.okou.android.connectors.ConnectorTarget as Target
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import kotlin.time.Instant
-import kotlin.time.TestTimeSource
+import java.net.*
+import kotlin.time.*
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
@@ -36,13 +32,12 @@ class ConnectorServiceTest {
 
             val accounts = service.accounts(CONNECTOR_CALENDAR)
             assertEquals(saved, accounts.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.policy)
-            assertEquals(
-                saved,
+            val actual =
                 service
                     .accountPolicies(Target.Builtin(CONNECTOR_CALENDAR))[
                         CONNECTOR_CALENDAR_SECONDARY,
-                    ],
-            )
+                    ]
+            assertEquals(saved, actual)
         }
 
     @Test
@@ -117,12 +112,8 @@ class ConnectorServiceTest {
     @Test
     fun oauthReceiptIsBoundToTheAttemptAndConnector() = withConnectorService { fixture, service ->
         val method = service.detail("gmail").methods.single()
-        val pending =
-            service.start(
-                ConnectorAccountTarget(Target.Builtin("gmail"), null),
-                method,
-                emptyMap(),
-            ) as ConnectorAuthorization.Browser
+        val target = ConnectorAccountTarget(Target.Builtin("gmail"), null)
+        val pending = service.start(target, method, emptyMap()) as ConnectorAuthorization.Browser
         assertEquals(CONNECTOR_AUTHORIZATION_URL, pending.url.toString())
         assertEquals(CONNECTOR_OAUTH_ATTEMPT, pending.attemptId)
         assertNull(service.oauthCompletion("gmail", pending.attemptId))
@@ -167,11 +158,9 @@ class ConnectorServiceTest {
                         )
                     },
                     runCatching {
-                        service.start(
-                            ConnectorAccountTarget(Target.Builtin(CONNECTOR_CALENDAR), null),
-                            method,
-                            emptyMap(),
-                        )
+                        val connectorAccountTarget =
+                            ConnectorAccountTarget(Target.Builtin(CONNECTOR_CALENDAR), null)
+                        service.start(connectorAccountTarget, method, emptyMap())
                     },
                     runCatching { service.startCustomOAuth(customId, null) },
                     runCatching {
@@ -255,15 +244,14 @@ class ConnectorServiceTest {
         ) { server, service ->
             val request = ApprovalTarget(conversationCustomId, custom = true, conversationId)
 
-            assertEquals(
+            val expected =
                 MemberApprovalReview(
                     "Shared calendar",
                     identity = "shared-calendar",
                     reconnectRequired = true,
                     enabled = false,
-                ),
-                service.memberApproval(request),
-            )
+                )
+            assertEquals(expected, service.memberApproval(request))
             service.approve(request)
 
             fun assertRead(path: String) {
@@ -310,10 +298,9 @@ class ConnectorServiceTest {
             assertEquals("PUT", request.method)
             val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
             assertEquals("patch", body.getValue("mode").jsonPrimitive.content)
-            assertEquals(
-                Json.parseToJsonElement("""{"permission":"repo:write","action":"deny"}"""),
-                body.getValue("grants").jsonArray.single(),
-            )
+            val expected =
+                Json.parseToJsonElement("""{"permission":"repo:write","action":"deny"}""")
+            assertEquals(expected, body.getValue("grants").jsonArray.single())
         }
 
     @Test
@@ -349,11 +336,11 @@ class ConnectorServiceTest {
             }
         val unauthorized = """{"error":{"code":"UNAUTHORIZED","message":"Unauthorized"}}"""
         withMockApiTransport(tokens = tokens, version = "1.0.0") { server, transport ->
-            server.enqueue(jsonResponse(unauthorized).setResponseCode(401))
+            server.enqueue(unauthorized.toJsonResponse(401))
             server.enqueueJson(
                 """{"payload":$providerPayload,"source":"provider","token":"$confirmationToken"}""",
             )
-            server.enqueue(jsonResponse(unauthorized).setResponseCode(401))
+            server.enqueue(unauthorized.toJsonResponse(401))
             server.enqueueJson("""{"message":"Unexpected replay","refused":true}""")
 
             val service = ConnectorService(transport) {}.memberConfirmations

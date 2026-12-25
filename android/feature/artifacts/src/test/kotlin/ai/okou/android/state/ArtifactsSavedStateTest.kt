@@ -3,15 +3,11 @@ package ai.okou.android.state
 import ai.okou.android.artifacts.*
 import ai.okou.android.artifacts.ArtifactFilter as Filter
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateRegistry
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -26,10 +22,7 @@ class ArtifactsSavedStateTest {
         val restoration = StateRestorationTester(compose)
         lateinit var page: ArtifactPageState
         restoration.setContent {
-            page =
-                rememberArtifactPageState(
-                    resolvedPreviewKind = { id -> if (id == "pdf-1") ArtifactKind.Pdf else null },
-                )
+            page = rememberArtifactPageState { id -> if (id == "pdf-1") ArtifactKind.Pdf else null }
         }
         compose.runOnIdle {
             page.filter = Filter.Files
@@ -52,13 +45,10 @@ class ArtifactsSavedStateTest {
             assertEquals("src-1", page.restoreSourceArtifactId)
             assertEquals("pick-1", page.pickerArtifactId)
             assertEquals(DirectoryOpeningRow(index = 4, offset = 32), page.openingRow)
-            assertEquals(
-                ArtifactCatalogOpening(
-                    query = ArtifactQuery(Filter.Files, "quarterly"),
-                    mode = ArtifactPreviewMode.Pdf,
-                ),
-                page.catalogOpening,
-            )
+            val artifactQuery = ArtifactQuery(Filter.Files, "quarterly")
+            val expected =
+                ArtifactCatalogOpening(query = artifactQuery, mode = ArtifactPreviewMode.Pdf)
+            assertEquals(expected, page.catalogOpening)
         }
     }
 
@@ -69,11 +59,10 @@ class ArtifactsSavedStateTest {
         restoration.setContent { page = rememberArtifactPageState() }
         compose.runOnIdle {
             page.openingRow = DirectoryOpeningRow(index = 7, offset = 12)
+            val artifactQuery =
+                ArtifactQuery(Filter.All, "a".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1))
             page.catalogOpening =
-                ArtifactCatalogOpening(
-                    query = ArtifactQuery(Filter.All, "a".repeat(MAX_SAVED_SEARCH_QUERY_CHARS + 1)),
-                    mode = ArtifactPreviewMode.Image,
-                )
+                ArtifactCatalogOpening(query = artifactQuery, mode = ArtifactPreviewMode.Image)
             page.selectedId = "${ExternalImagePreviewPrefix}https://cdn.example/secret.png"
             page.restoreSourceArtifactId = "https://pv-capability-slug.okou.app/"
             page.pickerArtifactId = "a".repeat(MAX_SAVED_ARTIFACT_LINK_CHARS + 1)
@@ -83,10 +72,9 @@ class ArtifactsSavedStateTest {
 
         compose.runOnIdle {
             assertNull(page.openingRow)
-            assertEquals(
-                ArtifactCatalogOpening(ArtifactQuery(Filter.All, ""), ArtifactPreviewMode.Image),
-                page.catalogOpening,
-            )
+            val expected =
+                ArtifactCatalogOpening(ArtifactQuery(Filter.All, ""), ArtifactPreviewMode.Image)
+            assertEquals(expected, page.catalogOpening)
             assertNull(page.selectedId)
             assertNull(page.restoreSourceArtifactId)
             assertNull(page.pickerArtifactId)

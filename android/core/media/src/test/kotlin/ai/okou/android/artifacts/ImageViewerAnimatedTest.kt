@@ -1,65 +1,44 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.ScopedEntryLifecycleOwner
+import ai.okou.android.*
 import ai.okou.android.artifacts.AnimatedImageTestFixtures as Images
-import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.rememberSystemAnimationScale
+import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.state.ArtifactImageViewerState
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.graphics.drawable.Animatable
-import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.*
 import android.os.Looper
 import android.provider.Settings
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.*
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
-import coil3.ImageLoader
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
-import coil3.asImage
-import coil3.decode.DecodeResult
-import coil3.decode.Decoder
+import coil3.decode.*
 import coil3.fetch.SourceFetchResult
-import coil3.imageLoader
 import coil3.memory.MemoryCache
 import coil3.request.Options
-import com.github.panpf.zoomimage.compose.ZoomState
-import com.github.panpf.zoomimage.compose.rememberZoomState
+import com.github.panpf.zoomimage.compose.*
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -113,8 +92,7 @@ class ImageViewerAnimatedTest {
 
     @OptIn(DelicateCoilApi::class)
     private fun withRecordedDecodes(block: (AnimatedDecoderRecorder) -> Unit) {
-        val context = mediaTestContext()
-        val original = SingletonImageLoader.get(context)
+        val original = SingletonImageLoader.get(mediaTestContext())
         val recorder = AnimatedDecoderRecorder()
         SingletonImageLoader.setUnsafe(original.newBuilder().components { add(recorder) }.build())
         try {
@@ -275,17 +253,14 @@ class ImageViewerAnimatedTest {
     @Test
     fun reducedMotionHoldsAnimatedImageOnStaticFirstFrame() = withRecordedDecodes { recorder ->
         val viewerScale = mutableFloatStateOf(0f)
-        val sourceFile = pinnedFile("reduced.webp", Images.animatedWebP, "reduced-webp")
         val zoom =
             setViewerContent(
-                sourceFile = sourceFile,
+                pinnedFile("reduced.webp", Images.animatedWebP, "reduced-webp"),
                 description = "Animated WebP",
                 animationScale = { viewerScale.floatValue },
             )
-        recorder.awaitFrameZeroCached(
-            "reduced-webp",
-            "Expected reduced-motion animated WebP to cache frame 0",
-        )
+        val message = "Expected reduced-motion animated WebP to cache frame 0"
+        recorder.awaitFrameZeroCached("reduced-webp", message)
         assertNull(zoom().subsampling.subsamplingImage)
         // Enabling viewer scale while normal motion is active starts playback.
         applyAndIdle { viewerScale.floatValue = 1f }
@@ -387,8 +362,7 @@ class ImageViewerAnimatedTest {
         val thumbnail = solid(120, 80, Color.BLUE)
         val original = solid(360, 240, Color.RED)
         val originalBitmap = mutableStateOf<Bitmap?>(null)
-        val zoom =
-            renderBitmapViewer(thumbnail = thumbnail, fallbackBitmap = { originalBitmap.value })
+        val zoom = renderBitmapViewer(thumbnail, fallbackBitmap = { originalBitmap.value })
         val expectedRelativeScale = zoom.zoomable.mediumScale / zoom.zoomable.minScale
         val zoomIn = customAction("Zoom in")
         assertFalse(hasCustomAction("Fit image"))
@@ -399,11 +373,8 @@ class ImageViewerAnimatedTest {
         }
         compose.waitForIdle()
         assertTrue(zoom.zoomable.isZoomed)
-        assertEquals(
-            expectedRelativeScale,
-            zoom.zoomable.transform.scaleX / zoom.zoomable.minScale,
-            0.05f,
-        )
+        val expected = expectedRelativeScale
+        assertEquals(expected, zoom.zoomable.transform.scaleX / zoom.zoomable.minScale, 0.05f)
         assertTrue(hasCustomAction("Fit image"))
     }
 
@@ -492,7 +463,7 @@ class ImageViewerAnimatedTest {
             val open = mutableStateOf(true)
             compose.setContent {
                 MaterialTheme(colorScheme = colors) {
-                    if (open.value) {
+                    if (open.value)
                         Surface(Modifier.size(320.dp, 300.dp)) {
                             ImageViewerPage(
                                 source = MediaImageSource(),
@@ -503,7 +474,6 @@ class ImageViewerAnimatedTest {
                                 animationScale = rememberSystemAnimationScale(),
                             )
                         }
-                    }
                 }
             }
             compose.mainClock.advanceTimeBy(352)

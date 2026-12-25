@@ -3,15 +3,12 @@ package ai.okou.android.connectors
 import ai.okou.android.*
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice as PolicyChoice
 import ai.okou.android.connectors.ConnectorMemberPolicy as MemberPolicy
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.time.Clock
+import kotlin.time.*
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -40,12 +37,8 @@ class ConnectorPolicySaveTest {
             fixture.policyWriteHandler = { id, choice ->
                 assertEquals(CONNECTOR_CALENDAR_PRIMARY, id)
                 assertEquals("allow-1h", choice)
-                MockResponse()
-                    .setResponseCode(200)
-                    .setHeader("Content-Type", "application/json")
-                    .setBody(
-                        """{"connectionId":"$id","allowed":true,"enabled":true,"expiresAt":"$serverExpiresAt"}""",
-                    )
+                """{"connectionId":"$id","allowed":true,"enabled":true,"expiresAt":"$serverExpiresAt"}"""
+                    .toJsonResponse()
             }
             withReplyGate(fixture) {
                 store.saveCalendarPolicy(PolicyChoice.AllowHour)
@@ -55,14 +48,11 @@ class ConnectorPolicySaveTest {
                         CONNECTOR_CALENDAR_PRIMARY,
                         allowedPolicy,
                     )
-                assertEquals(
-                    MemberPolicy(allowed = true, enabled = true, expiresAt = fixedNow + 1.hours),
-                    optimistic,
-                )
-                assertEquals(
-                    fixedNow + 24.hours,
-                    PolicyChoice.AllowDay.optimisticPolicy(fixedNow).expiresAt,
-                )
+                val expectedValue =
+                    MemberPolicy(allowed = true, enabled = true, expiresAt = fixedNow + 1.hours)
+                assertEquals(expectedValue, optimistic)
+                val expected = fixedNow + 24.hours
+                assertEquals(expected, PolicyChoice.AllowDay.optimisticPolicy(fixedNow).expiresAt)
                 assertEquals(
                     fixedNow + 7.days,
                     PolicyChoice.AllowWeek.optimisticPolicy(fixedNow).expiresAt,
@@ -90,13 +80,12 @@ class ConnectorPolicySaveTest {
                 assertEquals(PolicyChoice.AllowWeek, actualChoice)
             }
             store.awaitPendingCleared(primaryKey)
-            assertEquals(
+            val expected =
                 listOf(
                     CONNECTOR_CALENDAR_PRIMARY to "deny",
                     CONNECTOR_CALENDAR_PRIMARY to "allow-7d",
-                ),
-                fixture.policyWriteChoices.toList(),
-            )
+                )
+            assertEquals(expected, fixture.policyWriteChoices.toList())
             assertTrue(store.state.value.policyFailures.isEmpty())
             assertTrue(saved[primaryKey]?.expiresAt != null)
         }
@@ -114,13 +103,12 @@ class ConnectorPolicySaveTest {
                 fixture.losePolicyReply = false
             }
             store.awaitPendingCleared(primaryKey)
-            assertEquals(
+            val expected =
                 listOf(
                     CONNECTOR_CALENDAR_PRIMARY to "deny",
                     CONNECTOR_CALENDAR_PRIMARY to "allow-always",
-                ),
-                fixture.policyWriteChoices.toList(),
-            )
+                )
+            assertEquals(expected, fixture.policyWriteChoices.toList())
             assertTrue(store.state.value.policyFailures.isEmpty())
             assertEquals(true, saved[primaryKey]?.enabled)
         }
@@ -262,11 +250,7 @@ class ConnectorPolicySaveTest {
         block: suspend (CountDownLatch) -> Unit,
     ) {
         val requestGate = LatchGate()
-        fixture.onPolicyWriteReply = { id ->
-            if (match(id)) {
-                requestGate.hold()
-            }
-        }
+        fixture.onPolicyWriteReply = { if (match(it)) requestGate.hold() }
         try {
             block(requestGate.started)
         } finally {

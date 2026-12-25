@@ -5,25 +5,18 @@ import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.*
+import androidx.lifecycle.compose.*
 import androidx.navigationevent.NavigationEvent
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -67,10 +60,8 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 mounted = true
                 onDispose { mounted = false }
             }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Button(onClick = { clicks++ }, modifier = Modifier.testTag("home-action")) {
-                    Text("Home action")
-                }
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Button({ clicks++ }, Modifier.testTag("home-action")) { Text("Home action") }
             }
         }
         val homeAction = tag("home-action")
@@ -93,13 +84,9 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     fun returningPageKeepsExitingLayerNonInteractiveAndHandlesPressOnceSettled() {
         val actions = mutableListOf<String>()
         renderUnderlay(Modifier.clickable { actions += "detail" }) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Button(
-                    onClick = { actions += "home" },
-                    modifier = Modifier.testTag("home-action"),
-                ) {
-                    Text("Home action")
-                }
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                val modifier = Modifier.testTag("home-action")
+                Button({ actions += "home" }, modifier) { Text("Home action") }
             }
         }
         tag("detail").performTouchInput { click() }
@@ -134,8 +121,8 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     transition = { from, to, _ ->
                         WorkspacePageTransition(if (to > from) Direction.Push else Direction.Pop)
                     },
-                ) { current ->
-                    Box(Modifier.fillMaxSize().testTag("page-$current"))
+                ) {
+                    Box(Modifier.fillMaxSize().testTag("page-$it"))
                 }
             }
         }
@@ -333,9 +320,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                         activated = rememberDestinationActivated(Unit)
                         if (interactive) {
                             resumedStatesWhileInteractive += resumedNow
-                        } else if (committed) {
-                            resumedStatesWhilePausedAfterCommit += resumedNow
-                        }
+                        } else if (committed) resumedStatesWhilePausedAfterCommit += resumedNow
                         LaunchedWhenInteractive(Unit) { oneShotRuns++ }
                     }
                 }
@@ -438,15 +423,14 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                         threadId = CHAT_PERSONAL,
                         listState = list,
                         visible = routeVisible,
-                        recovery = {
-                            LifecycleResumeEffect(Unit) {
-                                resumedCount++
-                                active = true
-                                onPauseOrDispose { active = false }
-                            }
-                            Text("Recovery")
-                        },
-                    )
+                    ) {
+                        LifecycleResumeEffect(Unit) {
+                            resumedCount++
+                            active = true
+                            onPauseOrDispose { active = false }
+                        }
+                        Text("Recovery")
+                    }
                 }
             }
             waitIdle(5_000) { history.uiState.value.phase == HistoryPhase.Ready }
@@ -487,13 +471,9 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
                 var interactive by mutableStateOf(false)
                 compose.runOnUiThread { model.activate(cardKey) }
-                waitMainIdle(5_000) {
-                    model.state.value.status != null
-                }
+                waitMainIdle(5_000) { model.state.value.status != null }
                 compose.runOnUiThread { model.startConnect(cardKey) }
-                waitMainIdle(5_000) {
-                    model.state.value.connectLaunch != null
-                }
+                waitMainIdle(5_000) { model.state.value.connectLaunch != null }
                 compose.setOkouContent {
                     CompositionLocalProvider(
                         LocalDestinationInteractive provides interactive,
@@ -534,9 +514,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                             Text("Sheet")
                         },
                     ) { modifier, open ->
-                        Button(onClick = open, modifier = modifier.testTag("open-trigger")) {
-                            Text("Open")
-                        }
+                        Button(open, modifier.testTag("open-trigger")) { Text("Open") }
                     }
                 }
             }
@@ -569,7 +547,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 )
             renderStaticLayer("Video viewer layer", { interactive }) {
                 Column(Modifier.fillMaxSize()) {
-                    Button(onClick = {}, modifier = Modifier.testTag("sibling")) { Text("Sibling") }
+                    Button({}, Modifier.testTag("sibling")) { Text("Sibling") }
                     VideoViewerPage(
                         source = ViewerMediaSource.Artifact(preview, model = null),
                         description = "Clip",

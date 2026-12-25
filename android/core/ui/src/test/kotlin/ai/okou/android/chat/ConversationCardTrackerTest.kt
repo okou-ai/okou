@@ -134,11 +134,7 @@ class ConversationCardTrackerTest {
             var secondFinally = 0
 
             assertTrue(
-                tracker.launchExclusive(
-                    "a",
-                    onStarted = { firstStarted++ },
-                    onFinally = { firstFinally++ },
-                ) {
+                tracker.launchExclusive("a", { firstStarted++ }, { firstFinally++ }) {
                     firstGate.await()
                 },
             )
@@ -148,11 +144,7 @@ class ConversationCardTrackerTest {
             // Cancel first job and immediately replace it before the first coroutine unwinds.
             assertTrue(tracker.cancel("a"))
             assertTrue(
-                tracker.launchExclusive(
-                    "a",
-                    onStarted = { secondStarted++ },
-                    onFinally = { secondFinally++ },
-                ) {
+                tracker.launchExclusive("a", { secondStarted++ }, { secondFinally++ }) {
                     secondGate.await()
                 },
             )
@@ -213,14 +205,11 @@ class ConversationCardTrackerTest {
         assertNull(followupStatusCopy(FollowupState.Failed))
         val expected = ActionStatusNote(failedRes, error = true)
         assertEquals(expected, followupStatusCopy(FollowupState.Failed, failedRes = failedRes))
-        assertEquals(
-            ActionStatusNote(UiR.string.conversation_action_followup_sent, error = false),
-            followupStatusCopy(FollowupState.Sent),
-        )
-        assertEquals(
-            ActionStatusNote(UiR.string.chat_followup_rejected, error = true),
-            followupStatusCopy(FollowupState.Rejected),
-        )
+        val expectedValue =
+            ActionStatusNote(UiR.string.conversation_action_followup_sent, error = false)
+        assertEquals(expectedValue, followupStatusCopy(FollowupState.Sent))
+        val actionStatusNote = ActionStatusNote(UiR.string.chat_followup_rejected, error = true)
+        assertEquals(actionStatusNote, followupStatusCopy(FollowupState.Rejected))
         assertEquals(
             ActionStatusNote(UiR.string.chat_followup_revoked, error = true),
             followupStatusCopy(FollowupState.Revoked),

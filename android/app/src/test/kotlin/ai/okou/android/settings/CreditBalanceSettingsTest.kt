@@ -4,15 +4,12 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.auth.*
 import ai.okou.android.settings.CreditBalanceSettings as BalanceSettings
 import ai.okou.android.state.SettingsDestination as Dest
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -109,14 +106,9 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             assertEquals(860L, m.pack.value!!.totalCredits)
             fixture.billingStatus = 200
             m.visible(Dest.CreditBalance)
-            assertEquals(
-                2400.0,
-                m.awaitCredit { it.workspaceCredits.value != null }
-                    .workspaceCredits
-                    .value!!
-                    .credits,
-                0.0,
-            )
+            val actual =
+                m.awaitCredit { it.workspaceCredits.value != null }.workspaceCredits.value!!.credits
+            assertEquals(2400.0, actual, 0.0)
             assertEquals(2, fixture.billingReads.get())
         }
 
@@ -243,9 +235,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 api.identity.copy(userId = "other-user"),
                 api.identity.copy(workspaceId = "other-workspace"),
                 api.identity.copy(authorizationScope = "other-access"),
-            )) {
-            assertNull("identity=$id", cache.load(id, BalanceSettings.USAGE_PACK_CACHE_KEY, ser))
-        }
+            )) assertNull("identity=$id", cache.load(id, BalanceSettings.USAGE_PACK_CACHE_KEY, ser))
         var time = 600_000L
         val reply = CompletableDeferred<UsagePackCreditsResponse>()
         val m = settings(api, cache = cache, service = api.service.onPack(reply::await)) { time }

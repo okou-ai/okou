@@ -1248,10 +1248,8 @@ test.each([
         "Your organization requires approval for external mail.",
       ),
     ).toBeInTheDocument();
-    const scope = within(panel).getByLabelText("Permission scope");
-    expect(scope).toHaveTextContent("Just once");
-    click(scope);
-    const options = within(await screen.findByRole("listbox"));
+    click(labelledButton("More options", panel));
+    const options = within(await screen.findByRole("menu"));
     expect(
       options.getByText(`Always allow for ${audience} only`),
     ).toBeInTheDocument();
@@ -1259,8 +1257,6 @@ test.each([
       options.getByText("Always allow for any recipient"),
     ).toBeInTheDocument();
     click(options.getByText(label));
-    expect(scope).toHaveTextContent(label);
-    click(labelledButton("Allow and continue", panel));
     await within(panel).findByText("Sent");
   },
 );
@@ -1305,8 +1301,8 @@ test("Gmail can ask for draft read access before any send approval", async () =>
   const panel = await openMail("Open draft email: Release notes");
   click(action("Send", panel));
   await within(panel).findByText("Read an email draft");
-  click(within(panel).getByLabelText("Permission scope"));
-  const list = within(await screen.findByRole("listbox"));
+  click(labelledButton("More options", panel));
+  const list = within(await screen.findByRole("menu"));
   expect(
     list.getByText("Always allow Okou to read email drafts"),
   ).toBeInTheDocument();

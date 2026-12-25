@@ -3,20 +3,13 @@ package ai.okou.android
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.os.Build
-import android.os.ParcelFileDescriptor
-import android.os.SystemClock
+import android.os.*
 import androidx.test.core.app.takeScreenshot as captureBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.waitForStableInActiveWindow
-import java.io.Closeable
-import java.io.File
-import java.io.OutputStream
-import java.security.DigestOutputStream
-import java.security.MessageDigest
+import androidx.test.uiautomator.*
+import java.io.*
+import java.security.*
 import kotlin.math.roundToLong
 import org.json.JSONObject
 

@@ -1,32 +1,22 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import android.graphics.RectF
 import android.net.Uri
 import android.util.SparseArray
 import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.pdf.Highlight
-import androidx.pdf.PdfRect
+import androidx.pdf.*
 import androidx.pdf.content.PageMatchBounds
-import androidx.pdf.selection.ContextMenuComponent
-import androidx.pdf.selection.PdfSelectionMenuKeys
-import androidx.pdf.selection.Selection
-import androidx.pdf.selection.SelectionMenuComponent
-import androidx.pdf.selection.SelectionMenuSession
-import androidx.pdf.selection.model.GoToLinkSelection
-import androidx.pdf.selection.model.HyperLinkSelection
-import androidx.pdf.selection.model.TextSelection
+import androidx.pdf.selection.*
+import androidx.pdf.selection.model.*
 import androidx.pdf.view.PdfView
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.robolectric.annotation.Config
 
@@ -71,9 +61,8 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     ): (String, IntRange) -> SparseArray<List<PageMatchBounds>> = { query, pageRange ->
         SparseArray<List<PageMatchBounds>>().apply {
             for ((expectedQuery, page, rect) in entries) {
-                if (query.equals(expectedQuery, ignoreCase = ignoreCase) && page in pageRange) {
+                if (query.equals(expectedQuery, ignoreCase = ignoreCase) && page in pageRange)
                     put(page, listOf(PageMatchBounds(listOf(rect), 0)))
-                }
             }
         }
     }
@@ -134,7 +123,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                 ) {
                     controller = rememberPreviewFindController(pageKey = fileName)
                     Column(Modifier.fillMaxSize()) {
-                        if (withToolbar && withFind) {
+                        if (withToolbar && withFind)
                             PreviewFindToolbarHost(
                                 find = controller,
                                 wide = false,
@@ -143,8 +132,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                             ) {
                                 if (toolbarSpacer) Spacer(Modifier.height(64.dp))
                             }
-                        }
-                        if (mounted()) {
+                        if (mounted())
                             PdfViewerPage(
                                 source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
                                 description = fileName,
@@ -153,7 +141,6 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
                                 find = controller.takeIf { withFind },
                                 selectionQuote = selectionQuote?.invoke(),
                             )
-                        }
                     }
                 }
             }
@@ -305,12 +292,9 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
     @Test
     fun pdfQueryTransitionThroughZeroMatchesReappliesHighlightsWhenRestored() {
+        val searchHandler = searchMatches(Triple("alpha", 10, RectF(20f, 30f, 80f, 46f)))
         val controller =
-            openPdf(
-                    "query-zero-restore.pdf",
-                    pageCount = 12,
-                    searchHandler = searchMatches(Triple("alpha", 10, RectF(20f, 30f, 80f, 46f))),
-                )
+            openPdf("query-zero-restore.pdf", pageCount = 12, searchHandler = searchHandler)
                 .controller
 
         compose.runOnIdle { controller.open() }
@@ -350,16 +334,14 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         assertEquals("Quote", item.contentDescription)
         clickQuoteItem(item)
 
-        dispatchSelection(
-            pdfView,
-            HyperLinkSelection("https://okou.ai/docs".toUri(), "Architecture Guide", bounds),
-        )
+        val hyperLinkSelection =
+            HyperLinkSelection("https://okou.ai/docs".toUri(), "Architecture Guide", bounds)
+        dispatchSelection(pdfView, hyperLinkSelection)
         clickQuoteItem(checkNotNull(quoteItem(prepareMenu(pdfView))))
 
-        dispatchSelection(
-            pdfView,
-            GoToLinkSelection(GoToLinkSelection.Destination(1, 0f, 0f, 1f), "Appendix B", bounds),
-        )
+        val goToLinkSelection =
+            GoToLinkSelection(GoToLinkSelection.Destination(1, 0f, 0f, 1f), "Appendix B", bounds)
+        dispatchSelection(pdfView, goToLinkSelection)
         clickQuoteItem(checkNotNull(quoteItem(prepareMenu(pdfView))))
 
         val expected = listOf("Quarterly margin rose 14%.", "Architecture Guide", "Appendix B")
@@ -369,12 +351,9 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     @Test
     fun whitespaceAndNonTextSelectionsOmitQuoteItem() {
         val action =
-            quoteAction(
-                mutableListOf(),
-                canQuote = { text ->
-                    text.any { !it.isWhitespace() && it != '\u00A0' && it != '\uFEFF' }
-                },
-            )
+            quoteAction(mutableListOf()) { text ->
+                text.any { !it.isWhitespace() && it != '\u00A0' && it != '\uFEFF' }
+            }
         val pdfView = openPdf("blank.pdf", selectionQuote = { action }).view
         val bounds = listOf(PdfRect(0, 10f, 10f, 60f, 24f))
 
@@ -411,8 +390,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         assertSame(initialPdfView, compose.requirePdfView())
         assertFalse(handle.closed.get())
 
-        val enabledItem = checkNotNull(quoteItem(prepareMenu(initialPdfView)))
-        clickQuoteItem(enabledItem)
+        clickQuoteItem(checkNotNull(quoteItem(prepareMenu(initialPdfView))))
         assertEquals(listOf("Live selection"), quoted)
 
         // Capture a menu item, revoke eligibility (non-null -> null), and verify PdfView is kept

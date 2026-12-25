@@ -2,13 +2,9 @@
 
 package ai.okou.android.instructions
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.httpError
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import ai.okou.android.api.*
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlin.coroutines.CoroutineContext
@@ -83,17 +79,13 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             runCurrent()
         }
 
-        fun runCurrent() {
-            testScope.runCurrent()
-        }
+        fun runCurrent() = testScope.runCurrent()
 
         fun settle() {
             if (!immediate) testScope.runCurrent()
         }
 
-        fun advanceTimeBy(ms: Long) {
-            testScope.testScheduler.advanceTimeBy(ms)
-        }
+        fun advanceTimeBy(ms: Long) = testScope.testScheduler.advanceTimeBy(ms)
 
         fun advance(ms: Long) {
             advanceTimeBy(ms)
@@ -198,9 +190,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 connection.retire()
                 store.detach(identity, connection, owner)
             }
-            for ((scope, _, _) in connections) {
-                scope.cancel()
-            }
+            for ((scope, _, _) in connections) scope.cancel()
             viewModelStores.forEach(ViewModelStore::clear)
             settle()
         }
@@ -214,7 +204,7 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
         dir: File = temporary.newFolder(),
         beforeClose: () -> Unit = {},
         block: suspend CoalescingHarness.() -> Unit,
-    ) {
+    ): Unit =
         withDraftStore(storeDispatcher, dir, beforeClose) { store ->
             val harness = CoalescingHarness(this, mainDispatcher, immediate, service, store)
             try {
@@ -223,7 +213,6 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 harness.tearDown()
             }
         }
-    }
 
     private fun withHarness(
         immediate: Boolean = false,
@@ -491,37 +480,35 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
     @Test
     fun postSaveReadMovesOnlyToAForegroundWindowWhenItsReaderRetires() {
-        for (backgrounded in listOf(false, true)) {
-            withHarness {
-                val (writerWindow, writer) = openWindow()
-                var visible = true
-                val (_, observer) = window { visible }
-                runStep { observer.open() }
-                val receipt = deferred()
-                val held = deferred()
-                service.write = { _, _ -> receipt.await() }
-                writer.edit("My edit")
-                runStep { writer.save() }
-                writer.refreshFromForeground()
-                observer.refreshFromForeground()
-                queueReads({ held.await() }, { service.saved })
-                val saved = service.updateSaved("My edit", "v2")
-                service.updateSaved("Later edit", "v3")
-                receipt.completeNow(saved)
-                assertEquals(1, service.reads)
-                assertEquals("My edit", observer.uiState.value.content)
+        for (backgrounded in listOf(false, true)) withHarness {
+            val (writerWindow, writer) = openWindow()
+            var visible = true
+            val (_, observer) = window { visible }
+            runStep { observer.open() }
+            val receipt = deferred()
+            val held = deferred()
+            service.write = { _, _ -> receipt.await() }
+            writer.edit("My edit")
+            runStep { writer.save() }
+            writer.refreshFromForeground()
+            observer.refreshFromForeground()
+            queueReads({ held.await() }, { service.saved })
+            val saved = service.updateSaved("My edit", "v2")
+            service.updateSaved("Later edit", "v3")
+            receipt.completeNow(saved)
+            assertEquals(1, service.reads)
+            assertEquals("My edit", observer.uiState.value.content)
 
-                visible = !backgrounded
-                runStep { writerWindow.clear() }
-                if (backgrounded) {
-                    assertEquals(1, service.reads)
-                    visible = true
-                    runStep { observer.refreshFromForeground() }
-                }
-                assertEquals(2, service.reads)
-                assertEquals("Later edit", observer.uiState.value.content)
-                assertEquals(listOf("My edit" to "v1"), service.writes)
+            visible = !backgrounded
+            runStep { writerWindow.clear() }
+            if (backgrounded) {
+                assertEquals(1, service.reads)
+                visible = true
+                runStep { observer.refreshFromForeground() }
             }
+            assertEquals(2, service.reads)
+            assertEquals("Later edit", observer.uiState.value.content)
+            assertEquals(listOf("My edit" to "v1"), service.writes)
         }
     }
 
@@ -600,9 +587,8 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 error is ApiFailure.Unauthenticated ||
                     error is ApiFailure.UpdateRequired ||
                     (error as? ApiFailure.Http)?.status == 401
-            ) {
+            )
                 expectedSessionFailures++
-            }
             assertEquals(expectedSessionFailures, failures.size)
         }
     }

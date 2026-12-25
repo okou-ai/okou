@@ -485,7 +485,7 @@ describe("CHAT-02: chat output extraction and terminal callbacks", () => {
       const owner = await publicChatActor(context);
       fixture.chatCallbacks.enableVapid();
       await fixture.chatCallbacks.registerPushSubscription(owner.actor);
-      const run = await launch(owner, "Explain the release plan");
+      const run = await launch(owner, "Explain the upcoming release plan");
       await webhooks.requestAgentEvents(
         {
           runId: run.runId,
@@ -785,13 +785,15 @@ describe("CHAT-02: queued input after terminal callbacks", () => {
   );
 });
 
+const jsonPrompt = "How do I parse a JSON document?";
+
 async function completedThenRunning(owner: ChatOwner) {
   const sent = await accept(
     fixture.chat.requestSendEvent(
       owner.actor,
       {
         model: "claude-opus-5-5",
-        prompt: "How do I parse JSON?",
+        prompt: jsonPrompt,
         clientEventId: randomUUID(),
       },
       [201],
@@ -896,10 +898,10 @@ function captureGeneratedText(replies: {
 }
 
 describe("first-turn chat titles", () => {
-  it("keeps 19 visible characters until completion and titles the final answer once", async () => {
+  it("keeps 29 visible characters until completion and titles the final answer once", async () => {
     const generated = captureGeneratedText({ title: "Runner handoff delays" });
     const owner = await publicChatActor(context, { stripeTransport: "http" });
-    const prompt = "find work API 1234👩‍💻";
+    const prompt = "find work API runner delays 👩‍💻";
     const run = await launch(owner, prompt);
     const read = () => {
       return fixture.readThreadProjection(owner.actor, run.threadId);
@@ -929,10 +931,10 @@ describe("first-turn chat titles", () => {
     ]);
   });
 
-  it("titles 20 characters at launch even before a reply", async () => {
+  it("titles 30 characters at launch even before a reply", async () => {
     const generated = captureGeneratedText({ title: "Quarterly sales" });
     const owner = await publicChatActor(context, { stripeTransport: "http" });
-    const prompt = "Review sales figures";
+    const prompt = "Review quarterly sales figures";
     const run = await launch(owner, prompt);
     expect(generated.title).toStrictEqual([prompt]);
     await expect(
@@ -952,7 +954,7 @@ describe("first-turn chat titles", () => {
   it("skips title generation when the member renames the provisional title", async () => {
     const generated = captureGeneratedText({ title: "Unwanted rename" });
     const owner = await publicChatActor(context, { stripeTransport: "http" });
-    const run = await launch(owner, "find work API");
+    const run = await launch(owner, "find work api service");
     await fixture.chat.renameThread(
       owner.actor,
       run.threadId,
@@ -1037,7 +1039,7 @@ describe("first-turn chat titles", () => {
     await expect(
       fixture.chat.readThreadMetadata(owner.actor, threadId),
     ).resolves.toMatchObject({ title: null });
-    expect(generated.title).toStrictEqual(["How do I parse JSON?"]);
+    expect(generated.title).toStrictEqual([jsonPrompt]);
   });
 });
 
@@ -1136,7 +1138,7 @@ describe("CHAT-02: auto-send across a model switch", () => {
         [],
       );
       expect(titleRequests.title).toStrictEqual([
-        expect.stringContaining("How do I parse JSON?"),
+        expect.stringContaining(jsonPrompt),
       ]);
       expect(titleRequests.title[0]).not.toContain(secondAnswer);
     },
@@ -2032,7 +2034,7 @@ async function completedOutputs(
   }[],
   lastEventSequence: number,
 ) {
-  const run = await launch(owner, "Explain the deployment logs");
+  const run = await launch(owner, "Explain the latest deployment logs");
   await webhooks.requestAgentEvents(
     { runId: run.runId, events: [...events] },
     run.headers,
@@ -2919,7 +2921,7 @@ describe("CHAT-02: completed chat callback chain", () => {
       const owner = await publicChatActor(context);
       fixture.chatCallbacks.enableVapid();
       await fixture.chatCallbacks.registerPushSubscription(owner.actor);
-      const prompt = "How do I debug my Node app?";
+      const prompt = "How do I debug my Node app locally?";
       const first = await launch(owner, prompt);
       await accept(
         fixture.chat.requestSendEvent(

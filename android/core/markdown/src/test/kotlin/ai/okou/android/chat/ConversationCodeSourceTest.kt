@@ -1,26 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.resolvePalette
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
+import ai.okou.android.*
+import androidx.compose.material3.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import build.raft.mermaid.core.MermaidParseResult
-import build.raft.mermaid.core.MermaidParser
-import build.raft.mermaid.layout.DiagramPalette
-import build.raft.mermaid.layout.DrawLine
-import build.raft.mermaid.layout.DrawPolygon
-import build.raft.mermaid.layout.DrawPolyline
-import build.raft.mermaid.layout.DrawRect
-import build.raft.mermaid.layout.DrawText
-import build.raft.mermaid.layout.LayoutScene
-import build.raft.mermaid.layout.SceneColor
-import build.raft.mermaid.layout.ScenePoint
-import build.raft.mermaid.layout.TextStyle
+import build.raft.mermaid.core.*
+import build.raft.mermaid.layout.*
 import build.raft.mermaid.layout.simple.FixedWidthTextMeasurer
 import java.util.Locale
 import kotlinx.coroutines.test.runTest
@@ -255,13 +241,12 @@ class ConversationCodeSourceTest {
         """
                 .trimIndent()
         val bytes = "data:image/png;base64,dGVzdA=="
-        val html =
-            checkNotNull(
-                staticChatDocument(source, ink = 0xff123456.toInt()) {
-                    assertEquals(url, it)
-                    bytes
-                },
-            )
+        val htmlOrNull =
+            staticChatDocument(source, ink = 0xff123456.toInt()) {
+                assertEquals(url, it)
+                bytes
+            }
+        val html = checkNotNull(htmlOrNull)
         val document = Jsoup.parse(html)
         val styles = document.head().select("style").map { it.data() }
         assertTrue(styles.first().contains("background:transparent;color:#123456"))
@@ -409,11 +394,11 @@ class ConversationCodeSourceTest {
         val scene = layout("pie")
         val slices = scene.commands.filterIsInstance<DrawPolygon>()
         assertTrue(slices.isNotEmpty())
-        assertTrue(
+        val allInside =
             slices
                 .flatMap { it.points }
-                .all { it.x in 0.0..scene.width && it.y in 0.0..scene.height },
-        )
+                .all { it.x in 0.0..scene.width && it.y in 0.0..scene.height }
+        assertTrue(allInside)
     }
 
     @Test
@@ -466,11 +451,9 @@ class ConversationCodeSourceTest {
         assertFalse(scene.copy(width = Double.POSITIVE_INFINITY).withinRenderBudget())
         assertFalse(scene.copy(commands = emptyList()).withinRenderBudget())
         assertFalse(scene.copy(commands = List(2_001) { line }).withinRenderBudget())
-        assertFalse(
-            scene
-                .copy(commands = listOf(DrawPolyline(List(20_001) { point })))
-                .withinRenderBudget(),
-        )
+        val withinBudget =
+            scene.copy(commands = listOf(DrawPolyline(List(20_001) { point }))).withinRenderBudget()
+        assertFalse(withinBudget)
     }
 
     @Test
@@ -549,10 +532,8 @@ class ConversationCodeSourceTest {
     private fun statements(line: (Int) -> String) = (1..201).joinToString("\n", transform = line)
 
     private fun assertRejectedAfterUpstreamAdmission(source: String, name: String = source) {
-        assertTrue(
-            "Expected a valid upstream $name",
-            MermaidParser.parse(source) is MermaidParseResult.Success,
-        )
+        val diagnostic = "Expected a valid upstream $name"
+        assertTrue(diagnostic, MermaidParser.parse(source) is MermaidParseResult.Success)
         assertNull("Expected $name to stay as source", parseConversationMermaid(source))
     }
 

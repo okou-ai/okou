@@ -13,7 +13,6 @@ import type {
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 
-import { rootSignal$ } from "../root-signal.ts";
 import { navigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onRef, resetSignal } from "../utils.ts";
@@ -477,8 +476,11 @@ export const startAgentSuggestion$ = command(
   async (
     { get, set },
     entry: AgentSuggestionEntry,
-    option: SuggestionOption,
-    position: number,
+    {
+      option,
+      position,
+    }: { readonly option: SuggestionOption; readonly position: number },
+    signal: AbortSignal,
     pageSignal: AbortSignal,
   ): Promise<void> => {
     pageSignal.throwIfAborted();
@@ -497,7 +499,6 @@ export const startAgentSuggestion$ = command(
     const direction = { ...preset, direction_type: "preset" as const };
     set(closeSuggestionDirection$);
     // The send and the recorded choice outlive the home visit.
-    const signal = get(rootSignal$);
     if (option.threadId === null) {
       // The card moves below the waiting ones at once and links its thread
       // when the send publishes it.
@@ -516,6 +517,7 @@ export const startAgentSuggestion$ = command(
       );
       set(entry.trackSend$, sending);
       await sending;
+      signal.throwIfAborted();
       return;
     }
     set(entry.hide$);

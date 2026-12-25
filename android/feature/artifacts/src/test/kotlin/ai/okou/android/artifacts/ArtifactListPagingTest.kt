@@ -1,13 +1,11 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.OkouTheme
-import ai.okou.android.chat.ConversationLink
-import ai.okou.android.chat.MessageLinkAnchor
+import ai.okou.android.artifacts.ArtifactTextTruncation as TextTruncation
+import ai.okou.android.chat.*
 import ai.okou.android.feature.artifacts.R
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -16,8 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.viewmodel.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -49,11 +46,10 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
             LoadNextArtifactPage(position, page) { requests++ }
             LazyColumn(Modifier.height(60.dp).testTag("list"), state = position) {
                 page.items.forEachIndexed { index, artifact ->
-                    if (grouped) {
+                    if (grouped)
                         item(key = "heading-$index") {
                             Text("Heading $index", Modifier.height(30.dp))
                         }
-                    }
                     item(key = artifact.id) { PagingTestRow(artifact.title) }
                 }
                 items(4, key = { "related-$it" }) { PagingTestRow("Related $it") }
@@ -107,7 +103,7 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
         val keyState = mutableStateOf("art-1")
         val markdownState = mutableStateOf<ArtifactMarkdownContent?>(null)
         val structuredState = mutableStateOf<ArtifactStructuredText?>(null)
-        val truncationState = mutableStateOf<ArtifactTextTruncation?>(null)
+        val truncationState = mutableStateOf<TextTruncation?>(null)
         val fakeMarkdown =
             TestArtifactMarkdownContent("rev-1") { style -> Text("Markdown body", style = style) }
 
@@ -121,11 +117,10 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
                     structured = structuredState.value,
                     truncation = truncationState.value,
                     selectionKey = keyState.value,
-                    selectionModifier = { state ->
-                        if (observedStates.lastOrNull() !== state) observedStates += state
-                        Modifier.testTag("artifact_selection_hook")
-                    },
-                )
+                ) { state ->
+                    if (observedStates.lastOrNull() !== state) observedStates += state
+                    Modifier.testTag("artifact_selection_hook")
+                }
             }
         }
 
@@ -135,9 +130,7 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
         val firstState = observedStates.single()
 
         // Truncated plain text keeps notice outside SelectionContainer while keeping same state key
-        compose.runOnIdle {
-            truncationState.value = ArtifactTextTruncation(MAX_TEXT_BYTES, 900_000L)
-        }
+        compose.runOnIdle { truncationState.value = TextTruncation(MAX_TEXT_BYTES, 900_000L) }
         tag("artifact_text_truncation_notice").assertIsDisplayed()
         tag("artifact_selection_hook").assertIsDisplayed()
         assertSame(firstState, observedStates.last())
@@ -145,23 +138,15 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
         // Structured CSV/Code/JSON & Markdown all use the same hook
         compose.runOnIdle {
             truncationState.value = null
-            structuredState.value =
-                ArtifactStructuredText.Table(
-                    formatLabel = "CSV",
-                    rows = listOf(listOf("Metric", "Value"), listOf("Latency", "42ms")),
-                )
+            val rows = listOf(listOf("Metric", "Value"), listOf("Latency", "42ms"))
+            structuredState.value = ArtifactStructuredText.Table(formatLabel = "CSV", rows = rows)
         }
         tag("artifact_selection_hook").assertIsDisplayed()
         text("42ms").assertIsDisplayed()
 
         compose.runOnIdle {
             structuredState.value =
-                ArtifactStructuredText.Code(
-                    language = "kt",
-                    label = "Kotlin",
-                    displayText = "val answer = 42",
-                    copyText = "val answer = 42",
-                )
+                ArtifactStructuredText.Code("kt", "Kotlin", "val answer = 42", "val answer = 42")
         }
         text("val answer = 42").assertIsDisplayed()
 
@@ -230,21 +215,16 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
             text("No artifacts yet").assertIsDisplayed()
             text("No chat resources yet").assertDoesNotExist()
 
-            val forwarded =
-                ConversationLink.Chat(
-                    TEST_CHAT_IN_PROJECT,
-                    MessageLinkAnchor("event", isRun = false),
-                )
+            val messageLinkAnchor = MessageLinkAnchor("event", isRun = false)
+            val forwarded = ConversationLink.Chat(TEST_CHAT_IN_PROJECT, messageLinkAnchor)
             compose.runOnIdle {
-                history =
-                    ChatResourceHistory(
-                        ChatResourceHistory.Status.Available,
-                        ChatResourceHistory.References(
-                            external = null,
-                            forwarded = forwarded,
-                            workflows = null,
-                        ),
+                val references =
+                    ChatResourceHistory.References(
+                        external = null,
+                        forwarded = forwarded,
+                        workflows = null,
                     )
+                history = ChatResourceHistory(ChatResourceHistory.Status.Available, references)
             }
             text("Original chat").performClick()
             compose.runOnIdle {
@@ -259,7 +239,4 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
         List(count) { ArtifactItem("artifact-$it", "Artifact $it", ArtifactKind.File, null) }
 }
 
-@Composable
-private fun PagingTestRow(label: String) {
-    Text(label, Modifier.height(60.dp))
-}
+@Composable private fun PagingTestRow(label: String) = Text(label, Modifier.height(60.dp))

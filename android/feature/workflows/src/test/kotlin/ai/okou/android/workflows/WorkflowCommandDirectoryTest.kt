@@ -4,9 +4,7 @@ import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.api.httpError
 import ai.okou.android.state.WorkflowTab
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -26,59 +24,52 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
 
     @Test
     fun acceptedCommandsKeepTheNewOwnerWhenAnEarlierDetailFinishesInEitherOrder() {
-        for (commandsFirst in listOf(false, true)) {
-            workflowTest {
-                val mine = catalogList.single().command
-                val shared = sharedSummary()
-                service.catalogRead = { listOf(shared) }
-                service.detail = sharedDetail()
-                showDirectory()
-                val detail = service.holdDetail()
-                selectAndRun(shared.id)
-                val extra = mine.copy(id = "extra", name = "deploy")
-                val response = CompletableDeferred<List<ComposerWorkflow>>()
-                service.commandRead = { response.await() }
-                recordCommandUse(mine.name, extra.name)
+        for (commandsFirst in listOf(false, true)) workflowTest {
+            val mine = catalogList.single().command
+            val shared = sharedSummary()
+            service.catalogRead = { listOf(shared) }
+            service.detail = sharedDetail()
+            showDirectory()
+            val detail = service.holdDetail()
+            selectAndRun(shared.id)
+            val extra = mine.copy(id = "extra", name = "deploy")
+            val response = CompletableDeferred<List<ComposerWorkflow>>()
+            service.commandRead = { response.await() }
+            recordCommandUse(mine.name, extra.name)
 
-                val current = listOf(mine, extra)
-                if (commandsFirst) completeAndRun(response, current)
-                completeAndRun(detail, service.detail)
-                if (!commandsFirst) completeAndRun(response, current)
+            val current = listOf(mine, extra)
+            if (commandsFirst) completeAndRun(response, current)
+            completeAndRun(detail, service.detail)
+            if (!commandsFirst) completeAndRun(response, current)
 
-                assertEquals(current, commands)
-                assertEquals(listOf(listOf(mine.id, extra.id)), service.usageWrites)
-                assertNull(model.useTarget(shared.toCatalogItem().command))
-                assertEquals(shared.id, ui.detail?.id)
-                assertFalse(checkNotNull(ui.detail).canManage)
-                assertEquals(1, service.commandReads)
-            }
+            assertEquals(current, commands)
+            assertEquals(listOf(listOf(mine.id, extra.id)), service.usageWrites)
+            assertNull(model.useTarget(shared.toCatalogItem().command))
+            assertEquals(shared.id, ui.detail?.id)
+            assertFalse(checkNotNull(ui.detail).canManage)
+            assertEquals(1, service.commandReads)
         }
     }
 
     @Test
     fun earlierDetailSuppliesInstructionsWithoutRollingBackNewerCommandLabels() {
-        for (commandsFirst in listOf(false, true)) {
-            workflowTest {
-                showDirectory()
-                val detail = service.holdDetail()
-                selectAndRun()
-                val response = CompletableDeferred<List<ComposerWorkflow>>()
-                service.commandRead = { response.await() }
-                refreshCommands()
-                val latest =
-                    catalogList
-                        .single()
-                        .command
-                        .copy(displayName = "Current", description = "Updated")
-                if (commandsFirst) completeAndRun(response, listOf(latest))
-                completeAndRun(detail, service.detail.copy(instruction = "Body"))
-                if (!commandsFirst) completeAndRun(response, listOf(latest))
+        for (commandsFirst in listOf(false, true)) workflowTest {
+            showDirectory()
+            val detail = service.holdDetail()
+            selectAndRun()
+            val response = CompletableDeferred<List<ComposerWorkflow>>()
+            service.commandRead = { response.await() }
+            refreshCommands()
+            val latest =
+                catalogList.single().command.copy(displayName = "Current", description = "Updated")
+            if (commandsFirst) completeAndRun(response, listOf(latest))
+            completeAndRun(detail, service.detail.copy(instruction = "Body"))
+            if (!commandsFirst) completeAndRun(response, listOf(latest))
 
-                assertEquals(latest, ui.detail?.toCommand())
-                assertEquals("Body", ui.detail?.instruction)
-                assertEquals(latest, ui.catalog?.single()?.command)
-                assertEquals(listOf(latest), commands)
-            }
+            assertEquals(latest, ui.detail?.toCommand())
+            assertEquals("Body", ui.detail?.instruction)
+            assertEquals(latest, ui.catalog?.single()?.command)
+            assertEquals(listOf(latest), commands)
         }
     }
 
@@ -136,90 +127,84 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
 
     @Test
     fun earlierRuleReadsUpdateRulesWithoutRollingBackChatHeadings() {
-        for (inChat in listOf(true, false)) {
-            workflowTest {
-                val rule = service.boundRule()
-                service.chatRead = { listOf(rule) }
+        for (inChat in listOf(true, false)) workflowTest {
+            val rule = service.boundRule()
+            service.chatRead = { listOf(rule) }
+            showChat("one")
+            showChat(null)
+            val chat = CompletableDeferred<List<WorkflowAutomation>>()
+            service.chatRead = { chat.await() }
+            val directory = service.holdRules()
+            if (inChat) showChat("one") else showDirectory()
+
+            val latest = catalogList.single().command.copy(displayName = "Current")
+            service.commandRead = { listOf(latest) }
+            refreshCommands()
+            val changed = rule.copy(enabled = !rule.enabled)
+            if (inChat) {
+                completeAndRun(chat, listOf(changed))
+            } else {
+                completeAndRun(
+                    directory,
+                    listOf(service.automationItem(changed.copy(workflow = null))),
+                )
+                showDirectory(false)
                 showChat("one")
-                showChat(null)
-                val chat = CompletableDeferred<List<WorkflowAutomation>>()
-                service.chatRead = { chat.await() }
-                val directory = service.holdRules()
-                if (inChat) showChat("one") else showDirectory()
-
-                val latest = catalogList.single().command.copy(displayName = "Current")
-                service.commandRead = { listOf(latest) }
-                refreshCommands()
-                val changed = rule.copy(enabled = !rule.enabled)
-                if (inChat) {
-                    completeAndRun(chat, listOf(changed))
-                } else {
-                    completeAndRun(
-                        directory,
-                        listOf(service.automationItem(changed.copy(workflow = null))),
-                    )
-                    showDirectory(false)
-                    showChat("one")
-                }
-
-                val groups = checkNotNull(model.chatAutomations.value.groups)
-                assertEquals(changed.enabled, groups.values.single().single().enabled)
-                assertEquals(latest.displayName, groups.keys.single().displayName)
             }
+
+            val groups = checkNotNull(model.chatAutomations.value.groups)
+            assertEquals(changed.enabled, groups.values.single().single().enabled)
+            assertEquals(latest.displayName, groups.keys.single().displayName)
         }
     }
 
     @Test
     fun aLateCommandReadUpdatesTheInstructionBaselineWithoutReplacingLocalText() {
-        for (alreadyEditing in listOf(false, true)) {
-            workflowTest {
-                val response = reopenWithPendingCommands()
+        for (alreadyEditing in listOf(false, true)) workflowTest {
+            val response = reopenWithPendingCommands()
 
-                fun editInstructions() = model.edit(editableInstructions().withInstruction("Mine"))
-                if (alreadyEditing) editInstructions()
-                val latest = service.detail.copy(displayName = "Current", description = "Purpose")
-                service.detail = latest
-                completeAndRun(response, listOf(latest.toCommand()))
-                if (!alreadyEditing) editInstructions()
+            fun editInstructions() = model.edit(editableInstructions().withInstruction("Mine"))
+            if (alreadyEditing) editInstructions()
+            val latest = service.detail.copy(displayName = "Current", description = "Purpose")
+            service.detail = latest
+            completeAndRun(response, listOf(latest.toCommand()))
+            if (!alreadyEditing) editInstructions()
 
-                val draft = instructionDraft()
-                val expected = latest.editableInstructions().value.copy(instruction = "Mine")
-                assertEquals(expected, draft.value)
-                saveAndRun(draft)
-                val request = service.workflowUpdates.single()
-                assertEquals(CanonicalOptional.Present("Mine"), request.instruction)
-                assertEquals(CanonicalOptional.Absent, request.displayName)
-                assertEquals(CanonicalOptional.Absent, request.description)
-            }
+            val draft = instructionDraft()
+            val expected = latest.editableInstructions().value.copy(instruction = "Mine")
+            assertEquals(expected, draft.value)
+            saveAndRun(draft)
+            val request = service.workflowUpdates.single()
+            assertEquals(CanonicalOptional.Present("Mine"), request.instruction)
+            assertEquals(CanonicalOptional.Absent, request.displayName)
+            assertEquals(CanonicalOptional.Absent, request.description)
         }
     }
 
     @Test
     fun aLostSaveResponseUsesTheLabelsConfirmedDuringTheWrite() {
-        for (alsoEditingBody in listOf(false, true)) {
-            workflowTest {
-                val response = reopenWithPendingCommands()
-                val save = service.holdSave()
-                val edit = editableInstructions()
-                val rename = edit.copy(value = edit.value.copy(title = "Current"))
-                editAndSave(if (alsoEditingBody) rename.withInstruction("Mine") else rename)
-                val latest = service.detail.copy(displayName = "Current", description = "Purpose")
-                completeAndRun(response, listOf(latest.toCommand()))
-                assertTrue(ui.writing)
-                failAndRun(save, networkError())
+        for (alsoEditingBody in listOf(false, true)) workflowTest {
+            val response = reopenWithPendingCommands()
+            val save = service.holdSave()
+            val edit = editableInstructions()
+            val rename = edit.copy(value = edit.value.copy(title = "Current"))
+            editAndSave(if (alsoEditingBody) rename.withInstruction("Mine") else rename)
+            val latest = service.detail.copy(displayName = "Current", description = "Purpose")
+            completeAndRun(response, listOf(latest.toCommand()))
+            assertTrue(ui.writing)
+            failAndRun(save, networkError())
 
-                val draft = instructionDraft()
-                assertEquals(latest.editableInstructions().value, draft.original)
-                assertEquals("Purpose", draft.value.purpose)
-                assertEquals(alsoEditingBody, draft.canSave)
-                if (alsoEditingBody) {
-                    assertEquals("Mine", draft.value.instruction)
-                    assertEquals(draft, ui.issue?.rejectedDraft)
-                } else {
-                    assertNull(ui.issue)
-                    saveAndRun(draft)
-                    assertEquals(1, service.workflowUpdates.size)
-                }
+            val draft = instructionDraft()
+            assertEquals(latest.editableInstructions().value, draft.original)
+            assertEquals("Purpose", draft.value.purpose)
+            assertEquals(alsoEditingBody, draft.canSave)
+            if (alsoEditingBody) {
+                assertEquals("Mine", draft.value.instruction)
+                assertEquals(draft, ui.issue?.rejectedDraft)
+            } else {
+                assertNull(ui.issue)
+                saveAndRun(draft)
+                assertEquals(1, service.workflowUpdates.size)
             }
         }
     }
@@ -309,149 +294,138 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
 
     @Test
     fun commandLabelsCanResolveARenameWithoutLosingTheCachedDetailOrRules() {
-        for (commandsFirst in listOf(true, false)) {
-            workflowTest {
-                val rule = service.weeklyRule().copy(chatThreadId = "one")
-                service.setSingleRule(rule)
-                service.catalogRead = { overriddenCatalog() }
-                service.chatRead = { listOf(service.boundRule()) }
-                showChat("one")
-                openWorkflow()
-                val expectedName = service.summary.name
-                assertEquals(expectedName, model.chatAutomations.value.groups?.keys?.single()?.name)
-                val detail = service.holdDetail()
-                val shared = sharedSummary()
-                selectAndRun(shared.id)
-                val response = CompletableDeferred<List<ComposerWorkflow>>()
-                service.commandRead = { response.await() }
-                refreshCommands()
+        for (commandsFirst in listOf(true, false)) workflowTest {
+            val rule = service.weeklyRule().copy(chatThreadId = "one")
+            service.setSingleRule(rule)
+            service.catalogRead = { overriddenCatalog() }
+            service.chatRead = { listOf(service.boundRule()) }
+            showChat("one")
+            openWorkflow()
+            val expectedName = service.summary.name
+            assertEquals(expectedName, model.chatAutomations.value.groups?.keys?.single()?.name)
+            val detail = service.holdDetail()
+            val shared = sharedSummary()
+            selectAndRun(shared.id)
+            val response = CompletableDeferred<List<ComposerWorkflow>>()
+            service.commandRead = { response.await() }
+            refreshCommands()
 
-                val moved = service.summary.copy(name = "moved").toCatalogItem()
-                val latest = listOf(moved.command, shared.toCatalogItem().command)
-                if (commandsFirst) completeAndRun(response, latest)
-                completeAndRun(detail, sharedDetail())
-                if (!commandsFirst) {
-                    assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
-                    completeAndRun(response, latest)
-                }
-
-                assertEquals(latest, commands)
-                assertEquals(listOf(moved, shared.toCatalogItem()), ui.catalog)
-                assertEquals(listOf(rule), rulesFor())
-                assertEquals(moved.name, model.chatAutomations.value.groups?.keys?.single()?.name)
-                val _ = service.holdDetail()
-                selectAndRun(moved.id)
-                assertEquals(moved.command, ui.detail?.toCommand())
-                assertEquals(listOf(rule), automations)
-                assertNull(model.useTarget(service.summary.toCatalogItem().command))
-                assertEquals(moved.id, model.useTarget(moved.command)?.id)
-                assertEquals(1, service.catalogReads)
-                assertEquals(1, service.commandReads)
+            val moved = service.summary.copy(name = "moved").toCatalogItem()
+            val latest = listOf(moved.command, shared.toCatalogItem().command)
+            if (commandsFirst) completeAndRun(response, latest)
+            completeAndRun(detail, sharedDetail())
+            if (!commandsFirst) {
+                assertEquals(emptyList<WorkflowAutomation>(), model.chatAutomations.value.rules)
+                completeAndRun(response, latest)
             }
+
+            assertEquals(latest, commands)
+            assertEquals(listOf(moved, shared.toCatalogItem()), ui.catalog)
+            assertEquals(listOf(rule), rulesFor())
+            assertEquals(moved.name, model.chatAutomations.value.groups?.keys?.single()?.name)
+            val _ = service.holdDetail()
+            selectAndRun(moved.id)
+            assertEquals(moved.command, ui.detail?.toCommand())
+            assertEquals(listOf(rule), automations)
+            assertNull(model.useTarget(service.summary.toCatalogItem().command))
+            assertEquals(moved.id, model.useTarget(moved.command)?.id)
+            assertEquals(1, service.catalogReads)
+            assertEquals(1, service.commandReads)
         }
     }
 
     @Test
     fun aSharedDetailConfirmsANewPrivateCommandWhileAnAcceptedSendWaitsForItsId() {
-        for (fromCatalog in listOf(false, true)) {
-            workflowTest {
-                val mine = catalogList.single().command
-                val shared = sharedSummary().copy(description = "Team instructions")
-                val catalog = service.holdCatalog()
-                val commandsRead = CompletableDeferred<List<ComposerWorkflow>>()
-                service.commandRead = { commandsRead.await() }
-                if (fromCatalog) showDirectory()
-                recordCommandUse(mine.name)
+        for (fromCatalog in listOf(false, true)) workflowTest {
+            val mine = catalogList.single().command
+            val shared = sharedSummary().copy(description = "Team instructions")
+            val catalog = service.holdCatalog()
+            val commandsRead = CompletableDeferred<List<ComposerWorkflow>>()
+            service.commandRead = { commandsRead.await() }
+            if (fromCatalog) showDirectory()
+            recordCommandUse(mine.name)
 
-                service.detail =
-                    sharedDetail()
-                        .copy(
-                            description = shared.description,
-                            shadowedBy =
-                                WorkflowDetailShadowedBy(mine.id, mine.name, mine.displayName),
-                        )
-                if (fromCatalog) selectAndRun(shared.id) else openWorkflow(shared.id)
-                if (fromCatalog) completeAndRun(catalog, listOf(shared))
-                else completeAndRun(commandsRead, listOf(shared.toCatalogItem().command))
+            service.detail =
+                sharedDetail()
+                    .copy(
+                        description = shared.description,
+                        shadowedBy = WorkflowDetailShadowedBy(mine.id, mine.name, mine.displayName),
+                    )
+            if (fromCatalog) selectAndRun(shared.id) else openWorkflow(shared.id)
+            if (fromCatalog) completeAndRun(catalog, listOf(shared))
+            else completeAndRun(commandsRead, listOf(shared.toCatalogItem().command))
 
-                assertEquals(listOf(mine), commands)
-                assertEquals(listOf(listOf(mine.id)), service.usageWrites)
-                assertNull(model.useTarget(shared.toCatalogItem().command))
-                assertEquals(shared.description, ui.detail?.description)
-                assertFalse(checkNotNull(ui.detail).canManage)
-                assertEquals(if (fromCatalog) 0 else 1, service.commandReads)
-            }
+            assertEquals(listOf(mine), commands)
+            assertEquals(listOf(listOf(mine.id)), service.usageWrites)
+            assertNull(model.useTarget(shared.toCatalogItem().command))
+            assertEquals(shared.description, ui.detail?.description)
+            assertFalse(checkNotNull(ui.detail).canManage)
+            assertEquals(if (fromCatalog) 0 else 1, service.commandReads)
         }
     }
 
     @Test
     fun aPrivateCommandMovingBetweenTwoSharedNamesSurvivesEitherDetailOrder() {
-        for (oldFirst in listOf(false, true)) {
-            workflowTest {
-                val mine = service.summary.copy(description = "Personal instructions")
-                val old = sharedDetail()
-                val next = sharedSummary().copy(id = "next", name = "deploy")
-                service.catalogRead = { listOf(mine, overriddenCatalog().last(), next) }
-                service.detail = service.detail.copy(description = mine.description)
-                openWorkflow()
+        for (oldFirst in listOf(false, true)) workflowTest {
+            val mine = service.summary.copy(description = "Personal instructions")
+            val old = sharedDetail()
+            val next = sharedSummary().copy(id = "next", name = "deploy")
+            service.catalogRead = { listOf(mine, overriddenCatalog().last(), next) }
+            service.detail = service.detail.copy(description = mine.description)
+            openWorkflow()
 
-                val moved = mine.toCatalogItem().command.copy(name = next.name)
-                val hidden =
-                    old.copy(
-                        id = next.id,
-                        name = next.name,
-                        shadowedBy =
-                            WorkflowDetailShadowedBy(moved.id, moved.name, moved.displayName),
-                    )
-                for (detail in if (oldFirst) listOf(old, hidden) else listOf(hidden, old)) {
-                    service.detail = detail
-                    selectAndRun(detail.id)
-                }
-
-                val _ = service.holdDetail()
-                selectAndRun(moved.id)
-                assertEquals(moved, ui.catalog?.single { it.id == moved.id }?.command)
-                assertEquals(setOf(old.toCommand(), moved), commands?.toSet())
-                assertEquals(moved.id, model.useTarget(moved)?.id)
-                recordCommandUse(moved.name)
-                assertEquals(listOf(listOf(moved.id)), service.usageWrites)
-                assertEquals(0, service.commandReads)
+            val moved = mine.toCatalogItem().command.copy(name = next.name)
+            val hidden =
+                old.copy(
+                    id = next.id,
+                    name = next.name,
+                    shadowedBy = WorkflowDetailShadowedBy(moved.id, moved.name, moved.displayName),
+                )
+            for (detail in if (oldFirst) listOf(old, hidden) else listOf(hidden, old)) {
+                service.detail = detail
+                selectAndRun(detail.id)
             }
+
+            val _ = service.holdDetail()
+            selectAndRun(moved.id)
+            assertEquals(moved, ui.catalog?.single { it.id == moved.id }?.command)
+            assertEquals(setOf(old.toCommand(), moved), commands?.toSet())
+            assertEquals(moved.id, model.useTarget(moved)?.id)
+            recordCommandUse(moved.name)
+            assertEquals(listOf(listOf(moved.id)), service.usageWrites)
+            assertEquals(0, service.commandReads)
         }
     }
 
     @Test
     fun aRenamedSharedWorkflowKeepsItsNewNameAndRulesUnderAPrivateOverride() {
-        for (commandsFirst in listOf(true, false)) {
-            workflowTest {
-                val mine = service.summary
-                val shared = sharedSummary()
-                service.catalogRead = { listOf(mine, shared.copy(name = "earlier")) }
-                showDirectory()
-                val detail = service.holdDetail()
-                selectAndRun(shared.id)
-                val response = CompletableDeferred<List<ComposerWorkflow>>()
-                service.commandRead = { response.await() }
-                refreshCommands()
+        for (commandsFirst in listOf(true, false)) workflowTest {
+            val mine = service.summary
+            val shared = sharedSummary()
+            service.catalogRead = { listOf(mine, shared.copy(name = "earlier")) }
+            showDirectory()
+            val detail = service.holdDetail()
+            selectAndRun(shared.id)
+            val response = CompletableDeferred<List<ComposerWorkflow>>()
+            service.commandRead = { response.await() }
+            refreshCommands()
 
-                val current = listOf(mine.toCatalogItem().command)
-                val rule = service.weeklyRule()
-                val renamed =
-                    sharedDetail()
-                        .copy(
-                            shadowedBy =
-                                WorkflowDetailShadowedBy(mine.id, mine.name, mine.displayName),
-                            automations = listOf(rule),
-                        )
-                if (commandsFirst) completeAndRun(response, current)
-                completeAndRun(detail, renamed)
-                if (!commandsFirst) completeAndRun(response, current)
+            val current = listOf(mine.toCatalogItem().command)
+            val rule = service.weeklyRule()
+            val renamed =
+                sharedDetail()
+                    .copy(
+                        shadowedBy = WorkflowDetailShadowedBy(mine.id, mine.name, mine.displayName),
+                        automations = listOf(rule),
+                    )
+            if (commandsFirst) completeAndRun(response, current)
+            completeAndRun(detail, renamed)
+            if (!commandsFirst) completeAndRun(response, current)
 
-                assertEquals(current, commands)
-                assertNull(model.useTarget(renamed.toCommand()))
-                assertEquals(overriddenCatalog().map { it.toCatalogItem() }, ui.catalog)
-                assertEquals(listOf(rule), ui.rules?.get(shared.id))
-            }
+            assertEquals(current, commands)
+            assertNull(model.useTarget(renamed.toCommand()))
+            assertEquals(overriddenCatalog().map { it.toCatalogItem() }, ui.catalog)
+            assertEquals(listOf(rule), ui.rules?.get(shared.id))
         }
     }
 
@@ -478,8 +452,7 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
 
     @Test
     fun aFullRemovalClearsAConflictingRuleEvenIfTheCommandReappears() = workflowTest {
-        val rule = service.weeklyRule()
-        service.setSingleRule(rule)
+        service.setSingleRule(service.weeklyRule())
         service.catalogRead = { overriddenCatalog() }
         showDirectory()
         val shared = sharedSummary()
@@ -500,29 +473,27 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
 
     @Test
     fun aSharedDetailReplacesThePrivateCommandEvenWhenTheOldCatalogArrivesLast() {
-        for (catalogFirst in listOf(true, false)) {
-            workflowTest {
-                val mine = service.summary
-                val shared = sharedSummary()
-                val oldRows = overriddenCatalog()
-                val directory = service.holdCatalog()
-                showDirectory()
-                if (catalogFirst) {
-                    completeAndRun(directory, oldRows)
-                    selectAndRun(mine.id)
-                }
-                service.detail = sharedDetail()
-                selectAndRun(shared.id)
-                if (!catalogFirst) completeAndRun(directory, oldRows)
-                assertEquals(listOf(shared.toCatalogItem()), ui.catalog)
-                assertEquals(listOf(shared.toCatalogItem().command), commands)
-                recordCommandUse(mine.name)
-                assertEquals(listOf(listOf(shared.id)), service.usageWrites)
-                assertEquals(0, service.commandReads)
-                val _ = service.holdDetail()
+        for (catalogFirst in listOf(true, false)) workflowTest {
+            val mine = service.summary
+            val shared = sharedSummary()
+            val oldRows = overriddenCatalog()
+            val directory = service.holdCatalog()
+            showDirectory()
+            if (catalogFirst) {
+                completeAndRun(directory, oldRows)
                 selectAndRun(mine.id)
-                assertColdDetail()
             }
+            service.detail = sharedDetail()
+            selectAndRun(shared.id)
+            if (!catalogFirst) completeAndRun(directory, oldRows)
+            assertEquals(listOf(shared.toCatalogItem()), ui.catalog)
+            assertEquals(listOf(shared.toCatalogItem().command), commands)
+            recordCommandUse(mine.name)
+            assertEquals(listOf(listOf(shared.id)), service.usageWrites)
+            assertEquals(0, service.commandReads)
+            val _ = service.holdDetail()
+            selectAndRun(mine.id)
+            assertColdDetail()
         }
     }
 
@@ -546,49 +517,43 @@ internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
 
     @Test
     fun aRenamedPrivateCommandReplacesBothItsOldNameAndTheSharedCommand() {
-        for (oldName in listOf("before", "weekly")) {
-            workflowTest {
-                val mine = catalogList.single().command
-                val shared = mine.copy(id = "shared", displayName = "Team review")
-                service.commandRead = {
-                    listOf(mine.copy(name = oldName), shared).sortedBy { it.name }
-                }
-                refreshCommands()
-                val _ = service.holdCatalog()
-                openWorkflow()
-                assertEquals(listOf(mine), commands)
-                showDirectory(false)
-                recordCommandUse(mine.name)
-                assertEquals(listOf(listOf(workflowId)), service.usageWrites)
-                assertEquals(1, service.commandReads)
-            }
+        for (oldName in listOf("before", "weekly")) workflowTest {
+            val mine = catalogList.single().command
+            val shared = mine.copy(id = "shared", displayName = "Team review")
+            service.commandRead = { listOf(mine.copy(name = oldName), shared).sortedBy { it.name } }
+            refreshCommands()
+            val _ = service.holdCatalog()
+            openWorkflow()
+            assertEquals(listOf(mine), commands)
+            showDirectory(false)
+            recordCommandUse(mine.name)
+            assertEquals(listOf(listOf(workflowId)), service.usageWrites)
+            assertEquals(1, service.commandReads)
         }
     }
 
     @Test
     fun acceptedSendsWaitForSearchEvenWhenTheComposerStartedReadingFirst() {
-        for (commandsFirst in listOf(true, false)) {
-            workflowTest {
-                val mine = service.summary
-                val earlier = CompletableDeferred<List<ComposerWorkflow>>()
-                service.commandRead = { earlier.await() }
-                refreshCommands()
-                val search = service.holdCatalog()
-                openSearch()
-                recordCommandUse(mine.name)
+        for (commandsFirst in listOf(true, false)) workflowTest {
+            val mine = service.summary
+            val earlier = CompletableDeferred<List<ComposerWorkflow>>()
+            service.commandRead = { earlier.await() }
+            refreshCommands()
+            val search = service.holdCatalog()
+            openSearch()
+            recordCommandUse(mine.name)
 
-                val previous = listOf(sharedSummary().toCatalogItem().command)
-                if (commandsFirst) completeAndRun(earlier, previous)
-                assertTrue(service.usageWrites.isEmpty())
-                completeAndRun(search, overriddenCatalog())
-                if (!commandsFirst) completeAndRun(earlier, previous)
+            val previous = listOf(sharedSummary().toCatalogItem().command)
+            if (commandsFirst) completeAndRun(earlier, previous)
+            assertTrue(service.usageWrites.isEmpty())
+            completeAndRun(search, overriddenCatalog())
+            if (!commandsFirst) completeAndRun(earlier, previous)
 
-                assertEquals(listOf(mine.toCatalogItem().command), commands)
-                assertEquals(listOf(listOf(mine.id)), service.usageWrites)
-                assertEquals(1, service.commandReads)
-                assertEquals(1, service.catalogReads)
-                assertEquals(0, service.recentReads)
-            }
+            assertEquals(listOf(mine.toCatalogItem().command), commands)
+            assertEquals(listOf(listOf(mine.id)), service.usageWrites)
+            assertEquals(1, service.commandReads)
+            assertEquals(1, service.catalogReads)
+            assertEquals(0, service.recentReads)
         }
     }
 }
@@ -624,49 +589,44 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
 
     @Test
     fun aNewerSearchCanRetireQueuedSendsWithoutAnotherLookup() {
-        for (denied in listOf(true, false)) {
-            workflowTest {
-                val earlier = CompletableDeferred<List<ComposerWorkflow>>()
-                service.commandRead = { earlier.await() }
-                refreshCommands()
-                val search = service.holdCatalog()
-                openSearch()
-                repeat(2) { model.repository.recordUse(setOf(service.summary.name)) }
-                runCurrent()
-                completeAndRun(earlier, listOf(catalogList.single().command))
-                if (denied) failAndRun(search, httpError(403))
-                else completeAndRun(search, emptyList())
+        for (denied in listOf(true, false)) workflowTest {
+            val earlier = CompletableDeferred<List<ComposerWorkflow>>()
+            service.commandRead = { earlier.await() }
+            refreshCommands()
+            val search = service.holdCatalog()
+            openSearch()
+            repeat(2) { model.repository.recordUse(setOf(service.summary.name)) }
+            runCurrent()
+            completeAndRun(earlier, listOf(catalogList.single().command))
+            if (denied) failAndRun(search, httpError(403)) else completeAndRun(search, emptyList())
 
-                assertTrue(service.usageWrites.isEmpty())
-                assertEquals(1, service.commandReads)
-                assertEquals(1, service.catalogReads)
-                assertEquals(0, service.recentReads)
-            }
+            assertTrue(service.usageWrites.isEmpty())
+            assertEquals(1, service.commandReads)
+            assertEquals(1, service.catalogReads)
+            assertEquals(0, service.recentReads)
         }
     }
 
     @Test
     fun anUnrelatedDetailDoesNotDropAnAcceptedCommandWaitingForItsId() {
-        for (fromCatalog in listOf(true, false)) {
-            workflowTest {
-                val directory = service.holdCatalog()
-                val response = CompletableDeferred<List<ComposerWorkflow>>()
-                service.commandRead = { response.await() }
-                val other = service.summary.copy(id = "other", name = "deploy")
-                if (fromCatalog) showDirectory()
-                recordCommandUse(other.name)
-                service.detail = service.detail.copy(displayName = "Updated")
-                if (fromCatalog) selectAndRun() else openWorkflow()
-                assertNull(commands)
-                val rows = listOf(service.summary, other)
-                if (fromCatalog) completeAndRun(directory, rows)
-                else completeAndRun(response, rows.map { it.toCatalogItem().command })
+        for (fromCatalog in listOf(true, false)) workflowTest {
+            val directory = service.holdCatalog()
+            val response = CompletableDeferred<List<ComposerWorkflow>>()
+            service.commandRead = { response.await() }
+            val other = service.summary.copy(id = "other", name = "deploy")
+            if (fromCatalog) showDirectory()
+            recordCommandUse(other.name)
+            service.detail = service.detail.copy(displayName = "Updated")
+            if (fromCatalog) selectAndRun() else openWorkflow()
+            assertNull(commands)
+            val rows = listOf(service.summary, other)
+            if (fromCatalog) completeAndRun(directory, rows)
+            else completeAndRun(response, rows.map { it.toCatalogItem().command })
 
-                assertEquals("Updated", commands?.single { it.id == workflowId }?.displayName)
-                assertEquals(listOf(listOf(other.id)), service.usageWrites)
-                assertEquals(if (fromCatalog) 0 else 1, service.commandReads)
-                assertEquals(0, service.recentReads)
-            }
+            assertEquals("Updated", commands?.single { it.id == workflowId }?.displayName)
+            assertEquals(listOf(listOf(other.id)), service.usageWrites)
+            assertEquals(if (fromCatalog) 0 else 1, service.commandReads)
+            assertEquals(0, service.recentReads)
         }
     }
 
@@ -714,20 +674,18 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
 
     @Test
     fun acceptedCommandUsesThePendingSearchOrOneCommandReadIfSearchCloses() {
-        for (closes in listOf(true, false)) {
-            workflowTest {
-                val directory = service.holdCatalog()
-                openSearch()
-                service.commandRead = { listOf(catalogList.single().command) }
-                recordCommandUse(service.summary.name)
-                assertTrue(service.usageWrites.isEmpty())
-                if (closes) model.searchVisibilityChanged(false)
-                else completeAndRun(directory, summaryList)
-                runCurrent()
-                assertEquals(listOf(listOf(workflowId)), service.usageWrites)
-                assertEquals(if (closes) 1 else 0, service.commandReads)
-                assertEquals(0, service.recentReads)
-            }
+        for (closes in listOf(true, false)) workflowTest {
+            val directory = service.holdCatalog()
+            openSearch()
+            service.commandRead = { listOf(catalogList.single().command) }
+            recordCommandUse(service.summary.name)
+            assertTrue(service.usageWrites.isEmpty())
+            if (closes) model.searchVisibilityChanged(false)
+            else completeAndRun(directory, summaryList)
+            runCurrent()
+            assertEquals(listOf(listOf(workflowId)), service.usageWrites)
+            assertEquals(if (closes) 1 else 0, service.commandReads)
+            assertEquals(0, service.recentReads)
         }
     }
 
@@ -797,11 +755,8 @@ internal class WorkflowCommandRefreshTest : WorkflowModelTestFixture() {
         assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
 
         val revoked = service.boundRule()
-        val other =
-            revoked.copy(
-                id = "other-rule",
-                workflow = checkNotNull(revoked.workflow).copy(id = "other"),
-            )
+        val newWorkflow = checkNotNull(revoked.workflow).copy(id = "other")
+        val other = revoked.copy(id = "other-rule", workflow = newWorkflow)
         completeAndRun(pending, listOf(revoked, other))
         assertEquals(listOf(other), model.chatAutomations.value.rules)
         assertNull(ui.rules?.get(workflowId))

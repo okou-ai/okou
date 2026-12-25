@@ -1,13 +1,19 @@
 import {
   check,
+  index,
   integer,
   pgTable,
   primaryKey,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
-import { sql } from "drizzle-orm";
+import { sql, type SQLWrapper } from "drizzle-orm";
 import { connectorCatalogColumns } from "../columns/connector-catalog";
+
+// Keep the lookup and its expression index identical across catalog generations.
+export function connectorEnvironmentNames(authMethods: SQLWrapper) {
+  return sql`jsonb_path_query_array(${authMethods}, '$[*].access.envBindings ? (@.type() == "object").keyvalue().key')`;
+}
 
 export const connectorCatalogVersions = pgTable("connector_catalog_versions", {
   hash: text("hash").primaryKey(),
@@ -34,6 +40,11 @@ export const connectorCatalogEntries = pgTable(
   (table) => {
     return [
       primaryKey({ columns: [table.hash, table.slug] }),
+      // Bulk publication must not leave a pending list for diagnostics to scan.
+      index("connector_catalog_entries_env_names_idx")
+        .using("gin", connectorEnvironmentNames(table.authMethods))
+        .with({ fastupdate: false })
+        .concurrently(),
       check(
         "connector_catalog_entries_skill_content_bundle_check",
         sql`(

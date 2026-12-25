@@ -221,11 +221,21 @@ fun ScopedEntryLifecycleOwner(
         owner.moveTo(minOf(parent.currentState, maxState))
         onDispose { parent.removeObserver(observer) }
     }
-    CompositionLocalProvider(
-        LocalLifecycleOwner provides owner,
-        LocalScopedLifecycleState provides ScopedLifecycleState(owner.lifecycle, effectiveState),
-        content = content,
-    )
+    val scopedState = ScopedLifecycleState(owner.lifecycle, effectiveState)
+    if (LocalOkouSceneLifecycleOwner.current != null) {
+        CompositionLocalProvider(
+            LocalLifecycleOwner provides owner,
+            LocalScopedLifecycleState provides scopedState,
+            LocalOkouSceneLifecycleOwner provides owner,
+            content = content,
+        )
+    } else {
+        CompositionLocalProvider(
+            LocalLifecycleOwner provides owner,
+            LocalScopedLifecycleState provides scopedState,
+            content = content,
+        )
+    }
 }
 
 private class FocusPresence {

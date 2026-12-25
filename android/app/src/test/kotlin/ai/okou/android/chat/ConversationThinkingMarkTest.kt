@@ -2,24 +2,19 @@ package ai.okou.android.chat
 
 import ai.okou.android.pixels
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-xxxhdpi")
@@ -54,10 +49,9 @@ class ConversationThinkingMarkTest {
             petals.all { it.red > 0.9f && it.green in 0.3f..0.75f && it.blue < 0.25f },
         )
         val distinctColors = distinctMarkColors(staticPixels)
-        assertTrue(
-            "expected texture variation across the mark, found $distinctColors distinct colors",
-            distinctColors > 2,
-        )
+        val message =
+            "expected texture variation across the mark, found $distinctColors distinct colors"
+        assertTrue(message, distinctColors > 2)
     }
 
     @Test
@@ -81,10 +75,8 @@ class ConversationThinkingMarkTest {
 
         val blue = renderAt(frame, 4_000_000_000L)
         assertMaskedCutoutAndCorners(blue)
-        assertTrue(
-            "expected blue palette at 4.0 s",
-            petalPixels(blue).all { it.blue > it.red + 0.2f },
-        )
+        val message = "expected blue palette at 4.0 s"
+        assertTrue(message, petalPixels(blue).all { it.blue > it.red + 0.2f })
 
         val teal = renderAt(frame, 6_000_000_000L)
         assertMaskedCutoutAndCorners(teal)
@@ -108,18 +100,15 @@ class ConversationThinkingMarkTest {
         // t = 49.0 s (phase = 0.50, sweep = 0.75) and t = 1.4 s (phase = 0.70, sweep = 0.25) share
         // palette index 0 hold (blend = 0) and peak breath (1.0), isolating the early sweep pass.
         val unsweptEarly = capturePixels("mark")
-        val sweptEarly = renderAt(frame, 1_400_000_000L)
-        val earlyCenterX = assertSweepHighlight(unsweptEarly, sweptEarly)
+        val earlyCenterX = assertSweepHighlight(unsweptEarly, renderAt(frame, 1_400_000_000L))
 
         // t = 26.95 s (sweep = 0.8125) and t = 18.55 s (sweep = 0.3125) share palette index 1 hold
         // (blend = 0) and halfCycles = 1.25, isolating the later right-side sweep pass.
         val unsweptLate = renderAt(frame, 26_950_000_000L)
-        val sweptLate = renderAt(frame, 18_550_000_000L)
-        val lateCenterX = assertSweepHighlight(unsweptLate, sweptLate)
-        assertTrue(
-            "expected sweep highlight to move right, early=$earlyCenterX late=$lateCenterX",
-            lateCenterX > earlyCenterX + 8.0,
-        )
+        val lateCenterX = assertSweepHighlight(unsweptLate, renderAt(frame, 18_550_000_000L))
+        val message =
+            "expected sweep highlight to move right, early=$earlyCenterX late=$lateCenterX"
+        assertTrue(message, lateCenterX > earlyCenterX + 8.0)
     }
 
     @Test
@@ -136,11 +125,10 @@ class ConversationThinkingMarkTest {
         val frame = mutableLongStateOf(1_400_000_000L)
         var shown by mutableStateOf(true)
         compose.setContent {
-            if (shown) {
+            if (shown)
                 Box(Modifier.background(Color.Black).testTag("mark")) {
                     ConversationThinkingMark(frame = frame)
                 }
-            }
         }
 
         val initial = capturePixels("mark")
@@ -186,10 +174,8 @@ class ConversationThinkingMarkTest {
                 }
             }
         }
-        assertTrue(
-            "expected visible sweep highlight band, brightenedPixels=$brightenedPixels",
-            brightenedPixels > 40,
-        )
+        val message = "expected visible sweep highlight band, brightenedPixels=$brightenedPixels"
+        assertTrue(message, brightenedPixels > 40)
         return sumX.toDouble() / brightenedPixels
     }
 

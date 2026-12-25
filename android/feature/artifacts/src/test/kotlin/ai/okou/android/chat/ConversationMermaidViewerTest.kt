@@ -1,15 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactPreviewFixture
 import android.app.Activity
 import android.content.Intent
-import android.graphics.BitmapFactory
-import android.graphics.Color
+import android.graphics.*
 import android.net.Uri
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.core.content.IntentCompat
 import java.io.ByteArrayOutputStream
@@ -17,8 +14,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -81,23 +77,19 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
             )
         assertEquals(Intent.ACTION_SEND, send.action)
         assertEquals("image/png", send.type)
-        assertEquals(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        val actual =
             send.flags and
-                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-        )
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, actual)
         val uri =
             checkNotNull(
                 IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java),
             )
         assertEquals(authority, uri.authority)
         assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
-        val png =
-            checkNotNull(
-                activity.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it)
-                },
-            )
+        val pngOrNull =
+            activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        val png = checkNotNull(pngOrNull)
         assertTrue(png.sameAs(checkNotNull(visit.image)))
     }
 

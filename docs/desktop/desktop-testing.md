@@ -42,6 +42,10 @@ Use the actual packaged app for these cases:
 - Accessibility, Screen Recording, and browser Automation display their actual
   state and expose request/settings actions.
 - Online, offline, recovery, disabled, and error states show the expected controls.
+- In Computers, open a remote desktop and choose Disconnect. Verify that the
+  same computer's Dashboard appears immediately. Repeat in full screen and
+  verify the window exits full screen. Interrupt the connection during a new
+  session and verify that Reconnect is available.
 - Computer Use returns a target-window screenshot and indexed Accessibility
   state, and delivers input only to the selected app/window.
 - Open Settings in Dark Mode, then switch macOS to Light Mode and back with
@@ -54,7 +58,9 @@ Use the actual packaged app for these cases:
 - In both appearances, check Status and select a Logs row with output. Switch
   detail tabs and change appearance again. The selection must persist and
   command text, output, errors and selection highlights must remain legible.
-- Closing the window retains the menu-bar host; reopening restores the window.
+- Close the window with the red button and confirm the Dock icon and menu-bar
+  host remain. Click the Dock icon to reopen the window. Repeat with Command-W,
+  reopen from the menu bar, then use Command-Q to verify the app quits.
 - Stop, workspace changes, sign-out, quit, and updates drain work and report
   completion with the current Clerk session before retiring authority.
 
@@ -80,13 +86,9 @@ alone is insufficient.
 
 ## Release Workflow Contracts
 
-The `.github/scripts/tests/` Desktop tests protect native version comparisons,
-immutable SHA-addressed R2 artifacts, exact-artifact promotion, signing inputs,
-and publishing the mutable manifest only after both notarized assets and API
-deployment succeed. The API appcast route must be deployed before Electron
-clients receive the first native ZIP. Run these checks when changing Desktop
-workflow or release ownership. Release Please workspace coverage must recognize
-the standalone `desktop` component.
+The API appcast route must be deployed before Electron clients receive the first
+native ZIP. Release Please workspace coverage must recognize the standalone
+`desktop` component.
 
 The API's Desktop update-route tests protect both legacy `RELEASES.json` and
 native `appcast.xml` responses, the frozen Electron migration hop, Native

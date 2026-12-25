@@ -7,8 +7,7 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.state.ArtifactPageState
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.net.Uri
 import android.view.MotionEvent
 import android.view.ViewGroup
@@ -17,10 +16,8 @@ import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
@@ -31,16 +28,13 @@ import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.allViews
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.pdf.PdfPasswordException
@@ -91,13 +85,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             }
             tag("artifact_preview_surface").assertIsDisplayed()
             unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
-            desc("Play").assertIsDisplayed().performClick()
+            desc("Play").assertDisplayedAndClick()
             waitAny(hasContentDescription("Pause"), 5_000)
         }
     }
 
     @Test
-    fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears() {
+    fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears(): Unit =
         ChatListApiFixture().use { api ->
             val pptxId = "10000000-1000-4000-8000-000000000066"
             val pptxType =
@@ -107,9 +101,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             api.stubCatalogDetail(pptxId) {
                 if (revokeDetail) httpStatusResponse(403)
                 else
-                    jsonResponse(
-                        """{"id":"$pptxId","kind":"file","title":"Board slides.pptx","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pptx-1","filename":"board-slides.pptx","contentType":"$pptxType","size":4096,"url":"$fileUrl","previewImageUrl":null}}""",
-                    )
+                    """{"id":"$pptxId","kind":"file","title":"Board slides.pptx","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pptx-1","filename":"board-slides.pptx","contentType":"$pptxType","size":4096,"url":"$fileUrl","previewImageUrl":null}}"""
+                        .toJsonResponse()
             }
             val info = runBlocking { api.service.artifacts.info(pptxId) }
             assertEquals(Kind.PresentationFile, info.item.kind)
@@ -120,10 +113,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             assertFalse(
                 ArtifactPreviewState(pptxId, info.item, problem = ArtifactProblem.Denied).isHosted,
             )
-            assertFalse(
-                ArtifactPreviewEntry(pptxId, info.item.title, item = info.item)
-                    .isHostedPresentation,
-            )
+            val hosted =
+                ArtifactPreviewEntry(pptxId, info.item.title, item = info.item).isHostedPresentation
+            assertFalse(hosted)
             compose.withViewModelStore { viewModels ->
                 val model =
                     createCatalogModel(viewModels, api) {
@@ -131,10 +123,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     }
                 val page = ArtifactPageState(selectedId = pptxId)
                 compose.setOkouContent {
-                    val saveLauncher =
-                        rememberLauncherForActivityResult(
-                            ActivityResultContracts.StartActivityForResult(),
-                        ) {}
+                    val contract = ActivityResultContracts.StartActivityForResult()
+                    val saveLauncher = rememberLauncherForActivityResult(contract) {}
                     ArtifactSelectionPreview(
                         model = model,
                         page = page,
@@ -162,7 +152,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 tag("artifact_preview_title").assertIsDisplayed()
             }
         }
-    }
 
     @Test
     fun sequencePresentationBrowserReturnSuppressesPagingEntryFocusAfterRestore() =
@@ -183,12 +172,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     fun presentationViewerNeighborDefersLoadingAnnouncementUntilDelay() {
         val active = mutableStateOf(false)
         val interactive = mutableStateOf(true)
+        val readStartedAt = TimeSource.Monotonic.markNow()
         val preview =
-            ArtifactPreviewState(
-                id = "slides-neighbor",
-                item = null,
-                readStartedAt = TimeSource.Monotonic.markNow(),
-            )
+            ArtifactPreviewState(id = "slides-neighbor", item = null, readStartedAt = readStartedAt)
         compose.runWithManualClock {
             compose.setOkouContent {
                 CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
@@ -209,7 +195,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             skeleton.assertIsDisplayed().assert(noLiveRegion)
             advance(ContentReadFeedbackDelayMillis + 48)
             skeleton.assertIsDisplayed().assert(politeLiveRegion)
-            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive.value = false } }
+            onIdle { Snapshot.withMutableSnapshot { interactive.value = false } }
             advanceFrame()
             skeleton.assertIsDisplayed().assert(noLiveRegion)
         }
@@ -291,9 +277,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 compose.setContent { SlidesSequenceHost(env) }
                 val moreActions = waitForMoreActions()
                 clickOpenInBrowser()
-                denySlidesDetail(env.api, env.slides.id) {
-                    refreshGate.hold(10)
-                }
+                denySlidesDetail(env.api, env.slides.id) { refreshGate.hold(10) }
                 env.lifecycle.setLifecycle(Lifecycle.State.STARTED)
                 compose.runOnIdle {
                     env.lifecycle.currentState = Lifecycle.State.RESUMED
@@ -349,12 +333,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     @Test
     fun hostedPresentationRestoresScrollWithoutRecomposingOnScroll() {
         val url = "https://slides.okou.app/deck".toHttpUrl()
-        val preview =
-            ArtifactPreviewState(
-                "slides",
-                item = null,
-                content = ArtifactContent.HostedPresentation(url, remainingRetries = 2),
-            )
+        val content = ArtifactContent.HostedPresentation(url, remainingRetries = 2)
+        val preview = ArtifactPreviewState("slides", item = null, content = content)
         val counter = PreviewCompositionCounter()
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
@@ -429,15 +409,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     showDetail = true,
                     animateNavigation = false,
                     list = { modifier -> Box(modifier) { Text("Artifacts list") } },
-                    detail = { modifier ->
-                        Box(modifier) { SlidesSequenceHost(env, wide = true, standalone = true) }
-                    },
-                )
+                ) { modifier ->
+                    Box(modifier) { SlidesSequenceHost(env, wide = true, standalone = true) }
+                }
             }
             val initialView = awaitLoadedWebView(scrollY = 120)
             val preview = tag("artifact_preview")
-            val paneWidth = preview.bounds().width
-            assertWebScrollAcrossExpandCollapse(initialView, paneWidth, preview)
+            assertWebScrollAcrossExpandCollapse(initialView, preview.bounds().width, preview)
         }
 
     @Test
@@ -481,12 +459,11 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             // Robolectric's ShadowWebView backs WebView with a no-op WebViewProvider deep proxy,
             // so onMeasure/setFrame/onTouchEvent do not update bounds or accept touches like real
             // Chromium WebView does. Model normal full-viewport WebView bounds and touch handling.
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
                 setMeasuredDimension(
                     MeasureSpec.getSize(widthMeasureSpec),
                     MeasureSpec.getSize(heightMeasureSpec),
                 )
-            }
 
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -514,10 +491,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
             settledPage = pagerState.settledPage
             scrollInProgress = pagerState.isScrollInProgress
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize().testTag("presentation_touch_pager"),
-            ) { page ->
+            val modifier = Modifier.fillMaxSize().testTag("presentation_touch_pager")
+            HorizontalPager(state = pagerState, modifier = modifier) { page ->
                 when (page) {
                     0 -> Box(Modifier.fillMaxSize()) { Text("Previous item") }
                     1 ->
@@ -651,19 +626,16 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             configure = { api, fixture ->
                 val pdfUrl = api.server.url("/artifact-bytes/locked-report.pdf").toString()
                 api.stubCatalogDetail(pdfId) {
-                    jsonResponse(
-                        """{"id":"$pdfId","kind":"file","title":"Locked report.pdf","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pdf-1","filename":"locked-report.pdf","contentType":"application/pdf","size":1024,"url":"$pdfUrl","previewImageUrl":null}}""",
-                    )
+                    """{"id":"$pdfId","kind":"file","title":"Locked report.pdf","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pdf-1","filename":"locked-report.pdf","contentType":"application/pdf","size":1024,"url":"$pdfUrl","previewImageUrl":null}}"""
+                        .toJsonResponse()
                 }
                 api.interceptCommandPath("/artifact-bytes/locked-report.pdf") {
                     MockResponse()
                         .setHeader("Content-Type", "application/pdf")
                         .setBody("%PDF-1.7 locked")
                 }
-                listOf(
-                    Item(pdfId, "Locked report.pdf", Kind.Pdf, null),
-                    fixture.image.asItem(Kind.Image),
-                )
+                val item = Item(pdfId, "Locked report.pdf", Kind.Pdf, null)
+                listOf(item, fixture.image.asItem(Kind.Image))
             },
         ) { _ ->
             waitExists(hasText("Password required"), 5_000)
@@ -717,7 +689,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 }
                 fun assertPlayerIntact() {
                     assertSame(initialPlayer, compose.runOnIdle { players.current })
-                    assertEquals(3_750L, compose.runOnIdle { players.current?.currentPosition })
+                    assertEquals(3_750L, onIdle { players.current?.currentPosition })
                     assertEquals(1, players.maxActiveCount)
                 }
                 expandPreview(preview, paneWidth)
@@ -728,16 +700,12 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.bounds().width)
                 assertPlayerIntact()
+                val matcher =
+                    hasContentDescription(fixture.video.title) and
+                        SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)
                 val actions =
-                    node(
-                            hasContentDescription(fixture.video.title) and
-                                SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions),
-                        )
-                        .fetchSemanticsNode()
-                        .config[SemanticsActions.CustomActions]
-                compose.runOnIdle {
-                    assertTrue(actions.single { it.label == "Next item" }.action())
-                }
+                    node(matcher).fetchSemanticsNode().config[SemanticsActions.CustomActions]
+                onIdle { assertTrue(actions.single { it.label == "Next item" }.action()) }
                 waitDesc(fixture.slides.title, 5_000)
                 val initialWebView = awaitLoadedWebView(scrollY = 120)
                 expandPreview(preview, paneWidth)
@@ -807,7 +775,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                             if (includeImage) showArtifactVisit(visit)
                             else select(slides.id, slides)
                         }
-                    block(
+                    val slidesEnv =
                         SlidesEnv(
                             api,
                             slides,
@@ -815,8 +783,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                             model,
                             TestLifecycleOwner(Lifecycle.State.RESUMED),
                             ArtifactPageState(selectedId = slides.id),
-                        ),
-                    )
+                        )
+                    block(slidesEnv)
                 }
             }
         }
@@ -882,11 +850,9 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 )
             }
         }
-        if (lifecycle != null) {
+        if (lifecycle != null)
             CompositionLocalProvider(LocalLifecycleOwner provides lifecycle, content = content)
-        } else {
-            content()
-        }
+        else content()
     }
 
     private fun ChatListApiFixture.stubCatalogDetail(id: String, response: () -> MockResponse) =
@@ -946,7 +912,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     }
 
     private fun browserAction() =
-        compose.onNode(
+        node(
             hasContentDescription("Open in browser") and
                 hasAnyAncestor(hasTestTag("artifact_image_toolbar")),
         )
@@ -956,7 +922,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         val action =
             hasContentDescription("Open in browser") and
                 hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
-        awaitAnyMatch(action, 5_000).assertIsEnabled().performClick()
+        awaitAnyMatch(action, 5_000).assertEnabledAndClick()
         return checkNotNull(shadowOf(compose.activity).nextStartedActivity).also {
             assertEquals(Intent.ACTION_VIEW, it.action)
         }
@@ -982,7 +948,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         beforeContent: () -> Unit = {},
         configure: (ChatListApiFixture, ArtifactApiFixture) -> List<Item>,
         block: (ArtifactApiFixture) -> Unit,
-    ) {
+    ) =
         ChatListApiFixture().use { api ->
             compose.withViewModelStore { viewModels ->
                 val fixture =
@@ -1008,26 +974,24 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                                 list = { modifier ->
                                     Box(modifier) { Text("Workspace list item") }
                                 },
-                                detail = { modifier ->
-                                    Box(modifier) {
-                                        detailOverlay()
-                                        TestArtifactDocumentHost(
-                                            model = model,
-                                            visit = visit,
-                                            page = page,
-                                            wide = true,
-                                            onBack = onBack,
-                                        )
-                                    }
-                                },
-                            )
+                            ) { modifier ->
+                                Box(modifier) {
+                                    detailOverlay()
+                                    TestArtifactDocumentHost(
+                                        model = model,
+                                        visit = visit,
+                                        page = page,
+                                        wide = true,
+                                        onBack = onBack,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 block(fixture)
             }
         }
-    }
 
     private fun expandPreview(preview: SemanticsNodeInteraction, paneWidth: Dp) {
         desc("Expand preview").performClick()
@@ -1062,7 +1026,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         }
     }
 
-    private fun activePdfView(): PdfView? = compose.runOnIdle {
+    private fun activePdfView(): PdfView? = onIdle {
         compose.activity.window.decorView.allViews.filterIsInstance<PdfView>().firstOrNull()
     }
 

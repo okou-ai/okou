@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.chat.CanonicalRemoteDeviceActionService
+import ai.okou.android.*
+import ai.okou.android.chat.*
 import ai.okou.android.chat.RemoteDevicePolicyAction.ALLOW
 import ai.okou.android.chat.RemoteDevicePolicyAction.ASK
 import ai.okou.android.chat.RemoteDevicePolicyAction.DENY
@@ -8,10 +9,7 @@ import ai.okou.android.chat.RemoteDevicePolicyService.DESKTOP
 import ai.okou.android.chat.RemoteDevicePolicyService.EXEC
 import ai.okou.android.chat.RemoteDevicePolicyService.FORWARD
 import ai.okou.android.chat.RemoteDevicePolicyService.FS
-import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy as ServicePolicy
-import ai.okou.android.enqueueJson
-import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -65,15 +63,14 @@ internal class RemoteDeviceDirectoryPolicyTest {
             assertEquals(listOf(host), approvals.getValue(owned).ownedDesktopHostIds)
             assertTrue(approvals.getValue(shared).ownedDesktopHostIds.isEmpty())
 
-            assertEquals(
+            val expectedValue =
                 listOf(
                     ServicePolicy(EXEC, ALLOW, execExpiry),
                     ServicePolicy(FS, ASK),
                     ServicePolicy(FORWARD, DENY),
                     ServicePolicy(DESKTOP, ALLOW),
-                ),
-                devices.getValue(owned).services,
-            )
+                )
+            assertEquals(expectedValue, devices.getValue(owned).services)
             val expected = RemoteDeviceResourcePolicy(ALLOW, resourceExpiry)
             assertEquals(expected, devices.getValue(owned).resourcePolicy)
             assertEquals(listOf(ServicePolicy(FS, ALLOW)), devices.getValue(shared).services)

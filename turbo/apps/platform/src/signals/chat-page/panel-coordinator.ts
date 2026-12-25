@@ -22,7 +22,6 @@ import { browserPanel$ } from "./browser-panel.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 
 import type { ArtifactRefInput } from "./thread-panel.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import { detach, onDomEventFn, onRef, Reason } from "../utils.ts";
 import {
   mountWorkspaceLayout$,
@@ -105,11 +104,23 @@ const restorePanelScroll$ = command(
   },
 );
 
+// The shell survives navigation. A pending history restore belongs only to
+// the route that captured the old reading position.
+export const setupPanelHistory$ = command(({ set }, signal: AbortSignal) => {
+  window.addEventListener(
+    "popstate",
+    onDomEventFn(() => {
+      return set(restorePanelScroll$, signal);
+    }),
+    { capture: true, signal },
+  );
+});
+
 /** The shared shell owns the sibling list and utility panel transition listeners. */
 export const threadPanelLayoutRootRef$ = onRef(
   command(
     async (
-      { get, set },
+      { set },
       root: HTMLDivElement,
       signal: AbortSignal,
     ): Promise<void> => {
@@ -154,13 +165,6 @@ export const threadPanelLayoutRootRef$ = onRef(
         );
       }
       window.addEventListener("resize", refresh, { signal });
-      window.addEventListener(
-        "popstate",
-        onDomEventFn(async () => {
-          await set(restorePanelScroll$, get(pageSignal$));
-        }),
-        { capture: true, signal },
-      );
       await set(refreshWorkspaceLayout$, signal);
     },
   ),
@@ -168,10 +172,16 @@ export const threadPanelLayoutRootRef$ = onRef(
 
 /** The deleted output's sidebar disappears; keyboard input returns to its chat. */
 export const closeDeletedThreadArtifact$ = command(
-  ({ set }, thread: ChatPanelSignals, signal: AbortSignal) => {
-    set(closeWorkspacePanel$);
+  ({ get, set }, thread: ChatPanelSignals, signal: AbortSignal) => {
+    set(closeWorkspacePanel$, signal);
     animationFrame(
       () => {
+        if (
+          get(panelSearchParams$).has("pnl_type") ||
+          get(currentLeftThread$) !== thread
+        ) {
+          return;
+        }
         set(thread.composer.editor.focus$);
       },
       { signal },
@@ -233,7 +243,9 @@ export const navigateThreadMail$ = command(
     destination: ThreadMailDestination,
     signal: AbortSignal,
   ) => {
-    signal.throwIfAborted();
+    if (signal.aborted) {
+      return;
+    }
     const params = threadMailParams(
       get(panelSearchParams$),
       threadId,
@@ -249,9 +261,11 @@ export const navigateThreadMail$ = command(
   },
 );
 
-export const openThreadMailList$ = command(({ get, set }, threadId: string) => {
-  set(navigateThreadMail$, threadId, { view: "list" }, get(pageSignal$));
-});
+export const openThreadMailList$ = command(
+  ({ set }, threadId: string, signal: AbortSignal) => {
+    set(navigateThreadMail$, threadId, { view: "list" }, signal);
+  },
+);
 
 export const openThreadMailBatch$ = command(
   (
@@ -267,25 +281,28 @@ export const openThreadMailBatch$ = command(
 );
 
 export const openThreadMailDraft$ = command(
-  ({ get, set }, threadId: string | undefined, mailDraftId: string) => {
+  (
+    { set },
+    threadId: string | undefined,
+    mailDraftId: string,
+    signal: AbortSignal,
+  ) => {
     if (!threadId) {
       return;
     }
-    set(
-      navigateThreadMail$,
-      threadId,
-      { view: "detail", mailDraftId },
-      get(pageSignal$),
-    );
+    set(navigateThreadMail$, threadId, { view: "detail", mailDraftId }, signal);
   },
 );
 
 // Project and new-chat composers have no thread to own their sidebar.
 type RemoteTarget = { type: NodeTab; connectionId: string; projectId?: string };
 
-export const closeWorkspacePanel$ = command(({ get, set }) => {
+export const closeWorkspacePanel$ = command(({ set }, signal: AbortSignal) => {
+  if (signal.aborted) {
+    return;
+  }
   set(updatePanelParams$, new URLSearchParams());
-  detach(set(restoreNarrowPanelScroll$, get(pageSignal$)), Reason.DomCallback);
+  detach(set(restoreNarrowPanelScroll$, signal), Reason.DomCallback);
 });
 
 export const openThreadRemote$ = command(

@@ -6,8 +6,7 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.chat.RunControlPhase as Phase
 import ai.okou.android.errorResponse
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -17,8 +16,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -29,11 +27,10 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
 
     protected fun eventId(label: String) = UUID.nameUUIDFromBytes(label.toByteArray()).toString()
 
-    protected fun acceptedResponse() =
-        jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
+    protected fun acceptedResponse() = """{"threadId":"$CHAT_PERSONAL"}""".toJsonResponse(201)
 
     protected fun detailResponse(lastReadAt: String?) =
-        jsonResponse("""{"lastReadAt":${lastReadAt?.let { "\"$it\"" } ?: "null"}}""")
+        """{"lastReadAt":${lastReadAt?.let { "\"$it\"" } ?: "null"}}""".toJsonResponse()
 
     protected fun thread(id: String = CHAT_PERSONAL) =
         Json.decodeFromString<ChatArchive>(
@@ -94,9 +91,8 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
                     val tail =
                         selected.filter { it.seqId > since }.joinToString(",") { it.archiveJson() }
                     val last = selected.lastOrNull()
-                    jsonResponse(
-                        """{"rows":[$tail],"cursor":{"lastEventId":${last?.let { "\"${it.id}\"" } ?: "null"},"lastSeqId":${last?.seqId ?: 0}},"hasMore":false}""",
-                    )
+                    """{"rows":[$tail],"cursor":{"lastEventId":${last?.let { "\"${it.id}\"" } ?: "null"},"lastSeqId":${last?.seqId ?: 0}},"hasMore":false}"""
+                        .toJsonResponse()
                 }
             }
             api.commandResponse = { request ->
@@ -104,7 +100,7 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
                     request.method == "POST" &&
                         request.requestUrl?.encodedPath == "/api/chat/events"
                 ) {
-                    val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                    val body = parseJsonObject(request.body.clone().readUtf8())
                     posts += body
                     requests += request
                     write(body)

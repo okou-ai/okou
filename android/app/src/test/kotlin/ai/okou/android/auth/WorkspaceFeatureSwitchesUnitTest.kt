@@ -1,8 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.*
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
@@ -16,17 +15,15 @@ class WorkspaceFeatureSwitchesUnitTest {
     fun concurrentReadsCoalesceIntoOneRequestAndNextReadRefreshesLive() {
         val reads = AtomicInteger()
         val gate = CompletableDeferred<Unit>()
-        withSwitchStore(
-            readEnabled = {
-                when (reads.incrementAndGet()) {
-                    1 -> {
-                        gate.await()
-                        setOf("_debug")
-                    }
-                    else -> setOf("futureFeature")
+        withSwitchStore({
+            when (reads.incrementAndGet()) {
+                1 -> {
+                    gate.await()
+                    setOf("_debug")
                 }
-            },
-        ) { switches ->
+                else -> setOf("futureFeature")
+            }
+        }) { switches ->
             val first = async { switches.read() }
             val second = async { switches.read() }
             runCurrent()
@@ -54,26 +51,24 @@ class WorkspaceFeatureSwitchesUnitTest {
         val secondStarted = CompletableDeferred<Unit>()
         val secondCancelled = CompletableDeferred<Unit>()
         val calls = AtomicInteger()
-        withSwitchStore(
-            readEnabled = {
-                when (calls.incrementAndGet()) {
-                    1 -> {
-                        firstBarrier.hold()
-                        setOf("_debug")
-                    }
-                    else -> {
-                        secondStarted.complete(Unit)
-                        try {
-                            CompletableDeferred<Unit>().await()
-                        } catch (cancelled: CancellationException) {
-                            secondCancelled.complete(Unit)
-                            throw cancelled
-                        }
-                        emptySet()
-                    }
+        withSwitchStore({
+            when (calls.incrementAndGet()) {
+                1 -> {
+                    firstBarrier.hold()
+                    setOf("_debug")
                 }
-            },
-        ) { switches ->
+                else -> {
+                    secondStarted.complete(Unit)
+                    try {
+                        CompletableDeferred<Unit>().await()
+                    } catch (cancelled: CancellationException) {
+                        secondCancelled.complete(Unit)
+                        throw cancelled
+                    }
+                    emptySet()
+                }
+            }
+        }) { switches ->
             val first = async { switches.read() }
             val second = async { switches.read() }
             firstBarrier.started.await()
@@ -94,21 +89,19 @@ class WorkspaceFeatureSwitchesUnitTest {
         val requestGate = SuspendGate()
         val thirdGate = SuspendGate()
         val calls = AtomicInteger()
-        withSwitchStore(
-            readEnabled = {
-                when (calls.incrementAndGet()) {
-                    1 -> {
-                        requestGate.hold()
-                        setOf("markdownHtmlPreview", "usageSubscriptionTokens", "futureFeature")
-                    }
-                    2 -> setOf("markdownHtmlPreview")
-                    else -> {
-                        thirdGate.hold()
-                        setOf("markdownHtmlPreview")
-                    }
+        withSwitchStore({
+            when (calls.incrementAndGet()) {
+                1 -> {
+                    requestGate.hold()
+                    setOf("markdownHtmlPreview", "usageSubscriptionTokens", "futureFeature")
                 }
-            },
-        ) { switches ->
+                2 -> setOf("markdownHtmlPreview")
+                else -> {
+                    thirdGate.hold()
+                    setOf("markdownHtmlPreview")
+                }
+            }
+        }) { switches ->
             switches.applyEffective(mapOf("_debug" to true))
             assertEquals(true, switches.snapshot.value["_debug"])
             assertNull(switches.snapshot.value["markdownHtmlPreview"])
@@ -151,21 +144,19 @@ class WorkspaceFeatureSwitchesUnitTest {
         val firstGate = SuspendGate()
         val secondGate = SuspendGate()
         val calls = AtomicInteger()
-        withSwitchStore(
-            readEnabled = {
-                when (calls.incrementAndGet()) {
-                    1 ->
-                        withContext(NonCancellable) {
-                            firstGate.hold()
-                            setOf("_debug", "markdownHtmlPreview")
-                        }
-                    else -> {
-                        secondGate.hold()
-                        setOf("markdownHtmlPreview", "futureFeature")
+        withSwitchStore({
+            when (calls.incrementAndGet()) {
+                1 ->
+                    withContext(NonCancellable) {
+                        firstGate.hold()
+                        setOf("_debug", "markdownHtmlPreview")
                     }
+                else -> {
+                    secondGate.hold()
+                    setOf("markdownHtmlPreview", "futureFeature")
                 }
-            },
-        ) { switches ->
+            }
+        }) { switches ->
             completeOnExit(firstGate.release, secondGate.release) {
                 val cancelledCaller = launch { switches.read() }
                 firstGate.started.await()

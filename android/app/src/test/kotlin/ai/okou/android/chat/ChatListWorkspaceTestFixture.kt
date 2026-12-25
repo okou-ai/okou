@@ -183,11 +183,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
             }
             val events = listOfNotNull(first, following).map { HistoryEvent.decode(it) }
             val last = events.last()
-            return HistoryPage(
-                events.filter { it.seqId > cursor.seqId },
-                Cursor(last.id, last.seqId),
-                false,
-            )
+            val rows = events.filter { it.seqId > cursor.seqId }
+            return HistoryPage(rows, Cursor(last.id, last.seqId), false)
         }
 
         override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
@@ -332,19 +329,19 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
             wallMillis = wallMillis,
             onNotificationsMayBeRead = onNotificationsMayBeRead,
             onFailure = onFailure,
-        ) { model ->
-            exercise(service, model)
+        ) {
+            exercise(service, it)
         }
     }
 
     protected fun refreshedModelTest(
+        setup: Service.() -> Unit = {},
         settle: Boolean = false,
         realtime: TestRealtimeService? = null,
         authorized: () -> Boolean = { true },
         wallMillis: () -> Long = System::currentTimeMillis,
         onNotificationsMayBeRead: ((Long) -> Unit)? = null,
         onFailure: (Exception) -> Unit = {},
-        setup: Service.() -> Unit = {},
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) =
         refreshedModelTest(
@@ -359,8 +356,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         )
 
     protected fun catchUpModelTest(
-        wallMillis: () -> Long = System::currentTimeMillis,
         setup: Service.() -> Unit = {},
+        wallMillis: () -> Long = System::currentTimeMillis,
         exercise: suspend TestScope.(Service, ChatListModel) -> Unit,
     ) = runTest {
         val service = Service().apply(setup)
@@ -368,8 +365,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
     }
 
     protected fun foregroundModelTest(
-        settle: Boolean = true,
         setup: Service.() -> Unit = {},
+        settle: Boolean = true,
         exercise: suspend TestScope.(Service, TestRealtimeService, ChatListModel) -> Unit,
     ) = runTest {
         val realtime = TestRealtimeService()
@@ -388,7 +385,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
     protected suspend fun TestScope.withInterceptedCache(
         onPrepare: (String) -> Unit,
         block: suspend (ChatCacheStore) -> Unit,
-    ) {
+    ): Unit =
         chatCacheStoreWithDriver(
                 temporary.newFolder(),
                 interceptingSqliteDriver { connection, sql ->
@@ -397,10 +394,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
                 },
                 StandardTestDispatcher(testScheduler),
             )
-            .useCache { cache ->
-                block(cache)
-            }
-    }
+            .useCache { block(it) }
 
     protected suspend fun ChatCacheStore.saveProjectCheckpoint(
         project: ConfirmedProject,
@@ -409,12 +403,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         seqId: Long = 0,
     ) {
         withLease {
-            assertTrue(
-                it.saveProjects(
-                    ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId)),
-                    confirmedAt,
-                ),
-            )
+            val checkpoint = ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId))
+            assertTrue(it.saveProjects(checkpoint, confirmedAt))
         }
     }
 

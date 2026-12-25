@@ -23,22 +23,18 @@ struct ChatSidebarHeader: View {
     authentication.workspacePresentation(workspaceID, in: memberships)?.name ?? "Workspace"
   }
 
-  /// The workspace name fades as rows scroll under the bar. Both glass controls stay visible.
+  /// The workspace name fades as rows scroll under the bar. The glass controls stay visible.
   var body: some View {
+    let sidebar = store.sidebarInteraction
+    let canCollapse = sidebar.layout == .columns && sidebar.hasListColumn
     HStack(spacing: OkouSpace.md) {
       workspaceSwitcher
-      Text(workspaceName)
-        .redacted(
-          reason: authentication.workspacePresentation(workspaceID, in: memberships) == nil
-            ? .placeholder : []
-        )
-        .font(.okou(.headline))
-        .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .opacity(isScrolled ? 0 : 1)
-        .animation(OkouMotion.transition, value: isScrolled)
-        // The switcher's label already names the workspace.
-        .accessibilityHidden(true)
+      // A named filter and the collapse button leave too little room for a readable title.
+      if canCollapse && threadFilter.wrappedValue != .recent {
+        Spacer(minLength: 0)
+      } else {
+        workspaceTitle
+      }
       ChatListFilterMenu(
         store: store, selection: threadFilter, hasUnreadChats: hasUnreadChats,
         markingAllRead: markingAllRead, updatingChats: updatingChats, needsUpgrade: needsUpgrade,
@@ -46,8 +42,33 @@ struct ChatSidebarHeader: View {
       )
       .fixedSize(horizontal: true, vertical: false)
       .modifier(OkouGlassControl(shape: .capsule))
+      if canCollapse {
+        Button(action: sidebar.toggleList) {
+          OkouToolbarIcon("panel-left-close")
+            .flipsForRightToLeftLayoutDirection(true)
+            .modifier(OkouGlassControl(shape: .circle))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Hide sidebar")
+        .accessibilityIdentifier("hide-sidebar")
+      }
     }
     .frame(minHeight: headerHeight)
+  }
+
+  private var workspaceTitle: some View {
+    Text(workspaceName)
+      .redacted(
+        reason: authentication.workspacePresentation(workspaceID, in: memberships) == nil
+          ? .placeholder : []
+      )
+      .font(.okou(.headline))
+      .lineLimit(1)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .opacity(isScrolled ? 0 : 1)
+      .animation(OkouMotion.transition, value: isScrolled)
+      // The switcher's label already names the workspace.
+      .accessibilityHidden(true)
   }
 
   private var workspaceSwitcher: some View {

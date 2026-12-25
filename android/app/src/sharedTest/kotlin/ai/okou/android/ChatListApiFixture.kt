@@ -1,35 +1,29 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.auth.CanonicalWorkspaceSession
-import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.*
 import ai.okou.android.chat.plainDraftDocument
 import java.io.Closeable
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.assertEquals
 
-internal fun RecordedRequest.jsonBody(): JsonObject =
-    Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
+internal fun parseJsonObject(raw: String) = Json.parseToJsonElement(raw).jsonObject
+
+internal fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
+
+internal fun RecordedRequest.jsonBody(): JsonObject = parseJsonObject(body.clone().readUtf8())
 
 internal fun FixtureHttpsServer.openSession(
     authorizationScope: String = "",
 ): Pair<WorkspaceIdentity, CanonicalWorkspaceSession> =
     try {
         server.start()
+        val apiOrigin = server.url("/").toString()
         val identity =
-            WorkspaceIdentity(
-                server.url("/").toString(),
-                "user-a",
-                "session-a",
-                "org-a",
-                authorizationScope,
-            )
+            WorkspaceIdentity(apiOrigin, "user-a", "session-a", "org-a", authorizationScope)
         val service =
             CanonicalWorkspaceSession(
                 identity,
@@ -58,7 +52,7 @@ internal fun ChatListApiFixture.rowEventTail(
         else {
             if (tail.isNotEmpty()) beforeReadback(since)
             val observed = tail.filter { it.first > since }.joinToString(",") { it.second }
-            jsonResponse("""{"events":[$observed],"hasMore":false}""")
+            """{"events":[$observed],"hasMore":false}""".toJsonResponse()
         }
     }
     return tail
@@ -94,28 +88,29 @@ class ChatListApiFixture : Closeable {
         method: String? = null,
         handler: (RecordedRequest) -> MockResponse?,
     ) = interceptCommand { request ->
-        if (
-            request.requestUrl?.encodedPath == path && (method == null || request.method == method)
-        ) {
+        if (request.requestUrl?.encodedPath == path && (method == null || request.method == method))
             handler(request)
-        } else {
-            null
-        }
+        else null
     }
 
     @Volatile var beforeHistoryResponse: (RecordedRequest) -> Unit = {}
     @Volatile var historyThreadIds = setOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
     @Volatile internal var isAdditionalHistoryThread: (String) -> Boolean = { false }
     @Volatile
-    var searchMessages: (RecordedRequest) -> MockResponse = { jsonResponse("""{"results":[]}""") }
-    @Volatile var searchWorkflows: () -> MockResponse = { jsonResponse("[]") }
+    var searchMessages: (RecordedRequest) -> MockResponse = {
+        """{"results":[]}""".toJsonResponse()
+    }
+    @Volatile var searchWorkflows: () -> MockResponse = { "[]".toJsonResponse() }
 
     @Volatile var historyReply = "**Native history** reply"
 
     private val historyByThread = ConcurrentHashMap<String, List<JsonObject>>()
 
+    internal fun setChatHistory(vararg events: String, thread: String = CHAT_PERSONAL) =
+        setHistoryEvents(thread, events.asList())
+
     internal fun setHistoryEvents(thread: String, rows: List<String>) {
-        historyByThread[thread] = rows.map { Json.parseToJsonElement(it).jsonObject }
+        historyByThread[thread] = rows.map { parseJsonObject(it) }
     }
 
     internal fun hasHistoryEvents(thread: String): Boolean = historyByThread.containsKey(thread)
@@ -133,7 +128,7 @@ class ChatListApiFixture : Closeable {
                     replyEventWire("output", 23, historyReply, thread = thread),
                     historyEventWire(HISTORY_LAST_EVENT, 37, thread, "run.completed", "null"),
                 )
-                .map { Json.parseToJsonElement(it).jsonObject }
+                .map { parseJsonObject(it) }
 
     private fun historyAfter(rows: List<JsonObject>, sequence: Long) =
         JsonArray(rows.filter { it.getValue("seqId").jsonPrimitive.long > sequence })
@@ -144,28 +139,21 @@ class ChatListApiFixture : Closeable {
             Json.parseToJsonElement(request.body.clone().readUtf8()).jsonArray.associate { tuple ->
                 val items = tuple.jsonArray
                 val id = items[0].jsonPrimitive.content
-                id to historyAfter(historyEvents(id), items[1].jsonPrimitive.long)
+                id to historyEventsAfter(id, items[1].jsonPrimitive.long)
             }
-        jsonResponse(
-            JsonObject(
-                    mapOf(
-                        "events" to JsonObject(events),
-                        "notFoundThreads" to JsonArray(emptyList()),
-                    ),
-                )
-                .toString(),
-        )
+        val body =
+            mapOf("events" to JsonObject(events), "notFoundThreads" to JsonArray(emptyList()))
+        JsonObject(body).toString().toJsonResponse()
     }
     val readRequests = java.util.concurrent.atomic.AtomicInteger()
     @Volatile
-    var historyMarkRead: () -> MockResponse = { jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""") }
-    @Volatile var historyDetail: () -> MockResponse = { jsonResponse("""{"lastReadAt":null}""") }
+    var historyMarkRead: () -> MockResponse = { """{"lastReadAt":"$CHAT_DATE"}""".toJsonResponse() }
+    @Volatile var historyDetail: () -> MockResponse = { """{"lastReadAt":null}""".toJsonResponse() }
     @Volatile
     var followup: (RecordedRequest) -> MockResponse = { request ->
         val body = request.jsonBody()
-        jsonResponse(
-            """{"userEventId":${body.getValue("userEventId")},"followup":null,"status":"unavailable"}""",
-        )
+        """{"userEventId":${body.getValue("userEventId")},"followup":null,"status":"unavailable"}"""
+            .toJsonResponse()
     }
     @Volatile
     var historySnapshot: () -> MockResponse = {
@@ -180,41 +168,37 @@ class ChatListApiFixture : Closeable {
         val last = history.lastOrNull()
         val lastEventId = last?.getValue("id") ?: JsonNull
         val lastSequence = last?.getValue("seqId") ?: JsonPrimitive(0)
-        return jsonResponse(
-            """{"rows":$rows,"cursor":{"lastEventId":$lastEventId,"lastSeqId":$lastSequence},"hasMore":false}""",
-        )
+        return """{"rows":$rows,"cursor":{"lastEventId":$lastEventId,"lastSeqId":$lastSequence},"hasMore":false}"""
+            .toJsonResponse()
     }
 
     @Volatile var historyRows: (RecordedRequest) -> MockResponse = ::historyRowsResponse
     @Volatile
     var snapshot: () -> MockResponse = {
-        jsonResponse("""{"chatThreads":[],"latestEventId":null,"latestSeqId":null}""")
+        """{"chatThreads":[],"latestEventId":null,"latestSeqId":null}""".toJsonResponse()
     }
     @Volatile
     var events: (RecordedRequest) -> MockResponse = { request ->
         if (request.requestUrl?.queryParameter("sinceSeqId") != null)
-            jsonResponse("""{"events":[],"hasMore":false}""")
+            """{"events":[],"hasMore":false}""".toJsonResponse()
         else
-            jsonResponse(
-                """{"events":[${chatEventWire()},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, extra = ",\"projectId\":\"$CHAT_PROJECT\"", title = "Project chat")}],"hasMore":false}""",
-            )
+            """{"events":[${chatEventWire()},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, extra = ",\"projectId\":\"$CHAT_PROJECT\"", title = "Project chat")}],"hasMore":false}"""
+                .toJsonResponse()
     }
     @Volatile
     var indicators: () -> MockResponse = {
-        jsonResponse(
-            """{"threads":{"$CHAT_PERSONAL":"active","$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
-        )
+        """{"threads":{"$CHAT_PERSONAL":"active","$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}"""
+            .toJsonResponse()
     }
     @Volatile
     var projects: () -> MockResponse = {
-        jsonResponse(
-            """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":null,"latestSeqId":0}""",
-        )
+        """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":null,"latestSeqId":0}"""
+            .toJsonResponse()
     }
-    @Volatile var archive: () -> MockResponse = { jsonResponse("""{"chatThreads":[]}""") }
+    @Volatile var archive: () -> MockResponse = { """{"chatThreads":[]}""".toJsonResponse() }
     @Volatile
     var projectEvents: (RecordedRequest) -> MockResponse = {
-        jsonResponse("""{"events":[],"hasMore":false}""")
+        """{"events":[],"hasMore":false}""".toJsonResponse()
     }
     val identity: WorkspaceIdentity
     val service: CanonicalWorkspaceSession
@@ -245,9 +229,8 @@ class ChatListApiFixture : Closeable {
                                 segments.size == 4 && segments[3] == "draft"
                         val key = "${segments[1]}:${segments[2]}"
                         if (request.method == "GET" && draftPath)
-                            return jsonResponse(
-                                (composerDrafts[key] ?: plainDraftDocument("")).toString(),
-                            )
+                            return ((composerDrafts[key] ?: plainDraftDocument("")).toString())
+                                .toJsonResponse()
                         if (
                             request.method == "PATCH" &&
                                 (segments[1] == "chat-drafts" ||
@@ -269,19 +252,14 @@ class ChatListApiFixture : Closeable {
                             "event-rows" -> historyRows(request)
                             "activity-summary" -> {
                                 val body = request.jsonBody()
-                                jsonResponse(
-                                    """{"runId":${body.getValue("runId")},"status":"unavailable","messages":[]}""",
-                                )
+                                """{"runId":${body.getValue("runId")},"status":"unavailable","messages":[]}"""
+                                    .toJsonResponse()
                             }
                             "followup" -> followup(request)
-                            "usage" -> jsonResponse("""{"runs":[]}""")
-                            "response-feedback" ->
-                                if (request.method == "GET" && segments.size == 4)
-                                    jsonResponse("""{"feedback":[]}""")
-                                else MockResponse().setResponseCode(404)
+                            "usage" -> """{"runs":[]}""".toJsonResponse()
                             "relations" ->
                                 if (segments.getOrNull(4) in setOf("children", "communications")) {
-                                    jsonResponse("""{"items":[]}""")
+                                    """{"items":[]}""".toJsonResponse()
                                 } else MockResponse().setResponseCode(404)
                             "mark-read" -> {
                                 readRequests.incrementAndGet()
@@ -295,15 +273,14 @@ class ChatListApiFixture : Closeable {
                         "/api/chat/search" -> searchMessages(request)
                         "/api/workflows" -> searchWorkflows()
                         "/api/artifacts/catalog" ->
-                            jsonResponse("""{"artifacts":[],"nextCursor":null}""")
+                            """{"artifacts":[],"nextCursor":null}""".toJsonResponse()
                         "/api/chat/events/catch-up" -> historyCatchUp(request)
                         "/api/chat-threads/snapshot" -> snapshot()
                         "/api/chat-threads/events" -> events(request)
                         "/api/onboarding/status" ->
-                            jsonResponse(
-                                """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",
-                            )
-                        "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
+                            """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}"""
+                                .toJsonResponse()
+                        "/api/feature-switches/enabled" -> """{"enabled":[]}""".toJsonResponse()
                         "/api/indicators" -> indicators()
                         "/api/projects/snapshot" -> projects()
                         "/api/projects/events" -> projectEvents(request)
@@ -318,7 +295,5 @@ class ChatListApiFixture : Closeable {
         service = openedService
     }
 
-    override fun close() {
-        transport.use { service.close() }
-    }
+    override fun close(): Unit = transport.use { service.close() }
 }

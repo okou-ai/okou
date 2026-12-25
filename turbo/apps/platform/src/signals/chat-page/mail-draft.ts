@@ -473,6 +473,16 @@ function canMutateDraft(draft: MailDraft, request: MailDraftMutationRequest) {
   );
 }
 
+function mailActionError(response: {
+  readonly status: number;
+  readonly body: {
+    readonly error: { readonly message: string; readonly code: string };
+  };
+}) {
+  const { message, code } = response.body.error;
+  return new ApiError(message, code, response.status);
+}
+
 function classifyMutationRejection(
   action: "send" | "delete",
   error: unknown,
@@ -547,17 +557,14 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
     (
       { set },
       action: "send" | "delete",
-      write: PromiseSettledResult<
-        | { readonly status: 204 }
-        | { readonly status: "declined" }
-        | {
-            readonly status: 200;
-            readonly body: { readonly mailDraft: MailDraft };
-          }
-      >,
+      write: Awaited<ReturnType<typeof reviewed.write$.write>>,
     ): MailDraftMutationResult => {
-      if (write.status === "rejected") {
-        const error: unknown = write.reason;
+      if (
+        write.status !== 200 &&
+        write.status !== 204 &&
+        write.status !== "declined"
+      ) {
+        const error = mailActionError(write);
         const classified = classifyMutationRejection(action, error);
         if (
           classified.outcome === "unknown" ||
@@ -570,19 +577,18 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
         }
         return { action, outcome: classified.outcome, error };
       }
-      if (write.value.status === "declined") {
+      if (write.status === "declined") {
         return { action, outcome: "skipped" };
       }
       if (
-        write.value.status === 204 ||
-        (action === "delete" &&
-          write.value.body.mailDraft.gmailReview === "trashed")
+        write.status === 204 ||
+        (action === "delete" && write.body.mailDraft.gmailReview === "trashed")
       ) {
         set(setOutcome$, "deleted");
         set(reloadDraft$);
         return { action, outcome: "deleted" };
       }
-      const updated = write.value.body.mailDraft;
+      const updated = write.body.mailDraft;
       if (updated.status === "sent") {
         set(setOutcome$, null);
         set(reloadDraft$);
@@ -607,48 +613,55 @@ function createPerformMutationCommand(context: MailDraftMutationContext) {
       const { action, canContinueBatch } = request;
       // Once confirmed, each sequential write must revalidate its provider
       // revision even if the list that selected it has already unmounted.
-      const [read] = await Promise.allSettled([
-        canContinueBatch
-          ? readMailDraft(
-              { client: get(apiClient$), id: context.descriptor.mailDraftId },
-              signal,
-            )
-          : get(draft$),
-      ]);
-      if (signal.aborted) {
-        set(setWriting$, null);
+      let dispatched = false;
+      using _write = {
+        [Symbol.dispose]() {
+          // A transport error or cancellation after dispatch cannot prove
+          // the provider did not act. Keep the shared lock across remounts.
+          if (dispatched) {
+            set(setOutcome$, "unknown");
+            if (!signal.aborted) {
+              set(reloadDraft$);
+            }
+          }
+          set(setWriting$, null);
+        },
+      };
+      let draft: MailDraft | null;
+      if (canContinueBatch) {
+        const read = await accept(
+          get(apiClient$)(mailContract).getDraft({
+            params: { mailDraftId: context.descriptor.mailDraftId },
+            fetchOptions: { signal },
+          }),
+          [200, 400, 401, 403, 404, 409, 429],
+          signal,
+        );
+        signal.throwIfAborted();
+        if (!canContinueBatch()) {
+          return { action, outcome: "not_started" };
+        }
+        if (read.status !== 200 && read.status !== 404) {
+          const error = mailActionError(read);
+          const outcome =
+            action === "send" && isMailRateLimitedError(error)
+              ? "rate_limited"
+              : "failed";
+          return { action, outcome, error };
+        }
+        draft = read.status === 200 ? read.body.mailDraft : null;
+      } else {
+        draft = await get(draft$);
         signal.throwIfAborted();
       }
-      if (canContinueBatch && !canContinueBatch()) {
-        set(setWriting$, null);
-        return { action, outcome: "not_started" };
-      }
-      if (read.status === "rejected") {
-        set(setWriting$, null);
-        const outcome =
-          action === "send" && isMailRateLimitedError(read.reason)
-            ? "rate_limited"
-            : "failed";
-        return { action, outcome, error: read.reason };
-      }
-      if (!read.value || !canMutateDraft(read.value, request)) {
-        set(setWriting$, null);
+      if (!draft || !canMutateDraft(draft, request)) {
         return { action, outcome: "skipped" };
       }
-      // Retirement cannot prove that an already-dispatched write did not run.
-      const markInterrupted = () => {
-        set(setWriting$, null);
-        set(setOutcome$, "unknown");
-      };
-      signal.addEventListener("abort", markInterrupted, { once: true });
-      const [write] = await Promise.allSettled([
-        set(reviewed.write$, action, read.value, signal),
-      ]);
+      dispatched = true;
+      const write = await set(reviewed.write$, action, draft, signal);
       signal.throwIfAborted();
-      signal.removeEventListener("abort", markInterrupted);
-      set(setWriting$, null);
       const result = set(commitWriteResult$, action, write);
-      signal.throwIfAborted();
+      dispatched = false;
       return result;
     },
   );
@@ -844,6 +857,9 @@ export function createMailDraftSignals(
     }
     const result = await set(reviewed.review$, "read", draft, signal);
     signal.throwIfAborted();
+    if (result.status !== 200 && result.status !== 204) {
+      throw mailActionError(result);
+    }
     if (result.status === 200 && version === get(draftReloadVersion$)) {
       set(approvedRead$, result.body.mailDraft);
       set(draftReloadVersion$, version + 1);

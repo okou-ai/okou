@@ -18,6 +18,7 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
     expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
+    expect(FeatureSwitchKey.LocalCodingAgents).toBe("localCodingAgents");
   });
 });
 
@@ -28,9 +29,12 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GmailMcpConnector,
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.AuditPermissionSearch,
+    FeatureSwitchKey.ChatExternalLinkCopy,
     FeatureSwitchKey.ChatForms,
-    FeatureSwitchKey.ProjectGitStatus,
+    FeatureSwitchKey.LocalCodingAgents,
+    FeatureSwitchKey.ChatMediaQuote,
     FeatureSwitchKey.ChatMediaGallery,
+    FeatureSwitchKey.ImagePanelThumbnails,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
@@ -42,6 +46,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ImageModelGuidance,
+    FeatureSwitchKey.PresentationColorSwatches,
     FeatureSwitchKey.NewYear,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.DesktopComputers,
@@ -67,6 +72,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
     [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
+    [FeatureSwitchKey.ProjectGitStatus, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -295,6 +301,9 @@ describe("getFeatureSwitchMetadata", () => {
       "beta",
     );
     expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
+      "released",
+    );
+    expect(metadata[FeatureSwitchKey.LocalCodingAgents].rolloutStage).toBe(
       "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");

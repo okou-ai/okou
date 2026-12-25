@@ -4,15 +4,11 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.ComputerConnectionTarget
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
+import java.io.*
 import java.nio.ByteBuffer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
@@ -41,10 +37,9 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
                 relayRegions = mapOf("region" to "example"),
                 directAddrs = listOf("127.0.0.1:1234", "[::1]:5678"),
             )
-        val expected =
-            json(
-                """{"endpointId":"peer","directAddrs":["127.0.0.1:1234","[::1]:5678"],"relayUrls":["https://relay.example/"]}""",
-            )
+        val jsonText =
+            """{"endpointId":"peer","directAddrs":["127.0.0.1:1234","[::1]:5678"],"relayUrls":["https://relay.example/"]}"""
+        val expected = json(jsonText)
         assertEquals(expected, json(target.nodeOffer().decodeToString()))
         val token = "token\"quoted"
         assertEquals(
@@ -181,10 +176,9 @@ internal class ComputerWireTest : RemoteDeviceDirectoryFixture() {
 
     @Test
     fun acceptsOnlyExpectedPeerAndControlServiceAndReadsOpenedBeforePayload() = runTest {
-        val message =
-            json(
-                """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"],"streamGrants":true,"screenFeatures":["pixelScroll","displaySwitch"]}""",
-            )
+        val jsonText =
+            """{"type":"welcome","version":3,"nodeId":"host","endpointId":"peer","kind":"desktop","sessionId":"id","services":["svc:control"],"streamGrants":true,"screenFeatures":["pixelScroll","displaySwitch"]}"""
+        val message = json(jsonText)
         val wire = WireFixture()
         wire.writeFrame(message)
         wire.writeFrame(json("""{"type":"opened"}"""))

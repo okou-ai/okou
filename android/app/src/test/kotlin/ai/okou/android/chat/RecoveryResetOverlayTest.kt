@@ -5,34 +5,23 @@ import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.politeLiveRegion
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.*
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.job
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
 
     private fun button(label: String) = hasText(label) and hasClickAction()
@@ -66,7 +55,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             compose.setOkouContent {
                 CompositionLocalProvider(LocalConversationActionCards provides harness.cards) {
                     if (includeOverlay) ConversationCardOverlayHost(harness.cards)
-                    if (showPanel.value) {
+                    if (showPanel.value)
                         AssistantRecoveryPanel(
                             harness.recovery,
                             harness.composer.uiState.collectAsStateWithLifecycle(),
@@ -76,7 +65,6 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                             onOpenModelAccounts = onOpenModelAccounts,
                             onOpenCredits = onOpenCredits,
                         )
-                    }
                 }
             }
             block(harness)
@@ -113,7 +101,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         check(await(seconds, TimeUnit.SECONDS))
 
     private fun resetResponse(outcome: String = "reset") =
-        jsonResponse("""{"outcome":"$outcome"}""")
+        """{"outcome":"$outcome"}""".toJsonResponse()
 
     private fun gatedReset(
         entered: CountDownLatch,
@@ -216,11 +204,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 setup = { remote ->
                     var count = 0
                     remote.reset = {
-                        if (++count == 1) {
-                            errorResponse("UNKNOWN", "Lost", 503)
-                        } else {
-                            retry()
-                        }
+                        if (++count == 1) errorResponse("UNKNOWN", "Lost", 503) else retry()
                     }
                 },
             ) { harness ->
@@ -276,7 +260,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                         ),
                     )
                 val openCredits = text("Open Credit balance")
-                openCredits.assertIsDisplayed().assertIsEnabled()
+                openCredits.assertDisplayedAndEnabled()
                 val loadingTop = openCredits.bounds().top
                 releaseBilling.countDown()
                 compose.waitForCardText("Okou credits")
@@ -294,7 +278,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         ) {
             compose.waitForCardText("Recovery options are unavailable.")
             text("Recovery options are unavailable.").assertIsDisplayed().assert(politeLiveRegion)
-            text("Open Credit balance").assertIsDisplayed().assertIsEnabled()
+            text("Open Credit balance").assertDisplayedAndEnabled()
         }
     }
 
@@ -320,20 +304,13 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
     @Test
     fun openModelAccountsGuardsAgainstStaleFailureSelection() {
         val opens = mutableListOf<Boolean>()
-        withMountedHarness(
-            failureReason = "reconnect_required",
-            onOpenModelAccounts = { opens += it },
-        ) { harness ->
+        withMountedHarness("reconnect_required", onOpenModelAccounts = { opens += it }) { harness ->
             val accountsButton = button("Open Subscriptions")
             clickNode(accountsButton)
             assertEquals(1, opens.size)
-            val clickAction =
-                checkNotNull(
-                    node(accountsButton)
-                        .fetchSemanticsNode()
-                        .config[SemanticsActions.OnClick]
-                        .action,
-                )
+            val clickActionOrNull =
+                node(accountsButton).fetchSemanticsNode().config[SemanticsActions.OnClick].action
+            val clickAction = checkNotNull(clickActionOrNull)
             compose.runOnUiThread {
                 harness.history.close()
                 clickAction()
@@ -381,32 +358,29 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h892dp")
-    fun narrowLargeTextResetConfirmsTheExactAccountAndRechecksWithTheOriginalKey() {
+    fun narrowLargeTextResetConfirmsTheExactAccountAndRechecksWithTheOriginalKey(): Unit =
         withGatedResetFixture { fixture, _, releaseRetry ->
             val writes = CopyOnWriteArrayList<Pair<String, String>>()
             val credits = AtomicInteger(1)
-            fixture.stubResetApi(
-                onRead = { subscriptionResponse(credits.get()) },
-                onReset = { request ->
-                    assertEquals("POST", request.method)
-                    val key = request.jsonBody().getValue("idempotencyKey").jsonPrimitive.content
-                    writes += checkNotNull(request.path) to key
-                    credits.set(0)
-                    if (writes.size == 1) httpStatusResponse(503)
-                    else {
-                        releaseRetry.awaitRelease()
-                        resetResponse("alreadyRedeemed")
-                    }
-                },
-            )
+            fixture.stubResetApi(onRead = { subscriptionResponse(credits.get()) }) { request ->
+                assertEquals("POST", request.method)
+                val key = request.jsonBody().str("idempotencyKey")
+                writes += checkNotNull(request.path) to key
+                credits.set(0)
+                if (writes.size == 1) httpStatusResponse(503)
+                else {
+                    releaseRetry.awaitRelease()
+                    resetResponse("alreadyRedeemed")
+                }
+            }
             val visible = mutableStateOf(true)
             renderResetCard(fixture, fontScale = 2f, showCard = { visible.value })
             openReset()
             compose.waitForCardText(resetIdentity)
-            text("Weekly limit").performScrollTo().assertIsDisplayed()
+            text("Weekly limit").scrollAndAssertDisplayed()
             val reset = hasText("Reset usage") and hasClickAction() and inApprovalSheet
             node(reset).assertIsDisplayed()
-            val bounds = node(reset).getUnclippedBoundsInRoot()
+            val bounds = node(reset).bounds()
             assertTrue(bounds.right <= 320.dp && bounds.bottom - bounds.top >= 48.dp)
             tapInReset("Reset usage")
             compose.waitForCardText("This uses one reset credit for $resetIdentity.")
@@ -422,51 +396,45 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             compose.tapCardAction("Reset usage", fromDialog = true)
             openReset()
             compose.waitForCardText("The original reset is still unconfirmed.")
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose.assertStatusColor(
                 "The original reset is still unconfirmed.",
-                colors.onSurfaceVariant,
+                resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
             )
-            compose.onApprovalText(resetIdentity).performScrollTo().assertIsDisplayed()
+            compose.onApprovalText(resetIdentity).scrollAndAssertDisplayed()
             tapInReset("Check original reset")
             compose.waitUntil(5_000) { writes.size == 2 }
             compose.waitForCardText("Checking the original request…")
-            compose.onApprovalText(resetIdentity).performScrollTo().assertIsDisplayed()
+            compose.onApprovalText(resetIdentity).scrollAndAssertDisplayed()
             releaseRetry.countDown()
             awaitTexts("This reset link was already redeemed.", "0")
-            compose.onApprovalText(resetIdentity).performScrollTo().assertIsDisplayed()
-            assertEquals(
+            compose.onApprovalText(resetIdentity).scrollAndAssertDisplayed()
+            val expected =
                 List(2) {
                     "/api/me/model-provider-accounts/$resetAccountId/subscription-reset" to resetKey
-                },
-                writes,
-            )
+                }
+            assertEquals(expected, writes)
         }
-    }
 
     @Test
     fun resetKeepsAccountVisibleThroughReadFailureAndRecoversOnForeground() =
         withGatedResetFixture { fixture, _, releaseRefresh ->
             val reads = AtomicInteger()
             val replacement = "updated@example.test"
-            fixture.stubResetApi(
-                onRead = {
-                    when (reads.incrementAndGet()) {
-                        1 -> subscriptionResponse(1)
-                        2 -> {
-                            releaseRefresh.awaitRelease(10)
-                            httpStatusResponse(400)
-                        }
-                        else -> subscriptionResponse(1, replacement)
+            fixture.stubResetApi({
+                when (reads.incrementAndGet()) {
+                    1 -> subscriptionResponse(1)
+                    2 -> {
+                        releaseRefresh.awaitRelease(10)
+                        httpStatusResponse(400)
                     }
-                },
-            )
+                    else -> subscriptionResponse(1, replacement)
+                }
+            })
             renderResetCard(fixture)
             openReset()
             compose.waitForCardText(resetIdentity)
             val account = compose.onApprovalText(resetIdentity)
-            val reset =
-                compose.onNode(hasText("Reset usage") and hasClickAction() and inApprovalSheet)
+            val reset = node(hasText("Reset usage") and hasClickAction() and inApprovalSheet)
             reset.assertIsEnabled()
             val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose.assertStatusColor("Weekly limit", colors.onSurface)
@@ -495,11 +463,10 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             val changes = changeFlow()
             fixture.stubResetApi(
                 onRead = { subscriptionResponse(if (writes.get() == 0) 1 else 0, email.get()) },
-                onReset = {
-                    writes.incrementAndGet()
-                    resetResponse()
-                },
-            )
+            ) {
+                writes.incrementAndGet()
+                resetResponse()
+            }
             renderResetCard(fixture, invalidations = changes)
             tapInReset("Reset usage")
             compose.waitForCardText("This uses one reset credit for $resetIdentity.")
@@ -551,16 +518,13 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             val remaining = AtomicInteger(62)
             val changes = changeFlow()
             fixture.stubResetApi(
-                onRead = {
-                    subscriptionResponse(credits.get(), weeklyRemaining = remaining.get())
-                },
-                onReset = {
-                    writes.incrementAndGet()
-                    credits.set(0)
-                    remaining.set(100)
-                    resetResponse()
-                },
-            )
+                onRead = { subscriptionResponse(credits.get(), weeklyRemaining = remaining.get()) },
+            ) {
+                writes.incrementAndGet()
+                credits.set(0)
+                remaining.set(100)
+                resetResponse()
+            }
             renderResetCard(fixture, "[Reset usage]($resetLink)", invalidations = changes)
             tapInReset("Reset usage")
             compose.tapCardAction("Reset usage", fromDialog = true)
@@ -585,15 +549,13 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
     @Test
     fun nonCodexResetLinkShowsUnsupportedEvenWhenTheAccountReportsCredits() =
         withResetFixture { fixture ->
-            fixture.stubResetApi(
-                onRead = {
-                    subscriptionResponse(
-                        1,
-                        type = "claude-code-oauth-token",
-                        framework = "claude-code",
-                    )
-                },
-            )
+            fixture.stubResetApi({
+                subscriptionResponse(
+                    1,
+                    type = "claude-code-oauth-token",
+                    framework = "claude-code",
+                )
+            })
             renderResetCard(fixture)
             openReset()
             compose.waitForCardText("This subscription does not support usage resets.")
@@ -618,13 +580,12 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                         }
                         subscriptionResponse(credits.get())
                     },
-                    onReset = {
-                        applyEntered.countDown()
-                        releaseApply.awaitRelease()
-                        credits.set(0)
-                        resetResponse()
-                    },
-                )
+                ) {
+                    applyEntered.countDown()
+                    releaseApply.awaitRelease()
+                    credits.set(0)
+                    resetResponse()
+                }
                 renderResetCard(fixture, invalidations = changes)
                 val noCredits = "No reset credits remaining."
                 openReset()
@@ -655,12 +616,9 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         withGatedResetFixture { fixture, retryEntered, releaseRetry ->
             val writes = AtomicInteger()
             val retry = gatedReset(retryEntered, releaseRetry, outcome = "alreadyRedeemed")
-            fixture.stubResetApi(
-                onRead = { subscriptionResponse(1) },
-                onReset = {
-                    if (writes.incrementAndGet() == 1) httpStatusResponse(503) else retry()
-                },
-            )
+            fixture.stubResetApi(onRead = { subscriptionResponse(1) }) {
+                if (writes.incrementAndGet() == 1) httpStatusResponse(503) else retry()
+            }
             releaseLatches(releaseRetry) {
                 renderResetCard(fixture)
                 tapInReset("Reset usage")
@@ -711,14 +669,12 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
     private fun ChatListApiFixture.stubResetApi(
         onRead: () -> MockResponse,
         onReset: ((RecordedRequest) -> MockResponse)? = null,
-    ) {
-        interceptCommand { request ->
-            when (request.path) {
-                "/api/me/subscriptions/$resetAccountId" -> onRead()
-                "/api/me/model-provider-accounts/$resetAccountId/subscription-reset" ->
-                    onReset?.invoke(request)
-                else -> null
-            }
+    ): Unit = interceptCommand { request ->
+        when (request.path) {
+            "/api/me/subscriptions/$resetAccountId" -> onRead()
+            "/api/me/model-provider-accounts/$resetAccountId/subscription-reset" ->
+                onReset?.invoke(request)
+            else -> null
         }
     }
 
@@ -747,7 +703,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         fontScale: Float = 1f,
         invalidations: Flow<Unit> = emptyFlow(),
         showCard: () -> Boolean = { true },
-    ) {
+    ): Unit =
         compose.renderMarkdownActionCard(
             threadId = resetThreadId,
             markdown = markdown,
@@ -757,11 +713,9 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             showCard = showCard,
         ) { scope ->
             activeCardsJob.set(scope.coroutineContext.job)
-            ConversationActionCardStores(
-                codexResets = CodexResetModel(fixture.service.conversationActions, {}, scope),
-            )
+            val codexResets = CodexResetModel(fixture.service.conversationActions, {}, scope)
+            ConversationActionCardStores(codexResets = codexResets)
         }
-    }
 
     private fun subscriptionResponse(
         credits: Int,
@@ -771,8 +725,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         weeklyRemaining: Int = 62,
     ): MockResponse {
         val emailJson = email?.let { """"$it"""" } ?: "null"
-        return jsonResponse(
-            """{"id":"$resetAccountId","type":"$type","framework":"$framework","accountEmail":$emailJson,"createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":$weeklyRemaining,"usedPercent":${100 - weeklyRemaining},"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
-        )
+        return """{"id":"$resetAccountId","type":"$type","framework":"$framework","accountEmail":$emailJson,"createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":$weeklyRemaining,"usedPercent":${100 - weeklyRemaining},"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}"""
+            .toJsonResponse()
     }
 }

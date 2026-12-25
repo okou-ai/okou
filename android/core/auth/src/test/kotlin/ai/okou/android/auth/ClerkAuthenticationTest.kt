@@ -2,22 +2,17 @@ package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
 import com.clerk.api.network.model.client.Client
-import com.clerk.api.network.model.error.ClerkErrorResponse
-import com.clerk.api.network.model.error.Error
+import com.clerk.api.network.model.error.*
 import com.clerk.api.network.serialization.ClerkResult
-import com.clerk.api.organizations.OrganizationMembership
-import com.clerk.api.organizations.UserOrganizationInvitation
+import com.clerk.api.organizations.*
 import com.clerk.api.session.Session
 import com.clerk.api.user.User
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNamingStrategy
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.Response
+import kotlinx.serialization.json.*
+import okhttp3.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -91,25 +86,20 @@ class ClerkAuthenticationTest {
 
     @Test
     fun workspaceSlugSupportsDeterministicRandomAndDisabledModes() {
-        assertEquals(
-            "workspace-9ef1275adf8c85cf1bb6144d",
-            workspaceCreationSlug(userId = "user_2abc", deterministic = true, slugEnabled = true),
-        )
+        val actual =
+            workspaceCreationSlug(userId = "user_2abc", deterministic = true, slugEnabled = true)
+        assertEquals("workspace-9ef1275adf8c85cf1bb6144d", actual)
         assertNull(
             workspaceCreationSlug(userId = "user_2abc", deterministic = true, slugEnabled = false),
         )
         assertNull(
             workspaceCreationSlug(userId = "user_2abc", deterministic = false, slugEnabled = false),
         )
-        assertEquals(
-            "workspace-abcdef123456",
-            workspaceCreationSlug(
-                userId = "user_2abc",
-                deterministic = false,
-                slugEnabled = true,
-                randomSuffix = { "abcdef123456" },
-            ),
-        )
+        val actualValue =
+            workspaceCreationSlug(userId = "user_2abc", deterministic = false, slugEnabled = true) {
+                "abcdef123456"
+            }
+        assertEquals("workspace-abcdef123456", actualValue)
     }
 
     @Test
@@ -131,11 +121,9 @@ class ClerkAuthenticationTest {
                 createdAt = 1L,
                 updatedAt = 2L,
             )
+        val newPublicOrganizationData = uploaded.publicOrganizationData.copy(hasImage = false)
         val generated =
-            uploaded.copy(
-                id = "inv_2",
-                publicOrganizationData = uploaded.publicOrganizationData.copy(hasImage = false),
-            )
+            uploaded.copy(id = "inv_2", publicOrganizationData = newPublicOrganizationData)
 
         assertEquals(
             WorkspaceInvitation(
@@ -158,10 +146,7 @@ class ClerkAuthenticationTest {
             mapForbiddenToCreationDenied: Boolean = false,
         ): Throwable? =
             try {
-                result.requiredForWorkspaceAction(
-                    allowSlugConflict = allowSlugConflict,
-                    mapForbiddenToCreationDenied = mapForbiddenToCreationDenied,
-                )
+                result.requiredForWorkspaceAction(allowSlugConflict, mapForbiddenToCreationDenied)
                 null
             } catch (error: Throwable) {
                 error
@@ -178,11 +163,10 @@ class ClerkAuthenticationTest {
         val forbiddenDefault = failureOf(forbidden, mapForbiddenToCreationDenied = false)
         assertTrue(forbiddenDefault is IllegalStateException)
 
+        val clerkErrorResponse =
+            ClerkErrorResponse(errors = listOf(Error(code = "form_identifier_exists")))
         val slugConflict: ClerkResult<String, ClerkErrorResponse> =
-            ClerkResult.httpFailure(
-                422,
-                ClerkErrorResponse(errors = listOf(Error(code = "form_identifier_exists"))),
-            )
+            ClerkResult.httpFailure(422, clerkErrorResponse)
         val conflictError = failureOf(slugConflict, allowSlugConflict = true)
         assertTrue(conflictError is WorkspaceSlugConflictException)
         assertTrue(failureOf(slugConflict, allowSlugConflict = false) is IllegalStateException)
@@ -300,9 +284,7 @@ class ClerkAuthenticationTest {
 
         var signedIn = true
         val signedOut =
-            reverifyFailure(
-                requireActiveSession = { if (!signedIn) throw ApiFailure.Unauthenticated() },
-            ) {
+            reverifyFailure({ if (!signedIn) throw ApiFailure.Unauthenticated() }) {
                 signedIn = false
                 ReverificationOutcome.Unavailable
             }
@@ -321,9 +303,7 @@ class ClerkAuthenticationTest {
 
         var stillSignedIn = true
         val failedAfterSignOut =
-            reverifyFailure(
-                requireActiveSession = { if (!stillSignedIn) throw ApiFailure.Unauthenticated() },
-            ) {
+            reverifyFailure({ if (!stillSignedIn) throw ApiFailure.Unauthenticated() }) {
                 stillSignedIn = false
                 ReverificationOutcome.Failed(cause)
             }
@@ -391,21 +371,9 @@ class ClerkAuthenticationTest {
     @Test
     fun workspaceStorageKeyNormalizesOriginAndIgnoresSessionChanges() {
         val first =
-            WorkspaceIdentity(
-                apiOrigin = "https://api.okou.ai",
-                userId = "user-a",
-                sessionId = "session-1",
-                workspaceId = "org-a",
-                authorizationScope = "scope-1",
-            )
+            WorkspaceIdentity("https://api.okou.ai", "user-a", "session-1", "org-a", "scope-1")
         val second =
-            WorkspaceIdentity(
-                apiOrigin = "https://api.okou.ai/",
-                userId = "user-a",
-                sessionId = "session-2",
-                workspaceId = "org-a",
-                authorizationScope = "scope-2",
-            )
+            WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-2", "org-a", "scope-2")
         val differentWorkspace = first.copy(workspaceId = "org-b")
 
         assertEquals(first.workspaceStorageKey(), second.workspaceStorageKey())

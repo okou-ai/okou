@@ -32,7 +32,6 @@
     <string name="artifact_filter_sites">웹사이트</string>
     <string name="artifact_filter_images">이미지</string>
     <string name="artifact_filter_presentations">프레젠테이션</string>
-    <string name="artifact_file">파일</string>
     <string name="artifact_site">웹사이트</string>
     <string name="artifact_image">이미지</string>
     <string name="artifact_shared_chat">공유 대화</string>
@@ -90,8 +89,6 @@
     <string name="artifact_role_editor_hint">원본을 편집할 수 있습니다.</string>
     <string name="artifact_access_changed">액세스 권한이 변경되었습니다. 현재 설정을 확인하세요.</string>
     <string name="artifact_website_cover_description">웹사이트 커버</string>
-    <string name="artifact_audio">오디오</string>
-    <string name="artifact_pdf">PDF</string>
     <string name="artifact_pdf_load_failed">PDF를 불러올 수 없습니다</string>
     <string name="artifact_pdf_open_failed">PDF를 열 수 없습니다</string>
     <string name="artifact_pdf_unavailable">PDF를 사용할 수 없음</string>
@@ -103,7 +100,6 @@
     <string name="artifact_pdf_password_unsupported">이 기기에서는 비밀번호로 보호된 PDF를 지원하지 않습니다</string>
     <string name="artifact_pdf_link_title">링크를 열까요?</string>
     <string name="artifact_pdf_link_unsupported">이 링크를 열 수 없습니다.</string>
-    <string name="artifact_zip">압축 파일</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="other">파일 %d개</item>
     </plurals>
@@ -147,7 +143,6 @@
     <plurals name="artifact_find_filtered_rows">
         <item quantity="other">%2$d행 중 %1$d행</item>
     </plurals>
-    <string name="artifact_database">SQLite 데이터베이스</string>
     <plurals name="artifact_sqlite_table_count">
         <item quantity="other">테이블 %d개</item>
     </plurals>

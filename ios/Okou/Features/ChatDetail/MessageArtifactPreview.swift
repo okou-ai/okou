@@ -152,17 +152,15 @@ private struct ArtifactPreviewContent: View {
       if let url = preview.artifact.source.websiteShareURL {
         ShareLink(item: url) { OkouToolbarIcon("share") }
           .accessibilityLabel("Share website link")
-      } else if let file = (download.data ?? nil) ?? value.data?.file {
-        Button {
-          viewer.share(file, previewID: preview.id)
-        } label: {
-          OkouToolbarIcon("share")
-        }
-        .accessibilityLabel("Share or save to Files")
-      } else if (artifact.kind != .zip && artifact.kind != .video)
-        || value.data?.downloadAllowed == true
-      {
-        if case .loading = download {
+      } else if let content = value.data, content.downloadAllowed {
+        if let file = (download.data ?? nil) ?? content.shareableFile {
+          Button {
+            viewer.share(file, previewID: preview.id)
+          } label: {
+            OkouToolbarIcon("share")
+          }
+          .accessibilityLabel("Share or save to Files")
+        } else if case .loading = download {
           ProgressView().accessibilityLabel("Downloading file")
         } else {
           Button {
@@ -188,7 +186,13 @@ private struct ArtifactPreviewContent: View {
       OkouEmptyState(
         "Unable to preview file", icon: "file-archive",
         description: Text(verbatim: limit.localizedDescription))
-    } else if let error = value.error {
+    } else if let error = value.data?.previewError as? URLError,
+      error.code == .dataLengthExceedsMaximum, value.data?.downloadAllowed == false
+    {
+      OkouEmptyState(
+        "Preview unavailable", icon: artifact.symbol,
+        description: Text("This file is too large to preview."))
+    } else if let error = value.error ?? value.data?.previewError {
       OkouEmptyState(
         "Unable to open result", icon: "file-warning",
         description: Text(MessageArtifactStore.message(for: error))
@@ -214,7 +218,7 @@ private struct ArtifactPreviewContent: View {
     } else if let archive = value.data?.zipArchive {
       ArtifactZipArchiveView(archive: archive, markdown: markdown, baseURL: viewer.webURL)
     } else {
-      fileContent(value.data?.file)
+      fileContent(value.data?.previewFile)
     }
   }
 
@@ -264,7 +268,7 @@ private struct ArtifactPreviewContent: View {
       thumbnail: artifact.kind == .image || artifact.isSlides
         ? preview.thumbnail.flatMap(UIImage.init(data:)) : nil,
       error: nil,
-      canRetry: true, retry: viewer.retry)
+      canRetry: true, retry: viewer.retry, downloadAllowed: value.data?.downloadAllowed == true)
   }
 
   private var imageGroup: MessageArtifactPreviewRead.Content? {

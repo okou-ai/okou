@@ -3,8 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.HistoryEvent
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 
@@ -20,11 +19,11 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
     @Volatile var subscriptions: String? = null
     @Volatile var model: String? = "gpt-recovery"
     @Volatile var readStatus = 200
-    @Volatile var reset: (JsonObject) -> MockResponse = { jsonResponse("""{"outcome":"reset"}""") }
+    @Volatile
+    var reset: (JsonObject) -> MockResponse = { """{"outcome":"reset"}""".toJsonResponse() }
     @Volatile
     var send: (JsonObject) -> MockResponse = {
-        jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
-            .setResponseCode(201)
+        """{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""".toJsonResponse(201)
     }
 
     fun set(vararg values: String) {
@@ -74,9 +73,8 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                 }
                 path.contains("/inputs/") && path.endsWith("/status") -> {
                     val id = request.requestUrl!!.pathSegments[4]
-                    jsonResponse(
-                        """{"threadId":"$CHAT_PERSONAL","eventId":"$id","input":null,"replacement":null,"status":"unavailable","runId":null,"terminal":null}""",
-                    )
+                    """{"threadId":"$CHAT_PERSONAL","eventId":"$id","input":null,"replacement":null,"status":"unavailable","runId":null,"terminal":null}"""
+                        .toJsonResponse()
                 }
                 else -> null
             }
@@ -88,14 +86,13 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
             val tail = selected.filter { it.seqId > since }
             val last = selected.lastOrNull()
             val rawRows = tail.joinToString(",", "[", "]") { it.archiveJson() }
-            jsonResponse(
-                """{"rows":$rawRows,"cursor":{"lastEventId":${last?.let { JsonPrimitive(it.id) } ?: JsonNull},"lastSeqId":${last?.seqId ?: 0}},"hasMore":false}""",
-            )
+            """{"rows":$rawRows,"cursor":{"lastEventId":${last?.let { JsonPrimitive(it.id) } ?: JsonNull},"lastSeqId":${last?.seqId ?: 0}},"hasMore":false}"""
+                .toJsonResponse()
         }
     }
 
     private fun read(body: String) =
-        if (readStatus == 200) jsonResponse(body)
+        if (readStatus == 200) body.toJsonResponse()
         else errorResponse("UNAVAILABLE", "Unavailable", readStatus)
 
     companion object {
@@ -118,7 +115,7 @@ class RecoveryApiFixture(api: ChatListApiFixture) {
                 seq,
                 type = "input.prompt",
                 payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Original input"}$modelPart]}}""",
+                    promptPartsPayload("""{"type":"text","text":"Original input"}$modelPart"""),
                 revoke = revoke,
                 run = run,
             )

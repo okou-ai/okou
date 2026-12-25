@@ -1,7 +1,6 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.chat.RemoteDevicePolicyAction.ALLOW
 import ai.okou.android.chat.RemoteDevicePolicyAction.ASK
 import ai.okou.android.chat.RemoteDevicePolicyAction.DENY
@@ -14,12 +13,9 @@ import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation as Invalid
 import ai.okou.android.remotedevices.WorkspaceMemberSummary as MemberSummary
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -159,6 +155,85 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     }
 
     @Test
+    fun midReadInvalidationKeepsDirectoryUnconfirmedThroughTrailingReadCloseAndDelete() =
+        runHarness { h ->
+            val owned = ownedDevice(id = "dev-a", displayName = "Mac A")
+            val shared = sharedDevice(id = "dev-b", displayName = "Shared B")
+            openCatalog(h, listOf(owned, shared))
+            assertEquals(1, h.service.listCalls)
+
+            val firstStaleRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            val firstTrailingRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            val reentryRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            h.service.listDevicesHandler = {
+                when (h.service.listCalls) {
+                    2 -> firstStaleRead.await()
+                    3 -> firstTrailingRead.await()
+                    else -> reentryRead.await()
+                }
+            }
+            bounceForeground(h)
+            assertEquals(2, h.service.listCalls)
+
+            // An invalidation during an in-flight read prevents that earlier read from restoring
+            // freshness; closing while the trailing read is pending still expires the list on
+            // reentry.
+            invalidateDevices(h)
+            assertNull(h.ui.directoryConfirmedAt)
+            runStep { firstStaleRead.complete(listOf(owned, shared)) }
+            assertEquals(3, h.service.listCalls)
+            assertNull(h.ui.directoryConfirmedAt)
+            assertTrue(h.ui.directoryRefreshing)
+
+            runStep { h.model.setOpen(open = false) }
+            assertNull(h.ui.directoryConfirmedAt)
+            openCatalog(h)
+            assertNull(h.ui.devices)
+            assertTrue(h.ui.directoryRefreshing)
+            assertEquals(4, h.service.listCalls)
+            runStep { reentryRead.complete(listOf(owned, shared)) }
+            assertNotNull(h.ui.directoryConfirmedAt)
+
+            // Same mid-read invalidation followed by a visible delete during the trailing read
+            // must coalesce a post-delete replacement read and ignore the superseded read.
+            val secondStaleRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            val secondTrailingRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            val replacementRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            h.service.listDevicesHandler = {
+                when (h.service.listCalls) {
+                    5 -> secondStaleRead.await()
+                    6 -> secondTrailingRead.await()
+                    else -> replacementRead.await()
+                }
+            }
+            bounceForeground(h)
+            assertEquals(5, h.service.listCalls)
+
+            invalidateDevices(h)
+            runStep { secondStaleRead.complete(listOf(owned, shared)) }
+            assertEquals(6, h.service.listCalls)
+            assertNull(h.ui.directoryConfirmedAt)
+            assertTrue(h.ui.directoryRefreshing)
+
+            var deleteResult: RemoteDeviceMutationResult? = null
+            runStep { h.model.deleteDevice(owned.id) { deleteResult = it } }
+            assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
+            assertEquals(listOf(shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+            assertTrue(h.ui.directoryRefreshing)
+            assertEquals(7, h.service.listCalls)
+
+            runStep { secondTrailingRead.complete(listOf(owned, shared)) }
+            assertEquals(listOf(shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+
+            runStep { replacementRead.complete(emptyList()) }
+            assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
+            assertNotNull(h.ui.directoryConfirmedAt)
+            assertFalse(h.ui.directoryRefreshing)
+        }
+
+    @Test
     fun releasesExpireAndRefetchAfterTenMinuteDirectoryTtl() = runHarness { h ->
         val device = ownedDevice()
         var releaseVersion = "1.5.0"
@@ -268,14 +343,13 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     fun controlPolicyAggregatesControlServicesAndResourcePolicy() {
         val now = Instant.parse("2026-12-18T12:00:00Z")
         val futureEarly = "2026-12-18T13:00:00Z"
-        val futureLate = "2026-12-18T15:00:00Z"
         val past = "2026-12-18T11:00:00Z"
 
         val allAllowed =
             ownedDevice(
                 services =
                     listOf(
-                        ServicePolicy(EXEC, ALLOW, futureLate),
+                        ServicePolicy(EXEC, ALLOW, "2026-12-18T15:00:00Z"),
                         ServicePolicy(FS, ALLOW, futureEarly),
                         ServicePolicy(FORWARD, DENY),
                     ),
@@ -284,12 +358,9 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val expected = RemoteDeviceControlPolicy.Allow(Instant.parse(futureEarly))
         assertEquals(expected, allAllowed.controlPolicy(now))
 
-        val partialExpired =
-            ownedDevice(
-                services =
-                    listOf(ServicePolicy(EXEC, ALLOW, past), ServicePolicy(FS, ALLOW, futureEarly)),
-                resourcePolicy = null,
-            )
+        val servicePolicies =
+            listOf(ServicePolicy(EXEC, ALLOW, past), ServicePolicy(FS, ALLOW, futureEarly))
+        val partialExpired = ownedDevice(services = servicePolicies, resourcePolicy = null)
         assertEquals(RemoteDeviceControlPolicy.Partial, partialExpired.controlPolicy(now))
 
         val denied =
@@ -311,14 +382,13 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
                 services = listOf(ServicePolicy(FORWARD, ALLOW, "2026-12-18T13:00:00Z")),
             )
         assertTrue(device.isForwardAccessAllowed(now))
-        assertEquals(
+        val expected =
             listOf(
                 RemoteDeviceDuration.HOUR_1,
                 RemoteDeviceDuration.DAYS_14,
                 RemoteDeviceDuration.ALWAYS,
-            ),
-            device.availableDurations,
-        )
+            )
+        assertEquals(expected, device.availableDurations)
         assertFalse(device.effectiveUnifiedAccess)
 
         val defaultDurations = ownedDevice(unifiedAccess = true)

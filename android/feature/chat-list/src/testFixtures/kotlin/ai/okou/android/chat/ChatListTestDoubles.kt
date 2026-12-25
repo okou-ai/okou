@@ -2,56 +2,22 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.ChatSnapshotVariant1
-import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.ProjectEvents
-import ai.okou.android.api.generated.ProjectEventsEventsItem
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind as ProjectEventKind
-import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.ProjectSnapshotVariant1
-import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ReorderProjectRequest
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chatEventWire
+import ai.okou.android.chat.ChatListUiState as ListState
+import ai.okou.android.chat.ProjectCheckpoint as Checkpoint
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import java.net.ConnectException
 import kotlin.time.TimeMark
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 
 const val AltEventId = "77777777-7777-4777-8777-777777777777"
 const val SortEventId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -253,34 +219,33 @@ fun ChatListModel.assertPhases(
     if (projects != null) assertEquals(projects, state.projectsPhase)
 }
 
-fun ChatListUiState.thread(id: String) = threads.single { it.id == id }
+fun ListState.thread(id: String) = threads.single { it.id == id }
 
-fun ChatListUiState.confirmedThread(id: String) = confirmedThreads.single { it.id == id }
+fun ListState.confirmedThread(id: String) = confirmedThreads.single { it.id == id }
 
-fun ChatListUiState.threadIds() = threads.map { it.id }
+fun ListState.threadIds() = threads.map { it.id }
 
-val ChatListUiState.projectIds
+val ListState.projectIds
     get() = projects.map { it.id }
 
-fun ChatListUiState.indicatorOf(threadId: String = CHAT_PERSONAL) =
-    indicators?.threads?.get(threadId)
+fun ListState.indicatorOf(threadId: String = CHAT_PERSONAL) = indicators?.threads?.get(threadId)
 
-fun ChatListUiState.group(projectId: String? = null) =
+fun ListState.group(projectId: String? = null) =
     chatListGroups(this).single { it.projectId == projectId }
 
-fun ChatListUiState.groupThreadIds(filter: ChatListFilter = this.filter) =
+fun ListState.groupThreadIds(filter: ChatListFilter = this.filter) =
     chatListGroups(this, filter).flatMap { it.threads }.map { it.id }
 
-fun ChatListUiState.singleGroupIds(filter: ChatListFilter? = null) =
+fun ListState.singleGroupIds(filter: ChatListFilter? = null) =
     (if (filter == null) chatListGroups(this) else chatListGroups(this, filter))
         .single()
         .threads
         .map { it.id }
 
-fun ChatListUiState.archivedProjectIds() =
+fun ListState.archivedProjectIds() =
     chatListGroups(this, ChatListFilter.Archived).mapNotNull { it.project?.id }
 
-fun ChatListUiState.assertRowIdle(checkUndo: Boolean = false, checkFailed: Boolean = true) {
+fun ListState.assertRowIdle(checkUndo: Boolean = false, checkFailed: Boolean = true) {
     assertTrue(pendingRowActions.isEmpty())
     if (checkFailed) assertFalse(hasRowActionFailures)
     if (checkUndo) assertNull(rowUndo)
@@ -292,13 +257,13 @@ suspend fun ChatListCache.savedChatTitle() =
 suspend fun ProjectListCache.savedProjectName() =
     replayProjects(checkNotNull(loadProjects()).checkpoint).single().name
 
-fun ChatListUiState.actionsFor(threadId: String, projectId: String? = null) =
+fun ListState.actionsFor(threadId: String, projectId: String? = null) =
     group(projectId).let { g ->
         val row = g.threads.single { it.id == threadId }
         rowActions(row, g, g.threads.indexOf(row))
     }
 
-fun ChatListUiState.withUpdates(
+fun ListState.withUpdates(
     threads: List<ConfirmedChat> = this.threads,
     listPhase: ChatReadPhase = this.listPhase,
     listReadFailure: ChatListReadFailure? = this.listReadFailure,
@@ -316,8 +281,8 @@ fun ChatListUiState.withUpdates(
     confirmedThreads: List<ConfirmedChat> = this.confirmedThreads,
     threadsByRecency: List<ConfirmedChat> = this.threadsByRecency,
     acceptedNewChats: List<ProvisionalChat> = this.acceptedNewChats,
-): ChatListUiState =
-    ChatListUiState(
+): ListState =
+    ListState(
         threads = threads,
         listPhase = listPhase,
         listReadFailure = listReadFailure,
@@ -399,8 +364,8 @@ fun listOnlyModel(
     )
 
 /** Pure in-memory list/project/unread cache for list-only tests without Room or SQLite. */
-class InMemoryChatListCache(initialEpoch: Long = 1L) : ChatListCache, ProjectListCache {
-    private var epoch = initialEpoch
+class InMemoryChatListCache : ChatListCache, ProjectListCache {
+    private var epoch = 1L
     var chats: CachedChats? = null
     var projects: CachedProjects? = null
     var unread: CachedUnread? = null
@@ -421,9 +386,8 @@ class InMemoryChatListCache(initialEpoch: Long = 1L) : ChatListCache, ProjectLis
         require(confirmedAt > 0)
         if (failChatSaves) return null
         val existing = chats
-        if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId) {
+        if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId)
             return null
-        }
         chats = CachedChats(checkpoint, confirmedAt, epoch)
         return epoch
     }
@@ -433,9 +397,8 @@ class InMemoryChatListCache(initialEpoch: Long = 1L) : ChatListCache, ProjectLis
         if (
             existing.checkpoint.snapshotCursor == saved.checkpoint.snapshotCursor &&
                 existing.checkpoint.cursor.seqId == saved.checkpoint.cursor.seqId
-        ) {
+        )
             chats = existing.copy(confirmedAt = saved.confirmedAt)
-        }
     }
 
     override suspend fun loadUnread(): CachedUnread? = unread
@@ -448,20 +411,16 @@ class InMemoryChatListCache(initialEpoch: Long = 1L) : ChatListCache, ProjectLis
 
     override suspend fun loadProjects(): CachedProjects? = projects
 
-    suspend fun saveProjects(checkpoint: ProjectCheckpoint, confirmedAt: Long): Boolean =
+    suspend fun saveProjects(checkpoint: Checkpoint, confirmedAt: Long): Boolean =
         saveProjectsWithEpoch(checkpoint, confirmedAt) != null
 
-    override suspend fun saveProjectsWithEpoch(
-        checkpoint: ProjectCheckpoint,
-        confirmedAt: Long,
-    ): Long? {
+    override suspend fun saveProjectsWithEpoch(checkpoint: Checkpoint, confirmedAt: Long): Long? {
         checkpoint.validate()
         require(confirmedAt > 0)
         if (failProjectSaves) return null
         val existing = projects
-        if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId) {
+        if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId)
             return null
-        }
         projects =
             CachedProjects(
                 checkpoint = checkpoint,
@@ -479,12 +438,8 @@ class InMemoryChatListCache(initialEpoch: Long = 1L) : ChatListCache, ProjectLis
         eventId: String? = null,
         seqId: Long = 0,
     ) {
-        assertTrue(
-            saveProjects(
-                ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId)),
-                confirmedAt,
-            ),
-        )
+        val checkpoint = Checkpoint(ProjectArchive(listOf(project), eventId, seqId))
+        assertTrue(saveProjects(checkpoint, confirmedAt))
     }
 }
 

@@ -2,11 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.api.ApiClient
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.FollowupDelivery as Delivery
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.settings.WorkspaceBillingSummary
@@ -127,18 +124,15 @@ class ConversationHandoffTest {
                 "https://someone@app.link.com/approve/example",
                 consent.replace("userinfo%3Aread", "profile"),
                 consent.replace("&state=$state", "&signature=auth_"),
-            )) {
-            assertNull(invalid, request(invalid))
-        }
+            )) assertNull(invalid, request(invalid))
         assertEquals(ConversationHandoff.Plan(planUrl), request(planUrl))
         val relativePaywall = "/?settings=billing&billingView=plans&presentationPaywallRun=$thread"
-        assertEquals(
+        val expectedValue =
             ConversationHandoff.Plan(
                 "${BuildConfig.WEB_ORIGIN}$relativePaywall",
                 presentationPaywall = true,
-            ),
-            request(relativePaywall),
-        )
+            )
+        assertEquals(expectedValue, request(relativePaywall))
         val malformedPaywall = "/?settings=billing&billingView=plans&presentationPaywallRun=invalid"
         val expected = ConversationHandoff.Plan("${BuildConfig.WEB_ORIGIN}$malformedPaywall")
         assertEquals(expected, request(malformedPaywall))
@@ -151,48 +145,44 @@ class ConversationHandoffTest {
                 "$planUrl&presentationPaywallRun=$thread",
                 presentationPaywall = true,
             )
-        ApiClient(
-                "https://api.okou.ai/".toHttpUrl(),
-                WorkspaceTokenProvider { "test-session" },
-                version = "0.1.0",
-            )
-            .use { api ->
-                for ((tier, expectedStandard, expectedPaywall) in
-                    listOf(
-                        Triple("limited-free-1", HandoffStatus.Unavailable, HandoffStatus.Open),
-                        Triple("free", HandoffStatus.Open, HandoffStatus.Open),
-                        Triple("pro", HandoffStatus.Open, HandoffStatus.Open),
-                        Triple("team", HandoffStatus.Open, HandoffStatus.Open),
-                    )) {
-                    val summary =
-                        WorkspaceBillingSummary(
-                            credits = 500.0,
-                            planKey = tier,
-                            tier = tier,
-                            restrictedBuiltInModels = tier == "limited-free-1",
-                        )
-                    assertEquals(
-                        "standard:$tier",
-                        HandoffResult(
-                            expectedStandard,
-                            tier = tier,
-                            planKey = tier,
-                            restrictedModels = summary.restrictedBuiltInModels,
-                        ),
-                        api.readHandoff(planReq) { summary },
+        val url = "https://api.okou.ai/".toHttpUrl()
+        ApiClient(url, WorkspaceTokenProvider { "test-session" }, version = "0.1.0").use { api ->
+            for ((tier, expectedStandard, expectedPaywall) in
+                listOf(
+                    Triple("limited-free-1", HandoffStatus.Unavailable, HandoffStatus.Open),
+                    Triple("free", HandoffStatus.Open, HandoffStatus.Open),
+                    Triple("pro", HandoffStatus.Open, HandoffStatus.Open),
+                    Triple("team", HandoffStatus.Open, HandoffStatus.Open),
+                )) {
+                val summary =
+                    WorkspaceBillingSummary(
+                        credits = 500.0,
+                        planKey = tier,
+                        tier = tier,
+                        restrictedBuiltInModels = tier == "limited-free-1",
                     )
-                    assertEquals(
-                        "paywall:$tier",
-                        HandoffResult(
-                            expectedPaywall,
-                            tier = tier,
-                            planKey = tier,
-                            restrictedModels = summary.restrictedBuiltInModels,
-                        ),
-                        api.readHandoff(paywallReq) { summary },
-                    )
-                }
+                assertEquals(
+                    "standard:$tier",
+                    HandoffResult(
+                        expectedStandard,
+                        tier = tier,
+                        planKey = tier,
+                        restrictedModels = summary.restrictedBuiltInModels,
+                    ),
+                    api.readHandoff(planReq) { summary },
+                )
+                assertEquals(
+                    "paywall:$tier",
+                    HandoffResult(
+                        expectedPaywall,
+                        tier = tier,
+                        planKey = tier,
+                        restrictedModels = summary.restrictedBuiltInModels,
+                    ),
+                    api.readHandoff(paywallReq) { summary },
+                )
             }
+        }
     }
 
     @Test
@@ -528,9 +518,7 @@ class ConversationHandoffTest {
         val sendGate = SuspendGate()
         handoffTest(
             { authorized() },
-            onSend = {
-                sendGate.hold()
-            },
+            onSend = { sendGate.hold() },
         ) {
             activate(consentReq)
             cont("Continue")

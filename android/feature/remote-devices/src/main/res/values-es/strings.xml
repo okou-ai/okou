@@ -142,6 +142,8 @@
     <string name="computer_viewer_exit_fullscreen">Salir de pantalla completa</string>
     <string name="computer_viewer_fit">Ajustar</string>
     <string name="computer_viewer_keyboard">Teclado</string>
+    <string name="computer_viewer_paste_too_long">No se pudo enviar el texto. Pega un fragmento más corto.</string>
+    <string name="computer_viewer_paste_busy">No se pudo enviar el texto mientras se procesan entradas anteriores. Inténtalo de nuevo.</string>
     <string name="computer_viewer_touchpad">Trackpad</string>
     <string name="computer_viewer_touchpad_help">Desliza para mover, toca para hacer clic y mantén pulsado para el clic derecho.</string>
     <string name="computer_viewer_mac_touchpad_help">Mantén pulsado para arrastrar. Toca con dos dedos para hacer clic derecho. Desliza tres dedos para cambiar de escritorio.</string>

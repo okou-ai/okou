@@ -4,9 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
-import ai.okou.android.artifacts.ArtifactProblem
-import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.artifacts.artifactProblem
+import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.stateDesc
@@ -17,10 +15,7 @@ import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -30,17 +25,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import androidx.core.view.descendants
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -119,12 +112,12 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         val oldPosition = anchor.bounds()
         compose.runWithManualClock {
             publish(12)
-            awaitNode(
+            val matcher =
                 hasTestTag("conversation_jump") and
                     hasContentDescription(
                         compose.activity.getString(R.string.conversation_new_reply),
-                    ),
-            )
+                    )
+            awaitNode(matcher)
             assertEquals(oldPosition, anchor.bounds())
             advance(224)
             assertEquals(oldPosition, anchor.bounds())
@@ -313,11 +306,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     Column {
                         OkouAvatar(ReplyAvatarSize, playback = greetingPlayback)
                         if (showPrimary.value) {
-                            OkouAvatar(
-                                ReplyAvatarSize,
-                                Modifier.testTag("avatar_primary"),
-                                playback = playback,
-                            )
+                            val modifier = Modifier.testTag("avatar_primary")
+                            OkouAvatar(ReplyAvatarSize, modifier, playback = playback)
                         }
                         if (showReplacement.value) OkouAvatar(ReplyAvatarSize, playback = playback)
                     }
@@ -340,10 +330,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             assertTrue(diagnostic, afterFirstFrame > baseline)
             nextFrameAndSettle()
             val afterSecondFrame = playback.elapsedNanos
-            assertTrue(
-                "Expected frame 2 to advance playback: $afterFirstFrame -> $afterSecondFrame",
-                afterSecondFrame > afterFirstFrame,
-            )
+            val reason =
+                "Expected frame 2 to advance playback: $afterFirstFrame -> $afterSecondFrame"
+            assertTrue(reason, afterSecondFrame > afterFirstFrame)
             assertAvatarAnimates(tag("avatar_primary"))
 
             // Overlapping host handoff preserves elapsed time without restarting.
@@ -360,10 +349,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             assertEquals(pausedScroll, playback.elapsedNanos)
             updateState { scrolling.value = false }
             advanceAndSettle(100)
-            assertTrue(
-                "Expected scroll resume: $pausedScroll -> ${playback.elapsedNanos}",
-                playback.elapsedNanos > pausedScroll,
-            )
+            val message = "Expected scroll resume: $pausedScroll -> ${playback.elapsedNanos}"
+            assertTrue(message, playback.elapsedNanos > pausedScroll)
             assertTrue(playback.elapsedNanos < pausedScroll + 500_000_000L)
 
             // Activity stop (CREATED) pauses ticks and resumes on STARTED.
@@ -482,10 +469,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         compose.setOkouContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                 Box(Modifier.background(Color.White)) {
-                    ConversationReplyActions(
-                        actions =
-                            ResolvedTurnActions(usageRunId = run.value, usageResult = result.value),
-                    )
+                    val resolvedTurnActions =
+                        ResolvedTurnActions(usageRunId = run.value, usageResult = result.value)
+                    ConversationReplyActions(actions = resolvedTurnActions)
                 }
             }
         }
@@ -547,16 +533,14 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f),
             ) {
                 OkouTheme {
-                    ConversationReplyActions(
-                        actions =
-                            ResolvedTurnActions(
-                                copyReply = listOf(reply),
-                                shareReplyId = reply.id,
-                                usageRunId = reply.runId,
-                                usageResult = result.value,
-                            ),
-                        onShare = { true },
-                    )
+                    val resolvedTurnActions =
+                        ResolvedTurnActions(
+                            copyReply = listOf(reply),
+                            shareReplyId = reply.id,
+                            usageRunId = reply.runId,
+                            usageResult = result.value,
+                        )
+                    ConversationReplyActions(actions = resolvedTurnActions, onShare = { true })
                 }
             }
         }
@@ -580,13 +564,12 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     fun mermaidSourceToggleSnapsWhenPlatformMotionIsDisabled() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val renderer = ConversationMermaidRenderer(context)
-        val source =
-            checkNotNull(
-                conversationMarkdownCode(
-                    "```mermaid\nflowchart LR\n  A[Draft] --> B[Review]\n  B --> C[Publish]\n```\n",
-                    "0",
-                ),
+        val sourceOrNull =
+            conversationMarkdownCode(
+                "```mermaid\nflowchart LR\n  A[Draft] --> B[Review]\n  B --> C[Publish]\n```\n",
+                "0",
             )
+        val source = checkNotNull(sourceOrNull)
         // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() disables size
         // animation via LocalPlatformAnimationScale.
         scale.floatValue = 1f
@@ -628,10 +611,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             val snappedHeight = card.bounds().height
             advanceAndSettle(400)
             val settledHeight = card.bounds().height
-            assertTrue(
-                "Expected Mermaid source toggle to grow the card ($collapsedHeight -> $settledHeight)",
-                settledHeight > collapsedHeight,
-            )
+            val message =
+                "Expected Mermaid source toggle to grow the card ($collapsedHeight -> $settledHeight)"
+            assertTrue(message, settledHeight > collapsedHeight)
             assertEquals(settledHeight, snappedHeight)
         }
     }
@@ -641,25 +623,14 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         ChatListApiFixture().use { api ->
             // Keep the previews empty so image loading cannot change the sampled pixels.
             api.interceptCommand {
-                jsonResponse("""{"error":{"code":"NOT_FOUND","message":"Unavailable"}}""")
-                    .setResponseCode(404)
+                """{"error":{"code":"NOT_FOUND","message":"Unavailable"}}""".toJsonResponse(404)
             }
             val images = InlineArtifactImages(api.service.artifacts, scope) { artifactProblem(it) }
             val artifacts = testArtifactActions(images = images, threadId = CHAT_PERSONAL)
             val items =
                 listOf(
-                    MarkdownMediaItem(
-                        "/artifacts/aaaaaaaaaa.png",
-                        "First",
-                        "first",
-                        imageRatio = 1.0,
-                    ),
-                    MarkdownMediaItem(
-                        "/artifacts/bbbbbbbbbb.png",
-                        "Second",
-                        "second",
-                        imageRatio = 1.0,
-                    ),
+                    MarkdownMediaItem("/artifacts/aaaaaaaaaa.png", "First", "first", 1.0),
+                    MarkdownMediaItem("/artifacts/bbbbbbbbbb.png", "Second", "second", 1.0),
                 )
             val platformScale = mutableFloatStateOf(1f)
             var multiple by mutableStateOf(false)
@@ -678,13 +649,10 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     }
                 }
             }
-            waitExists(
+            val matcher =
                 hasContentDescription("First") and
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.StateDescription,
-                        "Image unavailable",
-                    ),
-            )
+                    Matcher.expectValue(SemanticsProperties.StateDescription, "Image unavailable")
+            waitExists(matcher)
             fun stripPixels(): IntArray {
                 val pixels = tag("gallery").pixels()
                 return pixels.buffer.copyOfRange(pixels.width * pixels.width, pixels.buffer.size)
@@ -770,10 +738,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     val firstFrame = container.pixels().buffer.copyOf()
                     advanceAndSettle(300)
                     val settledFrame = container.pixels().buffer
-                    assertTrue(
-                        "Expected inline image to snap to full opacity without intermediate fade frames",
-                        firstFrame.contentEquals(settledFrame),
-                    )
+                    val message =
+                        "Expected inline image to snap to full opacity without intermediate fade frames"
+                    assertTrue(message, firstFrame.contentEquals(settledFrame))
                 }
             }
         }
@@ -786,9 +753,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             containerTag = "inline_image_cache_motion",
             focusKey = "img-cache-motion",
             onImageFailure = { error ->
-                artifactProblem(error).also { problem ->
-                    if (problem != ArtifactProblem.Missing) throw error
-                }
+                artifactProblem(error).also { if (it != ArtifactProblem.Missing) throw error }
             },
         ) { fixture, source, loaded, container ->
             val readySource = source.value
@@ -814,14 +779,12 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
                 val diagnostic = "Expected cached inline image to snap to full opacity on frame 1"
                 assertTrue(diagnostic, firstFrame.contentEquals(settledFrame))
-                assertTrue(
-                    "Expected cached inline image to stay at full opacity without fading",
-                    midFrame.contentEquals(settledFrame),
-                )
+                val message = "Expected cached inline image to stay at full opacity without fading"
+                assertTrue(message, midFrame.contentEquals(settledFrame))
             }
         }
 
-    private fun awaitLoadedByFrame(loaded: SemanticsMatcher) =
+    private fun awaitLoadedByFrame(loaded: Matcher) =
         compose.waitUntil(8_000) {
             advanceFrame()
             hasAny(loaded)
@@ -834,12 +797,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         configureFixture: InlineImageFixture.() -> Unit = {},
         onImageFailure: (Exception) -> ArtifactProblem = { throw it },
         block:
-            (
-                InlineImageFixture,
-                MutableState<String>,
-                SemanticsMatcher,
-                SemanticsNodeInteraction,
-            ) -> Unit,
+            (InlineImageFixture, MutableState<String>, Matcher, SemanticsNodeInteraction) -> Unit,
     ) {
         val imageScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         scale.floatValue = 1f
@@ -874,7 +832,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 }
                 val loaded =
                     hasContentDescription(fixture.readyAlt) and
-                        SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+                        Matcher.keyNotDefined(SemanticsProperties.StateDescription)
                 block(fixture, source, loaded, tag(containerTag))
             }
         } finally {
@@ -894,7 +852,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         val _ = tag("conversation").performScrollToIndex(index)
     }
 
-    private fun awaitNode(matcher: SemanticsMatcher) =
+    private fun awaitNode(matcher: Matcher) =
         compose.mainClock.advanceTimeUntil(500) { hasAny(matcher) }
 
     private fun assertAppearsFixed(sequence: Int, realtime: Boolean = true) {
@@ -915,27 +873,20 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private fun avatarPixels(node: SemanticsNodeInteraction = avatar()): IntArray =
         node.pixels().buffer.copyOf()
 
-    private fun assertAvatarAnimates(
-        node: SemanticsNodeInteraction = avatar(),
-        stepMillis: Long = 2_000L,
-    ): IntArray {
-        val before = avatarPixels(node)
-        advanceAndSettle(stepMillis)
-        val after = avatarPixels(node)
-        val diagnostic = "Expected avatar pixels to change after ${stepMillis}ms"
-        assertFalse(diagnostic, before.contentEquals(after))
-        return after
-    }
+    private fun assertAvatarAnimates(node: SemanticsNodeInteraction = avatar()) =
+        checkAvatarMotion(node, moving = true)
 
-    private fun assertAvatarStill(
-        node: SemanticsNodeInteraction = avatar(),
-        stepMillis: Long = 2_000L,
-    ): IntArray {
+    private fun assertAvatarStill(node: SemanticsNodeInteraction = avatar()) =
+        checkAvatarMotion(node, moving = false)
+
+    private fun checkAvatarMotion(node: SemanticsNodeInteraction, moving: Boolean): IntArray {
         val before = avatarPixels(node)
+        val stepMillis = 2_000L
         advanceAndSettle(stepMillis)
         val after = avatarPixels(node)
-        val diagnostic = "Expected avatar pixels to remain static over ${stepMillis}ms"
-        assertTrue(diagnostic, before.contentEquals(after))
+        val change = if (moving) "change" else "remain static"
+        val message = "Expected avatar pixels to $change after ${stepMillis}ms"
+        assertEquals(message, moving, !before.contentEquals(after))
         return after
     }
 
@@ -958,12 +909,11 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         }
         shadowOf(Looper.getMainLooper())
             .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
-        if (visibleText != null) {
+        if (visibleText != null)
             compose.waitUntil(5_000) {
                 advanceFrame()
                 hasAny(hasText(visibleText))
             }
-        }
     }
 
     private fun open(initialRows: Int, running: Boolean = false) {

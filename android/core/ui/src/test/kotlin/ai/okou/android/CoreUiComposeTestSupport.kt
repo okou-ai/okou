@@ -4,18 +4,17 @@ import android.app.Dialog
 import android.graphics.Insets
 import android.view.Window
 import android.view.WindowInsets
-import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
+import androidx.activity.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,6 +34,11 @@ internal fun ComposeContentTestRule.setOkouContent(
     content: @Composable () -> Unit,
 ) = setContent { OkouTheme(dark = false, content = content) }
 
+internal fun OkouAnimationClock.assertSubscribers(count: Int) {
+    assertEquals("Clock subscribers", count, subscriberCount)
+    assertEquals("Clock active", count > 0, active.value)
+}
+
 internal class TestMotionDurationScale(initial: Float = 1f) : MotionDurationScale {
     val state = mutableFloatStateOf(initial)
 
@@ -50,6 +54,8 @@ internal inline fun <T> ComposeTestRule.withManualClock(block: () -> T): T {
         mainClock.autoAdvance = true
     }
 }
+
+internal fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
 internal fun ComposeTestRule.drawFrame() {
     mainClock.advanceTimeByFrame()
@@ -87,12 +93,8 @@ internal fun CaptureDialogWindow(onWindow: (Window) -> Unit) {
 }
 
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
-    .withKeyboardInput(
-    recreate: Boolean = false,
-    block: () -> Unit,
-) {
+    .withKeyboardInput(recreate: Boolean = false, block: () -> Unit): Unit =
     withTouchMode(false) {
         if (recreate) activityRule.scenario.recreate()
         block()
     }
-}

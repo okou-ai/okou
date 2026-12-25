@@ -1,12 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.StubDirectoryService as DirectoryStub
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.httpError
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.workspaceChats
+import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.entry.*
 import ai.okou.android.remotedevices.*
@@ -21,19 +18,14 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import kotlin.time.TestTimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h900dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -59,11 +51,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             )
         }
 
-    private fun openSetup(
-        service: DirectoryStub,
-        action: String,
-        largeText: Boolean = false,
-    ) {
+    private fun openSetup(service: DirectoryStub, action: String, largeText: Boolean = false) {
         val model = buildModel(service)
         compose.setContent {
             val density = LocalDensity.current
@@ -90,9 +78,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val model = buildModel(DirectoryStub(listHandler = { devices }))
         fun attach() =
             compose.activityRule.scenario.onActivity { activity ->
-                activity.setContent {
-                    ComputersHub(model)
-                }
+                activity.setContent { ComputersHub(model) }
             }
         attach()
         tag("computers-directory").performScrollToNode(hasText("Connect a computer"))
@@ -188,9 +174,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         text("System usage").assertDoesNotExist()
         text("New chat").performClick()
         text("Couldn’t open a new chat. Try again.").assertExists()
-        onIdle {
-            org.junit.Assert.assertEquals(device.id to device.displayName, selected)
-        }
+        onIdle { org.junit.Assert.assertEquals(device.id to device.displayName, selected) }
     }
 
     @Test
@@ -221,10 +205,8 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @Test
     fun firstRegistrationFillingTheLimitOpensOfflineMacHelpAndReturnsToItsRow() {
         var devices = emptyList<RemoteDeviceItem>()
-        openSetup(
-            DirectoryStub(listHandler = { devices }, presence = HostState.Offline),
-            "Connect a computer",
-        )
+        val directoryStub = DirectoryStub(listHandler = { devices }, presence = HostState.Offline)
+        openSetup(directoryStub, "Connect a computer")
         text("Mac").assertIsSelected()
         assertDisplayed("Copy Mac download link", "Mac permissions")
         compose.runOnIdle { devices = listOf(ownedDevice()) }
@@ -243,19 +225,17 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     fun linuxSetupOnNarrowScreenKeepsCommandsAndSeparatesFailedAndEmptyChecks() {
         val shared = ownedDevice().copy(sharedWithMe = true)
         var failed = false
-        openSetup(
+        val directoryStub =
             DirectoryStub(
                 listHandler = {
                     if (failed) throw httpError(400, message = "Failed")
                     listOf(shared)
                 },
-            ),
-            "Connect",
-            largeText = true,
-        )
+            )
+        openSetup(directoryStub, "Connect", largeText = true)
         text("Linux").performClick()
-        text("curl -fsSL https://node.okou.ai | sh").performScrollTo().assertIsDisplayed()
-        text("~/.local/bin/okou-node run").performScrollTo().assertIsDisplayed()
+        text("curl -fsSL https://node.okou.ai | sh").scrollAndAssertDisplayed()
+        text("~/.local/bin/okou-node run").scrollAndAssertDisplayed()
         compose.runOnIdle { failed = true }
         text("Check connection").performClick()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
@@ -267,7 +247,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         text("Check connection").performClick()
         partialText("No new computer found.").assertIsDisplayed()
         assertMissing("Couldn’t check the connection. Try again.")
-        text("~/.local/bin/okou-node install").performScrollTo().assertIsDisplayed()
+        text("~/.local/bin/okou-node install").scrollAndAssertDisplayed()
     }
 
     @Test
@@ -287,19 +267,18 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             var failFirst = true
             val secondRenameGate = CompletableDeferred<String>()
             var attempts = 0
-            val model =
-                buildModel(
-                    DirectoryStub(
-                        renameHandler = { _, name ->
-                            attempts++
-                            if (failFirst) {
-                                failFirst = false
-                                throw ApiFailure.Http(500, null, "boom", null)
-                            }
-                            if (attempts == 2) secondRenameGate.await() else name
-                        },
-                    ),
+            val directoryStub =
+                DirectoryStub(
+                    renameHandler = { _, name ->
+                        attempts++
+                        if (failFirst) {
+                            failFirst = false
+                            throw ApiFailure.Http(500, null, "boom", null)
+                        }
+                        if (attempts == 2) secondRenameGate.await() else name
+                    },
                 )
+            val model = buildModel(directoryStub)
             compose.setOkouContent {
                 WorkspaceHubStandalone(
                     initialType = WorkspaceSearchType.Computers,
@@ -338,9 +317,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
 
     private fun attachDetail(model: RemoteDeviceDirectoryModel) {
         compose.activityRule.scenario.onActivity { activity ->
-            activity.setContent {
-                ComputersHub(model, selected = "dev-owned")
-            }
+            activity.setContent { ComputersHub(model, selected = "dev-owned") }
         }
     }
 
@@ -348,15 +325,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     fun recreatingDuringRenameKeepsTheDraftAndReceivesThePendingSaveFailure() {
         val reply = CompletableDeferred<String>()
         val writes = mutableListOf<String>()
-        val model =
-            buildModel(
-                DirectoryStub(
-                    renameHandler = { _, name ->
-                        writes += name
-                        reply.await()
-                    },
-                ),
+        val directoryStub =
+            DirectoryStub(
+                renameHandler = { _, name ->
+                    writes += name
+                    reply.await()
+                },
             )
+        val model = buildModel(directoryStub)
         attachDetail(model)
         clickThrough(tag("computer-manage"), text("Rename computer"))
         val input = tag("computer-rename-input")
@@ -377,17 +353,16 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     fun recreatingSharingRetainsSelectedMembersAndClosesOnTheOriginalSaveReceipt() {
         val reply = CompletableDeferred<Unit>()
         val writes = mutableListOf<RemoteDeviceSharingAudience>()
-        val model =
-            buildModel(
-                DirectoryStub(
-                    setSharingHandler = { _, audience ->
-                        writes += audience
-                        reply.await()
-                    },
-                ),
+        val directoryStub =
+            DirectoryStub(
+                setSharingHandler = { _, audience ->
+                    writes += audience
+                    reply.await()
+                },
             )
+        val model = buildModel(directoryStub)
         attachDetail(model)
-        tag("computer-sharing-row").performScrollTo().performClick()
+        tag("computer-sharing-row").scrollAndClick()
         clickThrough("Selected members", "Alice")
         compose.activityRule.scenario.recreate()
         attachDetail(model)
@@ -407,21 +382,18 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         compose.withKeyboardInput {
             val membersGate = CompletableDeferred<List<WorkspaceMemberSummary>>()
             var failSave = true
-            val model =
-                buildModel(
-                    DirectoryStub(
-                        orgMembersHandler = { membersGate.await() },
-                        setSharingHandler = { _, _ ->
-                            if (failSave) {
-                                failSave = false
-                                throw httpError(503, "REVOCATION_PENDING", message = "pending")
-                            }
-                        },
-                    ),
+            val directoryStub =
+                DirectoryStub(
+                    orgMembersHandler = { membersGate.await() },
+                    setSharingHandler = { _, _ ->
+                        if (failSave) {
+                            failSave = false
+                            throw httpError(503, "REVOCATION_PENDING", message = "pending")
+                        }
+                    },
                 )
-            compose.setContent {
-                ComputersHub(model, selected = "dev-owned")
-            }
+            val model = buildModel(directoryStub)
+            compose.setContent { ComputersHub(model, selected = "dev-owned") }
             compose.waitForIdle()
             tag("computer-sharing-row").performScrollTo()
             compose.mainClock.autoAdvance = false
@@ -440,7 +412,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 listOf(WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)),
             )
             compose.waitForIdle()
-            text("Alice").assertIsDisplayed().performClick()
+            text("Alice").assertDisplayedAndClick()
             text("Save").clickAndSettle()
             // Save failure stays inline inside the sheet footer and clears when editing or
             // retrying.
@@ -458,27 +430,23 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @Test
     fun deleteDialogStaysOpenWithInlineStatusOnFailureAndRestoresFocusOnCancel() =
         compose.withKeyboardInput {
-            val model =
-                buildModel(
-                    DirectoryStub(
-                        deleteHandler = {
-                            throw httpError(409, "REVOCATION_PENDING", message = "pending")
-                        },
-                    ),
+            val directoryStub =
+                DirectoryStub(
+                    deleteHandler = {
+                        throw httpError(409, "REVOCATION_PENDING", message = "pending")
+                    },
                 )
-            compose.setContent {
-                ComputersHub(model, selected = "dev-owned")
-            }
+            val model = buildModel(directoryStub)
+            compose.setContent { ComputersHub(model, selected = "dev-owned") }
             compose.waitForIdle()
             tag("computer-manage").performClick()
             text("Delete computer").clickAndSettle()
             node(hasText("Delete") and hasAnyAncestor(isDialog())).clickAndSettle()
             node(hasText("Delete Mac Studio?") and hasAnyAncestor(isDialog())).assertIsDisplayed()
-            node(
-                    hasText("Still closing previous access. Try again shortly.") and
-                        hasAnyAncestor(isDialog()),
-                )
-                .assertIsDisplayed()
+            val matcher =
+                hasText("Still closing previous access. Try again shortly.") and
+                    hasAnyAncestor(isDialog())
+            node(matcher).assertIsDisplayed()
 
             node(hasText("Cancel") and hasAnyAncestor(isDialog())).clickAndSettle()
             node(hasText("Delete Mac Studio?") and hasAnyAncestor(isDialog())).assertDoesNotExist()
@@ -487,15 +455,12 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
 
     @Test
     fun unavailableDirectoryShowsPunctuatedNotice() {
-        val model =
-            buildModel(
-                DirectoryStub(
-                    listHandler = { throw httpError(403, "FORBIDDEN", message = "denied") },
-                ),
+        val directoryStub =
+            DirectoryStub(
+                listHandler = { throw httpError(403, "FORBIDDEN", message = "denied") },
             )
-        compose.setContent {
-            ComputersHub(model)
-        }
+        val model = buildModel(directoryStub)
+        compose.setContent { ComputersHub(model) }
         compose.waitForIdle()
 
         assertDisplayed("Couldn’t load computers.")
@@ -504,12 +469,10 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     @Test
     fun activeCloudChatReturnFocusRestoresRowAndFallsBackWhenChatStopsDuringRefresh() =
         compose.withKeyboardInput {
+            val activeCloudChat = ActiveCloudChat("chat-1", "Deploy build")
             val activeChats =
                 mutableStateOf(
-                    listOf(
-                        ActiveCloudChat("chat-1", "Deploy build"),
-                        ActiveCloudChat("chat-2", "Run benchmarks"),
-                    ),
+                    listOf(activeCloudChat, ActiveCloudChat("chat-2", "Run benchmarks")),
                 )
             val directoryState =
                 mutableStateOf(
@@ -632,22 +595,19 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                                 { throw it },
                                 Dispatchers.Unconfined,
                             )
-                        val provider =
-                            ViewModelProvider(
-                                owners,
-                                viewModelFactory {
-                                    initializer {
-                                        ChatComposerModel(
-                                            TestChatComposerService(),
-                                            app.composerJournal,
-                                            identity,
-                                            { true },
-                                            {},
-                                            {},
-                                        )
-                                    }
-                                },
-                            )
+                        val factory = viewModelFactory {
+                            initializer {
+                                ChatComposerModel(
+                                    TestChatComposerService(),
+                                    app.composerJournal,
+                                    identity,
+                                    { true },
+                                    {},
+                                    {},
+                                )
+                            }
+                        }
+                        val provider = ViewModelProvider(owners, factory)
                         list.activityForegroundChanged(true)
                         Triple(list, history, provider[ChatComposerModel::class.java])
                     }
@@ -691,14 +651,14 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         withComputersApp("session-computers-modals", "org-computers-modals") { _, setPendingEntry ->
             // Open Search -> Computers -> active cloud chat -> Back restores focus to row.
             tag("workspace_search_entry").clickAndSettle()
-            tag("search_type_Computers").performScrollTo().performClick()
+            tag("search_type_Computers").scrollAndClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 hasAny(hasTestTag(activeCloudChatRowKey(CHAT_PERSONAL)))
             }
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).clickAndSettle()
             clickBack()
             compose.waitForIdle()
-            tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertIsDisplayed().assertIsFocused()
+            tag(activeCloudChatRowKey(CHAT_PERSONAL)).assertDisplayedAndFocused()
             // Opening the active cloud chat then navigating to an unrelated new chat
             // clears the Computers return chat key instead of replaying stale focus later.
             tag(activeCloudChatRowKey(CHAT_PERSONAL)).clickAndSettle()
@@ -723,7 +683,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             // on the left pane.
             text("Project chat").clickAndSettle()
             tag("workspace_search_entry").clickAndSettle()
-            tag("search_type_Computers").performScrollTo().performClick()
+            tag("search_type_Computers").scrollAndClick()
             compose.waitUntil(timeoutMillis = 5_000) {
                 hasAny(hasTestTag(computerRowKey("dev-owned")))
             }

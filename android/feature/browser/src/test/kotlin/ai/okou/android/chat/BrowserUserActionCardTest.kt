@@ -10,41 +10,28 @@ import ai.okou.android.chat.BrowserUserActionState as ActionState
 import android.os.Looper
 import android.provider.Settings
 import android.view.WindowManager
-import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.activity.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import java.io.Closeable
-import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import androidx.compose.ui.unit.*
+import java.io.*
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -77,9 +64,7 @@ class BrowserUserActionCardTest {
                 ),
             )
         val visible = mutableStateOf(true)
-        render(api) { model ->
-            if (visible.value) BrowserUserActionCard(browserInputRequest, model)
-        }
+        render(api) { if (visible.value) BrowserUserActionCard(browserInputRequest, it) }
         openSheet("Site password (required)")
         compose.runOnIdle {
             val dialog = checkNotNull(ShadowDialog.getLatestDialog())
@@ -106,9 +91,7 @@ class BrowserUserActionCardTest {
     fun applyRevealsInvalidFieldsAndSubmitsOnlyAfterCorrection() = withApi { api ->
         api.response =
             browserInputResponse(
-                browserInputField("name", label = "Display name") {
-                    it.copy(minLength = 3)
-                },
+                browserInputField("name", label = "Display name") { it.copy(minLength = 3) },
                 *optionalNotes(0 until 7, "extra"),
                 checkboxField("agreement", "I agree"),
             )
@@ -556,12 +539,8 @@ class BrowserUserActionCardTest {
         }
     }
 
-    private fun <T : Closeable> T.useForCard(block: CardScope.(T) -> Unit) {
-        use { api ->
-            CardScope().use { owner ->
-                compose.activityRule.scenario.use { owner.block(api) }
-            }
-        }
+    private fun <T : Closeable> T.useForCard(block: CardScope.(T) -> Unit): Unit = use { api ->
+        CardScope().use { owner -> compose.activityRule.scenario.use { owner.block(api) } }
     }
 
     private fun withApi(block: CardScope.(BrowserUserActionTestFixture) -> Unit) =
@@ -577,10 +556,7 @@ class BrowserUserActionCardTest {
         api: BrowserUserActionTestFixture,
         changes: Flow<ChatChanges> = emptyFlow(),
         showOverlay: () -> Boolean = { true },
-    ) =
-        render(api, changes, showOverlay) { model ->
-            BrowserUserActionCard(browserInputRequest, model)
-        }
+    ) = render(api, changes, showOverlay) { BrowserUserActionCard(browserInputRequest, it) }
 
     private fun openSheet(readyText: String) {
         openCard()
@@ -746,15 +722,12 @@ class BrowserUserActionCardTest {
         val approvals = AtomicInteger()
         val approved = AtomicBoolean()
         val attempts = AtomicInteger()
-        val continuation =
-            FakeBrowserContinuation(
-                onSend = {
-                    if (attempts.incrementAndGet() == 1) {
-                        throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
-                    }
-                    FollowupDelivery.Sent
-                },
-            )
+        val continuation = FakeBrowserContinuation {
+            if (attempts.incrementAndGet() == 1) {
+                throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0)
+            }
+            FollowupDelivery.Sent
+        }
         withAuthCard(
             continuation = continuation,
             respond = { request ->
@@ -765,7 +738,7 @@ class BrowserUserActionCardTest {
                         assertEquals("{}", request.body.readUtf8())
                         approvals.incrementAndGet()
                         approved.set(true)
-                        jsonResponse("""{"ok":true,"cloudBrowserEnabled":true}""")
+                        """{"ok":true,"cloudBrowserEnabled":true}""".toJsonResponse()
                     }
                     else -> null
                 }
@@ -907,7 +880,7 @@ class BrowserUserActionCardTest {
     }
 
     @Test
-    fun historyReceiptReconcilesBrowserCardWithoutCompositionLocalReceipts() {
+    fun historyReceiptReconcilesBrowserCardWithoutCompositionLocalReceipts(): Unit =
         withAuthCard(
             respond = { request ->
                 if (request.path == authPath) browserRequest(authThreadId, approved = true)
@@ -923,7 +896,6 @@ class BrowserUserActionCardTest {
             compose.waitForCardText("Follow-up sent")
             assertAbsent("Continue")
         }
-    }
 
     private fun authTarget(token: String = browserToken, prompt: String? = "Continue the task") =
         BrowserAuthorizationTarget(token, authThreadId, prompt)
@@ -940,7 +912,7 @@ class BrowserUserActionCardTest {
         invalidations: Flow<ChatChanges> = emptyFlow(),
         respond: (RecordedRequest) -> MockResponse?,
         block: (FakeBrowserContinuation) -> Unit,
-    ) {
+    ): Unit =
         BrowserHttpFixture(respond).useForCard { fixture ->
             val model =
                 BrowserAuthorizationModel(fixture.authorizations, continuation, {}, {}, scope)
@@ -956,13 +928,11 @@ class BrowserUserActionCardTest {
             }
             block(continuation)
         }
-    }
 
     private fun browserRequest(chatId: String, approved: Boolean): MockResponse {
         val completion = if (approved) "\"2026-12-08T00:00:00Z\"" else "null"
-        return jsonResponse(
-            """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}""",
-        )
+        return """{"id":"$authorizationId","chatThreadId":"$chatId","expiresAt":"2026-12-08T01:00:00Z","completedAt":$completion,"cloudBrowserEnabled":$approved}"""
+            .toJsonResponse()
     }
 
     @Test

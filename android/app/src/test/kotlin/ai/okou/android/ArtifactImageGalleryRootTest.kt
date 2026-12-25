@@ -1,26 +1,20 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.*
-import ai.okou.android.chat.ChatListReadFailure
-import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.chat.*
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.height
-import coil3.EventListener
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
 import coil3.decode.Decoder
-import coil3.request.ImageRequest
-import coil3.request.Options
+import coil3.request.*
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.*
@@ -140,9 +134,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                     when (request.requestUrl?.encodedPath) {
                         "/api/artifact-references/newcover01.png" -> {
                             coverRequests.incrementAndGet()
-                            jsonResponse(unavailable)
-                                .setResponseCode(503)
-                                .setHeader("Retry-After", "0")
+                            unavailable.toJsonResponse(503).setHeader("Retry-After", "0")
                         }
                         "/artifact-bytes/image-preview-edited" ->
                             imageResponse().also { editedReads.incrementAndGet() }
@@ -377,11 +369,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             waitIdle("resource catalog refresh finished", 8_000) { catalog.value.reading == null }
             val refreshed = catalog.value
             val refreshedRows = refreshed.page?.items.orEmpty()
-            assertTrue(
+            val message =
                 "Expected the opening row below the old viewport after refresh. " +
-                    "Read failure: ${refreshed.failedRead}. Rows: ${refreshedRows.map { it.title }}",
-                refreshedRows.indexOfFirst { it.id == opening.id } >= 16,
-            )
+                    "Read failure: ${refreshed.failedRead}. Rows: ${refreshedRows.map { it.title }}"
+            assertTrue(message, refreshedRows.indexOfFirst { it.id == opening.id } >= 16)
             if (!closeDuringRefresh) back.performClick()
             opened.assertIsDisplayed().assertIsNotFocused()
             assertEquals(openingOffset, rowOffset(list, opened))
@@ -418,7 +409,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         waitIdle { catalog.value.page?.items?.none { it.id == opened.id } == true }
         backToResources()
         text(opened.title).assertDoesNotExist()
-        text(fixture.slides.title).assertIsDisplayed().assertIsFocused()
+        text(fixture.slides.title).assertDisplayedAndFocused()
     }
 
     @Test
@@ -438,9 +429,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             val opened = text(opening.title)
             fixture.removedCatalogIds = setOf(opening.id)
             fixture.beforeCatalog = { request ->
-                if (request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL) {
+                if (request.requestUrl?.queryParameter("chatThreadId") == CHAT_PERSONAL)
                     releaseRefresh.waitOrFail()
-                }
             }
             resumeArtifactRoute()
             val catalog = chatCatalog
@@ -570,8 +560,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun catalogAccessLossClosesTheOpenPreviewSequence() {
-        val fixture = installGallery()
-        openHubItem(fixture.checklist.title)
+        openHubItem(installGallery().checklist.title)
         awaitText("Check the release notes", partial = true)
         failPath("/api/artifacts/catalog", 403)
         resumeArtifactRoute()
@@ -652,9 +641,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
 
     private fun awaitGallerySource(fixture: ArtifactApiFixture) {
-        val session = compose.runOnUiThread {
-            compose.activity.sessionModel().uiState
-        }
+        val session = compose.runOnUiThread { compose.activity.sessionModel().uiState }
         val api = app.fixture
         val events = api.events
         val initialResponses = AtomicInteger()
@@ -672,9 +659,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 if (
                     list?.listPhase == ChatReadPhase.Failed &&
                         list.listReadFailure == ChatListReadFailure.Retrying
-                ) {
+                )
                     shadowOf(Looper.getMainLooper()).idleFor(250, TimeUnit.MILLISECONDS)
-                }
                 hasAny(hasText(fixture.sourceTitle))
             }
         } catch (error: ComposeTimeoutException) {

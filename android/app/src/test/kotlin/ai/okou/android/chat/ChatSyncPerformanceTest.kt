@@ -11,23 +11,18 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.parseArtifactTimestamp
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.*
 import androidx.lifecycle.viewModelScope
-import java.io.File
-import java.io.IOException
-import java.text.ParsePosition
-import java.text.SimpleDateFormat
+import java.io.*
+import java.text.*
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -102,10 +97,8 @@ class ChatSyncPerformanceTest {
             assertEquals(sample, expected.milliseconds, chatTime(sample))
             assertEquals(sample, expected.milliseconds, parseArtifactTimestamp(sample))
         }
-        assertEquals(
-            chatTime("2026-11-13T00:00:59.999Z"),
-            chatTime("2026-11-13T23:59:59.999+23:59"),
-        )
+        val expectedValue = chatTime("2026-11-13T00:00:59.999Z")
+        assertEquals(expectedValue, chatTime("2026-11-13T23:59:59.999+23:59"))
         assertEquals(
             chatTime("2026-11-13T23:59:00.001Z"),
             chatTime("2026-11-13T00:00:00.001-23:59"),
@@ -233,7 +226,7 @@ class ChatSyncPerformanceTest {
         // ChatListSync preserves checkpoint identity when unchanged and rejects malformed incoming
         // event fields even on an already-validated cache.
         ChatListApiFixture().use { fixture ->
-            fixture.events = { jsonResponse(eventsJson()) }
+            fixture.events = { eventsJson().toJsonResponse() }
             val unchanged = ChatListSync(fixture.service).synchronize(validChat)
             assertFalse(unchanged.changed)
             assertSame(validChat, unchanged.checkpoint)
@@ -243,7 +236,7 @@ class ChatSyncPerformanceTest {
                     event(11, kind = "project_updated", extra = ""","projectId":"not-a-uuid""""),
                     event(11, kind = "renamed", at = "2026-02-29T00:00:00Z"),
                 )) {
-                fixture.events = { jsonResponse(eventsJson(bad)) }
+                fixture.events = { eventsJson(bad).toJsonResponse() }
                 assertSuspendIncompatible(bad) {
                     ChatListSync(fixture.service).synchronize(validChat)
                 }
@@ -260,16 +253,15 @@ class ChatSyncPerformanceTest {
             val validProject = ProjectCheckpoint(projectArchive("Work"))
             validProject.validate()
             assertIncompatible { validProject.copy(archive = projectArchive("   ")).validate() }
-            fixture.projectEvents = { jsonResponse(eventsJson()) }
+            fixture.projectEvents = { eventsJson().toJsonResponse() }
             val sameProject = ProjectSync(fixture.service).synchronize(validProject)
             assertFalse(sameProject.changed)
             assertSame(validProject, sameProject.checkpoint)
             fixture.projectEvents = {
-                jsonResponse(
-                    eventsJson(
+                eventsJson(
                         """{"id":"${uuid(11)}","seqId":11,"projectId":"not-a-uuid","kind":"renamed","name":"Renamed","createdAt":"$CHAT_DATE"}""",
-                    ),
-                )
+                    )
+                    .toJsonResponse()
             }
             assertSuspendIncompatible { ProjectSync(fixture.service).synchronize(validProject) }
         }
@@ -307,7 +299,7 @@ class ChatSyncPerformanceTest {
         ChatListApiFixture().use { fixture ->
             val touchedAt = "2026-11-15T12:00:00.000Z"
             fixture.events = {
-                jsonResponse(eventsJson(event(50_001, "sort_touched", uuid(2), at = touchedAt)))
+                eventsJson(event(50_001, "sort_touched", uuid(2), at = touchedAt)).toJsonResponse()
             }
             val result = ChatListSync(fixture.service).synchronize(cached)
             assertTrue(result.changed)
@@ -506,13 +498,10 @@ class ChatSyncPerformanceTest {
     ) = coroutineScope {
         val job = Job(coroutineContext[Job])
         try {
+            val scope = CoroutineScope(coroutineContext + job)
             val store =
                 ProjectExpansionStore(
-                    PreferenceDataStoreFactory.create(
-                        scope = CoroutineScope(coroutineContext + job),
-                    ) {
-                        file
-                    },
+                    PreferenceDataStoreFactory.create(scope = scope) { file },
                 )
             exercise(store)
         } finally {

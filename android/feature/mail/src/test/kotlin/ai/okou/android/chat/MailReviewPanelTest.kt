@@ -1,27 +1,20 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.chat.MailDraftBounceReason as BounceReason
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.resolvePalette
-import ai.okou.android.withTouchMode
 import android.provider.Settings
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 class MailReviewPanelTest : MailReviewPanelFixture() {
 
@@ -129,8 +122,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             }
         withMailFixture(moreDrafts = moreDrafts, keyboard = true) {
             openBatch()
-            val row = batchRow and hasText("Additional email 6")
-            val selected = awaitNode(row)
+            val selected = awaitNode(batchRow and hasText("Additional email 6"))
             selected.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(72.dp)
             selected.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             val before = selected.getUnclippedBoundsInRoot().top
@@ -161,8 +153,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 val batchCard = mailCard and hasText("Release campaign") and hasClickAction()
                 awaitNode(batchCard).performClick()
                 assertPanelVisible()
-                val draftRow = batchRow and hasText("Quarterly follow-up")
-                val row = awaitNode(draftRow)
+                val row = awaitNode(batchRow and hasText("Quarterly follow-up"))
                 row.performScrollTo().assertIsDisplayed()
                 row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
                 val rowBounds = row.getUnclippedBoundsInRoot()
@@ -370,10 +361,8 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     @Test
     fun checkStatusShowsDisabledCheckingLabelWhileInFlightAndTransitionsToSent() {
         val sending = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
-        withMailFixture(
-            standalone = true,
-            draft = sending.copy(status = MailDraftStatus.SENDING),
-        ) { fixture ->
+        val draft = sending.copy(status = MailDraftStatus.SENDING)
+        withMailFixture(standalone = true, draft = draft) { fixture ->
             waitText("Sending…")
             openDraft()
             text("Check status").assertIsEnabled()
@@ -474,9 +463,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             }
         }
         waitText("Refreshed body")
-        onIdle {
-            assertTrue(fixture.batchReads.size > 1)
-        }
+        onIdle { assertTrue(fixture.batchReads.size > 1) }
     }
 
     @Test

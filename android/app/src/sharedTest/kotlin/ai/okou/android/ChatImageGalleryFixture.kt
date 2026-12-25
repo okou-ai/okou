@@ -1,16 +1,8 @@
 package ai.okou.android
 
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ComposerJournal
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.DraftChatAttachment
-import ai.okou.android.chat.EditableComposerDraft
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
+import ai.okou.android.chat.*
+import android.graphics.*
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -53,15 +45,13 @@ internal class ChatImageGalleryFixture(
     fun install(includeHistory: Boolean = true) {
         if (includeHistory) {
             val (one, two) = images
-            api.setHistoryEvents(
-                CHAT_PERSONAL,
-                listOf(
-                    historyEventWire(
-                        id = "51475000-0000-4000-8000-000000000003",
-                        seq = 1,
-                        type = "input.prompt",
-                        payload =
-                            """
+            api.setChatHistory(
+                historyEventWire(
+                    "51475000-0000-4000-8000-000000000003",
+                    1,
+                    type = "input.prompt",
+                    payload =
+                        """
                             {"userMessage":{"version":1,"parts":[
                               {"type":"text","text":"$prompt"},
                               ${one.part()},
@@ -69,10 +59,9 @@ internal class ChatImageGalleryFixture(
                               ${two.part()}
                             ]}}
                         """
-                                .trimIndent(),
-                    ),
-                    completedEventWire("51475000-0000-4000-8000-000000000005", 2),
+                            .trimIndent(),
                 ),
+                completedEventWire("51475000-0000-4000-8000-000000000005", 2),
             )
         }
         api.interceptCommand { request ->
@@ -85,9 +74,8 @@ internal class ChatImageGalleryFixture(
                     when {
                         url.queryParameter("file_id") == notesId -> {
                             val file = api.server.url("/chat-gallery/notes")
-                            jsonResponse(
-                                """{"url":"$file","downloadUrl":"$file","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                            )
+                            """{"url":"$file","downloadUrl":"$file","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                                .toJsonResponse()
                         }
                         image == null -> null
                         image.filename == denied -> MockResponse().setResponseCode(404)
@@ -95,9 +83,8 @@ internal class ChatImageGalleryFixture(
                             val original = api.server.url("/chat-gallery/${image.id}/original")
                             val thumb = api.server.url("/chat-gallery/${image.id}/thumbnail")
                             val download = api.server.url("/chat-gallery/${image.id}/download")
-                            jsonResponse(
-                                """{"url":"$original","downloadUrl":"$download","previewImageUrl":"$thumb","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                            )
+                            """{"url":"$original","downloadUrl":"$download","previewImageUrl":"$thumb","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                                .toJsonResponse()
                         }
                     }
                 }

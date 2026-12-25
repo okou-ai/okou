@@ -3,27 +3,22 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.ChatListApiFixture as ChatApi
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.HistoryCatchUpRequest
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.auth.WorkspaceRealtime
-import ai.okou.android.auth.workspaceChats
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import ai.okou.android.api.generated.*
+import ai.okou.android.auth.*
+import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -40,16 +35,16 @@ class HistoryWarmingTest : AppFilesFixture() {
         return openLease()
     }
 
-    private fun ReadyChatListModel.resumeWarming() {
+    private fun ReadyChatListModel.resumeWarming(): Long {
+        val previousRevision = warmingRev
         warming.foreground(false)
         warming.foreground(true)
         runCurrent()
+        return previousRevision
     }
 
     private suspend fun ReadyChatListModel.warm(phase: ChatReadPhase = ChatReadPhase.Ready) {
-        val revision = warmingRev
-        resumeWarming()
-        awaitWarming(revision, phase)
+        awaitWarming(resumeWarming(), phase)
     }
 
     private fun ReadyChatListModel.recoverSnapshots(
@@ -77,15 +72,9 @@ class HistoryWarmingTest : AppFilesFixture() {
         }
     }
 
-    private fun snapshotResponse(
-        api: ChatListApiFixture,
-        path: String,
-        eventId: String,
-        seq: Long,
-    ) =
-        jsonResponse(
-            """{"url":"${api.server.url(path)}","expiresInSeconds":60,"lastEventId":"$eventId","lastSeqId":$seq}""",
-        )
+    private fun snapshotResponse(api: ChatApi, path: String, eventId: String, seq: Long) =
+        """{"url":"${api.server.url(path)}","expiresInSeconds":60,"lastEventId":"$eventId","lastSeqId":$seq}"""
+            .toJsonResponse()
 
     private suspend fun ReadyChatListModel.refreshSelectedHistory() {
         val before = history.uiState.value.confirmation
@@ -94,7 +83,7 @@ class HistoryWarmingTest : AppFilesFixture() {
     }
 
     private fun withModel(
-        prepare: (ChatListApiFixture) -> Unit = {},
+        prepare: (ChatApi) -> Unit = {},
         expectFailure: Boolean = false,
         warmingService: (ChatHistoryWarmingService) -> ChatHistoryWarmingService = { it },
         historyService: (ConversationHistoryService) -> ConversationHistoryService = { it },
@@ -120,14 +109,12 @@ class HistoryWarmingTest : AppFilesFixture() {
         replyEventWire(seqId(seq), seq, text, thread = CHAT_IN_PROJECT)
 
     private fun batch(seq: Long, text: String = "Warmed $seq") =
-        jsonResponse(
-            """{"events":{"$CHAT_IN_PROJECT":[${event(seq, text)}]},"notFoundThreads":[]}""",
-        )
+        """{"events":{"$CHAT_IN_PROJECT":[${event(seq, text)}]},"notFoundThreads":[]}"""
+            .toJsonResponse()
 
     private fun notFoundBatch(threads: Collection<String> = listOf(CHAT_IN_PROJECT)) =
-        jsonResponse(
-            """{"events":{},"notFoundThreads":[${threads.joinToString(",") { "\"$it\"" }}]}""",
-        )
+        """{"events":{},"notFoundThreads":[${threads.joinToString(",") { "\"$it\"" }}]}"""
+            .toJsonResponse()
 
     private fun emptyRows(id: String, seq: Long) = historyRowsResponse("", id, seq)
 
@@ -138,12 +125,11 @@ class HistoryWarmingTest : AppFilesFixture() {
 
     private val recoveringThreads = listOf(CHAT_IN_PROJECT, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
-    private fun recoveryCohort(api: ChatListApiFixture, threads: List<String> = recoveringThreads) {
+    private fun recoveryCohort(api: ChatApi, threads: List<String> = recoveringThreads) {
         api.historyThreadIds = api.historyThreadIds + threads
         api.indicators = {
-            jsonResponse(
-                """{"threads":{${threads.joinToString(",") { "\"$it\":\"active\"" }}},"unreadAt":{}}""",
-            )
+            """{"threads":{${threads.joinToString(",") { "\"$it\":\"active\"" }}},"unreadAt":{}}"""
+                .toJsonResponse()
         }
     }
 
@@ -167,8 +153,7 @@ class HistoryWarmingTest : AppFilesFixture() {
             },
         ) {
             recoverSnapshots(55, threads)
-            val revision = warmingRev
-            resumeWarming()
+            val revision = resumeWarming()
             val running = setOf(started.receive(), started.receive())
             runCurrent()
             assertTrue(started.tryReceive().isFailure)
@@ -187,8 +172,7 @@ class HistoryWarmingTest : AppFilesFixture() {
         withModel(prepare = { recoveryCohort(it) }, expectFailure = true) {
             withGate(recoveringThreads.size) { gate ->
                 recoverSnapshots(55) { null.also { gate.hold() } }
-                val revision = warmingRev
-                resumeWarming()
+                val revision = resumeWarming()
                 gate.awaitEntered()
                 refreshSelectedHistory()
                 gate.open()
@@ -214,8 +198,7 @@ class HistoryWarmingTest : AppFilesFixture() {
             for (retireAuthorization in listOf(false, true)) {
                 withGate(recoveringThreads.size) { gate ->
                     recoverSnapshots(55) { null.also { gate.hold() } }
-                    val revision = warmingRev
-                    resumeWarming()
+                    val revision = resumeWarming()
                     gate.awaitEntered()
                     updates.foreground(false)
                     assertEquals(ChatReadPhase.Idle, warming.state.value.phase)
@@ -225,9 +208,8 @@ class HistoryWarmingTest : AppFilesFixture() {
                     } else {
                         api.historyCatchUp = { request ->
                             assertEquals(recoveringThreads.associateWith { 37L }, cursors(request))
-                            jsonResponse(
-                                """{"events":{${recoveringThreads.joinToString(",") { "\"$it\":[]" }}},"notFoundThreads":[]}""",
-                            )
+                            """{"events":{${recoveringThreads.joinToString(",") { "\"$it\":[]" }}},"notFoundThreads":[]}"""
+                                .toJsonResponse()
                         }
                         runStep { updates.foreground(true) }
                     }
@@ -307,9 +289,7 @@ class HistoryWarmingTest : AppFilesFixture() {
         val foreground = CompletableDeferred<Unit>()
         val pushBatchReady = CompletableDeferred<Unit>()
         val pushGate = SuspendGate()
-        suspend fun holdPush() {
-            pushGate.hold()
-        }
+        suspend fun holdPush(): Unit = pushGate.hold()
         withModel(
             historyService = { upstream ->
                 object : ConversationHistoryService by upstream {
@@ -371,8 +351,7 @@ class HistoryWarmingTest : AppFilesFixture() {
                         .async { warming.warmThread(CHAT_IN_PROJECT) }
                         .also { pushBatchReady.await() }
                 else null
-            val revision = warmingRev
-            resumeWarming()
+            val revision = resumeWarming()
             completeOnExit(pushGate.release, requestGate.release, foreground) {
                 requestGate.started.await()
                 val push =
@@ -412,8 +391,7 @@ class HistoryWarmingTest : AppFilesFixture() {
                 api.historyCatchUp = { notFoundBatch() }
                 api.historySnapshot = ::holdResponse
             } else api.historyCatchUp = { holdResponse() }
-            val revision = warmingRev
-            resumeWarming()
+            val revision = resumeWarming()
             gate.awaitEntered()
             api.historyRows = { request ->
                 if (request.requestUrl!!.pathSegments[2] == CHAT_IN_PROJECT) {
@@ -441,11 +419,11 @@ class HistoryWarmingTest : AppFilesFixture() {
             assertEquals(anchor, lease.loadReadingAnchor(CHAT_IN_PROJECT))
             val saved = checkNotNull(lease.loadHistory(CHAT_IN_PROJECT))
             assertEquals(52L, saved.checkpoint.cursor.seqId)
-            assertTrue(
+            val hasMessage =
                 projectHistory(saved.checkpoint).messages.any { row ->
                     row.blocks.any { it.text == "Foreground 52" }
-                },
-            )
+                }
+            assertTrue(hasMessage)
         }
     }
 
@@ -476,12 +454,8 @@ class HistoryWarmingTest : AppFilesFixture() {
 
     private suspend fun ReadyChatListModel.assertWarmedAndAnchorSaved() {
         assertEquals(55L, workspaceCache.historySeq(CHAT_IN_PROJECT))
-        assertTrue(
-            workspaceCache.saveReadingAnchor(
-                CHAT_IN_PROJECT,
-                ConversationAnchor(CHAT_IN_PROJECT, 12f),
-            ),
-        )
+        val anchor = ConversationAnchor(CHAT_IN_PROJECT, 12f)
+        assertTrue(workspaceCache.saveReadingAnchor(CHAT_IN_PROJECT, anchor))
     }
 
     @Test
@@ -503,8 +477,7 @@ class HistoryWarmingTest : AppFilesFixture() {
             recoverSnapshots(55, listOf(CHAT_IN_PROJECT)) {
                 if (release.isCompleted) statusResponse(403) else null
             }
-            val revision = warmingRev
-            resumeWarming()
+            val revision = resumeWarming()
             completeOnExit(release) {
                 batchReady.await()
                 warming.warmThread(CHAT_IN_PROJECT)
@@ -556,9 +529,7 @@ class HistoryWarmingTest : AppFilesFixture() {
         api.historyRows = { emptyRows(seqId(55), 55) }
         warm()
         expectedCursor = 55L
-        api.historySnapshot = {
-            errorResponse("CHAT_THREAD_NOT_FOUND", "Missing thread", 404)
-        }
+        api.historySnapshot = { errorResponse("CHAT_THREAD_NOT_FOUND", "Missing thread", 404) }
         warm()
         assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
         val lease = reopenLease()
@@ -571,9 +542,8 @@ class HistoryWarmingTest : AppFilesFixture() {
     fun malformedBatchPartitionFailsWithoutPublishingRowsAndCanRecoverOnLaterDemand() =
         withModel(expectFailure = true) {
             api.historyCatchUp = {
-                jsonResponse(
-                    """{"events":{"$CHAT_IN_PROJECT":[${event(41)}]},"notFoundThreads":["$CHAT_IN_PROJECT"]}""",
-                )
+                """{"events":{"$CHAT_IN_PROJECT":[${event(41)}]},"notFoundThreads":["$CHAT_IN_PROJECT"]}"""
+                    .toJsonResponse()
             }
             warm(phase = ChatReadPhase.Failed)
             assertTrue(errors.single() is ApiFailure.IncompatibleResponse)
@@ -604,8 +574,7 @@ class HistoryWarmingTest : AppFilesFixture() {
                         }
                     }
                 }
-                val revision = warmingRev
-                resumeWarming()
+                val revision = resumeWarming()
                 firstGate.awaitEntered()
                 history.refresh()
                 history.uiState.first { it.phase == HistoryPhase.Ready }
@@ -646,20 +615,17 @@ class HistoryWarmingTest : AppFilesFixture() {
                 val ids = recent + listOf(hidden, CHAT_PERSONAL, CHAT_IN_PROJECT)
                 api.historyThreadIds = ids.toSet()
                 api.snapshot = {
-                    jsonResponse(
-                        """{"url":"${api.server.url("/archive")}","expiresInSeconds":60,"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
-                    )
+                    """{"url":"${api.server.url("/archive")}","expiresInSeconds":60,"latestEventId":"$CHAT_EVENT","latestSeqId":17}"""
+                        .toJsonResponse()
                 }
                 api.archive = {
-                    jsonResponse(
-                        """{"chatThreads":[${ids.joinToString(",") { id -> """{"id":"$id","title":"History","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"hidden":${id == hidden},"renamedAt":null}""" }}]}""",
-                    )
+                    """{"chatThreads":[${ids.joinToString(",") { id -> """{"id":"$id","title":"History","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"hidden":${id == hidden},"renamedAt":null}""" }}]}"""
+                        .toJsonResponse()
                 }
-                api.events = { jsonResponse("""{"events":[],"hasMore":false}""") }
+                api.events = { """{"events":[],"hasMore":false}""".toJsonResponse() }
                 api.indicators = {
-                    jsonResponse(
-                        """{"threads":{"$CHAT_PERSONAL":"active","$CHAT_IN_PROJECT":"active"},"unreadAt":{}}""",
-                    )
+                    """{"threads":{"$CHAT_PERSONAL":"active","$CHAT_IN_PROJECT":"active"},"unreadAt":{}}"""
+                        .toJsonResponse()
                 }
                 val original = api.historyCatchUp
                 api.historyCatchUp = { request ->
@@ -855,7 +821,7 @@ internal suspend fun withGate(
 
 internal class ReadyChatListModel(
     val scope: TestScope,
-    val api: ChatListApiFixture,
+    val api: ChatApi,
     val model: ChatListModel,
     val history: ConversationHistoryModel,
     val warming: ChatHistoryWarming,
@@ -888,7 +854,7 @@ internal class ReadyChatListModel(
 
 internal fun withReadyChatListModel(
     directory: File,
-    prepare: (ChatListApiFixture) -> Unit = {},
+    prepare: (ChatApi) -> Unit = {},
     warmingService: (ChatHistoryWarmingService) -> ChatHistoryWarmingService = { it },
     historyService: (ConversationHistoryService) -> ConversationHistoryService = { it },
     onError: ((Exception) -> Unit)? = null,
@@ -902,7 +868,7 @@ internal fun withReadyChatListModel(
         ChatCacheStore(ApplicationProvider.getApplicationContext(), directory, dispatcher)
             .useCache { cache ->
                 try {
-                    ChatListApiFixture().use { api ->
+                    ChatApi().use { api ->
                         prepare(api)
                         val owners = ViewModelStore()
                         try {
@@ -999,9 +965,8 @@ internal fun withReadyChatListModel(
                                     allowed,
                                 )
                                 .block()
-                            if (!expectFailure && onError == null) {
+                            if (!expectFailure && onError == null)
                                 assertTrue(errors.toString(), errors.isEmpty())
-                            }
                         } finally {
                             owners.clear()
                         }

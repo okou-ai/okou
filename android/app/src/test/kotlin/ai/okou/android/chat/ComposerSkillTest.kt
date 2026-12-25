@@ -3,21 +3,17 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ComposerEntry as Entry
+import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
+import ai.okou.android.chat.ComposerSkills as Skills
 import ai.okou.android.chat.EditableComposerDraft as Draft
 import androidx.compose.ui.text.TextRange
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerSkillTest {
     private val workspace =
-        ComposerMentionTarget.WorkspaceSkill(
-            CHAT_PROJECT,
-            "review",
-            "团队/review/SKILL.md",
-            "workspace",
-        )
+        MentionTarget.WorkspaceSkill(CHAT_PROJECT, "review", "团队/review/SKILL.md", "workspace")
     private val personal = workspace.copy(scope = "personal", path = "~/review/SKILL.md")
 
     @Test
@@ -25,22 +21,17 @@ internal class ComposerSkillTest {
         val command = ComposerWorkflowChoice(CHAT_EVENT, "review", null, null)
         val catalog = ComposerWorkflowCatalogSnapshot(listOf(command), listOf(command.id))
         for (skill in listOf(workspace, personal)) {
-            val skills = ComposerSkills.Loaded(listOf(ComposerSkill(skill)))
+            val skills = Skills.Loaded(listOf(ComposerSkill(skill)))
             val choices = catalog.slashCandidates("REV", skills).rows
             assertEquals(2, choices.size)
             assertEquals(2, choices.map { it.id }.distinct().size)
             assertEquals(command, (choices.first() as WorkflowMatch).workflow)
             assertEquals(skill, (choices.last() as SkillMatch).target)
             assertTrue(catalog.slashCandidates("gone", skills).rows.isEmpty())
-            assertEquals(
-                skill,
-                (null.slashCandidates("review", skills).rows.single() as SkillMatch).target,
-            )
+            val actual = (null.slashCandidates("review", skills).rows.single() as SkillMatch).target
+            assertEquals(skill, actual)
         }
-        assertEquals(
-            command.id,
-            catalog.slashCandidates("review", ComposerSkills.Failed).rows.single().id,
-        )
+        assertEquals(command.id, catalog.slashCandidates("review", Skills.Failed).rows.single().id)
     }
 
     @Test
@@ -48,7 +39,7 @@ internal class ComposerSkillTest {
         val described =
             ComposerSkill(personal.copy(name = "audit"), "Summarize changes", "[PR URL]")
         val named = ComposerSkill(workspace.copy(name = "summarize"))
-        val skills = ComposerSkills.Loaded(listOf(described, named))
+        val skills = Skills.Loaded(listOf(described, named))
         val matches = null.slashCandidates("SUMMARIZE", skills).rows.filterIsInstance<SkillMatch>()
         assertEquals(listOf(named, described), matches.map { it.skill })
         assertTrue(matches.last().ranges.isEmpty())
@@ -80,13 +71,8 @@ internal class ComposerSkillTest {
                 name = "Renamed",
                 createdAt = CHAT_DATE,
             )
-        val rows =
-            replayProjects(
-                ProjectCheckpoint(
-                    ProjectArchive(projects = listOf(row), latestEventId = null, latestSeqId = 0),
-                    listOf(rename),
-                ),
-            )
+        val archive = ProjectArchive(projects = listOf(row), latestEventId = null, latestSeqId = 0)
+        val rows = replayProjects(ProjectCheckpoint(archive, listOf(rename)))
         assertEquals(row.copy(name = "Renamed"), rows.single())
         val state =
             ChatListUiState(
@@ -110,10 +96,8 @@ internal class ComposerSkillTest {
         assertEquals(cached, cachedState.skillWorkspace(chat, Entry()))
         val noProjects = state.withUpdates(projectList = ProjectListUiState())
         assertNull(noProjects.skillWorkspace(chat, Entry()))
-        val archived =
-            state.withUpdates(
-                projectList = ProjectListUiState(rows = listOf(row.copy(archived = true))),
-            )
+        val projectList = ProjectListUiState(rows = listOf(row.copy(archived = true)))
+        val archived = state.withUpdates(projectList = projectList)
         assertEquals(CHAT_PROJECT, archived.skillWorkspace(chat, Entry())?.id)
         assertNull(archived.skillWorkspace(newChat, Entry()))
     }
@@ -152,17 +136,16 @@ internal class ComposerSkillTest {
         assertEquals(setOf("review"), sentWorkflowNames(sent))
         val blocks = projectUserMessageBlocks(Json.encodeToJsonElement(sent))
         val expected = HistoryInlineReference.Skill(CHAT_PROJECT, workspace.path, "workspace")
-        assertEquals(
-            listOf(HistoryInlineReference.Skill(CHAT_PROJECT, personal.path, "personal"), expected),
-            blocks.mapNotNull { it.inlineReference },
-        )
+        val expectedValue =
+            listOf(HistoryInlineReference.Skill(CHAT_PROJECT, personal.path, "personal"), expected)
+        assertEquals(expectedValue, blocks.mapNotNull { it.inlineReference })
         val actual = blocks.mapNotNull { it.feedback }.single().note.first().inlineReference
         assertEquals(expected, actual)
     }
 
     @Test
     fun remoteRebindingOfTheSameLabelReplacesTheExactTargetBeforeSend() {
-        fun remote(skill: ComposerMentionTarget.WorkspaceSkill) =
+        fun remote(skill: MentionTarget.WorkspaceSkill) =
             plainDraftDocument("/review", mentions = listOf(ComposerInlineMention(0, 7, skill)))
         val session = DraftSyncSession()
         val first = checkNotNull(session.read(Draft(), remote(personal), null))

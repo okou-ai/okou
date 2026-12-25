@@ -4,7 +4,6 @@
     <string name="auth_check_failed">Couldn’t check workspace access.</string>
     <string name="auth_selection_failed">Couldn’t open this workspace.</string>
     <string name="auth_sign_out_failed">Couldn’t sign out.</string>
-    <string name="controls_stop">Stop task</string>
     <string name="settings">Settings</string>
     <string name="auth_preparing_workspace">Preparing workspace…</string>
     <string name="auth_choose_workspace">Choose a workspace</string>
@@ -29,22 +28,19 @@
     <string name="auth_create_workspace">Create workspace</string>
     <string name="auth_create_workspace_pending">Creating workspace…</string>
     <string name="auth_create_workspace_failed">Couldn’t create a workspace.</string>
-    <string name="composer_message">Message</string>
-    <string name="composer_empty_prompt">What can I help with?</string>
-    <string name="composer_send_to">Send to</string>
-    <string name="composer_project_target_unavailable">This Project is unavailable. Choose another destination.</string>
-    <string name="composer_first_send_rejected">Couldn’t send. Your draft is kept.</string>
-    <string name="composer_project_destination">%1$s. Send to %2$s</string>
-    <string name="updates_open_settings">Open Settings</string>
     <string name="settings_sign_out_title">Sign out of Okou?</string>
     <string name="settings_sign_out_body">Only the current account will be signed out on this device. Drafts stay with this account.</string>
-    <string name="composer_skip_attachments_title">Skip attachments that didn’t upload?</string>
-    <string name="composer_skip_attachments_edit">Return to editing</string>
-    <string name="composer_skip_attachments_send">Continue sending</string>
-    <plurals name="composer_skip_attachments_message">
-        <item quantity="one">%1$d attachment will be removed from this draft before sending:</item>
-        <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
-    </plurals>
+    <string name="elicitation_gmail_ask_search">Allow Okou to search your email?</string>
+    <string name="elicitation_gmail_ask_thread">Allow Okou to read this thread?</string>
+    <string name="elicitation_gmail_ask_email">Allow Okou to read this email?</string>
+    <string name="elicitation_gmail_external_sender">External sender · %1$s</string>
+    <string name="elicitation_gmail_external_results">External results (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">Create an email draft</string>
+    <string name="elicitation_gmail_forward">Forward an email</string>
+    <string name="elicitation_gmail_send">Send an email</string>
+    <string name="elicitation_gmail_always">Always</string>
+    <string name="elicitation_gmail_allow_this_email">Always allow for this email</string>
+    <string name="elicitation_gmail_allow_this_thread">Always allow for this conversation</string>
     <string name="elicitation_gmail_policy_reason">Your organization requires approval before Okou can read these emails.</string>
     <string name="elicitation_gmail_read_conversation">Read email conversations</string>
     <string name="elicitation_gmail_read_email">Read an email</string>
@@ -114,9 +110,5 @@
     <string name="settings_open_web">Open Okou on web</string>
     <string name="settings_signed_in">Signed in</string>
     <string name="settings_workspace">Workspace</string>
-    <string name="composer_accept_followup">Accept suggestion</string>
-    <string name="composer_stopping">Stopping…</string>
     <string name="composer_no_project">No project</string>
-    <string name="composer_model_settings">Model settings</string>
-    <string name="composer_model_attention">Model settings need attention</string>
 </resources>

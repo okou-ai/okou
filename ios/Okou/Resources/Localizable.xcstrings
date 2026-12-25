@@ -2405,7 +2405,7 @@
           "stringUnit": { "state": "translated", "value": "%@ è entrato nella chat." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "%@ がチャットに参加しました。" }
+          "stringUnit": { "state": "translated", "value": "%@さんがチャットに参加しました。" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "%@님이 채팅에 입장했습니다." }
@@ -5068,7 +5068,7 @@
           "stringUnit": { "state": "translated", "value": "¿Otra victoria hoy, %@?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Une autre victoire aujourd'hui, %@ ?" }
+          "stringUnit": { "state": "translated", "value": "Une autre victoire aujourd'hui, %@\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "आज एक और जीत, %@?" }
@@ -5080,7 +5080,7 @@
           "stringUnit": { "state": "translated", "value": "Un'altra vittoria oggi, %@?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "今日も勝利しました、%@?" }
+          "stringUnit": { "state": "translated", "value": "%@さん、今日もひとつ成果を出しますか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "오늘도 또 한 번의 성공인가요, %@?" }
@@ -6950,7 +6950,7 @@
           "stringUnit": { "state": "translated", "value": "Il caffè è pronto, %@." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "コーヒーの準備ができました、%@。" }
+          "stringUnit": { "state": "translated", "value": "%@さん、コーヒーが入りました。" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "커피가 준비되었습니다, %@." }
@@ -11909,7 +11909,7 @@
           "stringUnit": { "state": "translated", "value": "È bello vederti, %@." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "初めまして、%@ さん。" }
+          "stringUnit": { "state": "translated", "value": "%@さん、お会いできてうれしいです。" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "만나서 반갑습니다, %@." }
@@ -11946,7 +11946,7 @@
           "stringUnit": { "state": "translated", "value": "È bello vederti." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "会えてうれしいです。" }
+          "stringUnit": { "state": "translated", "value": "お会いできてうれしいです。" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "만나서 반갑습니다." }
@@ -12879,7 +12879,7 @@
           "stringUnit": { "state": "translated", "value": "Sapevo che saresti tornato, %@." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "必ず戻ってくると思っていました、%@。" }
+          "stringUnit": { "state": "translated", "value": "%@さん、戻ってくると思っていました。" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "다시 오실 줄 알았어요, %@." }
@@ -12990,7 +12990,7 @@
           "stringUnit": { "state": "translated", "value": "Facciamo in modo che oggi conti, %@." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "今日を有意義に過ごしましょう、%@。" }
+          "stringUnit": { "state": "translated", "value": "%@さん、今日を実りある一日にしましょう。" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "오늘을 의미 있게 만듭시다, %@." }
@@ -15114,7 +15114,7 @@
           "stringUnit": { "state": "translated", "value": "¿Nuevas ideas hoy, %@?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "De nouvelles idées aujourd'hui, %@ ?" }
+          "stringUnit": { "state": "translated", "value": "De nouvelles idées aujourd'hui, %@\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "आज नये विचार, %@?" }
@@ -15126,7 +15126,7 @@
           "stringUnit": { "state": "translated", "value": "Nuove idee oggi, %@?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "%@ さん、今日は新しいアイデアがありますか?" }
+          "stringUnit": { "state": "translated", "value": "%@さん、今日の新しいアイデアは？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "오늘 새로운 아이디어가 있나요, %@?" }
@@ -16687,6 +16687,43 @@
         }
       }
     },
+    "Hide sidebar": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Seitenleiste ausblenden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Ocultar barra lateral" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Masquer la barre latérale" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "साइडबार छिपाएँ" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Sembunyikan sidebar" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Nascondi barra laterale" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "サイドバーを非表示" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "사이드바 가리기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Ocultar barra lateral" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "隐藏边栏" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "隱藏側邊欄" }
+        }
+      }
+    },
     "Open sidebar": {
       "localizations": {
         "de": {
@@ -18217,7 +18254,7 @@
           "stringUnit": { "state": "translated", "value": "¿Listo para construir algo?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Prêt à construire quelque chose ?" }
+          "stringUnit": { "state": "translated", "value": "Prêt à construire quelque chose\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "कुछ बनाने के लिए तैयार हैं?" }
@@ -18229,7 +18266,7 @@
           "stringUnit": { "state": "translated", "value": "Pronto a costruire qualcosa?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "何かを構築する準備はできていますか?" }
+          "stringUnit": { "state": "translated", "value": "何か作ってみませんか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "무언가 만들 준비가 되셨나요?" }
@@ -18254,7 +18291,7 @@
           "stringUnit": { "state": "translated", "value": "¿Listo para construir, %@?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Prêt à construire, %@ ?" }
+          "stringUnit": { "state": "translated", "value": "Prêt à construire, %@\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "निर्माण के लिए तैयार, %@?" }
@@ -18266,7 +18303,7 @@
           "stringUnit": { "state": "translated", "value": "Pronto per costruire, %@?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "ビルドする準備はできましたか? %@?" }
+          "stringUnit": { "state": "translated", "value": "%@さん、作る準備はいいですか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "준비되셨나요, %@?" }
@@ -18291,7 +18328,7 @@
           "stringUnit": { "state": "translated", "value": "¿Listo para salir?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Prêt à y aller ?" }
+          "stringUnit": { "state": "translated", "value": "Prêt à y aller\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "रोल करने के लिए तैयार हैं?" }
@@ -18303,7 +18340,7 @@
           "stringUnit": { "state": "translated", "value": "Pronti a partire?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "準備はできていますか?" }
+          "stringUnit": { "state": "translated", "value": "準備はいいですか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "준비되셨나요?" }
@@ -20304,7 +20341,7 @@
           "stringUnit": { "state": "translated", "value": "Puntualissimo, %@." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "時間通りです、%@。" }
+          "stringUnit": { "state": "translated", "value": "%@さん、ちょうどいいタイミングです。" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "정시에 도착했습니다, %@." }
@@ -20601,7 +20638,7 @@
           "stringUnit": { "state": "translated", "value": "Il tuo posto è stato salvato, %@." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "席を確保しました、%@。" }
+          "stringUnit": { "state": "translated", "value": "%@さんの席を取っておきました。" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "자리 예약해 두었어요, %@." }
@@ -23362,7 +23399,7 @@
           "stringUnit": { "state": "translated", "value": "¿Lo de siempre, %@?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Comme d'habitude, %@ ?" }
+          "stringUnit": { "state": "translated", "value": "Comme d'habitude, %@\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "सामान्य, %@?" }
@@ -23374,7 +23411,7 @@
           "stringUnit": { "state": "translated", "value": "Il solito, %@?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "いつもの、%@?" }
+          "stringUnit": { "state": "translated", "value": "%@さん、いつものにしますか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "평소처럼 하실래요, %@?" }
@@ -23765,6 +23802,43 @@
         },
         "zh-Hant": {
           "stringUnit": { "state": "translated", "value": "此草稿包含此 App 無法編輯的內容。請在網頁版中開啟。" }
+        }
+      }
+    },
+    "This file is too large to preview.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Diese Datei ist zu groß für die Vorschau." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Este archivo es demasiado grande para la vista previa." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Ce fichier est trop volumineux pour être prévisualisé." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ाइल बहुत बड़ी है, इसलिए इसका प्रीव्यू नहीं दिखाया जा सकता।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "File ini terlalu besar untuk dipratinjau." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Questo file è troppo grande per l’anteprima." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ファイルが大きすぎるためプレビューできません。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "파일이 너무 커서 미리 볼 수 없습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Este arquivo é grande demais para a pré-visualização." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "文件过大，无法预览。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檔案過大，無法預覽。" }
         }
       }
     },
@@ -26610,7 +26684,7 @@
           "stringUnit": { "state": "translated", "value": "Bentornato, %@." }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "おかえりなさい、%@。" }
+          "stringUnit": { "state": "translated", "value": "おかえりなさい、%@さん。" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "다시 만나서 반갑습니다, %@." }
@@ -26709,7 +26783,7 @@
           "stringUnit": { "state": "translated", "value": "¿En qué estamos trabajando, %@?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Sur quoi travaillons-nous, %@ ?" }
+          "stringUnit": { "state": "translated", "value": "Sur quoi travaillons-nous, %@\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "हम किस पर काम कर रहे हैं, %@?" }
@@ -26721,7 +26795,7 @@
           "stringUnit": { "state": "translated", "value": "Su cosa stiamo lavorando, %@?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "%@ さん、私たちは何を取り組んでいますか?" }
+          "stringUnit": { "state": "translated", "value": "%@さん、今日は何に取り組みますか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "무엇을 작업할까요, %@?" }
@@ -26746,7 +26820,7 @@
           "stringUnit": { "state": "translated", "value": "¿En qué estamos trabajando?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Sur quoi travaillons-nous ?" }
+          "stringUnit": { "state": "translated", "value": "Sur quoi travaillons-nous\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "हम किस पर काम कर रहे हैं?" }
@@ -26758,7 +26832,7 @@
           "stringUnit": { "state": "translated", "value": "Su cosa stiamo lavorando?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "私たちは何に取り組んでいますか?" }
+          "stringUnit": { "state": "translated", "value": "今日は何に取り組みますか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "무엇을 작업하고 있나요?" }
@@ -26783,7 +26857,7 @@
           "stringUnit": { "state": "translated", "value": "¿Qué se está cocinando, %@?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Qu'est-ce qui se prépare, %@ ?" }
+          "stringUnit": { "state": "translated", "value": "Qu'est-ce qui se prépare, %@\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "क्या पक रहा है, %@?" }
@@ -26795,7 +26869,7 @@
           "stringUnit": { "state": "translated", "value": "Cosa bolle in pentola, %@?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "%@、料理は何ですか?" }
+          "stringUnit": { "state": "translated", "value": "%@さん、何を企んでいますか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "무슨 일이 있나요, %@?" }
@@ -26820,7 +26894,7 @@
           "stringUnit": { "state": "translated", "value": "¿Qué tienes en mente, %@?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "À quoi penses-tu, %@ ?" }
+          "stringUnit": { "state": "translated", "value": "À quoi penses-tu, %@\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "आपके मन में क्या है, %@?" }
@@ -26832,7 +26906,7 @@
           "stringUnit": { "state": "translated", "value": "Cos'hai in mente, %@?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "%@ さん、何を考えていますか?" }
+          "stringUnit": { "state": "translated", "value": "%@さん、何を考えていますか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "무슨 생각 중이신가요, %@?" }
@@ -26857,7 +26931,7 @@
           "stringUnit": { "state": "translated", "value": "¿Qué tienes en mente?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "À quoi penses-tu ?" }
+          "stringUnit": { "state": "translated", "value": "À quoi penses-tu\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "आपके दिमाग में क्या है?" }
@@ -26869,7 +26943,7 @@
           "stringUnit": { "state": "translated", "value": "Cos'hai in mente?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "何を考えていますか?" }
+          "stringUnit": { "state": "translated", "value": "何を考えていますか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "무슨 생각을 하고 있나요?" }
@@ -26894,7 +26968,7 @@
           "stringUnit": { "state": "translated", "value": "¿Cuál es el plan, %@?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Quel est le plan, %@ ?" }
+          "stringUnit": { "state": "translated", "value": "Quel est le plan, %@\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "क्या चाल है, %@?" }
@@ -26906,7 +26980,7 @@
           "stringUnit": { "state": "translated", "value": "Qual è la mossa, %@?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "%@ さん、どうしますか?" }
+          "stringUnit": { "state": "translated", "value": "%@さん、次は何をしますか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "어떤 계획이 있나요, %@?" }
@@ -26931,7 +27005,7 @@
           "stringUnit": { "state": "translated", "value": "¿Cuál es el plan?" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Quel est le plan ?" }
+          "stringUnit": { "state": "translated", "value": "Quel est le plan\u00a0?" }
         },
         "hi": {
           "stringUnit": { "state": "translated", "value": "क्या चाल है?" }
@@ -26943,7 +27017,7 @@
           "stringUnit": { "state": "translated", "value": "Qual è la mossa?" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "どういう動きですか？" }
+          "stringUnit": { "state": "translated", "value": "次は何をしますか？" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "계획은 무엇인가요?" }

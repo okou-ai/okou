@@ -1,12 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.httpError
+import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import java.net.ConnectException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -14,13 +13,9 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
-    private fun cachedCheckpoint(): HistoryCheckpoint {
+    private fun cachedCheckpoint(): Checkpoint {
         val event = testHistoryEvent(HISTORY_LAST_EVENT, 37, CHAT_IN_PROJECT, "run.completed")
-        return HistoryCheckpoint(
-            CHAT_IN_PROJECT,
-            listOf(event),
-            HistoryCursor(event.id, event.seqId),
-        )
+        return Checkpoint(CHAT_IN_PROJECT, listOf(event), HistoryCursor(event.id, event.seqId))
     }
 
     private inner class VisitEnv(
@@ -72,15 +67,8 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
                     workspaceHistory.beginVisit(chat.id, workspaceHistory.uiState.value.generation),
                 )
             val cachedState = workspaceHistory.uiState.first { it.cachedConfirmation != null }
-            VisitEnv(
-                    this,
-                    service,
-                    model,
-                    visit,
-                    cachedState,
-                    checkNotNull(cachedState.cachedConfirmation),
-                )
-                .block()
+            val cached = checkNotNull(cachedState.cachedConfirmation)
+            VisitEnv(this, service, model, visit, cachedState, cached).block()
         }
     }
 
@@ -107,9 +95,7 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
 
     @Test
     fun leavingAfterCachedDisplayKeepsProjectionThroughRetriesAndRollsBackOnTerminalFailure() =
-        cachedVisitTest(
-            setup = { mark = { throw ApiFailure.Network(ConnectException("Offline")) } },
-        ) {
+        cachedVisitTest({ mark = { throw ApiFailure.Network(ConnectException("Offline")) } }) {
             confirm()
             assertReadState(1, unread = false)
             workspaceHistory.endVisit(visit)
@@ -124,13 +110,11 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
 
     @Test
     fun staleCacheLocallyReadChatAndPendingManualUnreadRejectCachedAdmission() {
-        cachedVisitTest(
-            setup = {
-                statusRead = { unreadIndicators(CHAT_IN_PROJECT, newerReadAt) }
-                followingTerminal = newerReadAt
-                succeedRead(newerReadAt)
-            },
-        ) {
+        cachedVisitTest({
+            statusRead = { unreadIndicators(CHAT_IN_PROJECT, newerReadAt) }
+            followingTerminal = newerReadAt
+            succeedRead(newerReadAt)
+        }) {
             assertFalse(canConfirmCached())
             confirm()
             assertReadState(0, unread = true)
@@ -153,9 +137,7 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
                 statusRead = { readIndicators }
                 markExplicitlyUnread = { manualUnreadGate.await() }
             },
-            beforeOpen = { model ->
-                runRowAction(model, ChatRowAction.MarkUnread, CHAT_IN_PROJECT)
-            },
+            beforeOpen = { runRowAction(it, ChatRowAction.MarkUnread, CHAT_IN_PROJECT) },
         ) {
             assertFalse(canConfirmCached())
             confirm()
@@ -167,15 +149,13 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
 
     @Test
     fun failedCachedReadDoesNotLoopOnRecompositionOrSameOpenSyncAndRetriesOnRefresh() =
-        cachedVisitTest(
-            setup = {
-                mark = {
-                    if (submissions == 1) throw httpError(503)
-                    statusRead = { readIndicators }
-                    ReadState(CHAT_DATE)
-                }
-            },
-        ) {
+        cachedVisitTest({
+            mark = {
+                if (submissions == 1) throw httpError(503)
+                statusRead = { readIndicators }
+                ReadState(CHAT_DATE)
+            }
+        }) {
             visit.confirmDisplayed(cached)
             val _ = visit.readState.first { it == HistoryReadState.Failed }
             scope.runCurrent()
@@ -208,29 +188,23 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
     @Test
     fun sameMillisecondNewerTerminalOrMissingAccessWithdrawsPendingCachedProjection() {
         val firstReceipt = CompletableDeferred<ReadState>()
-        cachedVisitTest(
-            setup = {
-                followingTerminal = CHAT_DATE
-                mark = {
-                    if (submissions == 1) firstReceipt.await()
-                    else {
-                        statusRead = { readIndicators }
-                        ReadState(CHAT_DATE)
-                    }
+        cachedVisitTest({
+            followingTerminal = CHAT_DATE
+            mark = {
+                if (submissions == 1) firstReceipt.await()
+                else {
+                    statusRead = { readIndicators }
+                    ReadState(CHAT_DATE)
                 }
-            },
-        ) {
+            }
+        }) {
             confirm()
             assertFalse(unread())
             service.syncGate.complete(Unit)
             val synced = awaitSynced()
             assertTrue(unread())
             firstReceipt.completeExceptionally(
-                httpError(
-                    400,
-                    "BAD_REQUEST",
-                    message = "Read boundary overlaps a later terminal event",
-                ),
+                httpError(400, "BAD_REQUEST", "Read boundary overlaps a later terminal event"),
             )
             scope.runCurrent()
             assertTrue(unread())
@@ -240,15 +214,13 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
         }
 
         val missingReceipt = CompletableDeferred<ReadState>()
-        cachedVisitTest(
-            setup = {
-                beforeHistoryRows = {
-                    syncGate.await()
-                    throw httpError(403)
-                }
-                mark = { missingReceipt.await() }
-            },
-        ) {
+        cachedVisitTest({
+            beforeHistoryRows = {
+                syncGate.await()
+                throw httpError(403)
+            }
+            mark = { missingReceipt.await() }
+        }) {
             confirm()
             assertFalse(unread())
             service.syncGate.complete(Unit)
@@ -291,15 +263,8 @@ internal class ChatListReadAndRetryModelTest : ChatListWorkspaceTestFixture() {
 
                 val visit =
                     checkNotNull(workspaceHistory.beginVisit(projectChat.id, restored.generation))
-                val env =
-                    VisitEnv(
-                        this,
-                        service,
-                        model,
-                        visit,
-                        restored,
-                        checkNotNull(restored.cachedConfirmation),
-                    )
+                val cached = checkNotNull(restored.cachedConfirmation)
+                val env = VisitEnv(this, service, model, visit, restored, cached)
                 env.confirm()
                 env.assertReadState(1, unread = false)
                 assertNull(workspaceHistory.uiState.value.confirmation)

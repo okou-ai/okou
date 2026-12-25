@@ -42,6 +42,9 @@ export const featureSwitches$ = computed(async (get) => {
 // Links need a synchronous href before a click, including for open-in-new-tab.
 // Bootstrap and Lab updates both wait for the server's evaluated switches.
 const loadedFeatureSwitches$ = state(EMPTY_FEATURE_SWITCHES);
+export const chatExternalLinkCopy$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ChatExternalLinkCopy];
+});
 export const mailReviewRecovery$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.GoogleOAuthRemediation];
 });
@@ -53,6 +56,12 @@ export const smoothMailDraftExpansion$ = computed((get) => {
 });
 export const keepPanelOnNavigation$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.KeepPanelOnNavigation];
+});
+export const imagePanelThumbnails$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePanelThumbnails];
+});
+export const localCodingAgents$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
 });
 
 export const loadFeatureSwitches$ = command(

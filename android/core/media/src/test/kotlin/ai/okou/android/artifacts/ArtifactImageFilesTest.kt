@@ -1,37 +1,27 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.imageVersion
+import ai.okou.android.api.*
 import ai.okou.android.artifacts.AnimatedImageTestFixtures as Images
-import android.graphics.Bitmap
-import android.graphics.Color
+import android.graphics.*
 import android.util.Base64
-import coil3.decode.DataSource
-import coil3.decode.ImageSource
+import coil3.decode.*
 import coil3.fetch.SourceFetchResult
-import coil3.gif.AnimatedImageDecoder
-import coil3.gif.repeatCount
+import coil3.gif.*
 import coil3.imageLoader
-import coil3.request.ImageRequest
-import coil3.request.Options
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.File
+import coil3.request.*
+import java.io.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.FileSystem
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 internal object AnimatedImageTestFixtures {
     // 2-frame 1x1 GIF89a generated with ffmpeg.
@@ -80,9 +70,7 @@ internal object AnimatedImageTestFixtures {
                 write("ftyp".toByteArray(Charsets.US_ASCII))
                 write(majorBrand.toByteArray(Charsets.US_ASCII))
                 write(byteArrayOf(0, 0, 0, 0))
-                for (brand in compatibleBrands) {
-                    write(brand.toByteArray(Charsets.US_ASCII))
-                }
+                for (brand in compatibleBrands) write(brand.toByteArray(Charsets.US_ASCII))
             }
             .toByteArray()
     }
@@ -150,15 +138,14 @@ class ArtifactImageFilesTest {
             assertTrue(local.delete())
             assertNotNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
 
-            val thumb =
-                checkNotNull(
-                    files.bitmap(
-                        resizedUrl,
-                        "$version/thumb/240",
-                        240,
-                        fallbackCacheKey = uploadedKey,
-                    ),
+            val thumbOrNull =
+                files.bitmap(
+                    resizedUrl,
+                    "$version/thumb/240",
+                    240,
+                    fallbackCacheKey = uploadedKey,
                 )
+            val thumb = checkNotNull(thumbOrNull)
             assertTrue(thumb.width in 1..240)
             assertTrue(thumb.height in 1..240)
             assertTrue(thumb.width > thumb.height)
@@ -216,12 +203,8 @@ class ArtifactImageFilesTest {
     fun invalidLocalVideoPosterExtractionFailsGracefullyWithoutThrowing() =
         withImageFiles { files ->
             val invalidVideo = tempFile("invalid.mp4", "not a video")
-            assertFalse(
-                files.retainLocalVideoPoster(
-                    uploadedAttachmentVideoPosterKey("video-invalid-1"),
-                    invalidVideo,
-                ),
-            )
+            val cacheKey = uploadedAttachmentVideoPosterKey("video-invalid-1")
+            assertFalse(files.retainLocalVideoPoster(cacheKey, invalidVideo))
         }
 
     @Test
@@ -305,9 +288,8 @@ class ArtifactImageFilesTest {
             }
         }
 
-    private fun MockWebServer.enqueueBytes(bytes: ByteArray) {
+    private fun MockWebServer.enqueueBytes(bytes: ByteArray) =
         enqueue(MockResponse().setBody(Buffer().write(bytes)))
-    }
 
     private fun tempFile(name: String, bytes: ByteArray): File =
         temporary.newFile(name).apply { writeBytes(bytes) }
@@ -320,9 +302,7 @@ class ArtifactImageFilesTest {
         for (part in parts) {
             if (part.startsWith("0x")) {
                 val hex = part.removePrefix("0x").filterNot(Char::isWhitespace)
-                for (i in hex.indices step 2) {
-                    out.write(hex.substring(i, i + 2).toInt(16))
-                }
+                for (i in hex.indices step 2) out.write(hex.substring(i, i + 2).toInt(16))
             } else {
                 out.write(part.toByteArray(Charsets.US_ASCII))
             }

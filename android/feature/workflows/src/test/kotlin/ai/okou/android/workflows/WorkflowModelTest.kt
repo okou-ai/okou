@@ -2,19 +2,15 @@
 
 package ai.okou.android.workflows
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility as Visibility
-import ai.okou.android.api.httpError
 import ai.okou.android.monotonicTimeSource
 import ai.okou.android.state.WorkflowTab as Tab
 import androidx.compose.ui.text.TextRange
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -48,17 +44,14 @@ internal abstract class WorkflowModelTestFixture {
         )
         val service = Service()
         val store = ViewModelStore()
-        val model =
-            ViewModelProvider(
-                store,
-                viewModelFactory {
-                    initializer {
-                        WorkflowModel(WorkflowService(service), authorized, onSessionFailure) {
-                            testScheduler.currentTime
-                        }
-                    }
-                },
-            )[WorkflowModel::class.java]
+        val factory = viewModelFactory {
+            initializer {
+                WorkflowModel(WorkflowService(service), authorized, onSessionFailure) {
+                    testScheduler.currentTime
+                }
+            }
+        }
+        val model = ViewModelProvider(store, factory)[WorkflowModel::class.java]
         try {
             try {
                 model.foregroundChanged(true)
@@ -303,12 +296,8 @@ internal abstract class WorkflowModelTestFixture {
         var deleteFlow: suspend (String) -> Unit = { error("Unexpected workflow deletion") }
         var access: suspend (String) -> WorkflowAccess = { id ->
             val owner = id == detail.id && detail.canManage
-            WorkflowAccess(
-                WorkflowAccessVisibility.ORGANIZATION,
-                WorkflowAccessOrganizationRole.VIEWER,
-                owner,
-                owner,
-            )
+            val viewer = WorkflowAccessOrganizationRole.VIEWER
+            WorkflowAccess(WorkflowAccessVisibility.ORGANIZATION, viewer, owner, owner)
         }
         var share: suspend (UpdateWorkflowAccessRequest) -> WorkflowAccess = {
             error("Unexpected sharing change")
@@ -876,9 +865,10 @@ internal class WorkflowRuleStateTest : WorkflowModelTestFixture() {
         for (workflow in workflows) selectAndRun(workflow.id)
         completeAndRun(directory, emptyList())
 
-        for (workflow in workflows) {
-            assertEquals("rule-${workflow.id}", ui.rules?.get(workflow.id)?.single()?.id)
-        }
+        for (workflow in workflows) assertEquals(
+            "rule-${workflow.id}",
+            ui.rules?.get(workflow.id)?.single()?.id,
+        )
     }
 
     private fun WorkflowTestScope.leaveChatDuringRun(
@@ -1045,40 +1035,38 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun aSharedDetailUpdatesThePrivateRuleHeadingBeforeTheFirstCatalogArrives() {
-        for (lateChat in listOf(true, false)) {
-            workflowTest {
-                val _ = service.holdCatalog()
-                val before = service.summary.copy(name = "earlier")
-                val rule =
-                    service.boundRule().copy(workflow = before.toCatalogItem().command.chatOwner())
-                val pending = CompletableDeferred<Unit>()
-                service.chatRead = {
-                    pending.await()
-                    listOf(rule)
-                }
-                showDirectory()
-                showChat("one")
-                if (!lateChat) release(pending)
-
-                val winner = WorkflowDetailShadowedBy(workflowId, service.summary.name, "New title")
-                service.detail =
-                    service.detail.copy(
-                        id = "shared",
-                        visibility = Visibility.PUBLIC,
-                        canManage = false,
-                        shadowedBy = winner,
-                    )
-                selectAndRun(service.detail.id)
-                if (lateChat) release(pending)
-
-                val groups = checkNotNull(chatState.groups)
-                val owner = groups.keys.single()
-                assertEquals(winner.id, owner.id)
-                assertEquals(winner.name, owner.name)
-                assertEquals(winner.displayName, owner.displayName)
-                assertEquals(rule.id, groups.values.single().single().id)
-                assertNull(ui.catalog)
+        for (lateChat in listOf(true, false)) workflowTest {
+            val _ = service.holdCatalog()
+            val before = service.summary.copy(name = "earlier")
+            val rule =
+                service.boundRule().copy(workflow = before.toCatalogItem().command.chatOwner())
+            val pending = CompletableDeferred<Unit>()
+            service.chatRead = {
+                pending.await()
+                listOf(rule)
             }
+            showDirectory()
+            showChat("one")
+            if (!lateChat) release(pending)
+
+            val winner = WorkflowDetailShadowedBy(workflowId, service.summary.name, "New title")
+            service.detail =
+                service.detail.copy(
+                    id = "shared",
+                    visibility = Visibility.PUBLIC,
+                    canManage = false,
+                    shadowedBy = winner,
+                )
+            selectAndRun(service.detail.id)
+            if (lateChat) release(pending)
+
+            val groups = checkNotNull(chatState.groups)
+            val owner = groups.keys.single()
+            assertEquals(winner.id, owner.id)
+            assertEquals(winner.name, owner.name)
+            assertEquals(winner.displayName, owner.displayName)
+            assertEquals(rule.id, groups.values.single().single().id)
+            assertNull(ui.catalog)
         }
     }
 
@@ -1800,41 +1788,39 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun revisitingAPrivateWorkflowAfterARenameKeepsItsCommandWhenAnOlderListArrives() {
-        for (fullCatalog in listOf(true, false)) {
-            workflowTest {
-                val mine = service.detail
-                val before = service.summary.copy(name = "before")
-                val shared =
-                    service.summary.copy(
-                        id = "shared",
-                        visibility = WorkflowSummaryVisibility.PUBLIC,
-                        canManage = false,
-                    )
-                val previous = listOf(before, shared)
-                service.catalogRead = { previous }
-                showDirectory()
+        for (fullCatalog in listOf(true, false)) workflowTest {
+            val mine = service.detail
+            val before = service.summary.copy(name = "before")
+            val shared =
+                service.summary.copy(
+                    id = "shared",
+                    visibility = WorkflowSummaryVisibility.PUBLIC,
+                    canManage = false,
+                )
+            val previous = listOf(before, shared)
+            service.catalogRead = { previous }
+            showDirectory()
 
-                val pending = holdListRefresh(previous, fullCatalog)
+            val pending = holdListRefresh(previous, fullCatalog)
 
-                service.detail = mine.copy(name = before.name)
-                selectAndRun(mine.id)
-                service.detail =
-                    mine.copy(id = shared.id, visibility = Visibility.PUBLIC, canManage = false)
-                selectAndRun(shared.id)
-                service.detail = mine
-                selectAndRun(mine.id)
-                val command = mine.toCommand()
-                assertEquals(mine.id, model.useTarget(command)?.id)
+            service.detail = mine.copy(name = before.name)
+            selectAndRun(mine.id)
+            service.detail =
+                mine.copy(id = shared.id, visibility = Visibility.PUBLIC, canManage = false)
+            selectAndRun(shared.id)
+            service.detail = mine
+            selectAndRun(mine.id)
+            val command = mine.toCommand()
+            assertEquals(mine.id, model.useTarget(command)?.id)
 
-                release(pending)
-                assertEquals(mine.id, model.useTarget(command)?.id)
-                assertEquals(mine.id, ui.catalog?.single { it.id == shared.id }?.shadowedBy?.id)
-                assertEquals(listOf(command), commands)
-                recordCommandUse(command.name)
-                assertEquals(listOf(listOf(mine.id)), service.usageWrites)
-                assertEquals(if (fullCatalog) 0 else 1, service.commandReads)
-                assertEquals(if (fullCatalog) 2 else 1, service.catalogReads)
-            }
+            release(pending)
+            assertEquals(mine.id, model.useTarget(command)?.id)
+            assertEquals(mine.id, ui.catalog?.single { it.id == shared.id }?.shadowedBy?.id)
+            assertEquals(listOf(command), commands)
+            recordCommandUse(command.name)
+            assertEquals(listOf(listOf(mine.id)), service.usageWrites)
+            assertEquals(if (fullCatalog) 0 else 1, service.commandReads)
+            assertEquals(if (fullCatalog) 2 else 1, service.catalogReads)
         }
     }
 
@@ -2164,17 +2150,13 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
             model.ruleSaveFocusRestored(created.id)
             assertNull(ui.savedRuleId)
         }
-        assertRecordedAndRestored(
-            WorkflowEdit.Rule(
-                id = null,
-                original =
-                    RuleFields(
-                        trigger = EditableTrigger.Gmail,
-                        schedule = ScheduleFields("UTC"),
-                        subject = "Release",
-                    ),
-            ),
-        )
+        val ruleFields =
+            RuleFields(
+                trigger = EditableTrigger.Gmail,
+                schedule = ScheduleFields("UTC"),
+                subject = "Release",
+            )
+        assertRecordedAndRestored(WorkflowEdit.Rule(id = null, original = ruleFields))
         val opened = checkNotNull(created.editableRule("UTC"))
         assertRecordedAndRestored(opened.copy(value = opened.value.copy(subject = "Launch")))
     }
@@ -2450,14 +2432,11 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         // and never replays even when reentering before the Retry-After window elapses.
         service.detailRead = { service.detail.copy(automations = listOf(paused)) }
         service.rulesRead = { listOf(service.automationItem(paused)) }
-        assertPreempted429(
-            preempt = { selectAndRun(null) },
-            between = {
-                advance(2_000)
-                selectAndRun(workflowId, Tab.Automations)
-                assertFalse(ui.writing)
-            },
-        )
+        assertPreempted429(preempt = { selectAndRun(null) }) {
+            advance(2_000)
+            selectAndRun(workflowId, Tab.Automations)
+            assertFalse(ui.writing)
+        }
         assertFalse(ui.writing)
         assertTrue(ui.toggles.isEmpty())
 
@@ -2470,13 +2449,12 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 showDirectory(false)
                 assertEquals(closedAt, currentTime)
             },
-            between = {
-                val catalogReadsBeforeSearch = service.catalogReads
-                openSearch()
-                assertEquals(catalogReadsBeforeSearch + 1, service.catalogReads)
-                model.searchVisibilityChanged(false)
-            },
-        )
+        ) {
+            val catalogReadsBeforeSearch = service.catalogReads
+            openSearch()
+            assertEquals(catalogReadsBeforeSearch + 1, service.catalogReads)
+            model.searchVisibilityChanged(false)
+        }
         showDirectory()
 
         // Ambiguous timeout does not retry under retryUnexecutedWrite.
@@ -2706,12 +2684,9 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 name = "cached-workflow",
                 displayName = "Cached workflow",
             )
+        val newId = "c3333333-3333-4333-8333-333333333333"
         val directoryOnlySummary =
-            openSummary.copy(
-                id = "c3333333-3333-4333-8333-333333333333",
-                name = "directory-only",
-                displayName = "Directory only",
-            )
+            openSummary.copy(id = newId, name = "directory-only", displayName = "Directory only")
         val chatSummary =
             openSummary.copy(
                 id = "d4444444-4444-4444-8444-444444444444",
@@ -2827,8 +2802,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertNull(ui.detailFailure)
             assertSame(readStart, ui.detailReadStart)
 
-            val refreshed = service.detail.copy(displayName = "Coalesced detail")
-            completeAndRun(secondDetail, refreshed)
+            completeAndRun(secondDetail, service.detail.copy(displayName = "Coalesced detail"))
             assertEquals("Coalesced detail", ui.detail?.displayName)
             assertNull(ui.detailFailure)
             assertNull(ui.detailReadStart)
@@ -2851,10 +2825,8 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 }
                 val otherTab = if (ui.detail != null) Tab.Instructions else Tab.Automations
                 selectAndRun(workflowId, otherTab)
-                selectAndRun(
-                    workflowId,
-                    if (otherTab == Tab.Automations) Tab.Instructions else Tab.Automations,
-                )
+                val tab = if (otherTab == Tab.Automations) Tab.Instructions else Tab.Automations
+                selectAndRun(workflowId, tab)
                 failAndRun(held, terminal)
                 assertEquals(readsBefore + 1, service.detailReads)
                 assertNull(ui.detailReadStart)

@@ -1067,7 +1067,7 @@ private fun ModelAccountRow(
         } else {
             val quotas = account.quotas()
             val currentTime =
-                rememberResetClock(account, quotas.mapNotNull { it.resetAt }, nowMillis)
+                rememberResetClock(account, account.resetClockDeadlines(quotas), nowMillis)
             if (quotas.isEmpty()) {
                 // Unknown usage is one muted row.
                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
@@ -1256,15 +1256,15 @@ private fun QuotaView(
     }
 }
 
-/** [nowMillis] for one account's allowances, read again each minute until the last one resets. */
+/** [nowMillis] for one account's allowance and reset-credit deadlines until the last passes. */
 @Composable
 private fun rememberResetClock(
     account: ModelAccountSubscription,
-    resets: List<Instant>,
+    deadlines: List<Instant>,
     nowMillis: () -> Long,
 ): Long =
     key(account, nowMillis, rememberSystemTimeFormatRevision()) {
-        rememberExpiryClock(resets, now = { Instant.fromEpochMilliseconds(nowMillis()) })
+        rememberExpiryClock(deadlines, now = { Instant.fromEpochMilliseconds(nowMillis()) })
             .toEpochMilliseconds()
     }
 

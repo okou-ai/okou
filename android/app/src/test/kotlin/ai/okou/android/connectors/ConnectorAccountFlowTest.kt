@@ -9,8 +9,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CountDownLatch
 import org.junit.Assert.*
@@ -24,7 +23,7 @@ private const val FILTER_TAG = "connector_filter"
 private const val SEARCH_TAG = "chat_search_query"
 private const val SHEET_TAG = "connector-sheet"
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
 
     private val onSheet = inTag(SHEET_TAG)
@@ -41,17 +40,13 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         it.assertIsNotEnabled()
     }
 
-    private fun sheetShown(vararg labels: String) = labels.forEach {
-        sheet(it).assertIsDisplayed()
-    }
+    private fun sheetShown(vararg labels: String) = labels.forEach { sheet(it).assertIsDisplayed() }
 
     private fun filter(vararg options: String) = options.forEach {
         compose.selectPopupOption(FILTER_TAG, it)
     }
 
-    private fun back() {
-        clickBack()
-    }
+    private fun back(): Unit = clickBack()
 
     private fun awaitNode(m: SemanticsMatcher) = compose.waitUntilAtLeastOneExists(m, 10_000)
 
@@ -66,9 +61,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     private fun withLatch(attach: (CountDownLatch) -> Unit, block: (CountDownLatch) -> Unit) {
         val latch = CountDownLatch(1)
         attach(latch)
-        releaseLatches(latch) {
-            block(latch)
-        }
+        releaseLatches(latch) { block(latch) }
     }
 
     private fun reenter(state: Lifecycle.State, between: () -> Unit = {}) {
@@ -92,10 +85,9 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 text("查看日程、查找空闲时间和创建会议。").bounds().bottom <
                     with(compose.density) { addTouch.top.toDp() },
             )
-            assertEquals(
-                36.dp,
-                text("Accounts").bounds().top - with(compose.density) { addTouch.bottom.toDp() },
-            )
+            val actual =
+                text("Accounts").bounds().top - with(compose.density) { addTouch.bottom.toDp() }
+            assertEquals(36.dp, actual)
             back()
             val filter = tag(FILTER_TAG)
             filter("Connected only")
@@ -122,10 +114,10 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             search.performTextReplacement("calendar")
             val calendar = compose.awaitNode(hasTestTag(CAL_TAG))
             calendar.focus()
-            calendar.performKeyInput { pressKey(Key.Enter) }
+            calendar.press(Key.Enter)
             compose.waitText("Permission update required")
             back()
-            calendar.assertIsDisplayed().assertIsFocused()
+            calendar.assertDisplayedAndFocused()
             search.assertTextContains("calendar")
             filter.assertState("Connected only · Meetings")
         }
@@ -159,7 +151,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             withLatch({ fixture.detailReplyGate = it }) {
                 val gmail = tag(GMAIL_TAG)
                 gmail.focus()
-                gmail.performKeyInput { pressKey(Key.Enter) }
+                gmail.press(Key.Enter)
                 gmail.assertIsSelected().assertIsFocused()
                 gmailDetail.assertIsDisplayed()
                 search.performTextReplacement("calendar")
@@ -322,7 +314,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 policyNode("Allow always").performClick()
                 click("Deny")
                 compose.waitUntil(10_000) { fixture.policyWriteReplyStarted.count == 0L }
-                policyNode("Deny").assertIsDisplayed().assertIsEnabled()
+                policyNode("Deny").assertDisplayedAndEnabled()
                 assertMissing("Submitting…")
                 enabled("Rename", "Disconnect account")
             }
@@ -366,7 +358,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             val checkBounds = check.bounds()
             assertTrue(reopenBounds.top >= cancelBounds.top)
             assertTrue(checkBounds.top >= reopenBounds.top)
-            reopen.assertIsEnabled().performClick()
+            reopen.assertEnabledAndClick()
             check.assertIsEnabled()
             fixture.reauthorizeCalendar()
             withLatch({ fixture.oauthCompletionReplyGate = it }) { releaseReceipt ->
@@ -386,7 +378,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             }
             compose.waitText("Rename")
             sheetShown("协作日历", "team@example.com", "Rename")
-            sheet("Reconnect").assertIsDisplayed().assertIsFocused()
+            sheet("Reconnect").assertDisplayedAndFocused()
             assertMissing("Permission update required")
         }
     }
@@ -472,7 +464,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             fixture.failAccountReads = true
             click("Save")
             compose.waitText("Couldn’t save. Your changes are kept.")
-            text("Cancel").assertIsEnabled().performClick()
+            text("Cancel").assertEnabledAndClick()
             assertMissing("Rename account")
             enabled("Rename")
             compose.waitText("工作日历")
@@ -487,7 +479,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         withCalendar { fixture, _ ->
             awaitNode(hasText("Add account") and isEnabled())
             click("工作日历")
-            text("Rename").assertIsEnabled().performClick()
+            text("Rename").assertEnabledAndClick()
             val input = tag("connector-input").assertHeightIsAtLeast(56.dp).performClick()
             input.performTextReplacement("Meeting calendar")
             val save = text("Save").assertIsEnabled()
@@ -516,14 +508,14 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             val confirm = confirmNode("Disconnect account")
             val cancel = confirmNode("Cancel")
             val impact = "2 chats have explicitly selected this account."
-            trigger.assertIsEnabled().performClick()
+            trigger.assertEnabledAndClick()
             compose.waitText(impact)
             fixture.rejectConnection = true
-            confirm.assertIsEnabled().performClick()
+            confirm.assertEnabledAndClick()
             compose.waitText(NET_FAIL)
             compose.onAllNodes(hasText(NET_FAIL)).assertCountEquals(1)
             confirmNode(NET_FAIL).assertIsDisplayed()
-            cancel.assertIsEnabled().performClick()
+            cancel.assertEnabledAndClick()
             trigger.assertIsEnabled().assertIsFocused()
             assertMissing(NET_FAIL)
             assertEquals(0, fixture.disconnectRequests.get())
@@ -531,7 +523,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
             trigger.performClick()
             compose.waitText(impact)
             withLatch({ fixture.disconnectReplyGate = it }) {
-                confirm.assertIsEnabled().performClick()
+                confirm.assertEnabledAndClick()
                 val submitting = "Submitting…"
                 compose.waitText(submitting)
                 compose.onAllNodes(hasText(submitting)).assertCountEquals(1)
@@ -570,7 +562,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
     private fun withKeyboard(exercise: () -> Unit) = compose.withKeyboardInput(block = exercise)
 }
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
 internal class ConnectorSearchRecoveryTest : ActivityComposeFixture() {
     @Test
     fun failedDiscoveryOnlyKeepsAnEmptyResultAfterItWasConfirmed() =

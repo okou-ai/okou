@@ -18,29 +18,21 @@ export function createPlatformEventEntry(
     if (get(dismissed$)) {
       return;
     }
-    set(processedItemIds$, (ids) => {
-      return [...ids, item.id];
-    });
-    const [dismissal] = await Promise.allSettled([
-      accept(
-        get(apiClient$)(feedContract).dismiss({
-          params: { id: item.id },
-          fetchOptions: { signal },
-        }),
-        [204, 404],
-        signal,
-        { showErrorToast: false },
-      ),
-    ]);
     signal.throwIfAborted();
-    if (dismissal.status === "rejected") {
-      // Return only this card so another action can finish independently.
+    await accept(
+      get(apiClient$)(feedContract).dismiss({
+        params: { id: item.id },
+        fetchOptions: { signal },
+      }),
+      [204, 404],
+      signal,
+      { showErrorToast: false },
+    );
+    signal.throwIfAborted();
+    if (!get(dismissed$)) {
       set(processedItemIds$, (ids) => {
-        return ids.filter((id) => {
-          return id !== item.id;
-        });
+        return [...ids, item.id];
       });
-      throw dismissal.reason;
     }
   });
   const enable$ = command(
@@ -52,6 +44,7 @@ export function createPlatformEventEntry(
       };
       const options = { showErrorToast: false };
       const current = await accept(client.get(request), [200], signal, options);
+      signal.throwIfAborted();
       // Recovery, another tab, or an earlier attempt may already have enabled it.
       if (!current.body.enabled) {
         await accept(client.enable(request), [200], signal, options);

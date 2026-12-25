@@ -1,19 +1,15 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.chat.BrowserAuthorizationModel.ApprovalState.*
 import ai.okou.android.chat.BrowserAuthorizationModel.Entry as AuthEntry
 import ai.okou.android.chat.FollowupState.*
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
@@ -113,12 +109,10 @@ class BrowserSessionModelTest {
     fun summariesFollowMountedConversationsAndRetainForegroundHandoffContent() =
         withModelServer { server, model, _ ->
             server.enqueueSession()
-            server.enqueueSession(
-                browserSessionWire(threadId = otherThread, name = "Other browser"),
-            )
-            server.enqueueSession(
-                browserSessionWire(threadId = otherThread, name = "Refreshed browser"),
-            )
+            val body = browserSessionWire(threadId = otherThread, name = "Other browser")
+            server.enqueueSession(body)
+            val session = browserSessionWire(threadId = otherThread, name = "Refreshed browser")
+            server.enqueueSession(session)
             model.activate(BROWSER_TEST_THREAD)
             model.awaitEntry { it.summary != null }
             model.activate(otherThread)
@@ -206,11 +200,8 @@ class BrowserSessionModelTest {
         val held = blockingDispatcher { attempt ->
             sessionResponse(browserSessionWire(name = if (attempt == 1) "Old" else "Latest"))
         }
-        withModelServer(
-            dispatcher = held.dispatcher,
-            changes = changes,
-            onFinally = held.release::countDown,
-        ) { _, model, _ ->
+        withModelServer(held.dispatcher, changes, onFinally = held.release::countDown) { _, model, _
+            ->
             model.activate(BROWSER_TEST_THREAD)
             model.activate(BROWSER_TEST_THREAD)
             held.entered.await()
@@ -264,8 +255,8 @@ class BrowserSessionModelTest {
                 if (attempt == 2) httpStatusResponse(status).setBody(body) else sessionResponse()
             }
         withModelServer(
-            dispatcher = held.dispatcher,
-            changes = changes,
+            held.dispatcher,
+            changes,
             onSessionFailure = { failures.add(it) },
             onFinally = held.release::countDown,
         ) { _, model, _ ->
@@ -288,8 +279,8 @@ class BrowserSessionModelTest {
         assertFailureClearsSummary(
             status = 401,
             body = """{"error":{"code":"UNAUTHORIZED","message":"Expired"}}""",
-        ) { failures ->
-            assertTrue((failures.single() as? ApiFailure.Http)?.status == 401)
+        ) {
+            assertTrue((it.single() as? ApiFailure.Http)?.status == 401)
         }
 
     @Test
@@ -297,12 +288,10 @@ class BrowserSessionModelTest {
         val changes = MutableSharedFlow<ChatChanges>()
         withModelServer(changes = changes) { server, model, _ ->
             server.enqueueSession(browserSessionWire(name = "First browser"))
-            server.enqueueSession(
-                browserSessionWire(threadId = otherThread, name = "Other browser"),
-            )
-            server.enqueueSession(
-                browserSessionWire(threadId = otherThread, name = "Updated other"),
-            )
+            val body = browserSessionWire(threadId = otherThread, name = "Other browser")
+            server.enqueueSession(body)
+            val session = browserSessionWire(threadId = otherThread, name = "Updated other")
+            server.enqueueSession(session)
             model.activate(BROWSER_TEST_THREAD)
             model.awaitEntry { it.summary?.name == "First browser" }
             val emissions = mutableListOf<BrowserSessionModel.Entry>()
@@ -328,8 +317,8 @@ class BrowserSessionModelTest {
         assertFailureClearsSummary(
             status = 403,
             body = """{"error":{"code":"ACCESS_DENIED","message":"Forbidden"}}""",
-        ) { failures ->
-            assertTrue(failures.isEmpty())
+        ) {
+            assertTrue(it.isEmpty())
         }
 
     private val targetThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
@@ -342,7 +331,7 @@ class BrowserSessionModelTest {
 
     private fun auth(id: String = browserId, enabled: Boolean) =
         BrowserAuthorizationSnapshot(
-            id = id,
+            id,
             chatThreadId = targetThreadId,
             expiresAt = "2026-12-08T01:00:00Z",
             completedAt = if (enabled) "2026-12-08T00:00:00Z" else null,
@@ -414,7 +403,7 @@ class BrowserSessionModelTest {
             }
         val continuation =
             FakeBrowserContinuation(
-                initialReceipts = initialReceipts,
+                initialReceipts,
                 onSend =
                     onSend?.let { send ->
                         { call ->
@@ -441,16 +430,14 @@ class BrowserSessionModelTest {
         val readStarted = gate()
         val holdRead = CompletableDeferred<BrowserAuthorizationSnapshot>()
         var cancelled = false
-        browserTest(
-            read = {
-                readStarted.complete(Unit)
-                try {
-                    holdRead.await()
-                } finally {
-                    cancelled = true
-                }
-            },
-        ) {
+        browserTest({
+            readStarted.complete(Unit)
+            try {
+                holdRead.await()
+            } finally {
+                cancelled = true
+            }
+        }) {
             activate(loading)
             readStarted.await()
             assertEquals(Reading, entry(loading)?.approval)
@@ -541,12 +528,10 @@ class BrowserSessionModelTest {
     fun unavailableRequestDoesNotResurrectOnResyncOrHistoryReceipt() {
         val request = req("token")
         var reads = 0
-        browserTest(
-            read = {
-                reads++
-                throw httpError(404)
-            },
-        ) {
+        browserTest({
+            reads++
+            throw httpError(404)
+        }) {
             activate(request)
             assertEquals(AuthEntry(Unavailable), entry(request))
             resync()
@@ -578,10 +563,8 @@ class BrowserSessionModelTest {
             setReceipt(FollowupDelivery.Revoked)
             assertEquals(Revoked, observed(withPrompt).followup)
         }
-        browserTest(
-            read,
-            initialReceipts = mapOf((targetThreadId to browserId) to FollowupDelivery.Rejected),
-        ) {
+        val initialReceipts = mapOf((targetThreadId to browserId) to FollowupDelivery.Rejected)
+        browserTest(read, initialReceipts = initialReceipts) {
             activate(withPrompt)
             assertEquals(Rejected, observed(withPrompt).followup)
             setReceipt()
@@ -598,20 +581,18 @@ class BrowserSessionModelTest {
         var failSettled = false
         var inFlightReads = 0
         val holdInFlightRead = gate()
-        browserTest(
-            read = { token ->
-                if (token == settled.token) {
-                    settledReads++
-                    if (failSettled) throw httpError(404)
-                    auth(enabled = true)
-                } else if (++inFlightReads == 1) {
-                    auth(inFlightId, enabled = false)
-                } else {
-                    holdInFlightRead.await()
-                    throw httpError(404)
-                }
-            },
-        ) {
+        browserTest({ token ->
+            if (token == settled.token) {
+                settledReads++
+                if (failSettled) throw httpError(404)
+                auth(enabled = true)
+            } else if (++inFlightReads == 1) {
+                auth(inFlightId, enabled = false)
+            } else {
+                holdInFlightRead.await()
+                throw httpError(404)
+            }
+        }) {
             activate(settled)
             assertEquals(1, settledReads)
             setReceipt()
@@ -658,14 +639,12 @@ class BrowserSessionModelTest {
         var failRead = true
         var authorized = false
         var holdRead: CompletableDeferred<Unit>? = null
-        browserTest(
-            read = {
-                val gate = holdRead
-                if (gate != null) gate.await()
-                if (failRead) throw httpError(400)
-                auth(enabled = authorized)
-            },
-        ) {
+        browserTest({
+            val gate = holdRead
+            if (gate != null) gate.await()
+            if (failRead) throw httpError(400)
+            auth(enabled = authorized)
+        }) {
             activate(request, settle = true)
             assertEquals(AuthEntry(ReadFailed, reading = false), entry(request))
             failRead = false
@@ -701,20 +680,18 @@ class BrowserSessionModelTest {
         val firstStarted = gate()
         val releaseFirst = gate()
         val secondGate = SuspendGate()
-        browserTest(
-            read = {
-                if (++calls == 1) {
-                    firstStarted.complete(Unit)
-                    withContext(NonCancellable) {
-                        releaseFirst.await()
-                        throw httpError(400)
-                    }
-                } else {
-                    secondGate.hold()
-                    auth(enabled = false)
+        browserTest({
+            if (++calls == 1) {
+                firstStarted.complete(Unit)
+                withContext(NonCancellable) {
+                    releaseFirst.await()
+                    throw httpError(400)
                 }
-            },
-        ) {
+            } else {
+                secondGate.hold()
+                auth(enabled = false)
+            }
+        }) {
             completeOnExit(releaseFirst, secondGate.release) {
                 activate(request)
                 firstStarted.await()

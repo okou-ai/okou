@@ -1,24 +1,18 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.okouColors
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import androidx.compose.ui.unit.*
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
@@ -83,9 +77,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             fun PixelMap.titleInk(): Float {
                 var total = 0f
                 for (y in titleTop until titleBottom) {
-                    for (x in titleLeft until titleRight) {
-                        total += (surfaceLuminance - this[x, y].luminance()).coerceAtLeast(0f)
-                    }
+                    for (x in titleLeft until titleRight) total +=
+                        (surfaceLuminance - this[x, y].luminance()).coerceAtLeast(0f)
                 }
                 return total
             }
@@ -156,9 +149,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 val start = Offset(20.dp.toPx(), (headerTop + 4.dp).toPx())
                 swipe(start, start + Offset(FULL_DRAG_DP.dp.toPx(), 0f), durationMillis = 48)
             }
-            onIdle {
-                assertTrue("Departing header opened $destinations", destinations.isEmpty())
-            }
+            onIdle { assertTrue("Departing header opened $destinations", destinations.isEmpty()) }
             header.assertDoesNotExist()
         }
         assertSmoothClose(positions, target)
@@ -255,12 +246,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
 
     @Test
     fun syncArchivingProjectDropsExitingUnreadSwipeCleanly() {
-        val uiState =
-            showUnreadList(
-                chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT),
-                chat(MENU_CHAT_B, "Next"),
-                includeProject = true,
-            )
+        val child = chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)
+        val uiState = showUnreadList(child, chat(MENU_CHAT_B, "Next"), includeProject = true)
         val target = text("Research").bounds().top
         val positions =
             swipeAndTrackNextRow(swipeRight = true, interruptAt = 4) {
@@ -312,10 +299,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 if (initiallyUnread) ChatRowAction.MarkRead else ChatRowAction.MarkUnread
             val indicators =
                 if (initiallyUnread) {
-                    Indicators(
-                        threads = mapOf(MENU_CHAT_A to IndicatorsThreadsValue.UNREAD),
-                        unreadAt = mapOf(MENU_CHAT_A to MENU_TEST_DATE),
-                    )
+                    val threads = mapOf(MENU_CHAT_A to IndicatorsThreadsValue.UNREAD)
+                    Indicators(threads = threads, unreadAt = mapOf(MENU_CHAT_A to MENU_TEST_DATE))
                 } else Indicators(emptyMap(), emptyMap())
             val uiState =
                 mutableStateOf(
@@ -347,10 +332,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             val neighbor = chatNode(MENU_CHAT_B)
             val restingStart = row.bounds().left
             val neighborTop = neighbor.bounds().top
-            assertEquals(
-                if (initiallyUnread) FontWeight.Medium else FontWeight.Normal,
-                titleWeight("Chat A"),
-            )
+            val expected = if (initiallyUnread) FontWeight.Medium else FontWeight.Normal
+            assertEquals(expected, titleWeight("Chat A"))
             compose.runWithManualClock {
                 row.performTouchInput {
                     down(center)
@@ -363,10 +346,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 row.performTouchInput { up() }
                 advance(32)
                 assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
-                assertEquals(
-                    if (initiallyUnread) FontWeight.Normal else FontWeight.Medium,
-                    titleWeight("Chat A"),
-                )
+                val expected = if (initiallyUnread) FontWeight.Normal else FontWeight.Medium
+                assertEquals(expected, titleWeight("Chat A"))
                 advance(64)
                 val returningStart = row.bounds().left
                 assertTrue(
@@ -392,10 +373,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
 
     private fun assertProjectHeaderNewChatSwipe(animationScale: Float?) {
         val destinations = mutableListOf<String?>()
-        val uiState =
-            mutableStateOf(projectList(chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)))
         setChatListContent(
-            uiState,
+            mutableStateOf(projectList(chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT))),
             animationScale = animationScale,
             newChat = { destinations += it },
         )
@@ -472,10 +451,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             else current.threads - id
         val nextUnreadAt =
             if (unread) current.unreadAt + (id to MENU_TEST_DATE) else current.unreadAt - id
-        value =
-            value.withUpdates(
-                indicators = current.copy(threads = nextThreads, unreadAt = nextUnreadAt),
-            )
+        val updatedCurrent = current.copy(threads = nextThreads, unreadAt = nextUnreadAt)
+        value = value.withUpdates(indicators = updatedCurrent)
     }
 
     private fun showUnreadProject(newChat: (String?) -> Unit = {}): MutableState<ChatListUiState> {

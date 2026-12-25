@@ -1,8 +1,7 @@
 package ai.okou.android
 
 import java.io.Closeable
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 
@@ -57,9 +56,7 @@ internal class ForYouApiFixture : Closeable {
                             EXPIRING_CREDITS !in acknowledged
                     val unread =
                         available().count { it !in acknowledged } + if (creditUnread) 1 else 0
-                    jsonResponse(
-                        """{"unreadCount":$unread,"hasUnread":${unread > 0}}""",
-                    )
+                    """{"unreadCount":$unread,"hasUnread":${unread > 0}}""".toJsonResponse()
                 }
                 path == "/api/feed/items" -> {
                     listVisits++
@@ -89,7 +86,7 @@ internal class ForYouApiFixture : Closeable {
                                     ""","creditExpiryReminders":[{"position":${minOf(1, cards.size)},"item":{"id":"$EXPIRING_CREDITS","type":"event","content":{"eventType":"purchased-credit-expiry","daysBeforeExpiry":$days,"remainingCredits":1250,"creditExpiresAt":"2030-01-31T13:42:00.000Z"}}}]"""
                                 }
                                 .orEmpty()
-                        jsonResponse("""{"items":[${cards.joinToString(",")}]$reminder}""")
+                        """{"items":[${cards.joinToString(",")}]$reminder}""".toJsonResponse()
                     }
                 }
                 path.startsWith("/api/feed/items/") -> {
@@ -98,7 +95,7 @@ internal class ForYouApiFixture : Closeable {
                         path.endsWith("/read") -> {
                             reads += id
                             acknowledged += id
-                            jsonResponse("""{"readAt":"$CHAT_DATE"}""")
+                            """{"readAt":"$CHAT_DATE"}""".toJsonResponse()
                         }
                         path.endsWith("/feedback") -> {
                             beforeFeedback()
@@ -106,7 +103,7 @@ internal class ForYouApiFixture : Closeable {
                             if (failFeedback) MockResponse().setResponseCode(503)
                             else {
                                 handled += id
-                                jsonResponse("""{"restored":false}""")
+                                """{"restored":false}""".toJsonResponse()
                             }
                         }
                         path.endsWith("/consume") -> {
@@ -114,7 +111,7 @@ internal class ForYouApiFixture : Closeable {
                             if (failConsume) MockResponse().setResponseCode(503)
                             else {
                                 handled += id
-                                jsonResponse("{}")
+                                "{}".toJsonResponse()
                             }
                         }
                         path.endsWith("/dismiss") -> {
@@ -131,7 +128,7 @@ internal class ForYouApiFixture : Closeable {
                 }
                 path.endsWith("/metadata") ->
                     if (missingSource) MockResponse().setResponseCode(404)
-                    else jsonResponse("""{"id":"$CHAT_PERSONAL","title":"Personal chat"}""")
+                    else """{"id":"$CHAT_PERSONAL","title":"Personal chat"}""".toJsonResponse()
                 path == "/api/chat/events" && request.method == "POST" -> {
                     val response = previous(request)
                     if (!composer.disconnectSend && response?.status?.contains(" 201 ") == true) {
@@ -147,11 +144,8 @@ internal class ForYouApiFixture : Closeable {
                                 ?.content
                         if (context?.startsWith("Okou suggestion context v1:\n") == true) {
                             val id =
-                                Json.parseToJsonElement(context.substringAfter('\n'))
-                                    .jsonObject
-                                    .getValue("suggestionId")
-                                    .jsonPrimitive
-                                    .content
+                                parseJsonObject(context.substringAfter('\n')).str("suggestionId")
+
                             handled += id
                         }
                     }

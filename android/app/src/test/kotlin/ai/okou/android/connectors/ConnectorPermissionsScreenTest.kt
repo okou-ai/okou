@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
+import ai.okou.android.connectors.ConnectorPermissionSave as PermissionSave
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -18,7 +19,7 @@ private const val CAL_WRITE = "创建和更新日程"
 private const val CONNECT_PROMPT = "Connect an account to edit these permissions."
 private const val PERMS_LIST = "connector-permissions-list"
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
     private fun click(vararg labels: String) = labels.forEach { text(it).performClick() }
 
@@ -36,10 +37,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             compose.waitText("Calendar")
             val topBarBounds = tag("connector-permissions-top-bar").bounds()
             val searchBounds = desc("Search permissions").bounds()
-            assertTrue(
-                "Expected 12dp top padding above permissions search bar, got ${searchBounds.top - topBarBounds.bottom}",
-                searchBounds.top - topBarBounds.bottom in 11.5.dp..12.5.dp,
-            )
+            val message =
+                "Expected 12dp top padding above permissions search bar, got ${searchBounds.top - topBarBounds.bottom}"
+            assertTrue(message, searchBounds.top - topBarBounds.bottom in 11.5.dp..12.5.dp)
             assertMissing(CAL_READ)
             desc("Change policies for Calendar").performClick()
             click("Allow for 1 hour")
@@ -90,7 +90,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                         .assertIsEnabled()
                 }
             }
-            text("Permissions").performScrollTo().performClick()
+            text("Permissions").scrollAndClick()
             compose.awaitNode(hasText("Apply")).assertIsNotEnabled()
             compose.onNode(hasText(CAL_READ) and hasText("Ask every time")).assertIsDisplayed()
             assertTrue(fixture.firewallWrites.isEmpty())
@@ -108,10 +108,8 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 val applyConfig = apply.fetchSemanticsNode().config
                 val diagnostic = "Idle disabled Apply must not advertise a pending live region"
                 assertFalse(diagnostic, SemanticsProperties.LiveRegion in applyConfig)
-                assertFalse(
-                    "Idle disabled Apply must not remain focusable as a pending control",
-                    SemanticsActions.RequestFocus in applyConfig,
-                )
+                val message = "Idle disabled Apply must not remain focusable as a pending control"
+                assertFalse(message, SemanticsActions.RequestFocus in applyConfig)
                 tag(PERMS_LIST).performScrollToNode(hasText("Reset"))
                 text("Reset").assertIsDisplayed().assertIsNotEnabled()
             }
@@ -131,11 +129,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 it.firewallCatalogNamesForSlug = {
                     listOf("calendars:read", "calendars:write", "events:read")
                 }
-                it.firewallPermissionCategories =
-                    Json.parseToJsonElement(
-                            """{"categories":{"calendars:read":"Calendar","calendars:write":"Calendar","events:read":"Events"},"displayOrder":["Calendar","Events"]}""",
-                        )
-                        .jsonObject
+                val json =
+                    """{"categories":{"calendars:read":"Calendar","calendars:write":"Calendar","events:read":"Events"},"displayOrder":["Calendar","Events"]}"""
+                it.firewallPermissionCategories = parseJsonObject(json)
             },
         ) { _, _ ->
             awaitClick("Calendar")
@@ -227,12 +223,8 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
     fun timedGrantDisplaysRemainingDurationAndApplyingAndResettingUpdatesScreen() =
         withEditor(
             configure = {
-                it.setFirewallGrant(
-                    CONNECTOR_CALENDAR,
-                    CAL_READ,
-                    "allow",
-                    Clock.System.now() + 2.hours,
-                )
+                val expiresAt = Clock.System.now() + 2.hours
+                it.setFirewallGrant(CONNECTOR_CALENDAR, CAL_READ, "allow", expiresAt)
             },
         ) { fixture, model ->
             compose.waitText("Calendar")
@@ -245,7 +237,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             compose.popupItem("Deny").performClick()
             applyAndAwaitSave(fixture, model, 1, "patch")
             tag(PERMS_LIST).performScrollToNode(hasText("Reset"))
-            text("Reset").assertIsEnabled().performClick()
+            text("Reset").assertEnabledAndClick()
             applyAndAwaitSave(fixture, model, 2, "replace")
             assertTrue(!hasAny(hasText("Allowed · ", substring = true)))
         }
@@ -270,12 +262,8 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             val initialCancel = cancel.bounds()
             val listDuringTransition = compose.runWithManualClockResult {
                 apply.performClick()
-                waitMainIdle {
-                    model.uiState.value.permissionSave == ConnectorPermissionSave.Failed
-                }
-                repeat(5) {
-                    nextFrameAndSettle()
-                }
+                waitMainIdle { model.uiState.value.permissionSave == PermissionSave.Failed }
+                repeat(5) { nextFrameAndSettle() }
                 assertEquals(initialApply, apply.bounds())
                 assertEquals(initialCancel, cancel.bounds())
                 list.bounds()
@@ -318,12 +306,12 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
         writeCount: Int,
         mode: String,
     ) {
-        text("Apply").assertIsEnabled().performClick()
+        text("Apply").assertEnabledAndClick()
         waitMainIdle("$mode save settled") {
             fixture.firewallWrites.size >= writeCount &&
-                model.uiState.value.permissionSave != ConnectorPermissionSave.Saving
+                model.uiState.value.permissionSave != PermissionSave.Saving
         }
-        assertEquals(ConnectorPermissionSave.Idle, model.uiState.value.permissionSave)
+        assertEquals(PermissionSave.Idle, model.uiState.value.permissionSave)
         assertEquals(writeCount, fixture.firewallWrites.size)
         assertEquals(JsonPrimitive(mode), fixture.firewallWrites.last()["mode"])
         text("Apply").assertIsNotEnabled()
@@ -343,11 +331,9 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             dark = dark,
             configure = { fixture ->
                 if (categorized) {
-                    fixture.firewallPermissionCategories =
-                        Json.parseToJsonElement(
-                                """{"categories":{"$CAL_READ":"Calendar"},"displayOrder":["Calendar"]}""",
-                            )
-                            .jsonObject
+                    val json =
+                        """{"categories":{"$CAL_READ":"Calendar"},"displayOrder":["Calendar"]}"""
+                    fixture.firewallPermissionCategories = parseJsonObject(json)
                 }
                 configure(fixture)
             },
@@ -358,7 +344,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 }
             },
         ) { fixture, model ->
-            compose.awaitNode(hasText("Permissions")).performScrollTo().performClick()
+            compose.awaitNode(hasText("Permissions")).scrollAndClick()
             verify(fixture, model)
         }
     }

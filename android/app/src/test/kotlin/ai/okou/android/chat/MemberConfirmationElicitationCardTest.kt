@@ -1,39 +1,31 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.connectors.MemberConfirmationCallback
-import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.connectors.*
 import ai.okou.android.politeLiveRegion
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal abstract class ConversationActionCardTestFixture : ActivityComposeFixture() {
     private val store = ViewModelStore()
     protected val api = RecordingChatComposerService()
@@ -46,7 +38,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
     @After fun dispose(): Unit = compose.runOnUiThread { store.clear() }
 
     @Composable
-    protected fun RenderQaBlocks(blocks: List<HistoryBlock>) {
+    protected fun RenderQaBlocks(blocks: List<HistoryBlock>) =
         UserMessageBlocks(
             blocks = blocks,
             style = MaterialTheme.typography.bodyLarge,
@@ -55,7 +47,6 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
             quoteBorderColor = MaterialTheme.colorScheme.outlineVariant,
             trigger = null,
         )
-    }
 
     protected fun openSheet() {
         await(openableCard)
@@ -138,9 +129,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
     protected fun withHeldSend(block: () -> Unit) {
         val release = CompletableDeferred<Unit>()
         api.send = { release.await() }
-        completeOnExit(release) {
-            block()
-        }
+        completeOnExit(release) { block() }
     }
 
     protected fun resync(cards: ConversationActionCards, before: () -> Unit = {}): Unit =
@@ -166,17 +155,12 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             form
         }
         render { ElicitationActionCard(target) }
-        completeOnExit(gate) {
-            block()
-        }
+        completeOnExit(gate) { block() }
     }
 
     private fun setupFailingReasonSheet(callbackMessage: String) {
-        val formPayload =
-            memberPayload(
-                fields = """"reason":{"type":"string","title":"Reason"}""",
-                required = """"reason"""",
-            )
+        val fields = """"reason":{"type":"string","title":"Reason"}"""
+        val formPayload = memberPayload(fields = fields, required = """"reason"""")
         backend.onRead = { _, _ -> pendingMemberForm(formPayload) }
         backend.onAnswer = { _, _, _, _ ->
             MemberConfirmationCallback(callbackMessage, refused = false)
@@ -221,7 +205,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         assertTrue(contextBounds.bottom <= messageBounds.top)
         text("Submit").assertIsNotEnabled()
         text("Always allow this file").performClick()
-        text("Submit").assertIsEnabled().performClick()
+        text("Submit").assertEnabledAndClick()
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(0, backend.reverifyCount)
@@ -259,24 +243,23 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
                 ElicitationActionCard(request)
             }
         }
-        await("Read email conversations")
+        await("Allow Okou to read this thread?")
         val address = text("Gmail · $account").textLayoutResult()
         val diagnostic = "Expected the Gmail account to wrap at ${address.size.width}px"
         assertTrue(diagnostic, address.lineCount > 1)
         assertFalse("Gmail account clipped at ${address.size}", address.hasVisualOverflow)
-        text("Check the latest reply?").performScrollTo().assertIsDisplayed()
-        text("Always allow access to items owned by this person")
-            .performScrollTo()
-            .assertIsDisplayed()
-        assertMissing("Always allow")
+        text("Check the latest reply?").scrollAndAssertDisplayed()
+        text("Decline").scrollAndAssertDisplayed().assertIsEnabled()
+        text("Allow once").scrollAndAssertDisplayed().assertIsEnabled()
+        text("Always").scrollAndClick()
+        awaitCardText("Always allow access to items owned by this person")
+            .scrollAndAssertDisplayed()
         val permission =
             text("Always allow Okou to read email conversations")
-                .performScrollTo()
-                .assertIsDisplayed()
+                .scrollAndAssertDisplayed()
                 .textLayoutResult()
         assertTrue("Expected the permission label to wrap", permission.lineCount > 1)
         assertFalse("Permission clipped at ${permission.size}", permission.hasVisualOverflow)
-        text("Don't allow").performScrollTo().assertIsDisplayed().assertIsEnabled()
     }
 
     @Test
@@ -287,21 +270,20 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         render { ElicitationActionCard(request) }
         val title =
-            awaitCardText("Read email conversations")
+            awaitCardText("Allow Okou to read this thread?")
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
                 .bounds()
         val account = text("Gmail · inbox@example.org").displayedBounds()
         val reason = text("Check the latest reply?").displayedBounds()
         assertEquals(title.left, account.left)
-        assertEquals(title.left, reason.left)
         assertTrue(title.bottom <= account.top && account.bottom < reason.top)
         val once = text("Allow once").bounds()
         assertTrue(reason.bottom <= once.top)
         assertMissing("Always allow this tool", "Always allow Okou to read email conversations")
-        val always = text("Always allow").assertIsDisplayed().assertIsEnabled().bounds()
-        val deny = text("Don't allow")
-        assertTrue(once.bottom <= always.top && always.bottom <= deny.bounds().top)
-        deny.assertIsEnabled().performClick()
+        val always = text("Always").assertDisplayedAndEnabled().bounds()
+        val deny = text("Decline")
+        assertTrue(deny.bounds().right <= always.left && always.right <= once.left)
+        deny.assertEnabledAndClick()
         await("Response submitted")
         compose.runOnIdle {
             val answer = backend.answers.single()
@@ -310,11 +292,75 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             assertEquals(JsonPrimitive("DENY_ONCE"), response.content["approval_choice"])
             val sent = api.writes.single()
             assertEquals("Refused by the member.", sent.prompt)
-            assertEquals(
-                questionAnswerDocument("Refused by the member.", "I declined this request."),
-                sent.userMessage,
-            )
+            val expected =
+                questionAnswerDocument("Refused by the member.", "I declined this request.")
+            assertEquals(expected, sent.userMessage)
             assertEquals(request.requestId, sent.clientEventId)
+        }
+    }
+
+    @Test
+    fun gmailThreadOffersTheOriginalSingleEmailScopeWithoutGrantingOnMenuOpen() {
+        backend.onRead = { _, _ ->
+            pendingMemberForm(
+                memberPayload(
+                    source = "google-gmail-mcp",
+                    toolContext = "google-gmail-mcp · get_thread · primary · reader@example.org",
+                    message =
+                        """This agent wants to read **\"Re: Budget\"** from an external user. Do you want to allow this?""",
+                    fields =
+                        """"approval_choice":{"type":"string","title":"Allow okou-cli to use get_thread for this email?","enum":["ALLOW_RESOURCE_ALWAYS","DENY_ONCE","ALLOW_ONCE","ALLOW_TOOL_ALWAYS"],"enumNames":["Always allow for this email","Don't allow","Allow once","Always allow this tool"]}""",
+                ),
+            )
+        }
+        render { ElicitationActionCard(request) }
+        await("Allow Okou to read this thread?")
+        text("External sender · Re: Budget").assertIsDisplayed()
+        assertMissing(
+            "Always allow for this email",
+            "Allow okou-cli to use get_thread for this email?",
+        )
+        text("Always").performClick()
+        await("Always allow Okou to read email conversations")
+        compose.runOnIdle { assertTrue(backend.answers.isEmpty()) }
+        text("Always allow for this email").performClick()
+        awaitSubmitted()
+        compose.runOnIdle {
+            val answer = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("ALLOW_RESOURCE_ALWAYS"), answer.content["approval_choice"])
+        }
+    }
+
+    @Test
+    fun gmailSearchDisclosesAllExternalSubjectsBeforeAnExplicitOneTimeDecision() {
+        backend.onRead = { _, _ ->
+            pendingMemberForm(
+                memberPayload(
+                    source = "google-gmail-mcp",
+                    toolContext =
+                        "google-gmail-mcp · search_threads · primary · reader@example.org",
+                    message =
+                        """To answer your request, this agent needs permission to read **3 external items**: **\"Re: Budget, Q1\"**, **\"[Plan](example.org)\"**, **\"会議\"**. Do you want to allow this?""",
+                    fields =
+                        """"approval_choice":{"type":"string","title":"Allow okou-cli to use search_threads?","enum":["DENY_ONCE","ALLOW_ONCE"],"enumNames":["Don't allow","Allow once"]}""",
+                ),
+            )
+        }
+        render { ElicitationActionCard(request) }
+        await("Allow Okou to search your email?")
+        assertMissing("Re: Budget, Q1", "Always")
+        text("External results (3)").performClick()
+        text("Re: Budget, Q1").assertIsDisplayed()
+        text("[Plan](example.org)").assertIsDisplayed()
+        text("会議").assertIsDisplayed()
+        text("External results (3)").performClick()
+        assertMissing("Re: Budget, Q1", "会議")
+        compose.runOnIdle { assertTrue(backend.answers.isEmpty()) }
+        text("Allow once").performClick()
+        awaitSubmitted()
+        compose.runOnIdle {
+            val answer = backend.answers.single().response as ElicitationResponse.Accept
+            assertEquals(JsonPrimitive("ALLOW_ONCE"), answer.content["approval_choice"])
         }
     }
 
@@ -325,7 +371,8 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         text("Submit").assertIsNotEnabled()
         switches.value = FeatureSwitchSnapshot(full = setOf("_googleOAuthRemediation"))
         waitGone(hasText("Submit"), 5_000)
-        text("Always allow this file").performClick()
+        text("Always").performClick()
+        awaitCardText("Always allow this file").performClick()
         await("Response submitted")
         compose.runOnIdle {
             val answer = backend.answers.single().response as ElicitationResponse.Accept
@@ -348,7 +395,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             }
         }
         await("Share file?")
-        text("Submit").assertIsDisplayed().assertIsEnabled()
+        text("Submit").assertDisplayedAndEnabled()
     }
 
     @Test
@@ -479,6 +526,60 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             tag("elicitation-action-sheet").assertDoesNotExist()
             text("Tell Okou I approved").assertIsFocused()
         }
+
+    @Test
+    fun foregroundReturnRechecksPendingFormPreservesDraftAndDismissesOpenSheetOn410() {
+        val formPayload =
+            memberPayload(
+                fields = """"reason":{"type":"string","title":"Reason"}""",
+                required = """"reason"""",
+            )
+        backend.onRead = { _, _ -> pendingMemberForm(formPayload) }
+        val cards = render { ElicitationActionCard(request) }
+        openSheet()
+        node(hasSetTextAction()).performTextInput("Audit")
+
+        compose.reenterForeground()
+        compose.waitUntil(timeoutMillis = 5_000) { backend.reads.size == 2 }
+        tag("elicitation-action-sheet").assertIsDisplayed()
+        node(hasSetTextAction()).assert(hasText("Audit"))
+
+        backend.onRead = { _, _ -> throw httpError(410) }
+        compose.reenterForeground()
+        await("Action unavailable")
+        assertMissing(tag("elicitation-action-sheet"), tag("elicitation-action-card"))
+        tag("conversation_unavailable_action_card").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(3, backend.reads.size)
+            assertNull(cards.activeOverlay)
+            assertTrue(backend.answers.isEmpty())
+            assertTrue(api.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun resyncOnPendingMemberCardAdoptsSavedDecisionFromAnotherClient() {
+        backend.onRead = { _, _ -> pendingMemberForm(memberPayload(fields = "", required = "")) }
+        val cards = render { ElicitationActionCard(request) }
+        await("Submit")
+
+        resync(cards) {
+            backend.onRead = { _, _ ->
+                answeredMemberForm(
+                    "Approved on web",
+                    refused = false,
+                    memberPayload(fields = "", required = ""),
+                )
+            }
+        }
+        await("Tell Okou I approved")
+        assertMissing("Submit", "Decline")
+        compose.runOnIdle {
+            assertEquals(2, backend.reads.size)
+            assertTrue(backend.answers.isEmpty())
+            assertTrue(api.writes.isEmpty())
+        }
+    }
 }
 
 internal class ConversationOptionsCardTest : ConversationActionCardTestFixture() {
@@ -509,12 +610,9 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
                 links = links,
                 code =
                     if (withCode) {
-                        ConversationCodeBody(
-                            ConversationCodeActions({ _, _ -> }, null, {}, {}),
-                            "msg-options",
-                            0,
-                            {},
-                        )
+                        val conversationCodeActions =
+                            ConversationCodeActions({ _, _ -> }, null, {}, {})
+                        ConversationCodeBody(conversationCodeActions, "msg-options", 0, {})
                     } else {
                         null
                     },

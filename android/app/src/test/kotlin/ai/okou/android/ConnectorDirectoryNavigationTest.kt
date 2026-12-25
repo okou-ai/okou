@@ -8,10 +8,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.runBlocking
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.assertEquals
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -74,7 +72,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         tag("chat_search_query").performTextInput("SCHEDULE-OWNER")
         waitAnyText("Google Calendar")
         assertDisplayed("Google Calendar")
-        tag("search_type_Connectors").performScrollTo().performClick()
+        tag("search_type_Connectors").scrollAndClick()
         waitAnyTag("connector-$CONNECTOR_CALENDAR")
         assertDisplayed(tag("connector-$CONNECTOR_CALENDAR"), text("Connected"))
     }
@@ -114,7 +112,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
             tag("connector-detail").assertDoesNotExist()
             assertEquals(bounds, directory.bounds())
             back.commit()
-            row.assertIsDisplayed().assertIsFocused()
+            row.assertDisplayedAndFocused()
             assertEquals(bounds, directory.bounds())
 
             row.performClick()
@@ -165,7 +163,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
 
     private fun openConnectorsHub() {
         awaitAnyMatch(hasTestTag("workspace_search_entry")).performClick()
-        tag("search_type_Connectors").performScrollTo().performClick()
+        tag("search_type_Connectors").scrollAndClick()
     }
 
     private fun permissionsBack() =

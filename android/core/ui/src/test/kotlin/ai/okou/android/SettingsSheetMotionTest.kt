@@ -3,22 +3,16 @@ package ai.okou.android
 import android.app.Dialog
 import android.view.Window
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
-import androidx.activity.BackEventCompat
-import androidx.activity.ComponentDialog
-import androidx.activity.OnBackPressedDispatcher
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
+import androidx.activity.*
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
@@ -26,8 +20,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
@@ -56,11 +49,8 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             headingLabel = "Heading must stay anchored to sheet top",
             anchorFor = { _, bounds -> bounds.bottom },
             verifySettled = { tallHeight, restingAnchor, shortBounds, regrownBounds ->
-                assertDpClose(
-                    "Settled sheet bottom must stay anchored",
-                    restingAnchor,
-                    shortBounds.bottom,
-                )
+                val message = "Settled sheet bottom must stay anchored"
+                assertDpClose(message, restingAnchor, shortBounds.bottom)
                 assertDpClose(
                     "Regrown height must match original",
                     tallHeight,
@@ -90,14 +80,12 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     fun footerlessAnimatedShrinkDrawsDepartingLowerBodyDuringExitFade() {
         val detail = mutableStateOf(false)
         setTwoPageSheet(detail = detail, tag = "shrink-body-sheet") { entryDetail ->
-            if (entryDetail) {
-                ColorBox(80.dp, Color.Green)
-            } else {
+            if (entryDetail) ColorBox(80.dp, Color.Green)
+            else
                 Column(Modifier.fillMaxWidth()) {
                     ColorBox(80.dp, Color.Blue)
                     ColorBox(180.dp, Color.Red, tag = "departing-lower")
                 }
-            }
         }
         val sheet = compose.onNodeWithTag("shrink-body-sheet")
         val probe = probePoint(sheet, "departing-lower", topOffset = 40.dp)
@@ -126,14 +114,12 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             actions = { ColorBox(48.dp, Color.Blue, tag = "pinned-footer") },
             pinActions = true,
         ) { entryDetail ->
-            if (entryDetail) {
-                ColorBox(80.dp, Color.Green)
-            } else {
+            if (entryDetail) ColorBox(80.dp, Color.Green)
+            else
                 Column(Modifier.fillMaxWidth()) {
                     ColorBox(80.dp, Color.Green)
                     ColorBox(180.dp, Color.Red)
                 }
-            }
         }
         val sheet = compose.onNodeWithTag("footer-body-sheet")
         compose.withManualClock {
@@ -142,10 +128,9 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             compose.onNodeWithText("Connectors").assertExists()
             compose.onNodeWithText("Options").assertDoesNotExist()
             val sample = sheet.probePixel(probePoint(sheet, "pinned-footer"))
-            assertTrue(
-                "Expected pinned blue footer to stay unoccluded by departing red body, saw $sample",
-                sample.blue > 0.8f && sample.red < 0.1f,
-            )
+            val message =
+                "Expected pinned blue footer to stay unoccluded by departing red body, saw $sample"
+            assertTrue(message, sample.blue > 0.8f && sample.red < 0.1f)
         }
     }
 
@@ -232,7 +217,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
         tag: String,
         anchorLabel: String,
         headingLabel: String,
-        anchorFor: (SemanticsNodeInteraction, DpRect) -> Dp,
+        anchorFor: (Node, DpRect) -> Dp,
         verifySettled: (Dp, Dp, DpRect, DpRect) -> Unit = { _, _, _, _ -> },
     ) {
         val detail = mutableStateOf(false)
@@ -242,15 +227,15 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
         val sheet = compose.onNodeWithTag(tag)
         val optionsHeading = compose.onNodeWithText("Options")
         val workflowHeading = compose.onNodeWithText("Workflow")
-        val tallBounds = sheet.getUnclippedBoundsInRoot()
+        val tallBounds = sheet.bounds()
         val tallHeight = tallBounds.height
         val restingAnchor = anchorFor(sheet, tallBounds)
-        val headingOffset = optionsHeading.getUnclippedBoundsInRoot().top - tallBounds.top
+        val headingOffset = optionsHeading.bounds().top - tallBounds.top
         compose.withManualClock {
             fun sample(
                 phase: String,
-                entering: SemanticsNodeInteraction,
-                departing: SemanticsNodeInteraction,
+                entering: Node,
+                departing: Node,
                 update: () -> Unit,
             ): Pair<List<Dp>, DpRect> {
                 trigger(update)
@@ -259,16 +244,13 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                     List(6) {
                         compose.drawFrame()
                         departing.assertDoesNotExist()
-                        val bounds = sheet.getUnclippedBoundsInRoot()
-                        assertDpClose(
-                            "$anchorLabel while $phase",
-                            restingAnchor,
-                            anchorFor(sheet, bounds),
-                        )
+                        val bounds = sheet.bounds()
+                        val message = "$anchorLabel while $phase"
+                        assertDpClose(message, restingAnchor, anchorFor(sheet, bounds))
                         assertDpClose(
                             "$headingLabel while $phase",
                             headingOffset,
-                            entering.getUnclippedBoundsInRoot().top - bounds.top,
+                            entering.bounds().top - bounds.top,
                         )
                         bounds.height
                     }
@@ -276,7 +258,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                 // past it.
                 compose.mainClock.advanceTimeBy(1_000)
                 compose.waitForIdle()
-                return heights to sheet.getUnclippedBoundsInRoot()
+                return heights to sheet.bounds()
             }
             // Frame 1 recomposes SettingsSheet and launches SeekableTransitionState.animateTo;
             // Frame 2 is the first rendered frame where Workflow enters and size animation starts.
@@ -308,11 +290,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                 .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         )
 
-    private fun probePoint(
-        container: SemanticsNodeInteraction,
-        targetTag: String,
-        topOffset: Dp? = null,
-    ): IntOffset {
+    private fun probePoint(container: Node, targetTag: String, topOffset: Dp? = null): IntOffset {
         val containerBounds = container.fetchSemanticsNode().boundsInRoot
         val targetBounds = compose.onNodeWithTag(targetTag).fetchSemanticsNode().boundsInRoot
         val y =
@@ -324,7 +302,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
         )
     }
 
-    private fun SemanticsNodeInteraction.probePixel(point: IntOffset): Color =
+    private fun Node.probePixel(point: IntOffset): Color =
         captureToImage().toPixelMap()[point.x, point.y]
 
     private fun setTwoPageSheet(
@@ -408,11 +386,8 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                 if (initialWindow == null) initialWindow = window
                 else assertSame(initialWindow, window)
                 assertEquals(0, window.attributes.windowAnimations)
-                if (dimBehind) {
-                    assertNotEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
-                } else {
-                    assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
-                }
+                if (dimBehind) assertNotEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
+                else assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
             }
         }
         assertModalState("Full-screen modal", dimBehind = false)
@@ -472,9 +447,9 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
         openNextPage()
         val dialog = currentDialog()
         val toolbar = compose.onNodeWithTag("compact-panel-top-app-bar")
-        val toolbarBounds = toolbar.getUnclippedBoundsInRoot()
+        val toolbarBounds = toolbar.bounds()
         pressBackTo(0)
-        assertEquals(toolbarBounds, toolbar.getUnclippedBoundsInRoot())
+        assertEquals(toolbarBounds, toolbar.bounds())
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
         assertChildBackKeptDialog(dialog, expectedBacks = 1)
         pressBack()
@@ -484,12 +459,10 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun writeLockImeAndDiscardGuardKeepTheirBackPrecedence() {
-        renderPredictiveBack(
-            confirmDismiss = {
-                confirmations++
-                discardAllowed
-            },
-        )
+        renderPredictiveBack {
+            confirmations++
+            discardAllowed
+        }
         openNextPage()
         compose.runOnIdle { dismissible = false }
         pressBackTo(1)

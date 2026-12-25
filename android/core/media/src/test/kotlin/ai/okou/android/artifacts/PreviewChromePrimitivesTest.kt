@@ -9,23 +9,18 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -51,9 +46,10 @@ class PreviewChromePrimitivesTest {
         val fallback = MediaR.string.artifact_preview_only
         assertNull(SaveResult.Saved.toShareFailureMessageRes())
         assertNull(SaveResult.Saving.toShareFailureMessageRes())
-        for (result in listOf(SaveResult.Saved, SaveResult.Denied, SaveResult.Failed)) {
-            assertEquals(fallback, resolveViewerActionFeedback(false, result, fallback))
-        }
+        for (result in listOf(SaveResult.Saved, SaveResult.Denied, SaveResult.Failed)) assertEquals(
+            fallback,
+            resolveViewerActionFeedback(false, result, fallback),
+        )
         val expected = MediaR.string.artifact_share_preparing
         assertEquals(expected, resolveViewerActionFeedback(true, SaveResult.Failed, fallback))
         val textIntent = createDocumentIntent("report.txt", "text/plain; charset=utf-8")
@@ -71,7 +67,7 @@ class PreviewChromePrimitivesTest {
         compose.setContent {
             InteractiveTheme(interactive.value, scale) {
                 val previewMode = mode.value
-                if (previewMode == null) {
+                if (previewMode == null)
                     ViewerStartupPlaceholder(
                         loading = loading.value,
                         ratio = 16f / 9f,
@@ -80,9 +76,7 @@ class PreviewChromePrimitivesTest {
                         modifier = Modifier.size(320.dp, 300.dp).testTag("test_startup_container"),
                         bottomReservedHeight = 72.dp,
                     )
-                } else {
-                    ArtifactStartupPlaceholder(previewMode, true, Modifier.size(320.dp, 300.dp))
-                }
+                else ArtifactStartupPlaceholder(previewMode, true, Modifier.size(320.dp, 300.dp))
             }
         }
 
@@ -433,7 +427,7 @@ class PreviewChromePrimitivesTest {
         interactive: Boolean = true,
         animationScale: FloatState? = null,
         content: @Composable () -> Unit,
-    ) {
+    ) =
         OkouTheme(dark = false) {
             CompositionLocalProvider(
                 LocalDestinationInteractive provides interactive,
@@ -442,7 +436,6 @@ class PreviewChromePrimitivesTest {
                 content = content,
             )
         }
-    }
 
     private data class GatedHandoff<T>(
         val gate: CompletableDeferred<T>,
@@ -556,9 +549,7 @@ class PreviewChromePrimitivesTest {
         showSnackbarOnly: Boolean = false,
         onPicker: (MutableState<String?>) -> Unit = {},
         shouldReportShareFailure: (String) -> Boolean = { true },
-        writeSave: suspend (String, Uri) -> SaveResult = { _, _ ->
-            SaveResult.Saved
-        },
+        writeSave: suspend (String, Uri) -> SaveResult = { _, _ -> SaveResult.Saved },
     ): () -> LocalPreviewExport {
         lateinit var export: LocalPreviewExport
         compose.setContent {
@@ -573,10 +564,10 @@ class PreviewChromePrimitivesTest {
                         writeSave = writeSave,
                         shouldReportShareFailure = shouldReportShareFailure,
                     )
-                if (showFullOverlay || showSnackbarOnly) {
+                if (showFullOverlay || showSnackbarOnly)
                     Box(Modifier.fillMaxSize()) {
                         val bottom = Modifier.align(Alignment.BottomCenter)
-                        if (showFullOverlay) {
+                        if (showFullOverlay)
                             ViewerActionFeedbackOverlay(
                                 feedback =
                                     resolveViewerActionFeedback(
@@ -587,11 +578,8 @@ class PreviewChromePrimitivesTest {
                                 snackbar = export.snackbar,
                                 modifier = bottom,
                             )
-                        } else {
-                            ArtifactActionFeedback(export.snackbar, bottom)
-                        }
+                        else ArtifactActionFeedback(export.snackbar, bottom)
                     }
-                }
             }
         }
         return { export }

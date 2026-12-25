@@ -29,11 +29,13 @@ test("hosted Checkout rejects non-test or off-origin links before navigation", a
   });
   for (const url of [
     "https://checkout.stripe.com/c/pay/cs_live_fixture?session=cs_test_fixture",
+    "https://checkout.stripe.com/c/pay/cs_live_fixture/cs_test_fixture",
+    "https://checkout.stripe.com/pay/other#cs_test_fixture",
     "https://checkout.stripe.com.example.test/c/pay/cs_test_fixture",
     "http://checkout.stripe.com/c/pay/cs_test_fixture",
   ]) {
     await assert.rejects(submitHostedCheckout(page, url, APP_ORIGIN), {
-      message: "Expected the original hosted Stripe test Checkout session",
+      message: /^Expected the original hosted Stripe test Checkout session/,
     });
   }
   assert.deepEqual(requests, []);
@@ -43,7 +45,8 @@ test("hosted Checkout verifies the return before the app consumes the session", 
   const browser = await chromium.launch();
   context.after(() => browser.close());
   const page = await browser.newPage();
-  await page.route(CHECKOUT_URL, (route) =>
+  const checkout = "https://checkout.stripe.com/pay/cs_test_fixture-1";
+  await page.route(checkout, (route) =>
     route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><form>
@@ -55,7 +58,7 @@ test("hosted Checkout verifies the return before the app consumes the session", 
       <script>
         document.querySelector('form').onsubmit = event => {
           event.preventDefault();
-          location.href = '${APP_ORIGIN}/?billing=pro&billing_session_id=cs_test_fixture';
+          location.href = '${APP_ORIGIN}/?billing=pro&billing_session_id=cs_test_fixture-1';
         };
       </script>`,
     }),
@@ -66,7 +69,7 @@ test("hosted Checkout verifies the return before the app consumes the session", 
       body: `<!doctype html><script>history.replaceState(null, "", "/")</script>`,
     }),
   );
-  await submitHostedCheckout(page, CHECKOUT_URL, APP_ORIGIN);
+  await submitHostedCheckout(page, checkout, APP_ORIGIN);
   assert.equal(page.url(), `${APP_ORIGIN}/`);
 });
 

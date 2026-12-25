@@ -1,18 +1,14 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.testApiTransport
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -27,10 +23,8 @@ internal class WorkspaceFileSearchTest {
                 .use { api ->
                     val access = ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
                     server.enqueue(
-                        jsonResponse(
-                                """{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Denied"}}""",
-                            )
-                            .setResponseCode(403),
+                        """{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Denied"}}"""
+                            .toJsonResponse(403),
                     )
                     val failure = runCatching {
                         access.searchWorkspaceFiles(
@@ -44,10 +38,8 @@ internal class WorkspaceFileSearchTest {
                     assertTrue(failure is ApiFailure.Http && failure.status == 403)
                     val request = server.requireRequest()
                     assertEquals("/api/node-tunnel/v3/connect?service=control", request.path)
-                    assertEquals(
-                        json("""{"connectionId":"$host","services":["svc:fs"]}"""),
-                        json(request.body.readUtf8()),
-                    )
+                    val expected = json("""{"connectionId":"$host","services":["svc:fs"]}""")
+                    assertEquals(expected, json(request.body.readUtf8()))
                     assertEquals(1, server.requestCount)
                 }
         }
@@ -62,10 +54,9 @@ internal class WorkspaceFileSearchTest {
         val request = WireFixture(stream.sent)
         assertEquals(json("""{"target":"svc:control","operation":"fs"}"""), request.readFrame())
         val header = stream.sent.decodeToString().substringAfter("GET ")
-        assertEquals(
-            "/v1/fs/search?workspace=%2FMy+Project%2Fa%2Bb&q=%E6%8A%A5%26limit%3D9%23&limit=8 HTTP/1.1\r\nHost: okou-node\r\nConnection: close\r\n\r\n",
-            header,
-        )
+        val expected =
+            "/v1/fs/search?workspace=%2FMy+Project%2Fa%2Bb&q=%E6%8A%A5%26limit%3D9%23&limit=8 HTTP/1.1\r\nHost: okou-node\r\nConnection: close\r\n\r\n"
+        assertEquals(expected, header)
     }
 
     private suspend fun read(body: String, status: Int = 200): List<WorkspaceFileMatch> {
@@ -82,10 +73,9 @@ internal class WorkspaceFileSearchTest {
         val folder = "设计/a" + "🚀".repeat(2046)
         val body =
             """{"items":[{"path":"src/设计","kind":"file"},{"path":"$folder","kind":"directory"}],"truncated":true}"""
-        assertEquals(
-            listOf(WorkspaceFileMatch("src/设计", "file"), WorkspaceFileMatch(folder, "directory")),
-            read(body),
-        )
+        val expected =
+            listOf(WorkspaceFileMatch("src/设计", "file"), WorkspaceFileMatch(folder, "directory"))
+        assertEquals(expected, read(body))
         assertTrue(read("""{"items":[],"truncated":false}""").isEmpty())
     }
 

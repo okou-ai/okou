@@ -7,18 +7,13 @@ import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationLinkSource as LinkSource
 import android.os.Parcel
-import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.setTextAndSelectAll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateRegistry
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -30,9 +25,7 @@ import okio.ByteString.Companion.decodeHex
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
 
-@Config(sdk = [35])
 internal class SavedUiPayloadTest : ActivityComposeFixture() {
 
     private inner class ParcelHarness<T : Any>(
@@ -91,69 +84,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             initialFocusOnEntry = focusOnEntry,
         )
 
-    private fun boundDraft(): Pair<FollowUpDraft, DraftInput> {
-        val followUp = FollowUpDraft("new:project")
-        return followUp to DraftInput("new:", "new:project").apply { bind(null, followUp) }
-    }
-
-    @Test
-    fun externalResultsFollowTheLiveDraftWhenConfirmationComesAfterRecreation() {
-        lateinit var selection: MutableState<AttachmentPickerSelection?>
-        lateinit var camera: MutableState<PendingCameraCapture?>
-        fun attach() {
-            compose.activityRule.scenario.onActivity { activity ->
-                activity.setContent {
-                    val p = rememberAttachmentPickerSelection()
-                    val c = rememberPendingCameraCapture()
-                    SideEffect {
-                        selection = p
-                        camera = c
-                    }
-                }
-            }
-        }
-        val (followUp, draft) = boundDraft()
-        attach()
-        compose.runOnIdle {
-            selection.value = AttachmentPickerSelection(draft, "replace")
-            camera.value = PendingCameraCapture("workspace", draft, "photo", "image.jpg")
-        }
-        val previous = selection
-        compose.activityRule.scenario.recreate()
-        attach()
-        compose.runOnIdle {
-            assertNotSame(previous, selection)
-            followUp.moveTo("created")
-            assertEquals("thread:created", selection.value?.draft?.key)
-            assertEquals("replace", selection.value?.replacing)
-            assertEquals("thread:created", camera.value?.draft?.key)
-            assertEquals("photo", camera.value?.captureId)
-        }
-    }
-
-    @Test
-    fun externalResultsRestoreFromSavedKeysWithoutALiveComposer() {
-        val (followUp, draft) = boundDraft()
-        withParcel({ rememberAttachmentPickerSelection() to rememberPendingCameraCapture() }) {
-            mutate { (selection, camera) ->
-                selection.value = AttachmentPickerSelection(draft, null)
-                camera.value = PendingCameraCapture("workspace", draft, "photo", "image.jpg", true)
-                followUp.moveTo("created")
-            }
-            restore { (selection, camera) ->
-                val file = checkNotNull(selection.value)
-                val photo = checkNotNull(camera.value)
-                for ((label, restored) in listOf("file" to file.draft, "photo" to photo.draft)) {
-                    assertNotSame(label, draft, restored)
-                    assertEquals(label, "thread:created", restored.key)
-                    assertEquals(label, "new:project", restored.source)
-                }
-                assertNull(file.replacing)
-                assertTrue(photo.captured)
-            }
-        }
-    }
-
     @Test
     fun navigationAndReturnRecordsRoundTripNestedFieldsAndDocumentOriginsThroughParcel() {
         val nav =
@@ -171,14 +101,13 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             )
         val expected = nav.copy(chatArtifactLink = RetainedExternalImagePreview)
         val src = LinkSource("message", ConversationAnchor("anchor", 17.5f))
-        val draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, true)
         val route =
             WorkflowsRoute(
                 WorkflowsMode.Directory,
                 "workflow",
                 WorkflowTab.Automations,
                 WorkflowScope.Shared,
-                draftReturn,
+                WorkflowDraftReturn(WorkflowDraftAction.Use, true),
                 "workflow:row",
                 src,
             )
@@ -270,10 +199,8 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(3, links.value.size)
                 assertEquals(validReturn, links.value[0])
                 assertNull(links.value[1].documentOrigin)
-                assertEquals(
-                    ArtifactDocumentChatOrigin(artifactId = "art-keep"),
-                    links.value[2].documentOrigin,
-                )
+                val expectedValue = ArtifactDocumentChatOrigin(artifactId = "art-keep")
+                assertEquals(expectedValue, links.value[2].documentOrigin)
             }
         }
     }
@@ -360,22 +287,21 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(6, t.bodyIndex)
                 assertEquals("image", t.markdownImage)
                 assertTrue(t.positioned)
+                val conversationFindTarget =
+                    ConversationFindTarget(
+                        "run",
+                        "block",
+                        markdownImage = "x".repeat(600),
+                        initiallyPositioned = true,
+                    )
                 host.visit =
-                    findVisit(
-                            ConversationFindTarget(
-                                "run",
-                                "block",
-                                markdownImage = "x".repeat(600),
-                                initiallyPositioned = true,
-                            ),
+                    findVisit(conversationFindTarget).also {
+                        it.returnFocus.returningFrom(
+                            "touch-return",
+                            InputMode.Touch,
+                            keyboardOnly = false,
                         )
-                        .also {
-                            it.returnFocus.returningFrom(
-                                "touch-return",
-                                InputMode.Touch,
-                                keyboardOnly = false,
-                            )
-                        }
+                    }
             }
             restore { (host, _) ->
                 val find = checkNotNull(host.visit)
@@ -414,10 +340,9 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
         ) {
             for (unsafeId in nonRestorableIds) {
                 mutate { (nav, host) ->
-                    nav.value =
-                        WorkspaceNavigation(
-                            artifacts = ArtifactsDestination("source", searchResultId = unsafeId),
-                        )
+                    val artifactsDestination =
+                        ArtifactsDestination("source", searchResultId = unsafeId)
+                    nav.value = WorkspaceNavigation(artifacts = artifactsDestination)
                     host.visit = findVisit()
                 }
                 restore { (nav, _) ->
@@ -440,9 +365,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 "isRun",
                 "markdownImage",
                 "positioned",
-            )) {
-            assertFalse("Expected $omitted to be omitted", omitted in fields)
-        }
+            )) assertFalse("Expected $omitted to be omitted", omitted in fields)
     }
 
     @Test
@@ -521,12 +444,8 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                                 chatArtifactFocusKey = "artifact:$id",
                                 searchMessageAnchor = SearchMessageAnchor(23, 1..8),
                             )
-                        ConversationLinkReturn(
-                            nav,
-                            id,
-                            LinkSource("message:$id", ConversationAnchor(id, 15f)),
-                            fromPreview = true,
-                        )
+                        val linkSource = LinkSource("message:$id", ConversationAnchor(id, 15f))
+                        ConversationLinkReturn(nav, id, linkSource, fromPreview = true)
                     }
                 links.value = visits
                 workflows.value = visits.map {
@@ -582,11 +501,8 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(raw.trim(), f.overlongSubmission)
                 assertEquals(TextRange(2, 6), f.input.selection)
                 assertEquals(TextRange(2, 6), f.focusedSelection)
-                val tooLong =
-                    ProjectCreationEditor(
-                        restoreFocus = false,
-                        initialName = "x".repeat(ComposerProjectNameInputLimit + 1),
-                    )
+                val initialName = "x".repeat(ComposerProjectNameInputLimit + 1)
+                val tooLong = ProjectCreationEditor(restoreFocus = false, initialName = initialName)
                 panel.value = ComposerDestinationPanel.NewProject(tooLong)
             }
             restore { assertNull(it.value) }
@@ -683,12 +599,11 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
         compose.setContent {
             val state = rememberHubArtifactNavigation { null }
             SideEffect { navigation = state }
-            if (mounted) {
+            if (mounted)
                 state.active.previews.Content("art-1", retain = { retained }) {
                     var count by rememberSaveable { mutableIntStateOf(0) }
                     Button(onClick = { count++ }) { Text("Preview $count") }
                 }
-            }
         }
         text("Preview 0").performClick()
         assertDisplayed("Preview 1")
@@ -743,18 +658,17 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                                 triggerSource =
                                     LinkSource(oversizedLinkKey, ConversationAnchor("event-1", 8f)),
                             )
-                        returns =
-                            listOf(
-                                ConversationLinkReturn(
-                                    navigation = WorkspaceNavigation(WorkspaceTarget.Chat("c-1")),
-                                    threadId = "c-1",
-                                    source =
-                                        LinkSource(
-                                            oversizedLinkKey,
-                                            ConversationAnchor("event-2", 4f),
-                                        ),
-                                ),
+                        val conversationLinkReturn =
+                            ConversationLinkReturn(
+                                navigation = WorkspaceNavigation(WorkspaceTarget.Chat("c-1")),
+                                threadId = "c-1",
+                                source =
+                                    LinkSource(
+                                        oversizedLinkKey,
+                                        ConversationAnchor("event-2", 4f),
+                                    ),
                             )
+                        returns = listOf(conversationLinkReturn)
                     },
                 ) {
                     Text("Save oversized keys")
@@ -782,9 +696,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 uiState.handOffComposer(source = "new:", threadId = "thread-0")
                 assertEquals("composer:new:", uiState.composerKey("thread-0"))
                 assertEquals("composer:after-send:thread-0", uiState.composerKey("new:"))
-                for (index in 1..SavedStatePolicy.CONVERSATION_STATES) {
-                    uiState.open("other-$index")
-                }
+                for (index in 1..SavedStatePolicy.CONVERSATION_STATES) uiState.open("other-$index")
             }
             restore { uiState ->
                 assertEquals("composer:thread-0", uiState.composerKey("thread-0"))

@@ -2,18 +2,12 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.ChatEvents
-import java.net.ConnectException
-import java.net.SocketTimeoutException
+import ai.okou.android.api.generated.*
+import java.net.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -43,9 +37,10 @@ class ChatListSyncTest {
     }
 
     private fun eventsResponse(vararg events: String, hasMore: Boolean = false) =
-        jsonResponse("""{"events":[${events.joinToString(",")}],"hasMore":$hasMore}""")
+        """{"events":[${events.joinToString(",")}],"hasMore":$hasMore}""".toJsonResponse()
 
-    private fun archiveResponse(archive: ChatArchive) = jsonResponse(Json.encodeToString(archive))
+    private fun archiveResponse(archive: ChatArchive) =
+        Json.encodeToString(archive).toJsonResponse()
 
     private fun ChatListApiFixture.snapshotResponse(
         eventId: String?,
@@ -53,9 +48,8 @@ class ChatListSyncTest {
         path: String = "/archive",
     ): MockResponse {
         val latestEventId = eventId?.let { "\"$it\"" } ?: "null"
-        return jsonResponse(
-            """{"url":"${server.url(path)}","expiresInSeconds":60,"latestEventId":$latestEventId,"latestSeqId":$seqId}""",
-        )
+        return """{"url":"${server.url(path)}","expiresInSeconds":60,"latestEventId":$latestEventId,"latestSeqId":$seqId}"""
+            .toJsonResponse()
     }
 
     private fun emptyCheckpoint(cursor: ChatCursor = ChatCursor()) =
@@ -84,19 +78,18 @@ class ChatListSyncTest {
                 fixture.snapshotResponse(CHAT_EVENT, 17, "/archive?signature=private")
             }
             fixture.archive = {
-                jsonResponse(
-                    """{"chatThreads":[{"id":"$CHAT_PERSONAL","title":"Saved chat","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"serviceTier":"ultrafast"}]}""",
-                )
+                """{"chatThreads":[{"id":"$CHAT_PERSONAL","title":"Saved chat","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null,"serviceTier":"ultrafast"}]}"""
+                    .toJsonResponse()
             }
             fixture.events = {
-                eventsResponse(
+                val event =
                     chatEventWire(
                         id = "77777777-7777-4777-8777-777777777777",
                         seq = 23,
                         kind = "renamed",
                         title = "Renamed chat",
-                    ),
-                )
+                    )
+                eventsResponse(event)
             }
             val confirmed = ChatListSync(fixture.service).synchronize(null).checkpoint
             assertEquals(23L, confirmed.cursor.seqId)
@@ -127,11 +120,10 @@ class ChatListSyncTest {
     fun expiredCursorRebuildsOnceAndASecondExpirationEscapes() = runChatApiTest { fixture ->
         val previous = emptyCheckpoint(ChatCursor(CHAT_EVENT, 17))
         fixture.events = { MockResponse().setResponseCode(410) }
-        assertEquals(
-            410,
+        val actual =
             expectFailure<ApiFailure.Http> { ChatListSync(fixture.service).synchronize(previous) }
-                .status,
-        )
+                .status
+        assertEquals(410, actual)
         fixture.assertRequestPaths(
             "/api/chat-threads/events?sinceSeqId=17",
             "/api/chat-threads/snapshot",
@@ -145,24 +137,23 @@ class ChatListSyncTest {
 
     @Test
     fun emptyMorePageRepeatedIdentityAndBackwardsSequenceDoNotBecomeConfirmedData() = runTest {
-        for (invalid in listOf("empty-more", "identity", "sequence")) {
-            ChatListApiFixture().use { fixture ->
-                fixture.events = { request ->
-                    when {
-                        invalid == "empty-more" -> eventsResponse(hasMore = true)
-                        request.requestUrl?.queryParameter("sinceSeqId") == null ->
-                            eventsResponse(chatEventWire(), hasMore = true)
-                        invalid == "identity" -> eventsResponse(chatEventWire(seq = 23))
-                        else ->
-                            eventsResponse(
-                                chatEventWire("77777777-7777-4777-8777-777777777777", seq = 16),
-                                hasMore = true,
-                            )
-                    }
+        for (invalid in listOf("empty-more", "identity", "sequence")) ChatListApiFixture().use {
+            fixture ->
+            fixture.events = { request ->
+                when {
+                    invalid == "empty-more" -> eventsResponse(hasMore = true)
+                    request.requestUrl?.queryParameter("sinceSeqId") == null ->
+                        eventsResponse(chatEventWire(), hasMore = true)
+                    invalid == "identity" -> eventsResponse(chatEventWire(seq = 23))
+                    else ->
+                        eventsResponse(
+                            chatEventWire("77777777-7777-4777-8777-777777777777", seq = 16),
+                            hasMore = true,
+                        )
                 }
-                expectFailure<ApiFailure.IncompatibleResponse> {
-                    ChatListSync(fixture.service).synchronize(null)
-                }
+            }
+            expectFailure<ApiFailure.IncompatibleResponse> {
+                ChatListSync(fixture.service).synchronize(null)
             }
         }
     }
@@ -248,7 +239,7 @@ class ChatListSyncTest {
         fixture.events = { request ->
             val since = checkNotNull(request.requestUrl?.queryParameter("sinceSeqId")).toLong()
             val events = full.events.filter { it.cursor().seqId > since }
-            jsonResponse(Json.encodeToString(ChatEvents(events, hasMore = false)))
+            Json.encodeToString(ChatEvents(events, hasMore = false)).toJsonResponse()
         }
         val sync = ChatListSync(fixture.service)
         val previous = sync.synchronize(null).checkpoint
@@ -265,28 +256,26 @@ class ChatListSyncTest {
 
     @Test
     fun optionalRebaseServerFailureKeepsTheAlreadySynchronizedTail() = runTest {
-        for (failure in listOf("descriptor", "archive")) {
-            ChatListApiFixture().use { fixture ->
-                val previous = longTail()
-                fixture.events = {
-                    eventsResponse(
-                        chatEventWire(eventId(102), 102, kind = "renamed", title = "Newest title"),
-                    )
-                }
-                fixture.snapshot = {
-                    if (failure == "descriptor") MockResponse().setResponseCode(503)
-                    else fixture.snapshotResponse(eventId(101), 101)
-                }
-                fixture.archive = { MockResponse().setResponseCode(503) }
-                val sync = ChatListSync(fixture.service)
-                val caughtUp = sync.synchronize(previous)
-                assertTrue(caughtUp.shouldRebase)
-                val confirmed = caughtUp.checkpoint
-                assertNull(sync.rebase(confirmed))
-                assertEquals(102L, confirmed.cursor.seqId)
-                assertEquals("Newest title", replayChats(confirmed).single().title)
-                fixture.assertRequestPaths("/api/chat-threads/events?sinceSeqId=101")
+        for (failure in listOf("descriptor", "archive")) ChatListApiFixture().use { fixture ->
+            val previous = longTail()
+            fixture.events = {
+                eventsResponse(
+                    chatEventWire(eventId(102), 102, kind = "renamed", title = "Newest title"),
+                )
             }
+            fixture.snapshot = {
+                if (failure == "descriptor") MockResponse().setResponseCode(503)
+                else fixture.snapshotResponse(eventId(101), 101)
+            }
+            fixture.archive = { MockResponse().setResponseCode(503) }
+            val sync = ChatListSync(fixture.service)
+            val caughtUp = sync.synchronize(previous)
+            assertTrue(caughtUp.shouldRebase)
+            val confirmed = caughtUp.checkpoint
+            assertNull(sync.rebase(confirmed))
+            assertEquals(102L, confirmed.cursor.seqId)
+            assertEquals("Newest title", replayChats(confirmed).single().title)
+            fixture.assertRequestPaths("/api/chat-threads/events?sinceSeqId=101")
         }
     }
 
@@ -304,12 +293,9 @@ class ChatListSyncTest {
     @Test
     fun emptyCachedCursorReloadsCompactedSnapshotBeyondFormerSizeAndRowCutoffs() =
         runChatApiTest { fixture ->
-            val row =
-                Json.decodeFromString<ChatArchive>(
-                        """{"chatThreads":[{"id":"$CHAT_PERSONAL","title":"Saved","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}]}""",
-                    )
-                    .chatThreads
-                    .single()
+            val jsonText =
+                """{"chatThreads":[{"id":"$CHAT_PERSONAL","title":"Saved","sortAt":"$CHAT_DATE","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","pinnedAt":null,"archived":false,"renamedAt":null}]}"""
+            val row = Json.decodeFromString<ChatArchive>(jsonText).chatThreads.single()
             val rows =
                 (1..10_001).map {
                     row.copy(id = eventId(it), title = "Title $it " + "x".repeat(900))
@@ -327,15 +313,14 @@ class ChatListSyncTest {
     fun catchesUpMoreThanOneHundredPagesWhenEveryPageAdvances() = runChatApiTest { fixture ->
         fixture.events = { request ->
             val seq = (request.requestUrl?.queryParameter("sinceSeqId")?.toInt() ?: 0) + 1
-            eventsResponse(
+            val event =
                 chatEventWire(
                     id = eventId(seq),
                     seq = seq.toLong(),
                     kind = if (seq == 1) "created" else "renamed",
                     title = "Title $seq",
-                ),
-                hasMore = seq < 101,
-            )
+                )
+            eventsResponse(event, hasMore = seq < 101)
         }
         val confirmed = ChatListSync(fixture.service).synchronize(null).checkpoint
         assertEquals(101L, confirmed.cursor.seqId)
@@ -362,14 +347,14 @@ class ChatListSyncTest {
                 }
                 else -> {
                     val next = checkNotNull(seq) + 1
-                    eventsResponse(
+                    val event =
                         chatEventWire(
                             id = eventId(next),
                             seq = next.toLong(),
                             kind = "renamed",
                             title = "Title $next",
-                        ),
-                    )
+                        )
+                    eventsResponse(event)
                 }
             }
         }

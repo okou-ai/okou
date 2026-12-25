@@ -6,8 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlinx.coroutines.flow.flow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -104,15 +103,18 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
                 val releaseSecond = fixture.gate()
                 fixture.reviewStreamHandler = {
                     flow {
+                        // Mixed-case and duplicate deliveries resolve the canonical first-page row
+                        // immediately while later rows remain pending.
+                        emit(MailReviewItem(firstMailId.uppercase(), mailDraft().toReviewDraft()))
                         emit(MailReviewItem(firstMailId, mailDraft().toReviewDraft()))
                         releaseSecond.await()
                         emit(
                             MailReviewItem(
-                                secondMailId,
+                                secondMailId.uppercase(),
                                 mailDraft("Quarterly follow-up").toReviewDraft(),
                             ),
                         )
-                        emit(MailReviewItem(unavailableMailId, draft = null))
+                        emit(MailReviewItem(unavailableMailId.uppercase(), draft = null))
                     }
                 }
             },
@@ -123,6 +125,7 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             // trigger GET.
             node(batchRow("Quarterly follow-up")).assertDoesNotExist()
             node(batchRow("Email draft", "Loading email draft…")).assertIsDisplayed()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").assertIsEnabled()
             compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").assertIsNotEnabled()
             onIdle {
                 assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
@@ -142,6 +145,22 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             clickBack()
             waitNode(batchRow("Quarterly follow-up"))
             onIdle { assertEquals(listOf(mailBatchId), fixture.batchReviewStreams) }
+
+            // Closing and reopening the panel keeps the same rows and actions available without
+            // eager per-draft GETs.
+            clickBack()
+            assertPanelClosed()
+            openBatch()
+            waitNode(batchRow("Quarterly follow-up"))
+            node(batchRow("Release review")).assertIsDisplayed()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").assertIsEnabled()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").assertIsEnabled()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").performClick()
+            panelText("Send 1").assertIsEnabled()
+            onIdle {
+                assertEquals(listOf(mailBatchId, mailBatchId), fixture.batchReviewStreams)
+                assertEquals(listOf(firstMailId, secondMailId), fixture.reads)
+            }
         }
 
     @Test
@@ -254,6 +273,77 @@ class MailReviewTimeoutAndStreamingUiTest : MailReviewPanelFixture() {
             node(panelRetry).assertDoesNotExist()
             panelText("Discard").assertIsDisplayed().assertIsEnabled()
         }
+
+    @Test
+    fun openBulkConfirmationsDisableWhenMemberBecomesUnavailableWhileStreamIsHeld() {
+        val thirdId = "00000000-0000-4000-8000-000000000041"
+        val fourthId = "00000000-0000-4000-8000-000000000042"
+        withMailFixture(
+            draft = outlookDraft("First outlook"),
+            moreDrafts =
+                mapOf(
+                    thirdId to outlookDraft("Third outlook"),
+                    fourthId to outlookDraft("Fourth outlook"),
+                ),
+            configure = { fixture ->
+                fixture.setSecondDraft(outlookDraft("Second outlook"))
+                fixture.includeUnavailable = false
+            },
+        ) { fixture ->
+            openBatch()
+            waitNode(batchRow("Fourth outlook"))
+            onIdle {
+                assertTrue(secondMailId !in fixture.reads)
+                assertTrue(thirdId !in fixture.reads)
+                assertTrue(fourthId !in fixture.reads)
+            }
+
+            // Open Send confirmation for secondMailId + fourthId, then mark secondMailId
+            // unavailable while holding the replacement summary stream.
+            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").performClick()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$fourthId").performClick()
+            panelText("Send 2").performClick()
+            text("Send 2 emails?").assertIsDisplayed()
+            node(hasText("Send 2") and !inPanel).assertIsEnabled()
+
+            val heldStream = fixture.gate()
+            onIdle {
+                fixture.reviewStreamHandler = { flow { heldStream.await() } }
+                fixture.makeBatchMemberUnavailable(secondMailId)
+            }
+            compose.waitUntilDoesNotExist(
+                hasTestTag("mail-review-batch-checkbox-$secondMailId"),
+                5_000,
+            )
+            node(hasText("Send 2") and !inPanel).assertIsNotEnabled()
+            node(hasText("Cancel") and !inPanel).performClick()
+
+            // Ready sibling fourthId remains selected and thirdId stays selectable without GETs.
+            compose.onNodeWithTag("mail-review-batch-checkbox-$fourthId").assertIsOn()
+            compose.onNodeWithTag("mail-review-batch-checkbox-$thirdId").performClick()
+            panelText("Discard").performClick()
+            text("Discard 2 drafts?").assertIsDisplayed()
+            node(hasText("Discard") and !inPanel).assertIsEnabled()
+
+            // Marking thirdId unavailable while the stream is still held disables Discard too.
+            onIdle { fixture.makeBatchMemberUnavailable(thirdId) }
+            compose.waitUntilDoesNotExist(hasTestTag("mail-review-batch-checkbox-$thirdId"), 5_000)
+            node(hasText("Discard") and !inPanel).assertIsNotEnabled()
+            node(hasText("Cancel") and !inPanel).performClick()
+
+            // Ready sibling fourthId still sends cleanly without fetching full draft details.
+            panelText("Send 1").assertIsEnabled().performClick()
+            node(hasText("Send 1") and !inPanel).assertIsEnabled().performClick()
+            waitText("1 sent")
+            onIdle {
+                assertEquals(listOf(listOf(fourthId)), fixture.batchSends)
+                assertTrue(fixture.deletedIds.isEmpty())
+                assertTrue(secondMailId !in fixture.reads)
+                assertTrue(thirdId !in fixture.reads)
+                assertTrue(fourthId !in fixture.reads)
+            }
+        }
+    }
 
     private fun gmailTimeout(): ApiFailure.Http =
         ApiFailure.Http(409, "GMAIL_DRAFT_READ_TIMEOUT", "Gmail took too long to respond.", null)

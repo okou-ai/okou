@@ -56,11 +56,7 @@ struct ViewerView<Navigation: View>: View {
       input: session.input, paused: session.shortcutStatus == .paused,
       fullScreen: directory.fullScreen, canPan: session.canPan, hand: $session.hand,
       focus: { session.surface?.focus() }, toggleFullScreen: directory.toggleFullScreen,
-      disconnect: {
-        session.stop()
-        session.error = "This session has ended. Input stays on this Mac."
-        if directory.fullScreen { directory.toggleFullScreen() }
-      }, navigation: navigation, panel: panel)
+      disconnect: directory.disconnect, navigation: navigation, panel: panel)
   }
 
   private func panel(_ item: ViewerPanel) -> some View {
@@ -127,13 +123,17 @@ struct ViewerView<Navigation: View>: View {
         }
       }.clipped()
       HStack(spacing: 16) {
-        ViewThatFits(in: .horizontal) {
-          Label("Others with access can see this desktop", systemImage: "person.2")
-          Label("Shared desktop", systemImage: "person.2")
-          Image(systemName: "person.2")
+        if let notice = input?.privacyNotice {
+          Label(notice, systemImage: "shield").help(notice)
+        } else {
+          ViewThatFits(in: .horizontal) {
+            Label("Others with access can see this desktop", systemImage: "person.2")
+            Label("Shared desktop", systemImage: "person.2")
+            Image(systemName: "person.2")
+          }
+          .help("Anyone with access to this computer can see this desktop.")
+          .accessibilityLabel("Anyone with access to this computer can see this desktop.")
         }
-        .help("Anyone with access to this computer can see this desktop.")
-        .accessibilityLabel("Anyone with access to this computer can see this desktop.")
         Spacer(minLength: 0)
         if input?.hasVideo == true { shortcutStatus.layoutPriority(1) }
         ConnectionReadout(session: session).fixedSize()

@@ -691,9 +691,11 @@ const workflowAutomationSummaryBaseSchema = object({
     .nullable(),
 });
 
-/** Latest scheduled cron attempt, independent of the last Run that actually started. */
+/** The last automatic trigger is independent of manual launches and queue delay. */
 export const workflowScheduleOccurrenceSchema = object({
   triggeredAt: iso.datetime(),
+  // A cancelled loop may have been recalled in the queue or stopped after launch.
+  started: boolean().optional(),
   status: zEnum([
     "queued",
     "insufficient_credits",
@@ -714,6 +716,7 @@ export const workflowScheduleAutomationSummarySchema =
     schedule: workflowScheduleSchema,
     scheduleSummary: string(),
     lastOccurrence: workflowScheduleOccurrenceSchema.optional(),
+    lastRunTimeUnknown: boolean().optional(),
   });
 
 export const workflowChatRunFinishedAutomationSummarySchema =
@@ -936,6 +939,7 @@ export const chatThreadWorkflowScheduleAutomationSchema =
     schedule: workflowScheduleSchema,
     scheduleSummary: string(),
     lastOccurrence: workflowScheduleOccurrenceSchema.optional(),
+    lastRunTimeUnknown: boolean().optional(),
   });
 
 export const chatThreadWorkflowChatRunFinishedAutomationSchema =

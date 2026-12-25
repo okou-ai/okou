@@ -4,11 +4,9 @@ import ai.okou.android.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination as Dest
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -146,9 +144,7 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             service.awaitDirectory = { release.await() }
             invalidate(billing)
             service.profile = member.copy(firstName = "Alexandra")
-            repeat(2) {
-                invalidate(resync)
-            }
+            repeat(2) { invalidate(resync) }
             assertEquals(2, service.directoryReads)
             assertEquals(member, balance.value.orgMembers.value?.first())
             runStep { release.complete(Unit) }
@@ -325,10 +321,9 @@ internal class CreditRealtimeTest : WorkspaceSettingsModelTestFixture() {
             runStep { page.loadMore() }
             invalidate(usage)
             assertEquals(4.0, page.state.value.myData.value?.totalCredits)
-            assertEquals(
-                listOf(1, 2, 1, 2).map { Triple(ModelUsageRange.Last7Days, "Asia/Shanghai", it) },
-                personalReads,
-            )
+            val expected =
+                listOf(1, 2, 1, 2).map { Triple(ModelUsageRange.Last7Days, "Asia/Shanghai", it) }
+            assertEquals(expected, personalReads)
             assertEquals(0, teamReads)
 
             runStep { page.selectTab(CreditUsageTab.Team) }

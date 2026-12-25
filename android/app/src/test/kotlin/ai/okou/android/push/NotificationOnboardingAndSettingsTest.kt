@@ -10,14 +10,11 @@ import android.provider.Settings
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
+import androidx.test.core.app.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -265,8 +262,8 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
             waitMainIdle(5_000) { registrations >= 1 }
             // Recreating while Settings is open keeps On on the first frame without blinking Off.
             scenario.recreate()
-            text("Notifications").performScrollTo().assertIsDisplayed()
-            text("On").assertIsDisplayed().assertIsEnabled()
+            text("Notifications").scrollAndAssertDisplayed()
+            text("On").assertDisplayedAndEnabled()
         }
     }
 
@@ -333,14 +330,11 @@ internal class NotificationOnboardingAndSettingsTest : ComposeRuleFixture {
         val explanation = app.getString(SettingsR.string.settings_notifications_unavailable_detail)
         var playServicesAvailable = true
         val registrar =
-            installPushRegistrar(
-                available = { playServicesAvailable },
-                denyPostNotifications = true,
-            )
+            installPushRegistrar({ playServicesAvailable }, denyPostNotifications = true)
         withMainActivity { scenario ->
             openSettingsNotifications()
             text("Notifications").assertIsDisplayed()
-            text("Off").assertIsDisplayed().assertIsEnabled()
+            text("Off").assertDisplayedAndEnabled()
             text(explanation).assertDoesNotExist()
             // Play Services becomes unavailable before the next click: tapping updates row to
             // disabled Unavailable without launching permission or system settings.
@@ -373,14 +367,13 @@ class NotificationSettingStatusTest {
                     NotificationSettingStatus.Off,
             )
         for ((input, expected) in cases) {
-            assertEquals(
-                expected,
+            val actual =
                 resolveNotificationSettingStatus(
                     pushAvailable = input.first,
                     registrationState = input.second,
                     notificationsEnabled = input.third,
-                ),
-            )
+                )
+            assertEquals(expected, actual)
         }
     }
 }

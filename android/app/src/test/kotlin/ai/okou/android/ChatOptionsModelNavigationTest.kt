@@ -1,9 +1,8 @@
 package ai.okou.android
 
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.scopeHash
-import ai.okou.android.settings.DefaultModelPreference
-import ai.okou.android.settings.DefaultModelRecord
+import ai.okou.android.auth.*
+import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.settings.*
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentDialog
@@ -49,18 +48,13 @@ class CachedAutoModelApplication : DraftModelRootApplication() {
         val previous = fixture.chats.commandResponse
         fixture.chats.commandResponse = { request ->
             if (failModels && request.requestUrl?.encodedPath == "/api/v2/models")
-                jsonResponse("""{"code":"BAD_REQUEST","message":"Unavailable"}""")
-                    .setResponseCode(400)
+                """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
             else previous(request)
         }
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = DraftModelRootApplication::class,
-)
+@Config(application = DraftModelRootApplication::class)
 internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Test
     @Config(application = CachedAutoModelApplication::class)
@@ -69,7 +63,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         clickThrough(text("New Message"), tag("message_input"))
         val mark = hasTestTag("composer-model")
         waitExists(mark and isEnabled())
-        node(modelMark("Okou")).assertIsDisplayed().performClick()
+        node(modelMark("Okou")).assertDisplayedAndClick()
         waitTag("model-picker")
         waitExists(politeLiveRegion and hasText("Couldn’t load") and inTag("model-picker"))
         tag("chat-model-list").assertDoesNotExist()
@@ -91,7 +85,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             awaitConversation { app.defaultRequested.count == 0L }
             app.modelFixture.beforeCatalogReturn = { releasePage.await() }
             text("New Message").performClick()
-            tag("message_input").assertIsDisplayed().performClick()
+            tag("message_input").assertDisplayedAndClick()
             node(modelMark("GPT 5.6 Sol")).assertDoesNotExist()
             releasePage.countDown()
             val picker = hasTestTag("model-picker")
@@ -196,8 +190,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
                         request.requestUrl?.encodedPath ==
                             "/api/chat-threads/$CHAT_PERSONAL/model-selection"
                     )
-                        jsonResponse("""{"code":"BAD_REQUEST","message":"Unavailable"}""")
-                            .setResponseCode(400)
+                        """{"code":"BAD_REQUEST","message":"Unavailable"}""".toJsonResponse(400)
                     else previous(request)
                 }
             }
@@ -281,9 +274,9 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         waitExists(hasTestTag("chat-options-button") and isEnabled())
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
-        text(str(R.string.chat_options_title)).assertIsDisplayed()
+        text(str(ComposerR.string.chat_options_title)).assertIsDisplayed()
         val row = tag("chat-options-files").displayedBounds()
-        val title = unmergedText(str(R.string.chat_attachment_files)).getUnclippedBoundsInRoot()
+        val title = unmergedText(str(ComposerR.string.chat_attachment_files)).bounds()
         // 16 dp row edge, the 28 dp icon slot and the 12 dp gap after it.
         assertEquals(56.dp, title.left - row.left)
         assertMissing(tag("chat-options-model"), tag("chat-options-clear"))
@@ -310,16 +303,16 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         editor.performTextInputSelection(TextRange(4))
         tag("chat-options-button").performClick()
         waitExists(hasText("Visualization") and isEnabled())
-        text("Visualization").performScrollTo().performClick()
+        text("Visualization").scrollAndClick()
         waitExists(hasText("Report"))
         val inSheet = inTag("connector-sheet")
-        node(hasText("Report") and inSheet).performScrollTo().performClick().assertIsSelected()
-        node(hasText("Line chart") and inSheet).performScrollTo().performClick().assertIsOn()
+        node(hasText("Report") and inSheet).scrollAndClick().assertIsSelected()
+        node(hasText("Line chart") and inSheet).scrollAndClick().assertIsOn()
         dismissSheet()
         waitGone(hasTestTag("connector-sheet"))
         assertDraftPreserved(editor, "Quarterly results", TextRange(4))
         clickBeforeNextFrame(text("Report · Line chart"), sendButton())
-        awaitLabel("No preference").performScrollTo().performClick()
+        awaitLabel("No preference").scrollAndClick()
         node(hasText("Line chart") and inSheet).performScrollTo().assertIsOn()
         node(hasContentDescription("Back") and inSheet).performClick()
         waitGone(hasTestTag("connector-sheet"))
@@ -345,8 +338,8 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
         waitGone(hasTestTag("chat-options-model"))
-        text(str(R.string.chat_options_title)).assertIsDisplayed()
-        text(str(R.string.visualization_title)).assertIsEnabled()
+        text(str(ComposerR.string.chat_options_title)).assertIsDisplayed()
+        text(str(ComposerR.string.visualization_title)).assertIsEnabled()
     }
 
     private inline fun <reified A : DraftModelRootApplication> startApp(

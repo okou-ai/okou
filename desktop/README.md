@@ -47,8 +47,8 @@ or to Dashboard when the last shell ends.
 **Desktop** opens in view-only mode. Choose **Take control** to send input.
 The computer name opens details. The **Desktop** menu switches back to Dashboard
 or Terminal, ending the desktop session. Choose **Stop control** to keep
-watching without sending input, or **Disconnect** to end the stream. Reconnecting
-starts in view-only mode.
+watching without sending input, or **Disconnect** to end the stream and return to
+the same computer’s **Dashboard**. Reconnecting starts in view-only mode.
 
 **Shortcuts** sets the destination while controlling the focused desktop.
 The remote computer is selected by default and receives shortcuts including
@@ -71,10 +71,27 @@ The viewer uses the bundled node's private iroh mux. Desktop and Terminal
 each require a separate single-use grant. The session never stores screen images
 on disk. **Display** offers display switching on supported hosts, zoom, and
 capture ceilings of 1080p (default), 1440p or 2160p. Confirming a new ceiling
-reconnects in view-only mode. Pinch to zoom. With local shortcuts, use ⌘0 to
-fit or ⌘1 for actual pixels. Drag to pan in view-only mode, or use **Pan**
-while controlling. Click the connection indicator for resolution, capture limit,
-route, latency and frame rate.
+reconnects in view-only mode. Desktop remembers the confirmed limit for each
+computer until you switch workspaces, sign out or quit Okou.
+
+Pinch to zoom. With local shortcuts, use ⌘0 to fit or ⌘1 for actual pixels.
+Drag to pan in view-only mode, or use **Pan** while controlling. Click the
+connection indicator for resolution, capture limit, route, latency and frame rate.
+
+On supported Macs, **Display** → **Privacy screen** covers every physical
+display with an illustration or solid black. The viewer continues to show the
+desktop. Local input stays active, macOS can show system dialogs above the
+cover, and other authorized viewers may still see the desktop. The indicator
+appears once the panels are visible and filtered capture has started. If
+activation fails, the viewer reports the failure and resumes ordinary video
+without saving the failed choice. Changing displays or video quality keeps the
+cover in place. Disconnecting removes it. The viewer remembers the last
+confirmed setting for each computer.
+
+On the covered Mac, press Control-Option-P to lock the Mac and end privacy
+mode for this session. If macOS cannot confirm the lock, the cover stays up.
+If another app has reserved this shortcut, Privacy screen stays off. Free
+the shortcut on the remote Mac and try again in the same connection.
 
 Open **Clipboard** even while viewing. On supported desktops, take control to
 preview and send a new local copy. To receive text or an image, copy it while

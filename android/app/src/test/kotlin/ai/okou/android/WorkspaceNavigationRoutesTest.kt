@@ -1,7 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactChatReturn
-import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
+import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import ai.okou.android.settings.*
 import ai.okou.android.state.*
@@ -77,20 +77,15 @@ internal class WorkspaceNavigationRoutesTest {
         )
 
         // ForYou -> Chat A -> Chat B keeps [ForYou, Chat A] so popping Chat B is a strict prefix.
-        val forYouEntry =
-            ConversationLinkReturn(
-                WorkspaceNavigation(WorkspaceTarget.Chat("chat-a"), forYouReturnThread = "chat-a"),
-                "chat-a",
-                source,
-            )
+        val workspaceNavigation =
+            WorkspaceNavigation(WorkspaceTarget.Chat("chat-a"), forYouReturnThread = "chat-a")
+        val forYouEntry = ConversationLinkReturn(workspaceNavigation, "chat-a", source)
         val expected = listOf(mainPage(WorkspaceTarget.ForYou).key, "thread:chat-a")
         assertEquals(expected, ancestorKeys(forYouEntry))
 
         // Same-chat anchor jump and revoked source stop cleanly without exposing root origins.
-        assertEquals(
-            emptyList<String>(),
-            ancestorKeys(forYouEntry, currentMainKey = "thread:chat-a"),
-        )
+        val expectedValue = emptyList<String>()
+        assertEquals(expectedValue, ancestorKeys(forYouEntry, currentMainKey = "thread:chat-a"))
         assertEquals(emptyList<String>(), ancestorKeys(resourcesEntry) { null })
     }
 
@@ -120,9 +115,7 @@ internal class WorkspaceNavigationRoutesTest {
                 Triple(switches, account, pop),
                 Triple(settings(Dest.CreditBalance), settings(Dest.MemberCreditBalances), push),
                 Triple(overview, usage, push),
-            )) {
-            assertEquals(expected, workspaceScreenDirection(from, to))
-        }
+            )) assertEquals(expected, workspaceScreenDirection(from, to))
         assertEquals(2, usage.depth)
     }
 
@@ -138,10 +131,9 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(expected, state.pending)
 
         assertTrue(state.completeReturn(linkOrigin, chatUnavailable = true))
-        assertEquals(
-            ArtifactChatReturn("art-1", rev1, openingFocus = "link:chat", chatUnavailable = true),
-            state.pending,
-        )
+        val expectedValue =
+            ArtifactChatReturn("art-1", rev1, openingFocus = "link:chat", chatUnavailable = true)
+        assertEquals(expectedValue, state.pending)
 
         assertFalse(
             state.completeReturn(null, chatUnavailable = false, fallbackArtifactId = "art-1"),
@@ -282,10 +274,8 @@ internal class WorkspaceNavigationRoutesTest {
     fun conversationBrowserSessionUrlEncodesThreadIdAsSinglePathSegment() {
         val expectedText = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
         assertEquals(expectedText, conversationBrowserSessionUrl("thread-1", "https://app.okou.ai"))
-        assertEquals(
-            "https://app.okou.ai/browsers/thread-1".toHttpUrl(),
-            conversationBrowserSessionUrl("thread-1", "https://app.okou.ai/"),
-        )
+        val expected = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
+        assertEquals(expected, conversationBrowserSessionUrl("thread-1", "https://app.okou.ai/"))
         val encoded = conversationBrowserSessionUrl("../other?x=1#frag", "https://app.okou.ai")
         assertEquals(listOf("browsers", "../other?x=1#frag"), encoded.pathSegments)
         assertNull(encoded.encodedQuery)
@@ -343,10 +333,9 @@ internal class WorkspaceNavigationRoutesTest {
                 draftEditable = state.canEditDraftModel(target),
             )
 
-        val overrideState =
-            stateWith(
-                ComposerEntry(createdThreadId = threadId, createdModel = DraftModelSelection(null)),
-            )
+        val composerEntry =
+            ComposerEntry(createdThreadId = threadId, createdModel = DraftModelSelection(null))
+        val overrideState = stateWith(composerEntry)
         assertFalse(overrideState.usesDraftModel(target))
         assertFalse(overrideState.canEditDraftModel(target))
         assertTrue(overrideState.displaysDraftModel(target))
@@ -369,5 +358,37 @@ internal class WorkspaceNavigationRoutesTest {
             picker(DefaultModelState(record = null, options = options), inheritedState)
         assertFalse(unknownPicker.selectionKnown)
         assertFalse(unknownPicker.enabled)
+    }
+
+    @Test
+    fun defaultModelDraftPolicyUsesCurrentModelsSavedEffortWithoutRetiredOverride() {
+        val options =
+            DefaultModelOptions(
+                listOf(
+                    DefaultModelChoice(
+                        id = "current-model",
+                        label = "Current model",
+                        canSelect = true,
+                        efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
+                        defaultEffort = ModelEffort.MEDIUM,
+                        fastMultiplier = null,
+                    ),
+                ),
+            )
+        val confirmed =
+            DefaultModelPreference(
+                selectedModel = "current-model",
+                serviceTier = null,
+                modelSettings =
+                    mapOf(
+                        "current-model" to ModelSetting(ModelEffort.LOW),
+                        "retired-model" to ModelSetting(ModelEffort.HIGH),
+                    ),
+            )
+        val defaults = DefaultModelState(DefaultModelRecord(confirmed), options = options)
+        val resolved = options.asDraftModelPolicy().resolve(defaults.draftDefaults())
+        assertEquals("current-model", resolved.model)
+        assertEquals(CreateThreadRequestReasoningEffort.LOW, resolved.reasoningEffort)
+        assertFalse(resolved.fast)
     }
 }

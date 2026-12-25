@@ -1,35 +1,25 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.statusandfeedback.OkouActivityBadge
-import ai.okou.android.designsystem.components.statusandfeedback.OkouBadgeKind
-import ai.okou.android.designsystem.components.statusandfeedback.OkouUnreadBadge
-import ai.okou.android.designsystem.foundations.OkouIconSize
-import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.components.statusandfeedback.*
+import ai.okou.android.designsystem.foundations.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.*
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private val BADGE_HOST_COLOR = Color.White
 private val BADGE_GLYPH_COLOR = Color(0xFFB71C1C)
@@ -68,8 +58,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             solid.assertPixelColor(oppositeX, 28, BADGE_GLYPH_COLOR, "Opposite side ($current)")
 
             compose.runOnIdle { useFolder = true }
-            val folder = captureHost()
-            assertFolderBadgeCutout(folder, rtl)
+            assertFolderBadgeCutout(captureHost(), rtl)
         }
     }
 
@@ -105,8 +94,7 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             solid.assertPixelColor(oppositeGapX, 20, BADGE_GLYPH_COLOR, "Opposite edge ($current)")
 
             compose.runOnIdle { useFolder = true }
-            val folder = captureHost()
-            assertFolderBadgeCutout(folder, rtl)
+            assertFolderBadgeCutout(captureHost(), rtl)
         }
     }
 
@@ -114,11 +102,9 @@ class OkouBadgesTest : CoreUiActivityFixture() {
     fun hiddenBadgesLeaveBothUpperCornersIntact() {
         var runningBadge by mutableStateOf(false)
         renderBadge(direction = { LayoutDirection.Rtl }) {
-            if (runningBadge) {
+            if (runningBadge)
                 OkouActivityBadge(OkouBadgeKind.None) { BadgeGlyph(useFolder = false) }
-            } else {
-                OkouUnreadBadge(visible = false) { BadgeGlyph(useFolder = false) }
-            }
+            else OkouUnreadBadge(visible = false) { BadgeGlyph(useFolder = false) }
         }
         for (isRunning in listOf(false, true)) {
             compose.runOnIdle { runningBadge = isRunning }
@@ -162,11 +148,8 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             val outsideX = (cutCenterX + dir * outsideCutPx - 0.5f).roundToInt()
             val oppositeX = if (rtl) 76 else 20
             pixels.assertPixelColor(centerX, centerY, BADGE_HOST_COLOR, "Scaled center ($current)")
-            pixels.assertRegionHasColor(
-                (centerX - topArcRadius)..(centerX + topArcRadius),
-                10..15,
-                "Scaled spinner top arc ($current)",
-            )
+            val xRange = (centerX - topArcRadius)..(centerX + topArcRadius)
+            pixels.assertRegionHasColor(xRange, 10..15, "Scaled spinner top arc ($current)")
             pixels.assertPixelColor(gapX, centerY, BADGE_HOST_COLOR, "Scaled X gap ($current)")
             pixels.assertPixelColor(centerX, gapY, BADGE_HOST_COLOR, "Scaled Y gap ($current)")
             pixels.assertPixelColor(outsideX, centerY, BADGE_GLYPH_COLOR, "Past cut ($current)")
@@ -191,11 +174,10 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             compose.mainClock.advanceTimeBy(64L)
             val midExit = captureHost()
             midExit.assertPixelColor(44, 20, BADGE_GLYPH_COLOR, "Cutout shrinks mid-exit")
-            assertFalse(
-                "Unread dot should fade mid-exit",
+            val hasColor =
                 colorsNear(midExit[52, 20], running) ||
-                    colorsNear(midExit[52, 20], BADGE_GLYPH_COLOR),
-            )
+                    colorsNear(midExit[52, 20], BADGE_GLYPH_COLOR)
+            assertFalse("Unread dot should fade mid-exit", hasColor)
 
             compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
             val hidden = captureHost()
@@ -244,10 +226,9 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             assertEquals(1, contentMounts)
             val mid = captureHost()
             mid.assertPixelColor(20, 20, BADGE_GLYPH_COLOR, "Opposite corner intact mid-crossfade")
-            assertFalse(
-                "Unread dot should be fading in mid-crossfade",
-                colorsNear(mid[52, 20], BADGE_HOST_COLOR) || colorsNear(mid[52, 20], running),
-            )
+            val hasColor =
+                colorsNear(mid[52, 20], BADGE_HOST_COLOR) || colorsNear(mid[52, 20], running)
+            assertFalse("Unread dot should be fading in mid-crossfade", hasColor)
 
             compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong())
             compose.drawFrame()
@@ -317,16 +298,14 @@ class OkouBadgesTest : CoreUiActivityFixture() {
 
     @Composable
     private fun BadgeGlyph(useFolder: Boolean) {
-        if (useFolder) {
+        if (useFolder)
             Icon(
                 painterResource(UiR.drawable.okou_ic_folder),
                 contentDescription = null,
                 tint = BADGE_GLYPH_COLOR,
                 modifier = Modifier.size(OkouIconSize.standard),
             )
-        } else {
-            Box(Modifier.size(OkouIconSize.standard).background(BADGE_GLYPH_COLOR))
-        }
+        else Box(Modifier.size(OkouIconSize.standard).background(BADGE_GLYPH_COLOR))
     }
 
     private fun renderBadge(
@@ -334,19 +313,17 @@ class OkouBadgesTest : CoreUiActivityFixture() {
         density: Density? = null,
         animationScale: FloatState? = null,
         content: @Composable () -> Unit,
-    ) {
-        compose.setContent {
-            val reducedMotion = remember { mutableFloatStateOf(0f) }
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(
-                    LocalLayoutDirection provides direction(),
-                    LocalPlatformAnimationScale provides (animationScale ?: reducedMotion),
-                    LocalDensity provides (density ?: LocalDensity.current),
-                ) {
-                    val hostModifier =
-                        Modifier.testTag("badge_host").background(BADGE_HOST_COLOR).padding(8.dp)
-                    Box(hostModifier) { content() }
-                }
+    ) = compose.setContent {
+        val reducedMotion = remember { mutableFloatStateOf(0f) }
+        OkouTheme(dark = false) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides direction(),
+                LocalPlatformAnimationScale provides (animationScale ?: reducedMotion),
+                LocalDensity provides (density ?: LocalDensity.current),
+            ) {
+                val hostModifier =
+                    Modifier.testTag("badge_host").background(BADGE_HOST_COLOR).padding(8.dp)
+                Box(hostModifier) { content() }
             }
         }
     }
@@ -371,18 +348,10 @@ class OkouBadgesTest : CoreUiActivityFixture() {
             expected = BADGE_GLYPH_COLOR,
             present = false,
         )
-        pixels.assertRegionHasColor(
-            oppositeX,
-            oppositeY,
-            "Opposite upper folder corner intact (rtl=$rtl)",
-            expected = BADGE_GLYPH_COLOR,
-        )
-        pixels.assertRegionHasColor(
-            oppositeX,
-            oppositeY,
-            "No badge on opposite folder corner (rtl=$rtl)",
-            present = false,
-        )
+        val message = "Opposite upper folder corner intact (rtl=$rtl)"
+        pixels.assertRegionHasColor(oppositeX, oppositeY, message, expected = BADGE_GLYPH_COLOR)
+        val label = "No badge on opposite folder corner (rtl=$rtl)"
+        pixels.assertRegionHasColor(oppositeX, oppositeY, label, present = false)
     }
 
     private fun PixelMap.assertPixelColor(x: Int, y: Int, expected: Color, label: String) {

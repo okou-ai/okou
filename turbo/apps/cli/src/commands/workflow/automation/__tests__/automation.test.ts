@@ -2079,6 +2079,55 @@ describe("okou workflow automation commands", () => {
       },
     );
 
+    it.each([
+      {
+        started: false,
+        outcome: "Withdrawn before start",
+        lastRun: "Time unknown",
+      },
+      {
+        started: true,
+        outcome: "Cancelled after start",
+        lastRun: "2026-06-12T08:05:00+00:00",
+      },
+    ])(
+      "distinguishes a loop that was $outcome",
+      async ({ started, outcome, lastRun }) => {
+        vi.stubEnv("TZ", "UTC");
+        const automation = {
+          ...loopAutomation,
+          lastRunAt: started ? "2026-06-12T08:05:00Z" : null,
+          lastRunTimeUnknown: !started,
+          lastOccurrence: {
+            triggeredAt: "2026-06-12T08:00:00Z",
+            status: "cancelled",
+            started,
+          },
+        };
+        server.use(
+          http.get("http://localhost:3000/api/workflow-automations/:id", () => {
+            return HttpResponse.json(automation);
+          }),
+          http.get("http://localhost:3000/api/workflow-automations", () => {
+            return HttpResponse.json([
+              { workflow: workflowSummary, automation },
+            ]);
+          }),
+        );
+        await automationCommand.parseAsync([
+          "node",
+          "cli",
+          "show",
+          AUTOMATION_ID,
+        ]);
+        const output = mockConsoleLog.mock.calls.flat().join("\n");
+        expect(output).toContain(`Last run:     ${lastRun}`);
+        expect(output).toContain(
+          `Last trigger: 2026-06-12T08:00:00+00:00 · ${outcome}`,
+        );
+      },
+    );
+
     it("should display automation details", async () => {
       server.use(
         http.get("http://localhost:3000/api/workflow-automations/:id", () => {

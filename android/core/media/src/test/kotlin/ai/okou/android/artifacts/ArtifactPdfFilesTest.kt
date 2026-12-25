@@ -7,15 +7,10 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.*
 import coil3.disk.DiskCache
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.io.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
@@ -26,9 +21,8 @@ import okio.Buffer
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toOkioPath
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -71,10 +65,9 @@ class ArtifactPdfFilesTest {
                 cache.shutdown()
                 cache = newCache()
                 ArtifactPdfFiles({ cache }, ::newReadFile, transfers).use { files ->
-                    assertEquals(
-                        "%PDF-1.7 first",
-                        files.readText(rotated, imageVersion("pdf-1", rotated), cachedOnly = true),
-                    )
+                    val actualValue =
+                        files.readText(rotated, imageVersion("pdf-1", rotated), cachedOnly = true)
+                    assertEquals("%PDF-1.7 first", actualValue)
                     assertEquals(1, server.requestCount)
                     val revision = imageVersion("pdf-2", rotated)
                     assertNull(files.withFile(rotated, revision, cachedOnly = true) { it.file })
@@ -231,14 +224,14 @@ class ArtifactPdfFilesTest {
         val pdfDiskCache = (mediaTestContext().applicationContext as ArtifactMediaHost).pdfDiskCache
         withPdfFiles { server, files ->
             val url = server.url("/partial.pdf")
-            server.enqueue(
+            val response =
                 MockResponse()
                     .setBody("%PDF-partial")
-                    .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
-            )
-            for (body in listOf("%PDF-complete", "%PDF-after-eviction", "%PDF-after-os-purge")) {
-                server.enqueueBody(body)
-            }
+                    .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+            server.enqueue(response)
+            for (body in
+                listOf("%PDF-complete", "%PDF-after-eviction", "%PDF-after-os-purge")) server
+                .enqueueBody(body)
             val v1 = imageVersion("p1", url)
             expectFailure<IOException> {
                 files.withFile(url, v1) { fail("Partial transfer published") }
@@ -249,20 +242,18 @@ class ArtifactPdfFilesTest {
             assertTrue(mediaTestContext().cacheDir.resolve("pdf_reads").delete())
 
             // Active reader stays readable even if the cache entry is removed mid-read.
-            assertEquals(
-                "%PDF-complete",
+            val actual =
                 files.withFile(url, v1, cachedOnly = true) {
                     assertTrue(pdfDiskCache.remove(it.cacheKey))
                     it.file.readText()
-                },
-            )
-            val evictedFile =
-                checkNotNull(
-                    files.withFile(url, v1) {
-                        assertEquals("%PDF-after-eviction", it.file.readText())
-                        it.file
-                    },
-                )
+                }
+            assertEquals("%PDF-complete", actual)
+            val evictedFileOrNull =
+                files.withFile(url, v1) {
+                    assertEquals("%PDF-after-eviction", it.file.readText())
+                    it.file
+                }
+            val evictedFile = checkNotNull(evictedFileOrNull)
 
             // Simulate Android OS purging the backing file behind DiskCache's journal.
             assertTrue(evictedFile.delete())
@@ -390,9 +381,7 @@ class ArtifactPdfFilesTest {
         block: suspend (MockWebServer, SignedTransferClient) -> Unit,
     ): Unit =
         MockWebServer().use { server ->
-            SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                block(server, transfers)
-            }
+            SignedTransferClient(allowLoopbackCleartext = true).use { block(server, it) }
         }
 
     private suspend fun withPdfFiles(
@@ -402,11 +391,9 @@ class ArtifactPdfFilesTest {
         block: suspend (MockWebServer, ArtifactPdfFiles) -> Unit,
     ) = withPdfServer { server, transfers ->
         val files =
-            if (diskCache != null && createReadFile != null) {
+            if (diskCache != null && createReadFile != null)
                 ArtifactPdfFiles(diskCache, createReadFile, transfers, maxFileBytes)
-            } else {
-                ArtifactPdfFiles(::mediaTestContext, transfers, maxFileBytes)
-            }
+            else ArtifactPdfFiles(::mediaTestContext, transfers, maxFileBytes)
         files.use { block(server, it) }
     }
 
@@ -459,18 +446,11 @@ class ArtifactPdfFilesTest {
 
                 val seekOffset = 3L * 1024 * 1024
                 val seekLength = 64 * 1024
-                val tail =
-                    readRange(
-                        reopened,
-                        Uri.parse(rotatedUrl.toString()),
-                        rotatedKey,
-                        seekOffset,
-                        seekLength,
-                    )
-                assertArrayEquals(
-                    payload.copyOfRange(seekOffset.toInt(), seekOffset.toInt() + seekLength),
-                    tail,
-                )
+                val uri = Uri.parse(rotatedUrl.toString())
+                val tail = readRange(reopened, uri, rotatedKey, seekOffset, seekLength)
+                val expected =
+                    payload.copyOfRange(seekOffset.toInt(), seekOffset.toInt() + seekLength)
+                assertArrayEquals(expected, tail)
                 assertEquals(2, requests.size)
 
                 val cachedTail =
@@ -504,12 +484,8 @@ class ArtifactPdfFilesTest {
                 .newBuilder()
                 .addInterceptor { error("Unexpected HTTP request") }
                 .build()
-        val cache =
-            ArtifactMediaCache(
-                mediaTestContext(),
-                temporary.root.resolve("media-local"),
-                http = http,
-            )
+        val context = mediaTestContext()
+        val cache = ArtifactMediaCache(context, temporary.root.resolve("media-local"), http = http)
         try {
             val read = readRange(cache, Uri.fromFile(localFile), cacheKey = null, 0, bytes.size)
             assertArrayEquals(bytes, read)
@@ -570,9 +546,7 @@ class ArtifactPdfFilesTest {
                         .header("Cookie", "session=secret")
                         .header("X-Client-Platform", "android")
                         .build()
-                client.newCall(request).execute().use { response ->
-                    assertEquals(200, response.code)
-                }
+                client.newCall(request).execute().use { assertEquals(200, it.code) }
                 val sent = recorded.single()
                 assertNull(sent.getHeader("Authorization"))
                 assertNull(sent.getHeader("Proxy-Authorization"))
@@ -580,9 +554,8 @@ class ArtifactPdfFilesTest {
                 assertNull(sent.getHeader("X-Client-Platform"))
 
                 val cleartext = Request.Builder().url("http://example.com/clip.mp4").build()
-                expectFailure<IllegalArgumentException>(
-                    "Expected cleartext HTTP media URL to be rejected",
-                ) {
+                val message = "Expected cleartext HTTP media URL to be rejected"
+                expectFailure<IllegalArgumentException>(message) {
                     client.newCall(cleartext).execute().close()
                 }
             } finally {

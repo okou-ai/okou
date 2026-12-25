@@ -1,10 +1,9 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.foryou.ForYouAction as Action
@@ -215,9 +214,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         reopen: Boolean = false,
     ) {
         if (unread != null) service.unreadRead = { unread }
-        if (ids.isNotEmpty()) {
-            service.cardsRead = { cards(*ids.map(::suggestion).toTypedArray()) }
-        }
+        if (ids.isNotEmpty()) service.cardsRead = { cards(*ids.map(::suggestion).toTypedArray()) }
         if (reopen) {
             model.foreground(false)
             model.foreground(true)
@@ -247,9 +244,7 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
         if (resetAttempts) service.cardAttempts = 0
         service.cardsRead = { held.await() }
         cancelAll(held) {
-            if (startLoad) {
-                runStep { model.load() }
-            }
+            if (startLoad) runStep { model.load() }
             block(held)
         }
     }

@@ -215,11 +215,9 @@ class ChatUpdatesModelTest {
             runStep { visit.showFollowup("input-b") }
             firstKey.complete(ConversationFollowup("Older key", ConversationFollowupKind.Talk))
             runCurrent()
-            val current =
-                ConversationFollowupResult(
-                    "input-b",
-                    ConversationFollowup("Next after input-b", ConversationFollowupKind.Talk),
-                )
+            val conversationFollowup =
+                ConversationFollowup("Next after input-b", ConversationFollowupKind.Talk)
+            val current = ConversationFollowupResult("input-b", conversationFollowup)
             assertEquals(current, visit.followup.value)
 
             // A new message clears the key without discarding the resolved suggestion.
@@ -290,8 +288,7 @@ class ChatUpdatesModelTest {
         assertNull(presented.arrivals(growing))
         presented.record(growing)
 
-        val noStream = motionFrame()
-        presented.record(noStream)
+        presented.record(motionFrame())
         val confirmed = ConversationMessage(first.message.copy(streaming = false, sourceSeqId = 2))
         assertNull(presented.arrivals(motionFrame(listOf(confirmed), liveAfter = 1)))
     }
@@ -311,10 +308,8 @@ class ChatUpdatesModelTest {
         presented.record(sent)
         presented.record(motionFrame())
 
-        val accepted =
-            ConversationMessage(
-                input.copy(id = "accepted", sourceSeqId = 2, inputOriginId = input.id),
-            )
+        val acceptedMessage = input.copy(id = "accepted", sourceSeqId = 2, inputOriginId = input.id)
+        val accepted = ConversationMessage(acceptedMessage)
         assertEquals(preview.key, accepted.key)
         assertNull(presented.arrivals(motionFrame(listOf(accepted), liveAfter = 1)))
     }
@@ -393,18 +388,10 @@ class ChatUpdatesModelTest {
                 .filterIsInstance<ConversationMessage>()
                 .map { it.message }
                 .filter { it.sourceSeqId != null }
-        return ConversationMotionFrame(
-            rows,
-            HistoryTranscript(
-                confirmed,
-                HistoryExecution.Idle,
-                0,
-                persistedIds = confirmed.mapTo(hashSetOf()) { it.id },
-            ),
-            liveAfter,
-            output,
-            preview,
-        )
+        val persistedIds = confirmed.mapTo(hashSetOf()) { it.id }
+        val historyTranscript =
+            HistoryTranscript(confirmed, HistoryExecution.Idle, 0, persistedIds = persistedIds)
+        return ConversationMotionFrame(rows, historyTranscript, liveAfter, output, preview)
     }
 
     private fun motionReply(id: String, sequence: Long? = null, streaming: Boolean = false) =

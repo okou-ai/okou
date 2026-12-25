@@ -3,35 +3,26 @@ package ai.okou.android.chat
 import ai.okou.android.OkouTheme
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
 import java.util.concurrent.atomic.AtomicInteger
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-xxhdpi")
@@ -91,15 +82,8 @@ class ConversationInlineCodeChipsTest {
 
                 @Composable
                 fun Sample(text: AnnotatedString, key: String, path: String? = null) {
-                    val tag = key.replace('-', '_')
-                    ConversationLinkText(
-                        text,
-                        style,
-                        key,
-                        null,
-                        Modifier.testTag(tag),
-                        findPath = path,
-                    )
+                    val modifier = Modifier.testTag(key.replace('-', '_'))
+                    ConversationLinkText(text, style, key, null, modifier, findPath = path)
                 }
 
                 Column {
@@ -119,14 +103,11 @@ class ConversationInlineCodeChipsTest {
         val plainCodeModifiers = modifierCount("plain_code")
         val swatchModifiers = modifierCount("swatch")
         val swatchCodeModifiers = modifierCount("swatch_code")
-        assertTrue(
-            "Expected chip modifier on code text ($plainCodeModifiers vs $plainModifiers)",
-            plainCodeModifiers > plainModifiers,
-        )
-        assertTrue(
-            "Expected chip modifier on swatch code text ($swatchCodeModifiers vs $swatchModifiers)",
-            swatchCodeModifiers > swatchModifiers,
-        )
+        val message = "Expected chip modifier on code text ($plainCodeModifiers vs $plainModifiers)"
+        assertTrue(message, plainCodeModifiers > plainModifiers)
+        val reason =
+            "Expected chip modifier on swatch code text ($swatchCodeModifiers vs $swatchModifiers)"
+        assertTrue(reason, swatchCodeModifiers > swatchModifiers)
         assertTrue("Expected MarkdownFind onTextLayout callback", findLayouts.isNotEmpty())
     }
 
@@ -219,8 +200,7 @@ class ConversationInlineCodeChipsTest {
                 val style = MaterialTheme.typography.bodyLarge
                 var measured by remember { mutableStateOf<TextLayoutResult?>(null) }
                 Box(Modifier.width(boxWidth.value).background(Color.White)) {
-                    Text(
-                        text,
+                    val modifier =
                         Modifier.testTag("cached_code")
                             .inlineCodeChips(ranges, style, codeFill) {
                                 layoutReads.incrementAndGet()
@@ -229,10 +209,8 @@ class ConversationInlineCodeChipsTest {
                             .drawBehind {
                                 overlayTick.intValue
                                 overlayRedraws.incrementAndGet()
-                            },
-                        style = style,
-                        onTextLayout = { measured = it },
-                    )
+                            }
+                    Text(text, modifier, style = style, onTextLayout = { measured = it })
                 }
             }
         }
@@ -248,19 +226,14 @@ class ConversationInlineCodeChipsTest {
         val redrawnPixels = node.captureToImage().toPixelMap()
         val diagnostic = "Expected draw-only invalidation to re-run draw pass"
         assertTrue(diagnostic, overlayRedraws.get() > redrawsAfterInitial)
-        assertEquals(
-            "drawWithCache must not recompute chip geometry on draw-only invalidation",
-            readsAfterInitial,
-            layoutReads.get(),
-        )
+        val message = "drawWithCache must not recompute chip geometry on draw-only invalidation"
+        assertEquals(message, readsAfterInitial, layoutReads.get())
         assertTrue(redrawnPixels.hasColor(codeFill))
 
         compose.runOnIdle { boxWidth.value = 110.dp }
         val wrappedPixels = node.captureToImage().toPixelMap()
-        assertTrue(
-            "Layout width change must invalidate drawWithCache and re-read layout",
-            layoutReads.get() > readsAfterInitial,
-        )
+        val failureMessage = "Layout width change must invalidate drawWithCache and re-read layout"
+        assertTrue(failureMessage, layoutReads.get() > readsAfterInitial)
         assertTrue("Expected narrow box to wrap text", node.textLayoutResult().lineCount >= 2)
         assertTrue(wrappedPixels.hasColor(codeFill))
     }

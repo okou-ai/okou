@@ -630,38 +630,29 @@ fun MailReviewPanel(
     val memberEntries by
         remember(allState, memberById) {
             derivedStateOf(structuralEqualityPolicy()) {
-                if (memberById.isEmpty()) emptyMap()
+                if (memberById.isEmpty() || allState.value.isEmpty()) emptyMap()
                 else allState.value.filterKeys { it in memberById }
             }
         }
-    val memberReviews by
-        remember(memberById, batchMemberReviews, memberEntries) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                if (memberById.isEmpty()) emptyMap()
-                else
-                    buildMap {
-                        for (mailId in memberById.keys) {
-                            val resolved =
-                                resolveBatchRowReview(
-                                    batchMemberReviews[mailId],
-                                    memberEntries[mailId],
-                                )
-                            if (resolved != null) put(mailId, resolved)
-                        }
-                    }
-            }
-        }
+    fun memberReview(mailId: String): BatchMemberReview? =
+        if (mailId !in memberById) null
+        else resolveBatchRowReview(batchMemberReviews[mailId], memberEntries[mailId])
     val allCount = members.size
-    val draftCount = members.count {
-        it.matchesFilter(MailBatchFilter.Drafts, memberReviews[it.mailDraftId])
-    }
-    val sentCount = members.count {
-        it.matchesFilter(MailBatchFilter.Sent, memberReviews[it.mailDraftId])
-    }
+    val (draftCount, sentCount) =
+        remember(members, batchMemberReviews, memberEntries) {
+            var drafts = 0
+            var sent = 0
+            for (row in members) {
+                val item = memberReview(row.mailDraftId)
+                if (row.matchesFilter(MailBatchFilter.Drafts, item)) drafts++
+                if (row.matchesFilter(MailBatchFilter.Sent, item)) sent++
+            }
+            drafts to sent
+        }
     val filteredMembers =
-        remember(members, filter, memberReviews) {
+        remember(members, filter, batchMemberReviews, memberEntries) {
             if (filter == MailBatchFilter.All) members
-            else members.filter { it.matchesFilter(filter, memberReviews[it.mailDraftId]) }
+            else members.filter { it.matchesFilter(filter, memberReview(it.mailDraftId)) }
         }
     val pageCount = (filteredMembers.size + MailBatchPageSize - 1) / MailBatchPageSize
     val page = requestedPage.coerceAtMost((pageCount - 1).coerceAtLeast(0))
@@ -689,16 +680,19 @@ fun MailReviewPanel(
     val bulkBusy = bulkAction?.busy == true
     val bulkResult = bulkAction?.result
     val readyIds =
-        remember(members, memberReviews) {
-            members
-                .filter { row ->
-                    val item = memberReviews[row.mailDraftId]
-                    row.isAvailable &&
-                        item != null &&
-                        item.canSend &&
-                        row.effectiveReviewStatus(item.summary) == MailDraftStatus.DRAFT
+        remember(members, batchMemberReviews, memberEntries) {
+            buildSet {
+                for (row in members) {
+                    if (
+                        row.canWriteBatchMember(
+                            memberReview(row.mailDraftId),
+                            MailDraftModel.Write.Send,
+                        )
+                    ) {
+                        add(row.mailDraftId)
+                    }
                 }
-                .mapTo(linkedSetOf()) { it.mailDraftId }
+            }
         }
     val effectiveSelectedIds =
         remember(members, selectedIds, readyIds) {
@@ -921,7 +915,7 @@ fun MailReviewPanel(
                                             onClick = {
                                                 val snapshot =
                                                     effectiveSelectedIds.mapNotNull { mailId ->
-                                                        memberReviews[mailId]?.summary?.let {
+                                                        memberReview(mailId)?.summary?.let {
                                                             mailId to it
                                                         }
                                                     }
@@ -942,7 +936,7 @@ fun MailReviewPanel(
                                             onClick = {
                                                 val snapshot =
                                                     effectiveSelectedIds.mapNotNull { mailId ->
-                                                        memberReviews[mailId]?.summary?.let {
+                                                        memberReview(mailId)?.summary?.let {
                                                             mailId to it
                                                         }
                                                     }
@@ -1217,7 +1211,7 @@ fun MailReviewPanel(
                             members.all { row ->
                                 val status =
                                     row.effectiveReviewStatus(
-                                        memberReviews[row.mailDraftId]?.summary,
+                                        memberReview(row.mailDraftId)?.summary,
                                     )
                                 status == MailDraftStatus.SENT || status == MailDraftStatus.DELETED
                             }
@@ -1233,7 +1227,7 @@ fun MailReviewPanel(
                                 SettingsDivider(startInset = OkouListDefaults.DividerInset)
                             val mailId = rowMember.mailDraftId
                             key(mailId) {
-                                val item = memberReviews[mailId]
+                                val item = memberReview(mailId)
                                 val available = rowMember.isAvailable && item?.unavailable != true
                                 val rowEffectiveStatus =
                                     rowMember.effectiveReviewStatus(item?.summary)
@@ -1351,19 +1345,7 @@ fun MailReviewPanel(
     batchConfirmation?.let { confirmation ->
         if (id == null && batchLink != null) {
             val count = confirmation.drafts.size
-            val confirmValid =
-                !bulkBusy &&
-                    count > 0 &&
-                    confirmation.drafts.all { (mailId, reviewed) ->
-                        val item = memberReviews[mailId]
-                        val currentMember = memberById[mailId]
-                        item != null &&
-                            item.summary == reviewed &&
-                            currentMember.effectiveReviewStatus(item.summary) ==
-                                MailDraftStatus.DRAFT &&
-                            if (confirmation.action == MailDraftModel.Write.Send) item.canSend
-                            else item.canDelete
-                    }
+            val confirmValid = !bulkBusy && confirmation.isEligible(memberById) { memberReview(it) }
             if (confirmation.action == MailDraftModel.Write.Send) {
                 OkouConfirmationDialog(
                     title =

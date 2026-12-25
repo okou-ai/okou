@@ -4,36 +4,29 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.window.Dialog
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 /** Long enough for the no-bounce disclosure spring to come to rest. */
 private const val DisclosureSettleMillis = 600L
@@ -231,6 +224,59 @@ class OkouOutlinedTextFieldTest {
     }
 
     @Test
+    fun okouOutlinedTextFieldSupportingHeightAnimationDefersToLayoutPhase() {
+        val platformScale = mutableFloatStateOf(1f)
+        val errorMessage = mutableStateOf<String?>(null)
+        var frameCompositions = 0
+        renderThemedField(width = 180.dp, platformScale = platformScale) {
+            val state = remember { TextFieldState() }
+            OkouOutlinedFieldFrame(
+                label = "Name",
+                showLabel = true,
+                supportingText = errorMessage.value,
+                reserveSupportingSpace = true,
+                supportingReferences = listOf("Required"),
+                isError = errorMessage.value != null,
+                minInputHeight = OutlinedTextFieldDefaults.MinHeight,
+                modifier = Modifier.testTag("animated_field"),
+            ) { fieldModifier, labelContent, supportingContent ->
+                SideEffect { frameCompositions++ }
+                OutlinedTextField(
+                    state = state,
+                    modifier = fieldModifier,
+                    textStyle = okouFormInputStyle(),
+                    labelPosition = TextFieldLabelPosition.Above(),
+                    label = labelContent,
+                    supportingText = supportingContent,
+                    isError = errorMessage.value != null,
+                    shape = OkouTextFieldDefaults.shape,
+                    colors = OkouTextFieldDefaults.colors(),
+                )
+            }
+        }
+        val field = compose.onNodeWithTag("animated_field")
+        val initialHeight = field.height()
+        compose.withManualClock {
+            trigger { errorMessage.value = wrappedError }
+            compose.drawFrame()
+            val afterExpandStart = frameCompositions
+            val heights =
+                List(6) {
+                    compose.drawFrame()
+                    field.height()
+                }
+            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
+            compose.waitForIdle()
+            val settledHeight = field.height()
+            assertTrue(
+                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
+                heights.any { it > initialHeight && it < settledHeight },
+            )
+            assertEquals(afterExpandStart, frameCompositions)
+        }
+    }
+
+    @Test
     fun okouAnimateContentSizeAnimatesAtNormalMotionAndSnapsAtZeroPlatformScale() {
         val platformScale = mutableFloatStateOf(1f)
         val enabled = mutableStateOf(true)
@@ -280,7 +326,7 @@ class OkouOutlinedTextFieldTest {
                     Surface {
                         Column {
                             OkouCircularProgressIndicator(Modifier.testTag("activity_progress"))
-                            if (open.value) {
+                            if (open.value)
                                 Dialog(onDismissRequest = {}) {
                                     Surface(Modifier.size(80.dp)) {
                                         Box(contentAlignment = Alignment.Center) {
@@ -294,7 +340,6 @@ class OkouOutlinedTextFieldTest {
                                         }
                                     }
                                 }
-                            }
                         }
                     }
                 }
@@ -306,7 +351,7 @@ class OkouOutlinedTextFieldTest {
             assertEquals(colors.onSurfaceVariant, pixels[pixels.width - 2, mid])
             assertEquals(colors.surface, pixels[5, 5])
             inActivity.assert(
-                SemanticsMatcher.expectValue(
+                Matcher.expectValue(
                     SemanticsProperties.ProgressBarRangeInfo,
                     ProgressBarRangeInfo.Indeterminate,
                 ),
@@ -314,9 +359,7 @@ class OkouOutlinedTextFieldTest {
             compose.runOnIdle { open.value = true }
             inDialog
                 .assertIsDisplayed()
-                .assert(
-                    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Static"),
-                )
+                .assert(Matcher.expectValue(SemanticsProperties.StateDescription, "Static"))
             compose.runOnIdle {
                 open.value = false
                 composeScale.floatValue = 0f
@@ -405,11 +448,8 @@ class OkouOutlinedTextFieldTest {
         assertTrue("Expected $label height $actual >= $min", actual >= min - 1.dp)
 
     private fun SemanticsNodeInteraction.assertError(expected: String?) {
-        if (expected == null) {
-            assertFalse(SemanticsProperties.Error in fetchSemanticsNode().config)
-        } else {
-            assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, expected))
-        }
+        if (expected == null) assertFalse(SemanticsProperties.Error in fetchSemanticsNode().config)
+        else assert(Matcher.expectValue(SemanticsProperties.Error, expected))
     }
 
     private fun assertAnimatesThenSnaps(
@@ -437,10 +477,9 @@ class OkouOutlinedTextFieldTest {
                     "Expected $settledHeight > $initialHeight",
                     settledHeight > initialHeight,
                 )
-            assertTrue(
-                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
-                heights.any { it > initialHeight && it < settledHeight },
-            )
+            val message =
+                "Expected animated height between $initialHeight and $settledHeight, saw $heights"
+            assertTrue(message, heights.any { it > initialHeight && it < settledHeight })
             // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() snaps.
             trigger {
                 platformScale.floatValue = 0f

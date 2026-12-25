@@ -9,7 +9,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
@@ -18,100 +17,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.io.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-
-internal fun withDraftComposer(
-    context: Context,
-    root: File,
-    draft: EditableComposerDraft = EditableComposerDraft(),
-    wrapService: (ChatComposerService) -> ChatComposerService = { it },
-    workspaceFiles: ComposerWorkspaceFiles? = null,
-    mentionSource: ComposerMentions? = null,
-    block: (ChatComposerModel) -> Unit,
-) {
-    val fixture = ComposerApiFixture()
-    var journal: ComposerJournalStore? = null
-    val viewModels = ViewModelStore()
-    runWithCleanups(
-        { viewModels.clear() },
-        { journal?.let { runBlocking { it.close() } } },
-        { fixture.close() },
-    ) {
-        val store = ComposerJournalStore(context, root).also { journal = it }
-        // Seed the tested attachment into the journal so ChatComposerOwner.restoreJournal()
-        // retains its cache file when pruning unreferenced attachment files.
-        assertEquals(
-            ComposerCommit.Committed,
-            runBlocking {
-                store
-                    .persist(
-                        fixture.identity,
-                        ComposerJournal(
-                            format = CURRENT_COMPOSER_JOURNAL_FORMAT,
-                            drafts = mapOf(ServerDraftTarget().key to draft),
-                        ),
-                    )
-                    .await()
-            },
-        )
-        val model =
-            viewModels.own(
-                "composer",
-                ChatComposerModel(
-                    wrapService(fixture.service),
-                    store,
-                    fixture.identity,
-                    { true },
-                    {},
-                    {},
-                    mentionSource =
-                        mentionSource
-                            ?: workspaceFiles?.let {
-                                ComposerMentions(
-                                    directory =
-                                        MutableStateFlow(ChatListUiState())
-                                            .composerMentionDirectory(),
-                                    loadComputers = null,
-                                    loadArtifacts = null,
-                                    invalidations = emptyFlow(),
-                                    authorized = it.authorized,
-                                    sessionFailure = it.onFailure,
-                                )
-                            },
-                    workspaceFiles = workspaceFiles,
-                ),
-            )
-        block(model)
-    }
-}
-
-internal fun ChatComposerModel.writeStagedText(key: String, text: String): File =
-    attachmentFile(key).apply {
-        parentFile!!.mkdirs()
-        writeText(text)
-    }
-
-internal fun ChatComposerModel.writeStagedBytes(key: String, bytes: ByteArray): File =
-    attachmentFile(key).apply {
-        parentFile!!.mkdirs()
-        writeBytes(bytes)
-    }
 
 @Composable
 internal fun DraftAttachmentPreviewHost(
@@ -124,32 +40,38 @@ internal fun DraftAttachmentPreviewHost(
     wide: Boolean = false,
     openLocalPreview: (ChatDraftPreviewTarget) -> Unit = { preview ->
         if (previewTarget != null) {
-            model.showDraftPreview(
+            val chatDraftPreviewVisit =
                 ChatDraftPreviewVisit(
                     composerTarget = previewTarget,
                     draftKey = ServerDraftTarget().key,
                     target = preview,
                     restoreKeyboard = false,
-                ),
-            )
+                )
+            model.showDraftPreview(chatDraftPreviewVisit)
         } else {
             error("Unexpected local preview")
         }
     },
 ) {
+    val previews =
+        rememberWorkspaceComposerAttachmentPreviews(
+            model = model,
+            target = previewTarget ?: ComposerTarget(),
+            threadId = threadId,
+            inlineImages = null,
+            openUploadedAttachment = openUploaded,
+        )
     ChatDraftAttachments(
         model = model,
         attachments = attachments,
         progress = progress,
         reselect = {},
-        openUploaded = openUploaded,
-        remoteImages = null,
-        threadId = threadId,
+        previews = previews,
         openLocalPreview = openLocalPreview,
         restoreImage = null,
         onImageFocusRestored = {},
     )
-    if (previewTarget != null) {
+    if (previewTarget != null)
         model.draftPreviewVisit?.let { visit ->
             ChatDraftPreviewViewer(
                 model = model,
@@ -160,7 +82,6 @@ internal fun DraftAttachmentPreviewHost(
                 onBack = { model.showDraftPreview(null) },
             )
         }
-    }
 }
 
 @OptIn(ExperimentalTestApi::class)
@@ -183,10 +104,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             ) {
                 tapAttachment("demo.mp4")
                 waitDesc("Play")
-                assertDisplayed(
-                    tag("artifact_video_controls"),
-                    unmergedTag("artifact_video_play_overlay"),
-                )
+                val videoControls = tag("artifact_video_controls")
+                assertDisplayed(videoControls, unmergedTag("artifact_video_play_overlay"))
                 assertMissing("Open with")
                 assertEquals(0, players.created.size)
                 val activePlayer = assertActiveMediaPlayer(players, true, videoFile)
@@ -260,10 +179,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                 // Share stands in the bar; the menu holds Open with and Save file.
                 desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
                 desc(str(UiR.string.chat_more_actions)).performClick()
-                assertDisplayed(
-                    text(str(MediaR.string.artifact_open_with)),
-                    text(str(MediaR.string.artifact_save)),
-                )
+                val openWith = text(str(MediaR.string.artifact_open_with))
+                assertDisplayed(openWith, text(str(MediaR.string.artifact_save)))
             }
             // JSON opens formatted reader card with Copy code and dismisses via toolbar Back.
             tapAttachment("config.json")
@@ -359,11 +276,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val videoRef = ChatAttachmentReference("file-vid", "remote.mp4", "video/mp4", 1024L)
         val audioRef = ChatAttachmentReference("file-aud", "remote.mp3", "audio/mpeg", 512L)
         val textRef = ChatAttachmentReference("file-txt", "remote.txt", "text/plain", 128L)
-        withDraftHost(
-            videoRef.restoredAttachment(),
-            audioRef.restoredAttachment(),
-            textRef.restoredAttachment(),
-        ) {
+        val initial = videoRef.restoredAttachment()
+        withDraftHost(initial, audioRef.restoredAttachment(), textRef.restoredAttachment()) {
             tapAttachment("remote.mp4")
             waitIdle(5_000) { openedUploaded.size == 1 }
             tapAttachment("remote.mp3")
@@ -391,7 +305,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             assertFalse(expandHost.expanded)
             val expandLabel = str(MediaR.string.artifact_preview_expand)
             val collapseLabel = str(MediaR.string.artifact_preview_collapse)
-            desc(expandLabel).assertIsDisplayed().performClick()
+            desc(expandLabel).assertDisplayedAndClick()
             waitDesc(collapseLabel)
             assertTrue(expandHost.expanded)
             desc(collapseLabel).performClick()
@@ -439,12 +353,11 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             extraLoadingCheck: () -> Unit = {},
             checkMoreActionsReady: Boolean = true,
         ) {
-            if (kind != null) {
+            if (kind != null)
                 compose.runOnIdle {
                     kindState.value = kind
                     fileState.value = LocalFileState.Loading
                 }
-            }
             waitLoading()
             text(unavailableText).assertDoesNotExist()
             extraLoadingCheck()
@@ -539,10 +452,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             setAttachments(second)
             waitText(unavailableLabel)
             desc(imageActions).assertDoesNotExist()
-            performCustomAction(
-                hasContentDescription(unavailableLabel),
-                str(MediaR.string.artifact_image_next_page),
-            )
+            val matcher = hasContentDescription(unavailableLabel)
+            performCustomAction(matcher, str(MediaR.string.artifact_image_next_page))
             waitImage("second.png")
             desc(imageActions).assertIsDisplayed()
         }
@@ -638,24 +549,20 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             }
         val actual = normalizeExportMediaType("application/octet-stream", "brief.md")
         assertEquals("text/markdown", actual)
-        assertEquals(
-            "application/json",
-            normalizeExportMediaType("application/octet-stream", "payload.json"),
-        )
+        val actualValue = normalizeExportMediaType("application/octet-stream", "payload.json")
+        assertEquals("application/json", actualValue)
         val mdFile = tempTextFile("brief.md", "# Brief\n\nBody text.")
         val jsonFile = tempTextFile("payload.json", """{"ok":true}""")
         val showJson = mutableStateOf(false)
         setLocalViewer {
-            if (showJson.value) {
+            if (showJson.value)
                 docItem("json-1", "payload.json", jsonFile, "application/octet-stream", 32L)
-            } else {
-                docItem("md-1", "brief.md", mdFile, "application/octet-stream", 64L)
-            }
+            else docItem("md-1", "brief.md", mdFile, "application/octet-stream", 64L)
         }
         val textSummary =
             compose.activity.getString(
                 UiR.string.okou_metadata,
-                str(R.string.chat_attachment_type_text),
+                str(MediaR.string.chat_attachment_type_text),
                 Formatter.formatShortFileSize(compose.activity, 64L),
             )
         waitText("Brief")
@@ -715,7 +622,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
 
         partialText("Thread").performFirstLinkClick()
         waitText(str(R.string.conversation_link_unavailable))
-        desc(str(UiR.string.conversation_code_copy)).assertIsDisplayed().performClick()
+        desc(str(UiR.string.conversation_code_copy)).assertDisplayedAndClick()
         assertClipboardText("val greeting = \"hello\"\n")
     }
 
@@ -795,12 +702,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val saveLabel = str(MediaR.string.artifact_save)
         releaseLatches(releaseCheck) {
             setLocalViewer(restoration = restoration) {
-                docItem(
-                    "restored-doc",
-                    "restored-note.txt",
-                    stagedFile,
-                    size = backingFile.length(),
-                )
+                val size = backingFile.length()
+                docItem("restored-doc", "restored-note.txt", stagedFile, size = size)
             }
 
             awaitDescription(moreActions).performClick()

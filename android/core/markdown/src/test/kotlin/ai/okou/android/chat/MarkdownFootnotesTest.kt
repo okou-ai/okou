@@ -73,10 +73,9 @@ class MarkdownFootnotesTest {
         assertEquals("A ] B[1] and [ report[1]", body.text)
         val expectedList = listOf("https://example.org", "https://example.org/[^n]")
         assertEquals(expectedList, body.inlineLinks("body").map { it.range.item })
-        assertEquals(
-            "A ] B (https://example.org)[1] and [ report (https://example.org/[^n])[1]\n\n────────\n1. Source",
-            copyText(source),
-        )
+        val expected =
+            "A ] B (https://example.org)[1] and [ report (https://example.org/[^n])[1]\n\n────────\n1. Source"
+        assertEquals(expected, copyText(source))
     }
 
     @Test
@@ -153,10 +152,9 @@ class MarkdownFootnotesTest {
             val note = (blocks.last() as Block.ListItems).items.single()
             assertEquals("x = 1", (note.blocks.last() as Block.Math).formula.source)
             assertEquals("y = 2", (blocks[2] as Block.Math).formula.source)
-            assertEquals(
-                "Read[1]\n\nBody once\n\n$opening\ny = 2\n$closing\n\n────────\n1. Formula\n$opening\nx = 1\n$closing",
-                copyText(source),
-            )
+            val expected =
+                "Read[1]\n\nBody once\n\n$opening\ny = 2\n$closing\n\n────────\n1. Formula\n$opening\nx = 1\n$closing"
+            assertEquals(expected, copyText(source))
         }
     }
 
@@ -197,18 +195,13 @@ class MarkdownFootnotesTest {
         val source =
             "Read https://example.org/q[1][^n] at " +
                 "<time datetime=\"2026-04-10T16:15:10Z\">Now[^n]</time>.\n\n[^n]: Source"
-        val blocks =
-            markdownBlocks(
-                source,
-                interactiveLinks = true,
-                timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"),
-            )
+        val timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm")
+        val blocks = markdownBlocks(source, interactiveLinks = true, timeFormat = timeFormat)
         val text = (blocks.first() as Block.Paragraph).text
         assertEquals("Read https://example.org/q[1][1] at 16:15[1].", text.text)
         assertEquals("https://example.org/q[1]", text.inlineLinks("body").single().range.item)
         assertEquals(2, text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).size)
-        val actual = (blocks.last() as Block.ListItems).items.single().footnote?.references
-        assertEquals(2, actual)
+        assertEquals(2, (blocks.last() as Block.ListItems).items.single().footnote?.references)
     }
 
     @Test
@@ -228,18 +221,15 @@ class MarkdownFootnotesTest {
         val blocks = markdownBlocks(source, interactiveLinks = true)
         val text = (blocks.first() as Block.Paragraph).content.text
         assertEquals("甲[1]、乙[2][1]，另见 来源。", text.text)
-        assertEquals(
-            "https://example.org/",
-            (text.inlineLinks("body").single().link as ConversationLink.Web).url.toString(),
-        )
+        val actualValue =
+            (text.inlineLinks("body").single().link as ConversationLink.Web).url.toString()
+        assertEquals("https://example.org/", actualValue)
         assertEquals(
             listOf("b/1", "a/1", "b/2"),
             text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).map { it.item },
         )
-        assertEquals(
-            3,
-            text.spanStyles.count { it.item.baselineShift == BaselineShift.Superscript },
-        )
+        val actual = text.spanStyles.count { it.item.baselineShift == BaselineShift.Superscript }
+        assertEquals(3, actual)
         assertEquals(Block.Divider, blocks[1])
         val items = (blocks.last() as Block.ListItems).items
         assertEquals(listOf(2, 1), items.map { it.footnote?.references })
@@ -253,8 +243,7 @@ class MarkdownFootnotesTest {
 
     @Test
     fun readOnlyCopyAndSeparateDocumentsKeepLiteralContent() {
-        val source = "A[^a] `[^a]` \\[^a] [^missing]\n\n[^a]: 详情。"
-        val blocks = markdownBlocks(source)
+        val blocks = markdownBlocks("A[^a] `[^a]` \\[^a] [^missing]\n\n[^a]: 详情。")
         val text = (blocks.first() as Block.Paragraph).content.text
         assertEquals("A[1] [^a] [^a] [^missing]", text.text)
         assertTrue(text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).isEmpty())
@@ -264,8 +253,7 @@ class MarkdownFootnotesTest {
                 markdownBlocks(unresolved, interactiveLinks = true).single() as Block.Paragraph
             assertEquals("A[^a]", plain.content.text.text)
         }
-        val code = "```md\nA[^a]\n[^a]: literal\n```"
-        assertEquals("A[^a]\n[^a]: literal", copyText(code))
+        assertEquals("A[^a]\n[^a]: literal", copyText("```md\nA[^a]\n[^a]: literal\n```"))
     }
 
     @Test
@@ -324,10 +312,8 @@ class MarkdownFootnotesTest {
             val range = start until start + word.length
             val excerpt = workspaceSearchMarkdownExcerpt(markdown, listOf(range))
             assertEquals(word, excerpt.text.substring(excerpt.ranges.single()))
-            assertEquals(
-                path,
-                parseSearchMarkdown(markdown).workspaceSearchReadingBlock(range)?.first,
-            )
+            val actual = parseSearchMarkdown(markdown).workspaceSearchReadingBlock(range)?.first
+            assertEquals(path, actual)
         }
         checkHit(source, "Quoted detail", "3/0/0")
         checkHit(source, "List detail", "3/1/0")
@@ -344,19 +330,17 @@ class MarkdownFootnotesTest {
         val expectedText = "Read[1][2]\n\n1. First\n2. Last\n────────\n1. Alpha\n2. Beta"
         assertEquals(expectedText, copyText(source))
         val index = source.indexOf("Beta")
-        assertEquals(
-            "3/1/0",
-            parseSearchMarkdown(source).workspaceSearchReadingBlock(index until index + 4)?.first,
-        )
+        val actual =
+            parseSearchMarkdown(source).workspaceSearchReadingBlock(index until index + 4)?.first
+        assertEquals("3/1/0", actual)
 
         val siblings = "Read[^a]\n\n- [^a]: Detail\n-\n- [site]: https://example.org\n- Last"
         val list = markdownBlocks(siblings)[1] as Block.ListItems
         assertEquals(listOf("•", "•"), list.items.map { it.marker })
         val last = siblings.indexOf("Last")
-        assertEquals(
-            "1/1/0",
-            parseSearchMarkdown(siblings).workspaceSearchReadingBlock(last until last + 4)?.first,
-        )
+        val actualValue =
+            parseSearchMarkdown(siblings).workspaceSearchReadingBlock(last until last + 4)?.first
+        assertEquals("1/1/0", actualValue)
     }
 
     @Test

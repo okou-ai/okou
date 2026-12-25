@@ -8,9 +8,8 @@ import androidx.sqlite.execSQL
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class SqliteDatabaseReaderTest {
@@ -18,11 +17,7 @@ class SqliteDatabaseReaderTest {
 
     private fun createDatabase(name: String, vararg statements: String): File {
         val file = File(temporary.newFolder(), name)
-        BundledSQLiteDriver().open(file.path).use { connection ->
-            for (sql in statements) {
-                connection.execSQL(sql)
-            }
-        }
+        BundledSQLiteDriver().open(file.path).use { for (sql in statements) it.execSQL(sql) }
         return file
     }
 
@@ -72,13 +67,12 @@ class SqliteDatabaseReaderTest {
         val users = index.tables.first { it.name == "users" }
         assertEquals(2, users.rowCount)
         assertFalse(users.rowCountCapped)
-        assertEquals(
+        val expected =
             listOf(
                 SqliteColumn("id", "INTEGER", isPrimaryKey = true),
                 SqliteColumn("name", "TEXT", isPrimaryKey = false),
-            ),
-            users.columns,
-        )
+            )
+        assertEquals(expected, users.columns)
 
         assertEquals(listOf("active_users", "broken_view"), index.views.map { it.name })
         val activeView = index.views[0]
@@ -135,8 +129,7 @@ class SqliteDatabaseReaderTest {
         File(dir, "wal.sqlite-shm").delete()
         File(dir, "wal.sqlite-journal").delete()
 
-        val table = inspectReady(db).tables.single()
-        val page = DatabaseReader.readTablePage(db, table)
+        val page = DatabaseReader.readTablePage(db, inspectReady(db).tables.single())
         assertEquals(1, (page as TableResult.Ready).page.rows.size)
 
         assertFalse(File(dir, "wal.sqlite-wal").exists())
@@ -153,7 +146,6 @@ class SqliteDatabaseReaderTest {
 
         val throughFolder = File(folder.toFile(), db.name)
         val inspect = DatabaseReader.inspectSchema(throughFolder)
-        assertTrue(inspect is InspectResult.Ready)
         val table = (inspect as InspectResult.Ready).index.tables.single()
         assertTrue(DatabaseReader.readTablePage(throughFolder, table) is TableResult.Ready)
         assertEquals(InspectResult.Corrupt, DatabaseReader.inspectSchema(file.toFile()))
@@ -263,9 +255,8 @@ class SqliteDatabaseReaderTest {
     fun capsInspectedObjectsAtTwoHundred() = runTest {
         val statements =
             (1..202).map { "CREATE TABLE t_${it.toString().padStart(3, '0')} (id INT)" }
-        val db = createDatabase("many_tables.sqlite", *statements.toTypedArray())
 
-        val index = inspectReady(db)
+        val index = inspectReady(createDatabase("many_tables.sqlite", *statements.toTypedArray()))
         assertEquals(MAX_SQLITE_OBJECTS, index.objects.size)
         assertTrue(index.truncatedObjects)
     }
@@ -316,10 +307,8 @@ class SqliteDatabaseReaderTest {
 
         val largeNonSqlite =
             temporary.newFile("large_legacy.db").apply { writeBytes(ByteArray(256) { 0x41 }) }
-        assertEquals(
-            InspectResult.NotSqlite,
-            DatabaseReader.inspectSchema(largeNonSqlite, maxBytes = 100L),
-        )
+        val actual = DatabaseReader.inspectSchema(largeNonSqlite, maxBytes = 100L)
+        assertEquals(InspectResult.NotSqlite, actual)
     }
 
     @Test

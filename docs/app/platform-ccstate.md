@@ -109,8 +109,10 @@ Code under `signals/` receives the owner's signal as an argument. Do not read
 see or choose the lifetime. An `onRef` follow-up that must outlive its element is
 the exception; see
 [Use the owner that outlives the change](resize-observer.md#use-the-owner-that-outlives-the-change).
-`ccstate/no-get-signal` recognizes only signals declared in the same file, so
-review imported ones. Existing reads are not a pattern to copy.
+`ccstate/no-get-signal` checks local signal declarations and direct imports of
+`pageSignal$` and `rootSignal$` in `signals/`, including renamed imports and
+namespace members. It does not exempt a callback based on its name. Review
+the lifetime of any follow-up that needs to run after unmount.
 
 Do not add arbitrary application deadlines or wrap requests in `Promise.race`
 to simulate cancellation. A race can stop the caller waiting while the

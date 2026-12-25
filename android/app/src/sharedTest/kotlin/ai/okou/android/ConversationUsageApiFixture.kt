@@ -14,17 +14,14 @@ internal class ConversationUsageApiFixture(
     @Volatile var beforeUsage: () -> Unit = {}
 
     init {
-        fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEventWire(
-                    "51385000-0000-4000-8000-000000000011",
-                    1,
-                    "Review the release checklist",
-                ),
-                replyEventWire("51385000-0000-4000-8000-000000000012", 2, USAGE_REPLY),
-                historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
+        fixture.setChatHistory(
+            promptEventWire(
+                "51385000-0000-4000-8000-000000000011",
+                1,
+                "Review the release checklist",
             ),
+            replyEventWire("51385000-0000-4000-8000-000000000012", 2, USAGE_REPLY),
+            historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
         )
         fixture.interceptCommand { request ->
             if (
@@ -34,10 +31,9 @@ internal class ConversationUsageApiFixture(
                 reads += Json.decodeFromString<ChatThreadUsageRequest>(request.body.readUtf8())
                 beforeUsage()
                 if (emptyRuns) {
-                    jsonResponse("""{"runs":[]}""")
+                    """{"runs":[]}""".toJsonResponse()
                 } else {
-                    jsonResponse(
-                        """
+                    ("""
                         {"runs":[{"runId":"$HISTORY_RUN","usage":{
                         "version":1,"totalCredits":148,"settledAt":"$CHAT_DATE","breakdown":[
                         {"kind":"model/vendor/retired/tokens.input","credits":90,"providers":[
@@ -48,8 +44,8 @@ internal class ConversationUsageApiFixture(
                         "providers":[{"provider":"ledger","credits":22}]}
                         ]}}]}
                         """
-                            .trimIndent(),
-                    )
+                            .trimIndent())
+                        .toJsonResponse()
                 }
             } else null
         }

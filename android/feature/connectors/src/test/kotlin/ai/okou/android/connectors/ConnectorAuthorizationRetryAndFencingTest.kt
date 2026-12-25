@@ -3,24 +3,16 @@ package ai.okou.android.connectors
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.connectors.CustomConnectorAuthMode as AuthMode
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.time.Clock
-import kotlin.time.Duration
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
+import kotlin.time.*
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
-import kotlin.time.TimeMark
-import kotlin.time.TimeSource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.*
 import org.junit.Assert.*
@@ -85,7 +77,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
         onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) },
         authorized: () -> Boolean = { true },
         block: suspend (ConnectorService, CustomConnectorAuthorization) -> Unit,
-    ) {
+    ): Unit =
         server
             .testApiTransport("1.0.0") { "fixture-token" }
             .use { transport ->
@@ -100,7 +92,6 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     )
                 block(service, auth)
             }
-    }
 
     private suspend fun TestScope.withTransportAuthorization(
         dispatch: (String) -> MockResponse,
@@ -123,9 +114,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
     private suspend fun CustomConnectorAuthorization.startOAuthAndOpenBrowser() {
         open(customConnector(AuthMode.OAuth), null, null)
         startOAuth()
-        state.first {
-            it?.busy == false && it.step is CustomConnectorAuthorizationStep.Browser
-        }
+        state.first { it?.busy == false && it.step is CustomConnectorAuthorizationStep.Browser }
         openBrowser { true }
     }
 
@@ -202,9 +191,8 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                         val base = testTimeSource.markNow()
                         return object : TimeMark {
                             override fun elapsedNow(): Duration {
-                                if (awaitingNextSchedule.compareAndSet(true, false)) {
+                                if (awaitingNextSchedule.compareAndSet(true, false))
                                     nextWaitScheduled.trySend(Unit)
-                                }
                                 return base.elapsedNow()
                             }
                         }
@@ -226,7 +214,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                         pollTimes.trySend(testScheduler.currentTime)
                         when (attempt) {
                             1 -> MockResponse().setResponseCode(429).setHeader("Retry-After", 9)
-                            2 -> jsonResponse("""{"status":"pending","interval":2}""")
+                            2 -> """{"status":"pending","interval":2}""".toJsonResponse()
                             3 -> MockResponse().setResponseCode(503).setHeader("Retry-After", 7)
                             else -> null
                         }
@@ -270,7 +258,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 val accountReads = AtomicInteger()
                 fixture.accountListHandler = {
                     accountReads.incrementAndGet()
-                    jsonResponse("not-json")
+                    "not-json".toJsonResponse()
                 }
 
                 model.checkAuthorization()
@@ -306,23 +294,20 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 dispatch = { path ->
                     when (path) {
                         "/api/custom-connectors/$customId/oauth2/start" ->
-                            jsonResponse(
-                                """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-fenced"}""",
-                            )
+                            """{"result":"authorization","authorizationUrl":"https://provider.example/auth","oauthAttemptId":"attempt-fenced"}"""
+                                .toJsonResponse()
                         "/api/connector-accounts/oauth-completions/attempt-fenced" -> {
                             fencedCompletionCount.incrementAndGet()
                             MockResponse().setResponseCode(404)
                         }
                         "/api/custom-connectors/$customId/values" ->
-                            jsonResponse(customValuesJson())
+                            customValuesJson().toJsonResponse()
                         "/api/connector-accounts/$customConnectionId" -> {
                             readbackCount.incrementAndGet()
                             when (val code = readbackStatus.get()) {
                                 426 ->
-                                    jsonResponse(
-                                            """{"error":{"code":"upgrade_required","minimumSupportedVersion":"9.9.9"}}""",
-                                        )
-                                        .setResponseCode(426)
+                                    """{"error":{"code":"upgrade_required","minimumSupportedVersion":"9.9.9"}}"""
+                                        .toJsonResponse(426)
                                 else -> MockResponse().setResponseCode(code)
                             }
                         }
@@ -361,10 +346,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 readbackStatus.set(426)
                 readbackCount.set(0)
                 val updateFailures = mutableListOf<ApiFailure>()
-                withTransportAuthorization(
-                    server,
-                    onSessionFailure = { updateFailures += it },
-                ) { _, auth ->
+                withTransportAuthorization(server, { updateFailures += it }) { _, auth ->
                     auth.open(manual, null, null)
                     auth.submitValues(values)
                     val settled = auth.state.first { it != null && !it.busy && it.problem != null }
@@ -479,11 +461,11 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                         when (path) {
                             "/api/custom-connectors/$customId/values" -> {
                                 valuesBarrier.hold()
-                                jsonResponse(customValuesJson())
+                                customValuesJson().toJsonResponse()
                             }
                             "/api/connector-accounts/$customConnectionId" -> {
                                 customReadbackCount.incrementAndGet()
-                                jsonResponse(customAccountJson())
+                                customAccountJson().toJsonResponse()
                             }
                             else -> MockResponse().setResponseCode(404)
                         }
@@ -503,8 +485,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                     advanceAndRun(60_000)
                     assertEquals(0, customReadbackCount.get())
                     assertNull(auth.state.value)
-                    assertEquals(
-                        customConnectionId,
+                    val actual =
                         service.setCustomValues(
                             customId,
                             null,
@@ -515,8 +496,8 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                                     "secret-value",
                                 ),
                             ),
-                        ),
-                    )
+                        )
+                    assertEquals(customConnectionId, actual)
                 }
             }
         }
@@ -535,8 +516,8 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
             ) { fixture, model ->
                 fixture.devicePollHandler = { attempt ->
                     when (attempt) {
-                        1 -> jsonResponse("not-json")
-                        2 -> jsonResponse("""{"status":"pending","interval":2}""")
+                        1 -> "not-json".toJsonResponse()
+                        2 -> """{"status":"pending","interval":2}""".toJsonResponse()
                         else -> null
                     }
                 }
@@ -575,9 +556,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                         it.action.authorization is ConnectorAuthorization.External
                 }
                 fixture.failAccountReads = true
-                fixture.externalCodeHandler = {
-                    jsonResponse("not-json")
-                }
+                fixture.externalCodeHandler = { "not-json".toJsonResponse() }
 
                 model.completeExternal(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
                 val settled =

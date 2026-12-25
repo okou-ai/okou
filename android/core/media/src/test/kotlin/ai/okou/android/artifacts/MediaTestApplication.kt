@@ -4,13 +4,10 @@ import android.app.Application
 import android.content.Context
 import androidx.media3.common.Player
 import androidx.test.core.app.ApplicationProvider
-import coil3.ImageLoader
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
 import coil3.disk.DiskCache
-import coil3.imageDecoderEnabled
 import coil3.request.allowHardware
-import coil3.serviceLoaderEnabled
 import coil3.video.VideoFrameDecoder
 import java.io.File
 import java.util.UUID
@@ -40,11 +37,8 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
     override val zipDiskCache by zipDiskCacheLazy
 
     private val mediaCacheLazy = lazy {
-        ArtifactMediaCache(
-            this,
-            cacheDir.resolve("test-media-${UUID.randomUUID()}"),
-            allowLoopbackCleartext = true,
-        )
+        val directory = cacheDir.resolve("test-media-${UUID.randomUUID()}")
+        ArtifactMediaCache(this, directory, allowLoopbackCleartext = true)
     }
     private val imageLoaderLazy = lazy {
         ImageLoader.Builder(this)
@@ -72,9 +66,7 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
 
     override fun createZipExtractDir(layerId: Long): File = File(zipReadDirectory, "layer-$layerId")
 
-    override fun deleteZipExtractDirs(dirs: List<File>) {
-        dirs.forEach { it.deleteRecursively() }
-    }
+    override fun deleteZipExtractDirs(dirs: List<File>) = dirs.forEach { it.deleteRecursively() }
 
     @OptIn(DelicateCoilApi::class)
     override fun onCreate() {

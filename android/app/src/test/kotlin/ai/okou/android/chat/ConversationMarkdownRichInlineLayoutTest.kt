@@ -1,41 +1,32 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.chat.ConversationFindHighlight as FindHighlight
+import ai.okou.android.chat.ConversationLink as Link
 import android.content.ClipboardManager
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.BaselineShift
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h840dp")
+@Config(qualifiers = "en-rUS-w320dp-h840dp")
 internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture() {
     private val notices = mutableListOf<CopyFeedbackNotice>()
 
@@ -76,7 +67,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
 
     @Test
     fun changingTimeFormatRefreshesEmphasizedLinkLabel() {
-        val opened = mutableListOf<ConversationLink>()
+        val opened = mutableListOf<Link>()
         val source =
             "At [**<time datetime=\"2026-02-02T18:30:00Z\">Schedule</time>**](https://example.org)"
         var format by mutableStateOf(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
@@ -86,9 +77,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             }
         }
         assertDisplayed("At 18:30")
-        onIdle {
-            format = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "h:mm a")
-        }
+        onIdle { format = MarkdownTimeFormat(Locale.US, "America/Los_Angeles", "h:mm a") }
         awaitLabel("At 10:30 AM", 5_000).performFirstLinkClick()
         assertEquals("https://example.org/", opened.single().webUrl())
     }
@@ -115,7 +104,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val source =
             "Color #ffffff [#123456](https://example.org) `#000000` `pink #ff00ff`.\n\n" +
                 "```\n#fefefe\n```"
-        val opened = mutableListOf<ConversationLink>()
+        val opened = mutableListOf<Link>()
         setReply(source, onOpen = { opened += it })
         val paragraph = partialText("Color #ffffff")
         assertEquals(2, paragraph.textLayoutResult().placeholderRects.filterNotNull().size)
@@ -129,8 +118,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shareAndFindSwatchesFitAtLargeFontScaleInRtlAndDarkTheme() {
         var dark by mutableStateOf(false)
-        val source = "ألوان #ffffff و `#000000`"
-        val message = testReply(source, id = "swatches", runId = "run")
+        val message = testReply("ألوان #ffffff و `#000000`", id = "swatches", runId = "run")
         compose.setContent {
             OkouTheme(dark = dark) {
                 CompositionLocalProvider(
@@ -139,14 +127,10 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 ) {
                     Column {
                         ConversationShareMessage(message)
-                        Reply(
-                            "بحث #FfFfFf",
-                            highlight =
-                                ConversationFindHighlight(
-                                    ConversationFindTarget("reply", markdownBlockPath = "0"),
-                                    reveal = null,
-                                ),
-                        )
+                        val conversationFindTarget =
+                            ConversationFindTarget("reply", markdownBlockPath = "0")
+                        val findHighlight = FindHighlight(conversationFindTarget, reveal = null)
+                        Reply("بحث #FfFfFf", highlight = findHighlight)
                     }
                 }
             }
@@ -160,7 +144,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
 
     @Test
     fun mailAndWwwLinksDispatchTheIntendedTargetsWhileStreamingTailStaysPlain() {
-        val opened = mutableListOf<ConversationLink>()
+        val opened = mutableListOf<Link>()
         val source =
             "[Email](mailto:team@example.org?subject=Hi)\n\n" +
                 "<user@example.org>\n\n" +
@@ -171,8 +155,8 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         text("Email").performFirstLinkClick()
         text("user@example.org").performFirstLinkClick()
         text("www.example.org/path!").performFirstLinkClick()
-        assertEquals(ConversationLink.Mail("mailto:team@example.org?subject=Hi"), opened[0])
-        assertEquals(ConversationLink.Mail("mailto:user@example.org"), opened[1])
+        assertEquals(Link.Mail("mailto:team@example.org?subject=Hi"), opened[0])
+        assertEquals(Link.Mail("mailto:user@example.org"), opened[1])
         assertEquals("https://www.example.org/path", opened[2].webUrl())
         text("Bare team@example.org.").assertNoLinks()
         text("Visit www.example.net.").assertNoLinks()
@@ -180,7 +164,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
 
     @Test
     fun streamingLinksWaitForCompleteHtmlBoundariesAndClosedTimeFallback() {
-        val opened = mutableListOf<ConversationLink>()
+        val opened = mutableListOf<Link>()
         val web = "https://example.org"
         val fallback = "https://example.net"
         var source by mutableStateOf("Open $web<br")
@@ -210,7 +194,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val threadId = "11111111-1111-4111-8111-111111111111"
         val action = "https://app.okou.ai/browsers/$threadId"
         val openedArtifacts = mutableListOf<String>()
-        val openedLinks = mutableListOf<ConversationLink>()
+        val openedLinks = mutableListOf<Link>()
         var source by mutableStateOf("$artifact<br")
         compose.setOkouContent {
             HistoryMarkdown(
@@ -235,12 +219,11 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         awaitMatch(hasTestTag("browser-session-card") and hasClickAction(), 5_000).performClick()
         assertEquals(listOf(artifact), openedArtifacts)
         assertTrue(openedLinks.isEmpty())
-        assertEquals(
-            action,
+        val actual =
             shadowOf(ApplicationProvider.getApplicationContext<TestOkouApplication>())
                 .nextStartedActivity
-                .dataString,
-        )
+                .dataString
+        assertEquals(action, actual)
     }
 
     @Test
@@ -258,7 +241,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 Row(Modifier.width(160.dp).horizontalScroll(horizontal)) {
                     Spacer(Modifier.width(240.dp))
                     val hit =
-                        ConversationFindHighlight(
+                        FindHighlight(
                             target,
                             reveal.takeIf { ready.value && !target.positioned },
                         )
@@ -287,9 +270,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val message = testReply(source)
         val target = message.workspaceSearchTarget(start until start + match.length, false)
         compose.setContent {
-            MaterialTheme {
-                Reply(source, highlight = ConversationFindHighlight(target, reveal = {}))
-            }
+            MaterialTheme { Reply(source, highlight = FindHighlight(target, reveal = {})) }
         }
         val focused = hasTestTag("conversation_find_hit") and isFocused()
         awaitMatch(focused, 5_000).assertIsDisplayed().assertTextEquals(match)
@@ -363,24 +344,16 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         }
         val firstLine = layout.getLineTop(0).toInt() until layout.getLineBottom(0).toInt()
         val secondLine = layout.getLineTop(1).toInt() until layout.getLineBottom(1).toInt()
-        assertTrue(
-            "Inline icon uses OnSurface",
-            hasColor(onSurface, icon.left.toInt() until icon.right.toInt(), firstLine),
-        )
+        val hasIconTint = hasColor(onSurface, icon.left.toInt() until icon.right.toInt(), firstLine)
+        assertTrue("Inline icon uses OnSurface", hasIconTint)
         val diagnostic = "Spacing after the icon shows the reply background"
         assertEquals(diagnostic, Color.White, pixels[icon.right.toInt() - 2, icon.center.y.toInt()])
-        assertTrue(
-            "First line of the label uses OnSurface",
-            hasColor(onSurface, icon.right.toInt() until pixels.width, firstLine),
-        )
-        assertTrue(
-            "Wrapped label uses OnSurface",
-            hasColor(onSurface, 0 until pixels.width, secondLine),
-        )
-        assertFalse(
-            "Resting link has no selected container fill",
-            hasColor(secondaryContainer, 0 until pixels.width, 0 until pixels.height),
-        )
+        val message = "First line of the label uses OnSurface"
+        assertTrue(message, hasColor(onSurface, icon.right.toInt() until pixels.width, firstLine))
+        val failureMessage = "Wrapped label uses OnSurface"
+        assertTrue(failureMessage, hasColor(onSurface, 0 until pixels.width, secondLine))
+        val hasContainer = hasColor(secondaryContainer, 0 until pixels.width, 0 until pixels.height)
+        assertFalse("Resting link has no selected container fill", hasContainer)
     }
 
     private fun copyTable(index: Int = 0) {
@@ -390,11 +363,11 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
 
     @Test
     fun copiesOnlyTheNestedTableWithItsEmptyCells() {
-        showTable(
+        val markdown =
             "| Other |\n| --- |\n| Previous |\n\n" +
                 "> | ID | Description | Due |\n> | --- | --- | --- |\n" +
-                "> | 1 | **Code**<br>review | |\n> | 2 | Ship | Fri |\n\nOutside",
-        )
+                "> | 1 | **Code**<br>review | |\n> | 2 | Ship | Fri |\n\nOutside"
+        showTable(markdown)
         copyTable(index = 1)
         compose.waitUntil(5_000) { clipboard() != null }
         assertEquals("ID\tDescription\tDue\n1\tCode review\t\n2\tShip\tFri", clipboard())
@@ -405,14 +378,14 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun keyColumnLeavesRoomForLongValuesAndCopyTakesTheColumnsScrolledAway() {
         val task = "Update the release notes before publishing"
-        showTable(
+        val markdown =
             "| ID | Task | Owner | Status | Due |\n" +
                 "| --- | --- | --- | --- | --- |\n" +
                 "| 1 | $task | Release engineering | Pending review | Fri |\n" +
-                "| 2 | Draft | Platform team | Ready to ship | Mon |",
-        )
-        val key = text("ID").getUnclippedBoundsInRoot()
-        val value = text("Task").getUnclippedBoundsInRoot()
+                "| 2 | Draft | Platform team | Ready to ship | Mon |"
+        showTable(markdown)
+        val key = text("ID").bounds()
+        val value = text("Task").bounds()
         assertTrue("key=$key, value=$value", value.left - key.left < 112.dp)
         val grid =
             node(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
@@ -426,12 +399,11 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         text("Fri").assertIsDisplayed()
         copyTable()
         compose.waitUntil(5_000) { clipboard() != null }
-        assertEquals(
+        val expected =
             "ID\tTask\tOwner\tStatus\tDue\n" +
                 "1\t$task\tRelease engineering\tPending review\tFri\n" +
-                "2\tDraft\tPlatform team\tReady to ship\tMon",
-            clipboard(),
-        )
+                "2\tDraft\tPlatform team\tReady to ship\tMon"
+        assertEquals(expected, clipboard())
         assertTrue(notices.isEmpty())
     }
 
@@ -439,10 +411,10 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
     @Config(qualifiers = "en-rUS-w320dp-h840dp-420dpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun boldAndMonospaceValuesFitBesideAWideColumn() {
-        showTable(
+        val markdown =
             "| Status | Team | Notes |\n| --- | --- | --- |\n" +
-                "| **Completed** | `AndroidTeam` | Follow the route past the station to the office |",
-        )
+                "| **Completed** | `AndroidTeam` | Follow the route past the station to the office |"
+        showTable(markdown)
         assertSingleLine("Completed")
         assertSingleLine("AndroidTeam")
     }
@@ -452,16 +424,15 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun chatLinkAndColorFitTheirInlineIconsBesideAWideColumn() {
         val note = "Follow the route past the station to the office"
-        var opened: ConversationLink? = null
-        showTable(
+        var opened: Link? = null
+        val markdown =
             "| Thread | Color | Notes |\n| --- | --- | --- |\n" +
-                "| [Release](/chats/$CHAT_IN_PROJECT) | #336699 | $note |",
-            links = linkActions { opened = it },
-        )
+                "| [Release](/chats/$CHAT_IN_PROJECT) | #336699 | $note |"
+        showTable(markdown, links = linkActions { opened = it })
         assertSingleLine("Release", withIcon = true)
         assertSingleLine("#336699", withIcon = true)
         compose.onNodeWithText("Release", substring = true).performFirstLinkClick()
-        assertEquals(ConversationLink.Chat(CHAT_IN_PROJECT, null), opened)
+        assertEquals(Link.Chat(CHAT_IN_PROJECT, null), opened)
         copyTable()
         compose.waitUntil(5_000) { clipboard() != null }
         val expectedText = "Thread\tColor\tNotes\nRelease (/chats/$CHAT_IN_PROJECT)\t#336699\t$note"
@@ -474,10 +445,9 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
     fun pictureKeepsItsFrameAndOpensBesideALongValue() {
         val image = "https://a.okou.io/aaaaaaaaaa.png"
         var opened: String? = null
-        showTable(
-            "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |",
-            testArtifactActions { link, _ -> opened = link },
-        )
+        val markdown =
+            "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |"
+        showTable(markdown, testArtifactActions { link, _ -> opened = link })
         compose
             .onNodeWithContentDescription("Preview Map", substring = true)
             .assertIsDisplayed()
@@ -515,39 +485,31 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val copy = ConversationCopyActions { notices.add(it) }
         compose.setOkouContent {
             CompositionLocalProvider(LocalConversationCopy provides copy) {
-                HistoryMarkdown(
-                    source,
-                    MaterialTheme.typography.bodyLarge,
-                    artifacts,
-                    "reply",
-                    "turn",
-                    links = links,
-                )
+                val style = MaterialTheme.typography.bodyLarge
+                HistoryMarkdown(source, style, artifacts, "reply", "turn", links = links)
             }
         }
     }
 
     private fun setReply(
         source: String,
-        onOpen: ((ConversationLink) -> Unit)? = null,
+        onOpen: ((Link) -> Unit)? = null,
         streaming: Boolean = false,
     ) = compose.setOkouContent {
         Reply(source, links = onOpen?.let(::linkActions), streaming = streaming)
     }
 
-    private fun ConversationLink.webUrl() = (this as ConversationLink.Web).url.toString()
+    private fun Link.webUrl() = (this as Link.Web).url.toString()
 
-    private fun linkActions(onOpen: (ConversationLink) -> Unit) = testLinkActions { link, _ ->
-        onOpen(link)
-    }
+    private fun linkActions(onOpen: (Link) -> Unit) = testLinkActions { link, _ -> onOpen(link) }
 
     @Composable
     private fun Reply(
         source: String,
         links: ConversationLinkActions? = null,
-        highlight: ConversationFindHighlight? = null,
+        highlight: FindHighlight? = null,
         streaming: Boolean = false,
-    ) {
+    ) =
         HistoryMarkdown(
             source,
             MaterialTheme.typography.bodyLarge,
@@ -558,7 +520,6 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             highlight = highlight,
             requireUrlTerminator = streaming,
         )
-    }
 
     private fun SemanticsNodeInteraction.annotatedText() = textLayoutResult().layoutInput.text
 

@@ -73,6 +73,8 @@ type ArtifactSidebarContentProps = {
   fullscreenState: ArtifactSidebarFullscreenState;
   imageCanvasSignals: ZoomableImageCanvasSignals;
   imageNavigation?: ArtifactImageNavigationActions;
+  imagePosition?: string;
+  imageThumbnails?: ReactNode;
   item?: ChatArtifactPreviewItem;
   markdownTree$?: MarkdownPreviewTreeComputed;
   markdownSelection?: ArtifactMarkdownSelection;
@@ -153,6 +155,8 @@ export function ArtifactSidebarContent({
   fullscreenState,
   imageCanvasSignals,
   imageNavigation,
+  imagePosition,
+  imageThumbnails,
   item,
   markdownTree$,
   markdownSelection,
@@ -216,6 +220,7 @@ export function ArtifactSidebarContent({
         }
         shareUrl={shareUrl}
         title={title}
+        imagePosition={imagePosition}
         filename={filename}
         kind={kind}
         artifactKind={displayKind}
@@ -248,11 +253,13 @@ export function ArtifactSidebarContent({
           unsupported={<ArtifactGenericBody filename={filename} />}
         />
       </div>
+      {imageThumbnails}
     </FullscreenPanel>
   );
 }
 
 function ArtifactSidebarHeader({
+  imagePosition,
   actionsPending,
   artifactId,
   sharePending,
@@ -278,6 +285,7 @@ function ArtifactSidebarHeader({
   sharePending: boolean;
   managementAction: ReactNode;
   shareUrl?: string | null;
+  imagePosition?: string;
   title: string;
   filename: string;
   kind?: ArtifactRef["kind"];
@@ -314,8 +322,18 @@ function ArtifactSidebarHeader({
         </Button>
       )}
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-medium text-foreground">
-          <ArtifactTitle title={title} link={titleLink} />
+        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+          <span className="truncate">
+            <ArtifactTitle title={title} link={titleLink} />
+          </span>
+          {imagePosition && (
+            <span
+              className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground"
+              aria-live="polite"
+            >
+              {imagePosition}
+            </span>
+          )}
         </div>
         {subtitle && (
           <div className="mt-0.5 truncate text-xs text-muted-foreground">

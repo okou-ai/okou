@@ -1,32 +1,24 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.expectFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.auth.workspaceStorageKey
+import ai.okou.android.chat.ConversationHistoryModel as HistoryModel
 import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryPhase.Failed
 import ai.okou.android.chat.HistoryPhase.Loading
 import ai.okou.android.chat.HistoryPhase.Missing
 import ai.okou.android.chat.HistoryPhase.Ready
 import android.database.SQLException
-import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.SQLiteDriver
-import androidx.sqlite.SQLiteStatement
+import androidx.sqlite.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.io.*
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -287,13 +279,9 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             val before = lease.historyBaselines(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
             model.denyWarmRead(lease.baseline())
             val other = checkpoint(CHAT_IN_PROJECT)
-            lease.appendWarmedHistories(
-                before,
-                mapOf(CHAT_PERSONAL to checkpoint().rows, CHAT_IN_PROJECT to other.rows),
-                1234,
-            ) {
-                null
-            }
+            val historyRows =
+                mapOf(CHAT_PERSONAL to checkpoint().rows, CHAT_IN_PROJECT to other.rows)
+            lease.appendWarmedHistories(before, historyRows, 1234) { null }
             model.assertOpenFailsEmpty()
             assertEquals(other, lease.cp(CHAT_IN_PROJECT))
         }
@@ -421,13 +409,13 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
         val read = svc.rowsRead
         val request = CompletableDeferred<HistoryCursor>()
         val resume = CompletableDeferred<Unit>()
-        suspend fun assertSqlDenial(lease: ChatCacheStore.Lease, model: ConversationHistoryModel) {
+        suspend fun assertSqlDenial(lease: ChatCacheStore.Lease, model: HistoryModel) {
             val base = lease.baseline()
             expectFailure<SQLException> { model.denyWarmRead(base) }
         }
         suspend fun sessionAndCloseStore(
             store: ChatCacheStore,
-            block: suspend (ChatCacheStore.Lease, ConversationHistoryModel) -> Unit,
+            block: suspend (ChatCacheStore.Lease, HistoryModel) -> Unit,
         ) = store.useCache {
             withHistorySession(store = store, service = svc) { l, _, m -> block(l, m) }
         }
@@ -589,11 +577,9 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
                 svc.failOffline()
                 model.openPhase(CHAT_IN_PROJECT, Failed)
                 val selected = { model.st().thread?.id }
-                if (warmed.first < initial.cursor.seqId) {
+                if (warmed.first < initial.cursor.seqId)
                     lease.saveWarmed(background.copy(replaced = true), 200, selected = selected)
-                } else {
-                    lease.appendSingle(background.rows.drop(1), 200, selected = selected)
-                }
+                else lease.appendSingle(background.rows.drop(1), 200, selected = selected)
                 assertEquals(background, lease.cp())
                 driver.resetCounts()
                 model.open(thread())
@@ -892,10 +878,8 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
                 assertEquals(queries, driver.scopeQueries.get())
                 assertEquals(noReads, driver.reads())
                 assertEquals(candidates, baselines.keys.toList())
-                assertEquals(
-                    candidates.map { histories[it]?.cursor },
-                    baselines.values.map { it.cursor },
-                )
+                val expected = candidates.map { histories[it]?.cursor }
+                assertEquals(expected, baselines.values.map { it.cursor })
             }
             checkRead(ids.take(1), 1)
             checkRead(ids, 1)
@@ -919,14 +903,12 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected suspend fun withLeaseAndCloseStore(
         store: ChatCacheStore,
         block: suspend (ChatCacheStore.Lease) -> Unit,
-    ) = store.useCache {
-        openLease(store).use { block(it) }
-    }
+    ) = store.useCache { openLease(store).use { block(it) } }
 
     protected fun sessionTest(
         service: Service = Service(),
         wallMillis: (() -> Long)? = null,
-        block: suspend TestScope.(ChatCacheStore.Lease, Service, ConversationHistoryModel) -> Unit,
+        block: suspend TestScope.(ChatCacheStore.Lease, Service, HistoryModel) -> Unit,
     ) = runTest {
         withHistorySession(service = service, wallMillis = wallMillis) { l, s, m -> block(l, s, m) }
     }
@@ -934,12 +916,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected fun driverSessionTest(
         service: Service = Service(),
         block:
-            suspend TestScope.(
-                HistoryDriver,
-                ChatCacheStore.Lease,
-                Service,
-                ConversationHistoryModel,
-            ) -> Unit,
+            suspend TestScope.(HistoryDriver, ChatCacheStore.Lease, Service, HistoryModel) -> Unit,
     ) = runTest {
         val driver = HistoryDriver()
         withHistorySession(driver, service = service) { l, s, m -> block(driver, l, s, m) }
@@ -950,11 +927,11 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
         store: ChatCacheStore = if (driver != null) cache(driver) else cache(),
         service: Service,
         wallMillis: (() -> Long)? = null,
-        block: suspend (ChatCacheStore.Lease, Service, ConversationHistoryModel) -> Unit,
+        block: suspend (ChatCacheStore.Lease, Service, HistoryModel) -> Unit,
     ) {
         val lease = openLease(store)
         val model =
-            ConversationHistoryModel(
+            HistoryModel(
                 service,
                 lease,
                 backgroundScope,
@@ -984,15 +961,15 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected fun <T> CoroutineScope.asyncNow(block: suspend CoroutineScope.() -> T) =
         async(start = CoroutineStart.UNDISPATCHED, block = block)
 
-    protected fun ConversationHistoryModel.st() = uiState.value
+    protected fun HistoryModel.st() = uiState.value
 
-    protected suspend fun ConversationHistoryModel.anchor() = restoreReadingAnchor(CHAT_PERSONAL)
+    protected suspend fun HistoryModel.anchor() = restoreReadingAnchor(CHAT_PERSONAL)
 
-    protected suspend fun ConversationHistoryModel.awaitPhase(phase: HistoryPhase) = uiState.first {
+    protected suspend fun HistoryModel.awaitPhase(phase: HistoryPhase) = uiState.first {
         it.phase == phase
     }
 
-    protected suspend fun ConversationHistoryModel.openPhase(
+    protected suspend fun HistoryModel.openPhase(
         id: String = CHAT_PERSONAL,
         phase: HistoryPhase = Ready,
     ): ConversationUiState {
@@ -1000,10 +977,10 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
         return awaitPhase(phase)
     }
 
-    protected suspend fun ConversationHistoryModel.assertOpenFailsEmpty() =
+    protected suspend fun HistoryModel.assertOpenFailsEmpty() =
         assertNull(openPhase(phase = Failed).transcript)
 
-    protected suspend fun ConversationHistoryModel.refreshPhase(
+    protected suspend fun HistoryModel.refreshPhase(
         phase: HistoryPhase = Ready,
     ): ConversationUiState {
         refresh()
@@ -1072,9 +1049,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
         chatCacheStoreWithDriver(root, driver).also { stores += it }
 
     protected fun history(range: IntRange, thread: String = CHAT_PERSONAL): Checkpoint {
-        val rows = range.map {
-            testHistoryEvent("$thread-$it", it.toLong(), thread)
-        }
+        val rows = range.map { testHistoryEvent("$thread-$it", it.toLong(), thread) }
         return Checkpoint(thread, rows, rows.last().cursor())
     }
 

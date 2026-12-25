@@ -24,7 +24,6 @@ import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
@@ -148,7 +147,7 @@ internal fun ChatAttachmentFilePreview(
     // Feedback covers a short window's body, so the file's name goes in the header there.
     val short = isShortWindowHeight()
     SettingsSheet(
-        title = if (short) filename else stringResource(ArtifactsR.string.artifact_file),
+        title = if (short) filename else stringResource(MediaR.string.artifact_file),
         titleMaxLines = if (short) 1 else Int.MAX_VALUE,
         onDismiss = handleClose,
         pinActions = true,
@@ -196,7 +195,8 @@ internal fun ChatAttachmentFilePreview(
             )
         }
         when {
-            tooLarge -> SettingsSheetDescription(stringResource(R.string.chat_attachment_too_large))
+            tooLarge ->
+                SettingsSheetDescription(stringResource(MediaR.string.chat_attachment_too_large))
             unavailable ->
                 SettingsSheetDescription(
                     stringResource(R.string.chat_attachment_preview_unavailable),

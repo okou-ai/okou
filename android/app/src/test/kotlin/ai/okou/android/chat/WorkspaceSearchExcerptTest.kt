@@ -71,10 +71,8 @@ class WorkspaceSearchExcerptTest {
             assertEquals(source, range, excerpt.sourceRange)
         }
 
-        checkContext(
-            "Build passed.\n\nSee the chart below.\n![](/artifacts/release)",
-            "See the chart below.",
-        )
+        val label = "See the chart below."
+        checkContext("Build passed.\n\nSee the chart below.\n![](/artifacts/release)", label)
         checkContext(
             "Inspect the [schedule](https://release.example) before release.",
             "Inspect the schedule before release.",
@@ -95,11 +93,9 @@ class WorkspaceSearchExcerptTest {
             assertEquals(source, ranges.last(), excerpt.sourceRange)
         }
 
-        checkVisible(
-            "![<span title=\"release\">Schedule</span>](/artifacts/chart)\n\nReview release notes.",
-            "release",
-            "release notes",
-        )
+        val markdown =
+            "![<span title=\"release\">Schedule</span>](/artifacts/chart)\n\nReview release notes."
+        checkVisible(markdown, "release", "release notes")
         checkVisible("&amp; &#97;&#109;&#112;\n\nReview amp settings.", "amp", "amp settings")
     }
 

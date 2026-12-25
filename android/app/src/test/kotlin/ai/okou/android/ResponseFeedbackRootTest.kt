@@ -1,39 +1,60 @@
 package ai.okou.android
 
+import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ResponseFeedback
+import ai.okou.android.chat.ResponseFeedbackService
 import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import okhttp3.mockwebserver.MockResponse
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(qualifiers = "en-rUS-w412dp-h780dp")
+class FeedbackStorageApplication : ChatListApplication() {
+    @Volatile var beforeRead: () -> Unit = {}
+    @Volatile var beforeWrite: () -> Unit = {}
+
+    internal override fun createResponseFeedback(
+        identity: WorkspaceIdentity,
+    ): ResponseFeedbackService {
+        val local = super.createResponseFeedback(identity)
+        return object : ResponseFeedbackService {
+            override suspend fun ratings(threadId: String) =
+                withContext(Dispatchers.IO) {
+                    beforeRead()
+                    local.ratings(threadId)
+                }
+
+            override suspend fun update(
+                threadId: String,
+                runId: String,
+                feedback: ResponseFeedback?,
+            ) {
+                withContext(Dispatchers.IO) { beforeWrite() }
+                local.update(threadId, runId, feedback)
+            }
+        }
+    }
+}
+
+@Config(qualifiers = "en-rUS-w412dp-h780dp", application = FeedbackStorageApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @OptIn(ExperimentalTestApi::class)
 internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
-    private val path = "/api/chat-threads/$CHAT_PERSONAL/response-feedback"
+    private val storage
+        get() = app as FeedbackStorageApplication
+
     private val good = hasContentDescription("Good response")
     private val bad = hasContentDescription("Bad response")
     private val sheet = hasTestTag("response_feedback_sheet")
     private val comment = hasSetTextAction() and hasAnyAncestor(sheet)
-    private val writes = CopyOnWriteArrayList<JsonObject>()
 
-    private fun open(rejectFirst: Boolean = false) {
+    private fun open() {
         ConversationUsageApiFixture(app.fixture)
-        app.fixture.interceptCommandPath("$path/$HISTORY_RUN", "PUT") { request ->
-            val body = request.jsonBody()
-            writes.add(body)
-            if (rejectFirst && writes.size == 1) httpStatusResponse(403)
-            else jsonResponse(JsonObject(body + ("runId" to JsonPrimitive(HISTORY_RUN))).toString())
-        }
         app.responseGate.countDown()
         awaitAnyMatch(hasText("Personal chat")).performClick()
         awaitText(USAGE_REPLY)
@@ -48,22 +69,19 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun ratingAndRemovalAnnounceSavingOnOnlyThePendingToggleUntilConfirmed() {
         open()
-        val target = "$path/$HISTORY_RUN"
-        app.fixture.interceptCommandPath(target, "DELETE") { MockResponse().setResponseCode(204) }
         val saving = stateDesc("Saving…")
         val selected = resolvePalette(OkouColorPalette.DEFAULT, dark = false).secondaryContainer
         fun change(removing: Boolean) {
             val before = if (removing) isOn() else isOff()
             val after = if (removing) isOff() else isOn()
-            val started = CountDownLatch(1)
-            val release = CountDownLatch(1)
-            holdPath(target, release) { started.countDown() }
-            releaseLatches(release) {
+            val gate = LatchGate()
+            storage.beforeWrite = { gate.hold(15) }
+            releaseLatches(gate.release) {
                 // A touch ripple can still tint the fill when the saving announcement appears.
                 node(good and before and isEnabled())
                     .assertIsDisplayed()
                     .performSemanticsAction(SemanticsActions.OnClick)
-                awaitLatch(started, "rating request started")
+                awaitLatch(gate.started, "local rating write started")
                 waitExists(good and saving and politeLiveRegion)
                 val toggle = node(good and before).assertIsNotEnabled()
                 // Sample inside the checked circle, above the progress indicator.
@@ -84,12 +102,9 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun reopeningPreservesBothRatingColorsUntilTheRefreshFails() {
-        app.fixture.interceptCommandPath(path, "GET") {
-            jsonResponse(
-                """{"feedback":[{"runId":"$HISTORY_RUN","rating":"up","reasons":[],"comment":""}]}""",
-            )
-        }
         open()
+        waitExists(good and isOff() and isEnabled())
+        node(good).performClick()
         waitExists(good and isOn() and isEnabled())
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         fun assertRatingColors() {
@@ -103,12 +118,14 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         back()
         val row = hasTestTag("chat_$CHAT_PERSONAL")
         waitExists(row)
-        val read = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        failPath(path, 400, latch = release) { read.countDown() }
-        releaseLatches(release) {
+        val read = LatchGate()
+        storage.beforeRead = {
+            read.hold(15)
+            throw IOException("Unable to read local ratings")
+        }
+        releaseLatches(read.release) {
             node(row).performClick()
-            waitMainIdle { read.count == 0L }
+            waitMainIdle { read.started.count == 0L }
             node(good).assertIsNotEnabled()
             node(bad).assertIsNotEnabled()
             assertRatingColors()
@@ -122,25 +139,26 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun restoredVoteSurvivesDismissalAndRejectedSubmissionThenCanBeChangedAndRemoved() {
         val readGate = LatchGate()
-        app.fixture.interceptCommandPath(path, "GET") {
-            readGate.hold(15)
-            jsonResponse(
-                """{"feedback":[{"runId":"$HISTORY_RUN","rating":"up","reasons":[],"comment":""}]}""",
-            )
-        }
+        storage.beforeRead = { readGate.hold(15) }
         releaseLatchesResult(readGate.release) {
-            open(rejectFirst = true)
+            open()
             waitMainIdle { readGate.started.count == 0L }
             text(USAGE_REPLY).assertIsDisplayed()
             val up = node(good).assertIsNotEnabled().pixels()
             assertTrue(up.containsColor(okouColors(dark = false).placeholder))
         }
-        waitExists(good and isOn())
+        storage.beforeRead = {}
+        waitExists(good and isOff() and isEnabled())
+        node(good).performClick()
+        waitExists(good and isOn() and isEnabled())
+        back()
+        awaitAnyMatch(hasTestTag("chat_$CHAT_PERSONAL")).performClick()
+        waitExists(good and isOn() and isEnabled())
         openForm()
         clickThrough("Other", "Cancel")
         waitGone(sheet)
         node(good and isOn()).assertIsDisplayed()
-        assertTrue(writes.isEmpty())
+        storage.beforeWrite = { throw IOException("Storage full") }
 
         openForm()
         clickThrough("Incomplete content", "Other")
@@ -151,25 +169,19 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         text("Incomplete content").assertIsSelected()
         text("Other").assertIsSelected()
         node(comment).assertTextContains("Keep the checklist.")
-        assertEquals(1, writes.size)
+        storage.beforeWrite = {}
         submit.performClick()
         waitExists(bad and isOn() and isEnabled())
-        val expected =
-            Json.parseToJsonElement(
-                """{"rating":"down","reasons":["incomplete","other"],"comment":"Keep the checklist."}""",
-            )
-        assertEquals(listOf(expected, expected), writes.toList())
-
+        back()
+        awaitAnyMatch(hasTestTag("chat_$CHAT_PERSONAL")).performClick()
+        waitExists(bad and isOn() and isEnabled())
         node(good).performClick()
         waitExists(good and isOn() and isEnabled())
-        assertEquals(
-            Json.parseToJsonElement("""{"rating":"up","reasons":[],"comment":""}"""),
-            writes.last(),
-        )
-        app.fixture.interceptCommandPath("$path/$HISTORY_RUN", "DELETE") {
-            MockResponse().setResponseCode(204)
-        }
         node(good).performClick()
+        waitExists(good and isOff() and isEnabled())
+        node(bad and isOff()).assertIsDisplayed()
+        back()
+        awaitAnyMatch(hasTestTag("chat_$CHAT_PERSONAL")).performClick()
         waitExists(good and isOff() and isEnabled())
         node(bad and isOff()).assertIsDisplayed()
     }
@@ -179,15 +191,8 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     fun downvoteAllowsEmptyDetailsAndTappingItAgainRemovesWithoutOpeningAnEditor() {
         open()
         openForm()
-        text("Submit feedback").assertIsDisplayed().performClick()
+        text("Submit feedback").assertDisplayedAndClick()
         waitExists(bad and isOn() and isEnabled())
-        assertEquals(
-            Json.parseToJsonElement("""{"rating":"down","reasons":[],"comment":""}"""),
-            writes.single(),
-        )
-        app.fixture.interceptCommandPath("$path/$HISTORY_RUN", "DELETE") {
-            MockResponse().setResponseCode(204)
-        }
         node(bad).performClick()
         waitExists(bad and isOff() and isEnabled())
         node(sheet).assertDoesNotExist()

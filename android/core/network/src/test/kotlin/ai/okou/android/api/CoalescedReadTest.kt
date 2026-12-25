@@ -60,10 +60,8 @@ class CoalescedReadTest {
         val preDispatch = SlotHarness(scope = this) { "single" }
         preDispatch.refresh()
         runStep { preDispatch.refresh() }
-        assertFalse(preDispatch.running)
+        preDispatch.assertFinished(attempts = 1)
         assertEquals(1, preDispatch.starts)
-        assertEquals(1, preDispatch.attempts)
-        assertEquals(1, preDispatch.finishes)
         assertEquals(listOf("single"), preDispatch.results)
 
         slot.refresh()
@@ -79,10 +77,8 @@ class CoalescedReadTest {
 
         runStep { gate.complete("first") }
 
-        assertFalse(slot.running)
+        slot.assertFinished(attempts = 2)
         assertEquals(2, slot.starts)
-        assertEquals(2, slot.attempts)
-        assertEquals(1, slot.finishes)
         assertEquals(listOf("first", "second"), slot.results)
     }
 
@@ -99,10 +95,8 @@ class CoalescedReadTest {
 
         runStep { gate.complete("only") }
 
-        assertFalse(slot.running)
+        slot.assertFinished(attempts = 1)
         assertEquals(1, slot.starts)
-        assertEquals(1, slot.attempts)
-        assertEquals(1, slot.finishes)
         assertEquals(listOf("only"), slot.results)
     }
 
@@ -111,9 +105,7 @@ class CoalescedReadTest {
         val firstGate = CompletableDeferred<String>()
         val secondGate = CompletableDeferred<String>()
         val slot =
-            SlotHarness(scope = this) { attempt ->
-                if (attempt == 1) firstGate.await() else secondGate.await()
-            }
+            SlotHarness(scope = this) { if (it == 1) firstGate.await() else secondGate.await() }
 
         runStep { slot.refresh() }
         slot.refresh()
@@ -183,10 +175,7 @@ class CoalescedReadTest {
     @Test
     fun nullReadResultSkipsOnSuccessAndRunsQueuedRefresh() = runTest {
         val firstGate = CompletableDeferred<String?>()
-        val slot =
-            SlotHarness(scope = this) { attempt ->
-                if (attempt == 1) firstGate.await() else "ready"
-            }
+        val slot = SlotHarness(scope = this) { if (it == 1) firstGate.await() else "ready" }
 
         runStep { slot.refresh() }
         slot.refresh()
@@ -259,13 +248,10 @@ class CoalescedReadTest {
 
         verifyCase(httpError(403), expectedSessionCalls = 0, expectedDenied = true)
         verifyCase(httpError(401), expectedSessionCalls = 1, expectedDenied = true)
+        val updateRequired = ApiFailure.UpdateRequired(RequiredUpdate("0.4.0"))
+        verifyCase(failure = updateRequired, expectedSessionCalls = 1, expectedDenied = false)
         verifyCase(
-            failure = ApiFailure.UpdateRequired(RequiredUpdate("0.4.0")),
-            expectedSessionCalls = 1,
-            expectedDenied = false,
-        )
-        verifyCase(
-            failure = httpError(404),
+            httpError(404),
             customDenied = { it is ApiFailure.Http && it.status == 404 },
             expectedSessionCalls = 0,
             expectedDenied = true,
@@ -344,7 +330,7 @@ class CoalescedReadTest {
                 val gate = CompletableDeferred<String>()
                 val slot =
                     SlotHarness(
-                        scope = scope,
+                        scope,
                         onSuccess = { value ->
                             results += value
                             if (value == "first") {
@@ -352,15 +338,13 @@ class CoalescedReadTest {
                                 refresh()
                             }
                         },
-                    ) { attempt ->
-                        if (attempt == 1) gate.await() else "second"
+                    ) {
+                        if (it == 1) gate.await() else "second"
                     }
 
                 slot.refresh()
                 testScheduler.runCurrent()
-                if (preQueued) {
-                    slot.refresh()
-                }
+                if (preQueued) slot.refresh()
                 gate.complete("first")
                 testScheduler.runCurrent()
 
@@ -383,7 +367,7 @@ class CoalescedReadTest {
                 // Case 1: replace() inside onSessionFailure suppresses stale onFailure.
                 val session =
                     SlotHarness(
-                        scope = scope,
+                        scope,
                         retryDelay = NO_RETRY,
                         onSessionFailure = { replace() },
                         allowFailure = true,
@@ -400,9 +384,7 @@ class CoalescedReadTest {
 
                 // Case 2: replace() inside onStart skips stale read() and runs replacement only.
                 val start =
-                    SlotHarness(scope = scope, onStart = { if (starts == 1) replace() }) {
-                        "replaced"
-                    }
+                    SlotHarness(scope, onStart = { if (starts == 1) replace() }) { "replaced" }
 
                 start.refresh()
                 testScheduler.runCurrent()
@@ -422,10 +404,7 @@ class CoalescedReadTest {
     fun reentrantRefreshInsideOnFinishStartsCleanFollowUpBurst() = runTest {
         fun verify(dispatcher: TestDispatcher) {
             val scope = CoroutineScope(SupervisorJob() + dispatcher)
-            val slot =
-                SlotHarness(scope = scope, onFinish = { if (finishes == 1) refresh() }) { attempt ->
-                    "run-$attempt"
-                }
+            val slot = SlotHarness(scope, onFinish = { if (finishes == 1) refresh() }) { "run-$it" }
 
             slot.refresh()
             testScheduler.runCurrent()
@@ -477,11 +456,7 @@ class CoalescedReadTest {
         // Case 3: scope.cancel() inside onStart skips read() and fires onFinish once.
         val startScope = queuedScope()
         val start =
-            SlotHarness(
-                scope = startScope,
-                onStart = { startScope.cancel() },
-                failOnSuccess = true,
-            ) {
+            SlotHarness(startScope, onStart = { startScope.cancel() }, failOnSuccess = true) {
                 "never"
             }
         runStep { start.refresh() }
@@ -551,16 +526,13 @@ class CoalescedReadTest {
     fun cancelWithReentrantCancellationHandlersMaintainsRunningAndFinishPairing() = runTest {
         fun verify(immediate: Boolean, replaceOnCancel: Boolean) {
             val dispatcher =
-                if (immediate) {
-                    UnconfinedTestDispatcher(testScheduler)
-                } else {
-                    StandardTestDispatcher(testScheduler)
-                }
+                if (immediate) UnconfinedTestDispatcher(testScheduler)
+                else StandardTestDispatcher(testScheduler)
             val scope = CoroutineScope(SupervisorJob() + dispatcher)
             val firstGate = CompletableDeferred<String>()
             val secondGate = CompletableDeferred<String>()
             val slot =
-                SlotHarness(scope = scope, failOnSuccess = !replaceOnCancel) { attempt ->
+                SlotHarness(scope, failOnSuccess = !replaceOnCancel) { attempt ->
                     if (attempt > 1) {
                         if (immediate) "restarted" else secondGate.await()
                     } else if (immediate) {
@@ -579,11 +551,7 @@ class CoalescedReadTest {
                 }
 
             slot.refresh()
-            if (immediate) {
-                assertTrue(slot.running)
-            } else {
-                testScheduler.runCurrent()
-            }
+            if (immediate) assertTrue(slot.running) else testScheduler.runCurrent()
             slot.cancel()
             if (!immediate && replaceOnCancel) {
                 assertTrue(slot.running)
@@ -611,9 +579,7 @@ class CoalescedReadTest {
         }
 
         for (immediate in listOf(true, false)) {
-            for (replaceOnCancel in listOf(false, true)) {
-                verify(immediate = immediate, replaceOnCancel = replaceOnCancel)
-            }
+            for (replaceOnCancel in listOf(false, true)) verify(immediate, replaceOnCancel)
         }
     }
 
@@ -634,13 +600,13 @@ class CoalescedReadTest {
         val gate = CompletableDeferred<String>()
         slot =
             SlotHarness(
-                scope = scope,
+                scope,
                 onSuccess = { value ->
                     if (value == "boom") throw IllegalStateException("callback boom")
                     results += value
                 },
-            ) { attempt ->
-                if (attempt == 1) gate.await() else "recovered"
+            ) {
+                if (it == 1) gate.await() else "recovered"
             }
 
         runStep { slot.refresh() }
@@ -711,11 +677,7 @@ private class SlotHarness(
             },
             onSuccess = { value ->
                 if (failOnSuccess) throw AssertionError("Unexpected success")
-                if (onSuccess != null) {
-                    onSuccess(this, value)
-                } else {
-                    results += value
-                }
+                if (onSuccess != null) onSuccess(this, value) else results += value
             },
             onFailure = { error, denied ->
                 if (onFailure != null) {

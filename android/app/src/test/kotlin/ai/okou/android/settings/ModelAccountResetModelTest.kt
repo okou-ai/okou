@@ -1,8 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.SettingsApiFixture
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.settings.QuotaPeriod as Period
 import ai.okou.android.settings.SettingsNotice as Notice
@@ -12,8 +11,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -357,6 +355,48 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
     }
 
     @Test
+    fun resetClockDeadlinesIncludeWarningAndCreditExpiryOnlyWhenResetEligible() {
+        val creditExpiry = Instant.parse("2026-12-20T12:00:00Z")
+        val warningBoundary = creditExpiry - 24.hours
+        val base =
+            ModelAccountSubscription(
+                id = "acct",
+                isActive = true,
+                type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CODEX,
+                createdAt = "2026-01-01T00:00:00Z",
+                updatedAt = "2026-01-01T00:00:00Z",
+                needsReconnect = false,
+                lastRefreshErrorCode = null,
+                subscriptionResetSupported = true,
+                subscriptionResetCredits = 1L,
+                subscriptionResetCreditsNextExpiresAt = creditExpiry.toString(),
+            )
+        assertEquals(listOf(warningBoundary, creditExpiry), base.resetClockDeadlines())
+
+        val withEarlierQuota =
+            base.copy(
+                subscriptionUsage =
+                    SubscriptionUsage(
+                        fiveHour = SubscriptionQuotaWindow(null, 80.0, shortReset, 18_000.0),
+                        weekly = null,
+                    ),
+            )
+        assertEquals(
+            listOf(Instant.parse(shortReset), warningBoundary, creditExpiry),
+            withEarlierQuota.resetClockDeadlines(),
+        )
+
+        assertTrue(base.copy(subscriptionResetCredits = 0L).resetClockDeadlines().isEmpty())
+        assertTrue(base.copy(subscriptionResetSupported = false).resetClockDeadlines().isEmpty())
+        assertTrue(base.copy(needsReconnect = true).resetClockDeadlines().isEmpty())
+        val missingExpiry = base.copy(subscriptionResetCreditsNextExpiresAt = null)
+        val invalidExpiry = base.copy(subscriptionResetCreditsNextExpiresAt = "not-an-instant")
+        assertTrue(missingExpiry.resetClockDeadlines().isEmpty())
+        assertTrue(invalidExpiry.resetClockDeadlines().isEmpty())
+    }
+
+    @Test
     fun modelWindowsAppearAfterOverallWindowsWithRemainingAndResetAt() {
         val quotas =
             claudeQuotas(
@@ -366,15 +406,14 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
                 modelWindow("Sonnet", used = 30.0, resetAt = sonnetReset),
             )
 
-        assertEquals(
+        val expected =
             listOf(
                 expectedQuota(Period.Short, 80.0, shortReset, 18_000.0),
                 expectedQuota(Period.Week, 60.0, weekReset),
                 expectedQuota(Period.ModelWeek, 45.0, fableReset, modelLabel = "Fable"),
                 expectedQuota(Period.ModelWeek, 70.0, sonnetReset, modelLabel = "Sonnet"),
-            ),
-            quotas,
-        )
+            )
+        assertEquals(expected, quotas)
     }
 
     @Test
@@ -443,13 +482,9 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun modelWindowsOnlyAccountDoesNotFallBackToLegacyResetAt() {
+        val models = arrayOf(modelWindow("Fable", remaining = 45.0, resetAt = fableReset))
         val quota =
-            claudeQuotas(
-                    models = arrayOf(modelWindow("Fable", remaining = 45.0, resetAt = fableReset)),
-                    resetPeriod = "weekly",
-                    nextResetAt = weekReset,
-                )
-                .single()
+            claudeQuotas(models = models, resetPeriod = "weekly", nextResetAt = weekReset).single()
 
         assertEquals(Period.ModelWeek, quota.period)
         assertEquals("Fable", quota.modelLabel)

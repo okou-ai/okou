@@ -306,7 +306,10 @@ async function preview(request: Request, path: string) {
         { memberId: `user_${id}`, usagePackUsd: 20 },
       ]);
       return Response.json({
-        url: `https://checkout.stripe.com/c/pay/cs_test_${id}#PRIVATE_CHECKOUT`,
+        url:
+          scenario === "live-url"
+            ? "https://checkout.stripe.com/pay/cs_live_PRIVATE?session=cs_test_fixture"
+            : `https://checkout.stripe.com/pay/cs_test_${id}#PRIVATE_CHECKOUT`,
       });
     case "/api/billing/usage-pack-credits": {
       if (!settled.has(id) && scenario !== "already-paid") {

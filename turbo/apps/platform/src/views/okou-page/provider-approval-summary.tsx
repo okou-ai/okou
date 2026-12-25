@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import {
   gmailActionName,
+  gmailActionQuestion,
   isGmail,
   workspaceAction,
 } from "./google-approval-copy.ts";
@@ -11,7 +12,7 @@ import {
 } from "./gmail-approval-fields.ts";
 import { useTranslation } from "react-i18next";
 import { useGet, useLoadable } from "ccstate-react";
-import { cn, Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
+import { Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
 import { Info } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PlatformConnectorPermissionMetadata } from "../../signals/connector-domain.ts";
@@ -32,8 +33,49 @@ export function approvalPrompt(text: string) {
     return text;
   }
   return text
-    .replace(/^This agent\b/iu, "Okou")
+    .replace(/^(?:To answer your request, )?(?:this|the) agent\b/iu, "Okou")
+    .replace(
+      /^(?:To answer your request, )?the agents (need|want)\b/iu,
+      "Okou $1s",
+    )
+    .replace(
+      /^(Okou needs permission to read )\*\*(\d+ external items)\*\*:/u,
+      "$1$2:",
+    )
     .replace(/\.\s+Do you want to allow this\?\s*$/u, ".");
+}
+
+// Keep all subjects in the details. Use a count only for a complete Gmail search list.
+function externalResults(
+  t: TFunction<"common">,
+  tool: string | undefined,
+  message?: string,
+) {
+  if (tool !== "search_threads" || !message) {
+    return;
+  }
+  const match =
+    /^Okou needs permission to read (\d+) external items: \*\*"(.+)"\*\*\.$/u.exec(
+      approvalPrompt(message),
+    );
+  if (!match) {
+    return;
+  }
+  const subjects = match[2]!.split('"**, **"');
+  if (
+    subjects.length !== Number(match[1]) ||
+    subjects.some((subject) => {
+      return !subject || subject.includes('"**') || subject.includes('**"');
+    })
+  ) {
+    return;
+  }
+  return t(
+    ($) => {
+      return $.chat.elicitation.gmail.externalResults;
+    },
+    { total: subjects.length },
+  );
 }
 
 function requestTitle(
@@ -47,18 +89,26 @@ function requestTitle(
     return prompt;
   }
   // Simplify generic prompts only. A provider may name a specific recipient or resource.
+  const question = prompt?.replace(
+    /^Allow okou-cli to use /u,
+    "Allow Okou to use ",
+  );
+  const base = `Allow Okou to use ${tool}`;
   const generic =
-    !prompt ||
-    prompt === `Allow Okou to use ${tool}?` ||
-    prompt === `Allow okou-cli to use ${tool}?` ||
-    (prompt === "Allow okou-cli to use get_message for this email?" &&
-      tool === "get_message");
+    !question ||
+    question === `${base}?` ||
+    ((tool === "get_message" || tool === "get_thread") &&
+      question === `${base} for this email?`) ||
+    (tool === "get_thread" && question === `${base} for this conversation?`);
   return (generic && (operation ?? gmailActionName(tool, t))) || prompt;
 }
 
 export interface ProviderSummary {
   readonly gmail?: boolean;
+  readonly externalResults?: string;
   readonly operation?: string;
+  /** The operation as a question, once its request is verified. */
+  readonly question?: string;
   readonly forward?: boolean;
   readonly name?: string;
   readonly icon?: PlatformConnectorPermissionMetadata["icon"];
@@ -120,8 +170,12 @@ export function useProviderSummary(
   const operation = gmailOperation(gmailTool, t);
   return {
     gmail,
+    externalResults: gmail
+      ? externalResults(t, verifiedTool, form?.payload.message)
+      : undefined,
     forward: gmailTool === "forward",
     operation,
+    question: gmailActionQuestion(gmailTool, t),
     name: gmail
       ? t(($) => {
           return $.chat.elicitation.gmail.name;
@@ -194,16 +248,38 @@ function useExplanation(provider: ProviderSummary, message: string) {
   );
 }
 
+/** Everything the provider said, for the card whose lines only sum it up. */
 export function ProviderDetails({
   provider,
   message,
   description,
-  showMessage = false,
 }: {
   readonly provider: ProviderSummary;
   readonly message: string;
   readonly description?: string;
-  readonly showMessage?: boolean;
+}) {
+  const explanation = useExplanation(provider, message);
+  return (
+    <>
+      {provider.title && <p className="font-medium">{provider.title}</p>}
+      {provider.account && (
+        <bdi className="block text-muted-foreground">{provider.account}</bdi>
+      )}
+      <p className="whitespace-pre-wrap text-muted-foreground">{explanation}</p>
+      {description && <p>{approvalPrompt(description)}</p>}
+    </>
+  );
+}
+
+/** The provider's message in the open, with the whole of it a press away. */
+export function ProviderMessage({
+  provider,
+  message,
+  description,
+}: {
+  readonly provider: ProviderSummary;
+  readonly message: string;
+  readonly description?: string;
 }) {
   const { t } = useTranslation();
   const explanation = useExplanation(provider, message);
@@ -213,64 +289,46 @@ export function ProviderDetails({
         render={
           <button
             type="button"
-            className={
-              showMessage
-                ? "flex max-w-full items-start gap-1 rounded text-left text-sm text-muted-foreground hover:bg-state-hover hover:text-foreground"
-                : "flex h-5 max-w-full items-center gap-1 rounded text-xs text-muted-foreground hover:bg-state-hover hover:text-foreground"
-            }
+            className="flex max-w-full items-start gap-1 rounded text-left text-sm text-muted-foreground hover:bg-state-hover hover:text-foreground"
             aria-label={t(($) => {
               return $.authorization.permissionBatch.details;
             })}
           >
-            {showMessage ? (
-              <span className="line-clamp-3 min-w-0 whitespace-pre-wrap wrap-anywhere">
-                {explanation}
-                {description && (
-                  <span className="block">{approvalPrompt(description)}</span>
-                )}
-              </span>
-            ) : (
-              <span className="truncate">
-                {provider.account ?? provider.title}
-              </span>
-            )}
+            <span className="line-clamp-3 min-w-0 whitespace-pre-wrap wrap-anywhere">
+              {explanation}
+              {description && (
+                <span className="block">{approvalPrompt(description)}</span>
+              )}
+            </span>
             <Info size={13} className="h-5 shrink-0" aria-hidden />
           </button>
         }
       />
       <PopoverContent
         align="start"
-        className={cn(
-          "max-h-(--available-height) max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere",
-          provider.operation ? "w-md" : "w-80",
-        )}
+        className="max-h-(--available-height) w-80 max-w-(--available-width) space-y-2 overflow-y-auto p-3 text-sm wrap-anywhere"
       >
-        {provider.title && <p className="font-medium">{provider.title}</p>}
-        {provider.operation && provider.account && (
-          <bdi className="block text-muted-foreground">{provider.account}</bdi>
-        )}
-        <p className="whitespace-pre-wrap text-muted-foreground">
-          {explanation}
-        </p>
-        {description && <p>{approvalPrompt(description)}</p>}
+        <ProviderDetails
+          provider={provider}
+          message={message}
+          description={description}
+        />
       </PopoverContent>
     </Popover>
   );
 }
 
+/** What the request is about. The card's title already names the operation. */
 export function approvalTarget(provider: ProviderSummary, message: string) {
-  if (provider.operation) {
-    const fields = gmailApprovalFields(message);
-    const quoted = /\*\*"([^"\n]+)"\*\*/u.exec(fields?.intro ?? message)?.[1];
-    const subject = fields?.subject || (quoted && gmailPunctuation(quoted));
-    if (subject) {
-      return `${provider.operation} · ${subject}`;
-    }
-    if (fields || provider.forward) {
-      return provider.operation;
-    }
+  const fields = provider.operation ? gmailApprovalFields(message) : undefined;
+  const quoted = /\*\*"([^"\n]+)"\*\*/u.exec(fields?.intro ?? message)?.[1];
+  const subject =
+    provider.externalResults ??
+    (fields?.subject ||
+      (quoted && (provider.operation ? gmailPunctuation(quoted) : quoted)));
+  if (provider.question) {
+    return subject;
   }
-  const subject = /\*\*"([^"\n]+)"\*\*/u.exec(message)?.[1];
   if (subject && provider.title) {
     return (
       <>
@@ -279,8 +337,8 @@ export function approvalTarget(provider: ProviderSummary, message: string) {
     );
   }
   if (
-    provider.gmail &&
-    message.replaceAll("’", "'") === GENERIC_POLICY_MESSAGE
+    fields ||
+    (provider.gmail && message.replaceAll("’", "'") === GENERIC_POLICY_MESSAGE)
   ) {
     return provider.title;
   }

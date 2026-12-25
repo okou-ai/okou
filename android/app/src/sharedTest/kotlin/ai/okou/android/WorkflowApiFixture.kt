@@ -5,9 +5,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import org.junit.Assert.assertNull
 
 internal const val WORKFLOW_RELEASE = "a1111111-1111-4111-8111-111111111111"
@@ -25,13 +23,7 @@ internal class WorkflowApiFixture(
     @Volatile
     var gmailConfig =
         WorkflowGmailFixtureConfig(
-            match =
-                WorkflowGmailFixtureMatch(
-                    subject =
-                        WorkflowGmailFixtureTextMatch(
-                            contains = "Release",
-                        ),
-                ),
+            match = WorkflowGmailFixtureMatch(subject = WorkflowGmailFixtureTextMatch("Release")),
         )
     private val githubEnabled = AtomicBoolean(false)
     @Volatile private var sharedAutomation: SharedSchedule? = null
@@ -81,9 +73,8 @@ internal class WorkflowApiFixture(
                     if (calendarConnected || calendarId != null)
                         add(connector("google-calendar", "Google Calendar"))
                 }
-                jsonResponse(
-                    """{"builtinConnectors":[${connectors.joinToString()}],"customConnectors":[]}""",
-                )
+                """{"builtinConnectors":[${connectors.joinToString()}],"customConnectors":[]}"""
+                    .toJsonResponse()
             }
             "/api/workflows" -> {
                 assertNull(request.requestUrl?.query)
@@ -95,7 +86,7 @@ internal class WorkflowApiFixture(
                         feedback(),
                         official(),
                     )
-                jsonResponse(workflows.joinToString(prefix = "[", postfix = "]"))
+                workflows.joinToString(prefix = "[", postfix = "]").toJsonResponse()
             }
             "/api/workflows/$WORKFLOW_RELEASE" -> {
                 if (request.method == "GET") beforeReleaseDetailRead()
@@ -116,33 +107,29 @@ internal class WorkflowApiFixture(
                     body["files"]?.jsonArray?.let { rows ->
                         releaseFiles = rows.associate {
                             val file = it.jsonObject
-                            file.getValue("path").jsonPrimitive.content to
-                                file.getValue("content").jsonPrimitive.content
+                            file.str("path") to file.str("content")
                         }
                     }
                 }
-                jsonResponse(
-                    detail(
+                detail(
                         release(),
                         instruction,
                         "[${releaseRules().joinToString()}]",
                         releaseFiles,
                         request.method == "GET",
-                    ),
-                )
+                    )
+                    .toJsonResponse()
             }
             "/api/workflows/$WORKFLOW_SHARED/access" ->
-                jsonResponse(
-                    """{"visibility":"organization","organizationRole":"viewer","canEdit":false,"canManage":false}""",
-                )
+                """{"visibility":"organization","organizationRole":"viewer","canEdit":false,"canManage":false}"""
+                    .toJsonResponse()
             "/api/workflows/$WORKFLOW_SHARED" ->
-                jsonResponse(
-                    detail(
+                detail(
                         shared(),
                         "Collect launch findings.",
                         sharedAutomation?.let { "[${it.response()}]" } ?: "[]",
-                    ),
-                )
+                    )
+                    .toJsonResponse()
             "/api/workflows/$WORKFLOW_SHARED/automations" -> {
                 if (request.method != "POST") return null
                 beforeSharedScheduleCreate()
@@ -150,29 +137,28 @@ internal class WorkflowApiFixture(
                 val confirmed =
                     readSharedSchedule(body, body.getValue("enabled").jsonPrimitive.boolean)
                 sharedAutomation = confirmed
-                jsonResponse(confirmed.response()).setResponseCode(201)
+                confirmed.response().toJsonResponse(201)
             }
             "/api/chat-threads/$CHAT_PERSONAL/workflow-automations" -> automationList(::chatRule)
             "/api/workflow-automations/weekday/run" ->
-                jsonResponse("""{"chatThreadId":"$CHAT_PERSONAL","runId":null}""")
-                    .setResponseCode(201)
+                """{"chatThreadId":"$CHAT_PERSONAL","runId":null}""".toJsonResponse(201)
             "/api/workflow-automations" -> automationList(::automationEntry)
             "/api/workflow-automations/weekday/enable" -> {
                 beforeWeekdayToggle()
                 active.set(true)
-                jsonResponse(schedule())
+                schedule().toJsonResponse()
             }
             "/api/workflow-automations/weekday/disable" -> {
                 beforeWeekdayToggle()
                 active.set(false)
-                jsonResponse(schedule())
+                schedule().toJsonResponse()
             }
             "/api/workflow-automations/shared-weekday/enable",
             "/api/workflow-automations/shared-weekday/disable" -> {
                 val confirmed =
                     checkNotNull(sharedAutomation).copy(enabled = path.endsWith("/enable"))
                 sharedAutomation = confirmed
-                jsonResponse(confirmed.response())
+                confirmed.response().toJsonResponse()
             }
             "/api/workflow-automations/rejected-cron" -> {
                 if (request.method != "PATCH") return null
@@ -191,57 +177,45 @@ internal class WorkflowApiFixture(
                 val body = request.jsonBody()
                 val confirmed = readSharedSchedule(body, checkNotNull(sharedAutomation).enabled)
                 sharedAutomation = confirmed
-                jsonResponse(confirmed.response())
+                confirmed.response().toJsonResponse()
             }
             "/api/workflows/$WORKFLOW_RELEASE/automations" -> {
                 if (request.method != "POST") return null
                 val body = request.jsonBody()
-                calendarEvent =
-                    body
-                        .getValue("eventType")
-                        .jsonPrimitive
-                        .content
-                        .removePrefix(
-                            "google-calendar-event-",
-                        )
+                calendarEvent = body.str("eventType").removePrefix("google-calendar-event-")
                 calendarEnabled = body.getValue("enabled").jsonPrimitive.boolean
                 val savedId = calendarIdFromRequest(body)
                 calendarId = savedId
-                jsonResponse(calendar(savedId)).setResponseCode(201)
+                calendar(savedId).toJsonResponse(201)
             }
             "/api/workflow-automations/calendar-$calendarEvent" -> {
                 if (request.method != "PATCH") return null
-                val body = request.jsonBody()
-                val savedId = calendarIdFromRequest(body)
+                val savedId = calendarIdFromRequest(request.jsonBody())
                 calendarId = savedId
-                jsonResponse(calendar(savedId))
+                calendar(savedId).toJsonResponse()
             }
             "/api/workflow-automations/gmail/disable" -> {
                 gmailEnabled.set(false)
-                jsonResponse(gmail())
+                gmail().toJsonResponse()
             }
             "/api/workflow-automations/github/enable" -> {
                 if (githubAppInstalled == true) {
                     githubEnabled.set(true)
-                    jsonResponse(github())
+                    github().toJsonResponse()
                 } else {
-                    errorResponse(
-                        "BAD_REQUEST",
-                        "Install GitHub before creating GitHub webhook automations",
-                        400,
-                    )
+                    val errorMessage = "Install GitHub before creating GitHub webhook automations"
+                    errorResponse("BAD_REQUEST", errorMessage, 400)
                 }
             }
             "/api/onboarding/status" ->
-                jsonResponse(
-                    """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",
-                )
+                """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}"""
+                    .toJsonResponse()
             "/api/chat-drafts/composer" -> {
                 if (request.method == "GET") {
                     beforeDraftRead()
                     if (disconnectDraftRead)
                         return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                    jsonResponse(plainDraftDocument(previousDraft).toString())
+                    plainDraftDocument(previousDraft).toString().toJsonResponse()
                 } else {
                     val document = request.jsonBody()["draftUserMessage"] as? JsonObject
                     previousDraft =
@@ -351,11 +325,7 @@ internal class WorkflowApiFixture(
 
     private fun readSharedSchedule(body: JsonObject, enabled: Boolean): SharedSchedule {
         val schedule = body.getValue("schedule").jsonObject
-        return SharedSchedule(
-            schedule.getValue("cronExpression").jsonPrimitive.content,
-            schedule.getValue("timezone").jsonPrimitive.content,
-            enabled,
-        )
+        return SharedSchedule(schedule.str("cronExpression"), schedule.str("timezone"), enabled)
     }
 
     private fun SharedSchedule.response() = schedule("shared-weekday", enabled, cron, timezone)
@@ -366,12 +336,12 @@ internal class WorkflowApiFixture(
             sharedAutomation?.let { add(entry(shared(), it.response())) }
             add(entry(feedback(), schedule(id = "feedback", enabled = true)))
         }
-        return jsonResponse(rules.joinToString(prefix = "[", postfix = "]"))
+        return rules.joinToString(prefix = "[", postfix = "]").toJsonResponse()
     }
 
     private fun chatRule(workflow: String, rule: String): String {
         val summary =
-            Json.parseToJsonElement(workflow).jsonObject.filterKeys {
+            parseJsonObject(workflow).filterKeys {
                 it in setOf("id", "name", "displayName", "description")
             }
         return rule.dropLast(1) + ""","workflow":${JsonObject(summary)}}"""
@@ -383,13 +353,8 @@ internal class WorkflowApiFixture(
     fun setGmailSenderContains(sender: String) {
         val config = gmailConfig
         val match = checkNotNull(config.match)
-        gmailConfig =
-            config.copy(
-                match =
-                    match.copy(
-                        from = WorkflowGmailFixtureTextMatch(contains = sender),
-                    ),
-            )
+        val updatedMatch = match.copy(from = WorkflowGmailFixtureTextMatch(contains = sender))
+        gmailConfig = config.copy(match = updatedMatch)
     }
 
     private fun gmail() =
@@ -399,7 +364,7 @@ internal class WorkflowApiFixture(
         """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
 
     private fun calendarIdFromRequest(body: JsonObject) =
-        body.getValue("eventConfig").jsonObject.getValue("calendarId").jsonPrimitive.content
+        body.getValue("eventConfig").jsonObject.str("calendarId")
 
     private fun calendar(id: String): String {
         val event = calendarEvent

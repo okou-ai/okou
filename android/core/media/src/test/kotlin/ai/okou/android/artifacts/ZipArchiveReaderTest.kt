@@ -2,19 +2,13 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.artifacts.ZipArchiveReader as ZipReader
 import ai.okou.android.artifacts.ZipTextExtractResult as TextResult
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.RandomAccessFile
+import java.io.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.Charset
-import java.util.zip.CRC32
-import java.util.zip.Deflater
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import java.util.zip.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ZipArchiveReaderTest {
@@ -25,9 +19,7 @@ class ZipArchiveReaderTest {
         ZipOutputStream(file.outputStream()).use { zos ->
             for ((entryName, bytes) in entries) {
                 zos.putNextEntry(ZipEntry(entryName))
-                if (!entryName.endsWith("/")) {
-                    zos.write(bytes)
-                }
+                if (!entryName.endsWith("/")) zos.write(bytes)
                 zos.closeEntry()
             }
         }
@@ -188,7 +180,7 @@ class ZipArchiveReaderTest {
         assertEquals(listOf("logo.png"), index.groups[2].entries.map { it.filename })
         assertEquals(listOf("API.md", "spec.md"), index.groups[3].entries.map { it.filename })
 
-        assertEquals(
+        val expectedValue =
             listOf(
                 "alpha.txt",
                 "zeta.txt",
@@ -196,9 +188,8 @@ class ZipArchiveReaderTest {
                 "assets/images/logo.png",
                 "docs/API.md",
                 "docs/spec.md",
-            ),
-            index.entries.map { it.normalizedPath },
-        )
+            )
+        assertEquals(expectedValue, index.entries.map { it.normalizedPath })
         assertEquals(18L, index.totalUncompressedBytes)
         assertEquals(0, index.encryptedCount)
         assertFalse(index.allEncrypted)
@@ -207,16 +198,9 @@ class ZipArchiveReaderTest {
     @Test
     fun decodesUtf8FlaggedAndLegacyGb18030Filenames() {
         val gb18030 = Charset.forName("GB18030")
-        val legacyFile =
-            writeRawZip(
-                "legacy-gb.zip",
-                listOf(
-                    RawZipEntrySpec(
-                        nameBytes = "报告/季度总结.txt".toByteArray(gb18030),
-                        payload = "中文内容".toByteArray(Charsets.UTF_8),
-                    ),
-                ),
-            )
+        val rawZipEntrySpec =
+            RawZipEntrySpec("报告/季度总结.txt".toByteArray(gb18030), "中文内容".toByteArray(Charsets.UTF_8))
+        val legacyFile = writeRawZip("legacy-gb.zip", listOf(rawZipEntrySpec))
         val index = inspectReady(legacyFile)
         assertEquals("GB18030", index.charsetName)
         val entry = index.entries.single()
@@ -254,14 +238,13 @@ class ZipArchiveReaderTest {
         val byName = index.entries.associateBy { it.filename }
         assertEquals(TextResult.Ready("ok"), extractText(file, byName.getValue("plain.txt")))
         assertEquals(TextResult.Encrypted, extractText(file, byName.getValue("central.txt")))
-        assertEquals(
-            ZipExtractResult.Encrypted,
+        val actual =
             ZipReader.extractEntryToFile(
                 file,
                 byName.getValue("aes-central.pdf"),
                 temporary.newFolder("enc-out"),
-            ),
-        )
+            )
+        assertEquals(ZipExtractResult.Encrypted, actual)
     }
 
     @Test
@@ -354,12 +337,7 @@ class ZipArchiveReaderTest {
 
         val streamed = ByteArrayOutputStream()
         val streamResult =
-            ZipReader.extractEntryToStream(
-                archiveFile = file,
-                entry = entry,
-                maxBytes = 1024L,
-                output = streamed,
-            )
+            ZipReader.extractEntryToStream(file, entry, maxBytes = 1024L, output = streamed)
         assertEquals(ZipStreamResult.Ready(payload.size.toLong()), streamResult)
         assertArrayEquals(payload, streamed.toByteArray())
     }
@@ -400,18 +378,14 @@ class ZipArchiveReaderTest {
         // 2 MiB of zeros compresses down to ~2 KiB -> ratio ~1000x (> 100x limit & > 1 MiB
         // threshold).
         val zeroBomb = ByteArray(2 * 1024 * 1024)
-        val bombZip =
-            writeRawZip(
-                "bomb.zip",
-                listOf(rawEntry("bomb.bin", zeroBomb, method = ZipEntry.DEFLATED)),
-            )
+        val specs = listOf(rawEntry("bomb.bin", zeroBomb, method = ZipEntry.DEFLATED))
+        val bombZip = writeRawZip("bomb.zip", specs)
         val entry = inspectReady(bombZip).entries.single()
 
         val extractDir = temporary.newFolder("bomb-out")
-        assertEquals(
-            ZipExtractResult.Unsafe,
-            ZipReader.extractEntryToFile(bombZip, entry, extractDir, maxBytes = 10 * 1024 * 1024L),
-        )
+        val actualValue =
+            ZipReader.extractEntryToFile(bombZip, entry, extractDir, maxBytes = 10 * 1024 * 1024L)
+        assertEquals(ZipExtractResult.Unsafe, actualValue)
         assertTrue(extractDir.listFiles().orEmpty().isEmpty())
 
         // Also enforce strict maxBytes limit.
@@ -492,15 +466,14 @@ class ZipArchiveReaderTest {
             )
         val index = inspectReady(mismatched)
         val out = ByteArrayOutputStream()
-        assertEquals(
-            ZipStreamResult.Failed,
+        val actual =
             ZipReader.extractEntryToStream(
                 archiveFile = mismatched,
                 entry = index.entries.single(),
                 maxBytes = 1024L,
                 output = out,
-            ),
-        )
+            )
+        assertEquals(ZipStreamResult.Failed, actual)
         assertEquals(0, out.size())
 
         // Corrupt a single payload byte in a valid archive -> CRC32 check fails extraction.
@@ -545,12 +518,7 @@ class ZipArchiveReaderTest {
             writeRawZip(
                 "premature.zip",
                 listOf(
-                    rawEntry(
-                        "corrupt.log",
-                        "short".encodeToByteArray(),
-                        method = ZipEntry.DEFLATED,
-                        uncompressedSizeOverride = 1024,
-                    ),
+                    rawEntry("corrupt.log", "short".encodeToByteArray(), ZipEntry.DEFLATED, 1024),
                 ),
             )
         assertEquals(TextResult.Failed, extractText(prematureZip, maxBytes = 32L))

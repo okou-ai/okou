@@ -2,10 +2,8 @@ package ai.okou.android.artifacts
 
 import org.junit.Assert.*
 import org.junit.Test
-import org.snakeyaml.engine.v2.api.Load
-import org.snakeyaml.engine.v2.api.LoadSettings
-import org.tomlj.Toml
-import org.tomlj.TomlVersion
+import org.snakeyaml.engine.v2.api.*
+import org.tomlj.*
 
 class DocumentStructureTest {
     @Test
@@ -108,13 +106,12 @@ class DocumentStructureTest {
 
     @Test
     fun configurationValuesKeepEmptyCollectionsAndValidTomlLiterals() {
-        val toml =
-            checkNotNull(
-                documentStructure(
-                    "toml",
-                    "empty = {}\nzero = 00:00:00\nnumbers = [+inf, -nan, 1_000]\nwhen = 1979-05-27T07:32:00Z # comment",
-                ),
+        val tomlOrNull =
+            documentStructure(
+                "toml",
+                "empty = {}\nzero = 00:00:00\nnumbers = [+inf, -nan, 1_000]\nwhen = 1979-05-27T07:32:00Z # comment",
             )
+        val toml = checkNotNull(tomlOrNull)
         val expected = listOf("{}", "00:00:00", "+inf", "-nan", "1_000", "1979-05-27T07:32:00Z")
         val leaves = toml.nodes.filterNot { it.isBranch }
         assertEquals(expected, leaves.map { it.copy() })

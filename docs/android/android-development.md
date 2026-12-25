@@ -307,6 +307,8 @@ in `:core:media`,
 in `:core:ui`,
 [`ArtifactsSavedState.kt`](../../android/feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt)
 in `:feature:artifacts`,
+[`ComposerSavedState.kt`](../../android/feature/composer/src/main/kotlin/ai/okou/android/state/ComposerSavedState.kt)
+in `:feature:composer`,
 [`ConnectorsSavedState.kt`](../../android/feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt)
 in `:feature:connectors`,
 [`RemoteDevicesSavedState.kt`](../../android/feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt)

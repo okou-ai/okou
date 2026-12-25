@@ -4,18 +4,12 @@ import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactItem as Item
 import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.artifacts.ArtifactPreviewEntry as PreviewEntry
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.isAttachmentSqlite
-import ai.okou.android.chat.normalizeAttachmentFilename
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import ai.okou.android.chat.*
+import java.io.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -148,15 +142,13 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         val downloads = AtomicInteger()
         val sample = textZip("a.txt" to "hi")
         val oversized = ByteArray((MAX_ZIP_BYTES + 64L).toInt()) { 'A'.code.toByte() }
-        withArtifactFileCatalog(
-            setup = {
-                zip(metadataId, "huge.zip", sample, "zipbig0001.zip", MAX_ZIP_BYTES + 1L) {
-                    downloads.incrementAndGet()
-                    bytesResponse(sample)
-                }
-                zip(streamId, "stream.zip", oversized, "zipstr0001.zip", 1024L)
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            zip(metadataId, "huge.zip", sample, "zipbig0001.zip", MAX_ZIP_BYTES + 1L) {
+                downloads.incrementAndGet()
+                bytesResponse(sample)
+            }
+            zip(streamId, "stream.zip", oversized, "zipstr0001.zip", 1024L)
+        }) { model ->
             model.select(metadataId, Item(metadataId, "Huge Archive", Kind.File, null))
             val state = model.await<ArtifactContent.ZipOversized>(metadataId)
             assertEquals(Kind.Zip, state.item?.kind)
@@ -177,24 +169,17 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         val dl2 = AtomicInteger()
         val z1 = textZip("readme.md" to "# Hello")
         val z2 = textZip("docs/guide.txt" to "Guide")
-        withArtifactFileCatalog(
-            setup = {
-                zip(id1, "first.zip", z1) {
-                    dl1.incrementAndGet()
-                    bytesResponse(z1)
-                }
-                zip(
-                    id2,
-                    "neighbor.zip",
-                    z2,
-                    type = "application/octet-stream",
-                    date = "2026-12-10T09:00:00.000Z",
-                ) {
-                    dl2.incrementAndGet()
-                    bytesResponse(z2)
-                }
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            zip(id1, "first.zip", z1) {
+                dl1.incrementAndGet()
+                bytesResponse(z1)
+            }
+            val date = "2026-12-10T09:00:00.000Z"
+            zip(id2, "neighbor.zip", z2, type = "application/octet-stream", date = date) {
+                dl2.incrementAndGet()
+                bytesResponse(z2)
+            }
+        }) { model ->
             val item1 = Item(id1, "First ZIP", Kind.File, null)
             val item2 = Item(id2, "Neighbor ZIP", Kind.File, null)
             val entries = listOf(item1, item2).map { PreviewEntry(it.id, it.title, item = it) }
@@ -221,15 +206,13 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         val downloads = AtomicInteger()
         val serveValid = AtomicBoolean(false)
         val validZip = textZip("ok.txt" to "valid")
-        withArtifactFileCatalog(
-            setup = {
-                zip(id, "broken.zip", validZip, "zipbad0001.zip", 128L) {
-                    downloads.incrementAndGet()
-                    if (serveValid.get()) bytesResponse(validZip)
-                    else MockResponse().setBody("not-a-valid-zip-file")
-                }
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            zip(id, "broken.zip", validZip, "zipbad0001.zip", 128L) {
+                downloads.incrementAndGet()
+                if (serveValid.get()) bytesResponse(validZip)
+                else MockResponse().setBody("not-a-valid-zip-file")
+            }
+        }) { model ->
             val item = Item(id, "Broken Archive", Kind.Zip, null)
             model.select(id, item)
             assertNotNull(model.await<ArtifactContent.ZipInvalid>(id).access?.save)
@@ -249,12 +232,10 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         val manyId = zipId(7)
         val emptyZip = buildZipBytes(emptyList())
         val manyZip = buildZipBytes((1..(MAX_ZIP_ENTRIES + 1)).map { "f$it.txt" to ByteArray(0) })
-        withArtifactFileCatalog(
-            setup = {
-                zip(emptyId, "empty.zip", emptyZip, "zipemp0001.zip")
-                zip(manyId, "many.zip", manyZip, "zipmny0001.zip")
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            zip(emptyId, "empty.zip", emptyZip, "zipemp0001.zip")
+            zip(manyId, "many.zip", manyZip, "zipmny0001.zip")
+        }) { model ->
             model.select(emptyId)
             assertNotNull(model.await<ArtifactContent.ZipEmpty>(emptyId).access?.save)
             model.select(manyId)
@@ -321,10 +302,9 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             assertExtractionDirectoryRemoved(inner.archiveFile)
             assertTrue(child.archiveFile.isFile)
             assertEquals(0, parent.selection.index)
-            assertEquals(
-                PreviewReturnFocus(id, parent.overlayId, child.index.entries.single().key),
-                stack.returnFocus,
-            )
+            val expectedValue =
+                PreviewReturnFocus(id, parent.overlayId, child.index.entries.single().key)
+            assertEquals(expectedValue, stack.returnFocus)
 
             // Both entries have the same directory. A delayed click still belongs to a.zip.
             stack.prepareEntry(parent, 1)
@@ -398,9 +378,8 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                         MockResponse().setBody("PK")
                     }
                     "/api/web/file-url" ->
-                        jsonResponse(
-                            """{"url":"$dl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$dl","publicUrl":null,"previewImageUrl":null}""",
-                        )
+                        """{"url":"$dl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$dl","publicUrl":null,"previewImageUrl":null}"""
+                            .toJsonResponse()
                     else -> previous(req)
                 }
             }
@@ -426,18 +405,11 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         val localFile = temporary.newFile("sent-local.zip")
         localFile.writeBytes(zipBytes)
         val revokeLocal = AtomicBoolean(false)
-        withArtifactFileCatalog(
-            setup = {
-                zip(directId, "direct.zip", zipBytes, path = "/artifact-bytes/direct-nosave.zip")
-                zip(
-                    localId,
-                    "sent-local.zip",
-                    zipBytes,
-                    path = "/artifact-bytes/local-remote.zip",
-                    deny = { revokeLocal.get() },
-                )
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            zip(directId, "direct.zip", zipBytes, path = "/artifact-bytes/direct-nosave.zip")
+            val path = "/artifact-bytes/local-remote.zip"
+            zip(localId, "sent-local.zip", zipBytes, path = path, deny = { revokeLocal.get() })
+        }) { model ->
             val store = model.previewStore
             model.select(directId)
             val direct = model.await<ArtifactContent.Zip>(directId)
@@ -483,25 +455,17 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         val emptyBytes = buildZipBytes(emptyList())
         val hugeDownloads = AtomicInteger()
         val emptyDownloads = AtomicInteger()
-        withArtifactFileCatalog(
-            setup = {
-                zip(firstId, "first-neighbor.zip", firstBytes, "zipfst0001.zip")
-                zip(
-                    id = hugeId,
-                    file = "huge-neighbor.zip",
-                    bytes = firstBytes,
-                    ref = "zipbig0002.zip",
-                    size = MAX_ZIP_BYTES + 1L,
-                ) {
-                    hugeDownloads.incrementAndGet()
-                    bytesResponse(firstBytes)
-                }
-                zip(emptyId, "empty-neighbor.zip", emptyBytes, "zipemp0002.zip") {
-                    emptyDownloads.incrementAndGet()
-                    bytesResponse(emptyBytes)
-                }
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            zip(firstId, "first-neighbor.zip", firstBytes, "zipfst0001.zip")
+            zip(hugeId, "huge-neighbor.zip", firstBytes, "zipbig0002.zip", MAX_ZIP_BYTES + 1L) {
+                hugeDownloads.incrementAndGet()
+                bytesResponse(firstBytes)
+            }
+            zip(emptyId, "empty-neighbor.zip", emptyBytes, "zipemp0002.zip") {
+                emptyDownloads.incrementAndGet()
+                bytesResponse(emptyBytes)
+            }
+        }) { model ->
             model.assertNeighborSave<
                 ArtifactContent.Zip,
                 ArtifactContent.ZipOversized,
@@ -639,12 +603,10 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                 "INSERT INTO users VALUES ('Bob')",
             )
         lateinit var routes: ArtifactFileRoutes
-        withArtifactFileCatalog(
-            setup = {
-                routes = this
-                database(id, "original.sqlite", original, "sqlrev0001.sqlite")
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            routes = this
+            database(id, "original.sqlite", original, "sqlrev0001.sqlite")
+        }) { model ->
             model.select(id)
             val displayed =
                 model.await<ArtifactContent.Sqlite>(id).content as ArtifactContent.Sqlite
@@ -671,17 +633,15 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
     fun demotesNonSqliteDbFileToGenericFileAndUnsupportedWhilePreservingSave() {
         val id = sqliteId(2)
         val fakeDbBytes = "not a sqlite header".encodeToByteArray()
-        withArtifactFileCatalog(
-            setup = {
-                database(
-                    id = id,
-                    file = "legacy.db",
-                    bytes = fakeDbBytes,
-                    ref = "fakedb0001.db",
-                    type = "application/octet-stream",
-                )
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            database(
+                id = id,
+                file = "legacy.db",
+                bytes = fakeDbBytes,
+                ref = "fakedb0001.db",
+                type = "application/octet-stream",
+            )
+        }) { model ->
             model.select(id, Item(id, "legacy.db", Kind.File, null))
             val state = model.await<ArtifactContent.Unsupported>(id)
             assertEquals(Kind.File, state.item?.kind)
@@ -701,22 +661,20 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         val firstBytes = temporary.createSqliteBytes("CREATE TABLE t (id INT)")
         val emptyBytes = temporary.createSqliteBytes("CREATE TABLE tmp (id INT)", "DROP TABLE tmp")
         val hugeDownloads = AtomicInteger()
-        withArtifactFileCatalog(
-            setup = {
-                database(firstId, "first.sqlite", firstBytes, "sqlfst0001.sqlite")
-                database(
-                    id = hugeId,
-                    file = "huge.sqlite",
-                    bytes = firstBytes,
-                    ref = "sqlbig0002.sqlite",
-                    size = MAX_SQLITE_BYTES + 1L,
-                ) {
-                    hugeDownloads.incrementAndGet()
-                    bytesResponse(firstBytes)
-                }
-                database(emptyId, "empty.sqlite", emptyBytes, "sqlemp0002.sqlite")
-            },
-        ) { model ->
+        withArtifactFileCatalog({
+            database(firstId, "first.sqlite", firstBytes, "sqlfst0001.sqlite")
+            database(
+                id = hugeId,
+                file = "huge.sqlite",
+                bytes = firstBytes,
+                ref = "sqlbig0002.sqlite",
+                size = MAX_SQLITE_BYTES + 1L,
+            ) {
+                hugeDownloads.incrementAndGet()
+                bytesResponse(firstBytes)
+            }
+            database(emptyId, "empty.sqlite", emptyBytes, "sqlemp0002.sqlite")
+        }) { model ->
             model.assertNeighborSave<
                 ArtifactContent.Sqlite,
                 ArtifactContent.SqliteOversized,
@@ -737,9 +695,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         val corruptBytes =
             "SQLite format 3\u0000".encodeToByteArray() + ByteArray(4080) { 0xFF.toByte() }
         withArtifactFileCatalog(
-            setup = {
-                database(corruptId, "corrupt.sqlite3", corruptBytes, "sqlbad0001.sqlite3")
-            },
+            setup = { database(corruptId, "corrupt.sqlite3", corruptBytes, "sqlbad0001.sqlite3") },
         ) { model ->
             model.select(corruptId, Item(corruptId, "corrupt.sqlite3", Kind.File, null))
             assertTrue(
@@ -773,12 +729,11 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
 
     @Test
     fun attachmentHelpersClassifySqlite() {
-        val binary = "application/octet-stream"
         for (type in listOf("application/vnd.sqlite3", "application/x-sqlite3")) {
             assertEquals("export.sqlite", normalizeAttachmentFilename("export", type))
         }
         assertTrue(isAttachmentSqlite("application/vnd.sqlite3", "blob"))
-        assertTrue(isAttachmentSqlite(binary, "data.db"))
+        assertTrue(isAttachmentSqlite("application/octet-stream", "data.db"))
         assertFalse(isAttachmentSqlite("text/plain", "data.db"))
     }
 }

@@ -3,8 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal fun gmailPrompt(id: String = "first") =
@@ -82,10 +81,9 @@ class GmailReviewedSendTest {
         val trash = model.gmailReviews.value.getValue(firstMailId)
         idle { model.chooseGmail(trash, trash.approval.deny) }
         assertTrue(entryOf(firstMailId).canDelete)
-        assertEquals(
-            listOf(GmailAction.Read, GmailAction.Read, GmailAction.Trash, GmailAction.Trash),
-            fixture.reviewActions,
-        )
+        val expected =
+            listOf(GmailAction.Read, GmailAction.Read, GmailAction.Trash, GmailAction.Trash)
+        assertEquals(expected, fixture.reviewActions)
         assertTrue(fixture.deletes.isEmpty())
         assertTrue(fixture.sends.isEmpty())
     }
@@ -160,14 +158,8 @@ class GmailReviewedSendTest {
             model.chooseGmail(first, first.approval.deny)
             model.chooseGmail(second, second.approval.allow)
         }
-        assertEquals(
-            listOf(
-                null,
-                GmailAnswer("first", "ALLOW_TOOL_ALWAYS"),
-                GmailAnswer("second", "ALLOW_ONCE"),
-            ),
-            answers,
-        )
+        val gmailAnswer = GmailAnswer("first", "ALLOW_TOOL_ALWAYS")
+        assertEquals(listOf(null, gmailAnswer, GmailAnswer("second", "ALLOW_ONCE")), answers)
         assertEquals(fixture[firstMailId], entryOf(firstMailId).draft)
         assertTrue(model.gmailReviews.value.isEmpty())
         assertTrue(fixture.sends.isEmpty())

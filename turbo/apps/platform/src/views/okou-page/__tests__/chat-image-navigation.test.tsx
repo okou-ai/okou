@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
@@ -874,6 +875,60 @@ async function gallery() {
   owner.focus();
   return owner;
 }
+
+test("a single image has no thumbnail strip or navigation buttons", async () => {
+  const sidebar = await openMessageFile(
+    context,
+    artifactFile("solo.png", { contentType: "image/png" }),
+    {
+      featureSwitches: { [FeatureSwitchKey.ImagePanelThumbnails]: true },
+    },
+  );
+  const panel = within(sidebar);
+  await panel.findByRole("group", { name: "solo.png preview" });
+  expect(panel.queryByText("1 / 1")).toBeNull();
+  expect(queryNamedButton("1 / 1 · solo.png", sidebar)).toBeNull();
+  expect(queryNamedButton("Next image artifact", sidebar)).toBeNull();
+  expect(queryNamedButton("Previous image artifact", sidebar)).toBeNull();
+});
+
+test("the panel jumps across a reply and keeps the selected thumbnail in sync with both keyboard targets", async () => {
+  const files = ["first.png", "second.png", "third.png"].map((name) => {
+    return artifactFile(name, { contentType: "image/png" });
+  });
+  const sidebar = await openMessageFile(context, files[0]!, {
+    relatedFiles: files.slice(1),
+    featureSwitches: { [FeatureSwitchKey.ImagePanelThumbnails]: true },
+  });
+  const panel = within(sidebar);
+  await expect(
+    findNamedButton("1 / 3 · first.png", sidebar),
+  ).resolves.toHaveAttribute("aria-pressed", "true");
+  expect(queryNamedButton("Next image artifact", sidebar)).toBeNull();
+  await userEvent.click(getNamedButton("3 / 3 · third.png", sidebar));
+  await panel.findByRole("group", { name: "third.png preview" });
+  expect(getNamedButton("3 / 3 · third.png", sidebar)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(queryNamedButton("Previous image artifact", sidebar)).toBeNull();
+  expect(panel.getByText("3 / 3")).toBeInTheDocument();
+  const selected = location.search;
+  await userEvent.keyboard("{ArrowLeft}");
+  const canvas = await panel.findByRole("group", {
+    name: "second.png preview",
+  });
+  expect(getNamedButton("2 / 3 · second.png", sidebar)).toHaveFocus();
+  canvas.focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await panel.findByRole("group", { name: "third.png preview" });
+  expect(getNamedButton("3 / 3 · third.png", sidebar)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(location.search).toBe(selected);
+});
+
 test("chat-image-navigation-shortcuts-001 the last image bounds arrow navigation", async () => {
   await gallery();
   await userEvent.keyboard("{ArrowRight}");

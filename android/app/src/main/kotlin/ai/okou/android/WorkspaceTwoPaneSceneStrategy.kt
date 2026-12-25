@@ -1,9 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.artifactPreviewTransition
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
@@ -22,19 +20,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
@@ -87,10 +81,6 @@ internal sealed interface WorkspacePaneEntry {
     }
 }
 
-private class WideListFocusPresence {
-    var hasFocus = false
-}
-
 private val WidePaneHitTarget = Modifier.pointerInput(Unit) {}
 
 internal class WorkspaceTwoPaneScene(
@@ -112,36 +102,19 @@ internal class WorkspaceTwoPaneScene(
             listWidth.dp +
                 sides.asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
         Box(Modifier.fillMaxSize()) {
-            val listFocus = LocalFocusManager.current
-            val listFocusPresence = remember { WideListFocusPresence() }
-            LaunchedEffect(detailExpanded) {
-                if (detailExpanded && listFocusPresence.hasFocus) {
-                    listFocus.clearFocus(force = true)
-                }
-            }
             val listModifier =
                 Modifier.width(listEnd - 1.dp)
                     .fillMaxHeight()
                     .align(Alignment.CenterStart)
                     .consumeWindowInsets(sides.only(WindowInsetsSides.End))
-                    .then(
-                        if (detailExpanded) {
-                            Modifier.clearAndSetSemantics { hideFromAccessibility() }
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .onFocusChanged { listFocusPresence.hasFocus = it.hasFocus }
-                    .focusProperties {
-                        canFocus = false
-                        if (detailExpanded) onEnter = { cancelFocusChange() }
-                    }
-                    .focusGroup()
-            Box(listModifier) {
+                    .then(if (detailExpanded) Modifier.drawWithContent {} else Modifier)
+            LiveTransitionLayer(
+                active = !detailExpanded,
+                maxLifecycle =
+                    if (detailExpanded) Lifecycle.State.CREATED else Lifecycle.State.RESUMED,
+                modifier = listModifier,
+            ) {
                 listEntry.Content()
-                if (detailExpanded) {
-                    Spacer(Modifier.matchParentSize().then(WidePaneHitTarget))
-                }
             }
             if (!detailExpanded) {
                 VerticalDivider(

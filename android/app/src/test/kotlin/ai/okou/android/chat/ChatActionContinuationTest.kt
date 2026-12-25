@@ -1,20 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.chat.FollowupDelivery as Delivery
 import ai.okou.android.chat.FollowupState as Followup
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.SubscriptionResetResult
+import ai.okou.android.settings.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -54,30 +50,22 @@ class ChatActionContinuationTest {
         val next =
             BankingCardKey.forCard(block.request, "capability-second-assistant/0", bankingUrl)
         val webId = "c00ceb02-fb2b-3ed3-b87a-b59ff1f6c327"
-        val webSort = "61ab6a41-090d-3b05-8d96-4e47bdf4288d"
-        assertEquals(BankingCardKey(webId, webSort), first)
+        assertEquals(BankingCardKey(webId, "61ab6a41-090d-3b05-8d96-4e47bdf4288d"), first)
         ComposerApiFixture().use { api ->
             val history = MutableStateFlow(historyWithInput(thread, webId, Delivery.Revoked))
             val prompt = block.request.callbackPrompt
             val action = ChatActionContinuation(api.service, history)
-            assertEquals(
-                Delivery.Revoked,
-                action.send(thread, first.clientEventId, prompt, first.sortEventId),
-            )
+            val actual = action.send(thread, first.clientEventId, prompt, first.sortEventId)
+            assertEquals(Delivery.Revoked, actual)
             assertEquals(0, api.requests.count { it.method == "POST" })
-            assertEquals(
-                Delivery.Sent,
-                action.send(thread, next.clientEventId, prompt, next.sortEventId),
-            )
+            val actualValue = action.send(thread, next.clientEventId, prompt, next.sortEventId)
+            assertEquals(Delivery.Sent, actualValue)
             assertEquals(1, api.requests.count { it.method == "POST" })
-            assertEquals(
-                "4c1d2b33-2b00-335a-b4c1-857c882a9bf4",
+            val observed =
                 api.inputs
                     .getValue("fbcf4413-d6be-35b9-83ea-f1b5f9430aa5")
-                    .getValue("chatThreadSortEventId")
-                    .jsonPrimitive
-                    .content,
-            )
+                    .str("chatThreadSortEventId")
+            assertEquals("4c1d2b33-2b00-335a-b4c1-857c882a9bf4", observed)
         }
     }
 
@@ -113,10 +101,7 @@ class ChatActionContinuationTest {
                 val continuation = ChatActionContinuation(api.service, history)
                 assertEquals(Delivery.Sent, continuation.send(thread, id, prompt))
                 assertEquals(1, api.requests.count { it.method == "POST" })
-                assertEquals(
-                    webId,
-                    api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
-                )
+                assertEquals(webId, api.inputs.getValue(id).str("chatThreadSortEventId"))
                 history.value = historyWithInput(thread, id, Delivery.Rejected)
                 assertEquals(Delivery.Rejected, continuation.send(thread, id, prompt))
                 assertEquals(1, api.requests.count { it.method == "POST" })
@@ -322,10 +307,8 @@ class ChatActionContinuationTest {
             activateReady(questionForm)
             assertTrue(model.open(questionForm))
             model.edit(questionForm, "name", JsonPrimitive("Ada"))
-            model.submit(
-                questionForm,
-                labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过"),
-            )
+            val labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
+            model.submit(questionForm, labels = labels)
             runCurrent()
 
             val acceptWrite = api.writes.single()
@@ -343,10 +326,9 @@ class ChatActionContinuationTest {
 
             val declineForm = questionForm.copy(requestId = "33333333-3333-4333-8333-333333333333")
             activateReady(declineForm)
-            model.decline(
-                declineForm,
-                labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过"),
-            )
+            val chatQuestionAnswerLabels =
+                ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
+            model.decline(declineForm, labels = chatQuestionAnswerLabels)
             runCurrent()
             val declineWrite = api.writes.last()
             assertTrue(declineWrite.prompt.orEmpty().contains(""""action":"decline"}"""))
@@ -377,16 +359,14 @@ class ChatActionContinuationTest {
         val holdRead = CompletableDeferred<ModelAccountSubscription>()
         var cancelled = false
         val blockingService =
-            fakeCodexResetService(
-                onSubscription = {
-                    readStarted.complete(Unit)
-                    try {
-                        holdRead.await()
-                    } finally {
-                        cancelled = true
-                    }
-                },
-            )
+            fakeCodexResetService({
+                readStarted.complete(Unit)
+                try {
+                    holdRead.await()
+                } finally {
+                    cancelled = true
+                }
+            })
         withCodexResetModel(blockingService) { model ->
             runStep { model.activate(loading) }
             readStarted.await()
@@ -399,9 +379,7 @@ class ChatActionContinuationTest {
         val uncertain = ConversationWorkspaceRequest.Reset("subscription", "operation")
         val service =
             fakeCodexResetService(
-                onSubscription = { accountId ->
-                    resettableCodexSubscription(accountId)
-                },
+                onSubscription = { resettableCodexSubscription(it) },
                 onReset = { _, _ -> throw httpError(503) },
             )
         withCodexResetModel(service) { model ->
@@ -422,20 +400,18 @@ class ChatActionContinuationTest {
         val releaseFirst = CompletableDeferred<Unit>()
         val secondGate = SuspendGate()
         val service =
-            fakeCodexResetService(
-                onSubscription = { accountId ->
-                    if (++calls == 1) {
-                        firstStarted.complete(Unit)
-                        withContext(NonCancellable) {
-                            releaseFirst.await()
-                            throw httpError(400)
-                        }
-                    } else {
-                        secondGate.hold()
-                        resettableCodexSubscription(accountId, "fresh@example.com")
+            fakeCodexResetService({ accountId ->
+                if (++calls == 1) {
+                    firstStarted.complete(Unit)
+                    withContext(NonCancellable) {
+                        releaseFirst.await()
+                        throw httpError(400)
                     }
-                },
-            )
+                } else {
+                    secondGate.hold()
+                    resettableCodexSubscription(accountId, "fresh@example.com")
+                }
+            })
         withCodexResetModel(service) { model ->
             completeOnExit(releaseFirst, secondGate.release) {
                 runStep { model.activate(request) }
@@ -475,12 +451,11 @@ class ChatActionContinuationTest {
     ) =
         withActionCardModels(
             build = { scope ->
-                ConversationActionCardStores(
-                    codexResets =
-                        CodexResetModel(service = service, onFailure = { throw it }, scope = scope),
-                )
+                val codexResetModel =
+                    CodexResetModel(service = service, onFailure = { throw it }, scope = scope)
+                ConversationActionCardStores(codexResets = codexResetModel)
             },
-        ) { cards ->
-            block(checkNotNull(cards.codexResets))
+        ) {
+            block(checkNotNull(it.codexResets))
         }
 }

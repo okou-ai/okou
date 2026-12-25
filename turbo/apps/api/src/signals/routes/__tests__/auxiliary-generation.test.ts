@@ -69,6 +69,7 @@ function parseTitleRequest(value: unknown) {
 
 describe("auxiliary generation outcomes", () => {
   const context = testContext();
+  const immediateTitlePrompt = "Prepare the product launch checklist";
 
   async function readThreadLifecycleEvents(
     fixture: ReturnType<typeof createChatEventsFixture>,
@@ -204,7 +205,7 @@ describe("auxiliary generation outcomes", () => {
       const sent = await member.run(() => {
         return fixture.chat.requestSendEvent(
           member.actor,
-          { prompt: "Prepare the launch checklist", model: member.model },
+          { prompt: immediateTitlePrompt, model: member.model },
           [201],
           {
             extraHeaders: {
@@ -271,7 +272,7 @@ describe("auxiliary generation outcomes", () => {
       const sent = await member.run(() => {
         return fixture.chat.requestSendEvent(
           member.actor,
-          { prompt: "Prepare the launch checklist", model: member.model },
+          { prompt: immediateTitlePrompt, model: member.model },
           [201],
           {
             extraHeaders: {
@@ -332,7 +333,7 @@ describe("auxiliary generation outcomes", () => {
       const sent = await member.run(() => {
         return fixture.chat.requestSendEvent(
           member.actor,
-          { prompt: "Prepare the launch checklist", model: member.model },
+          { prompt: immediateTitlePrompt, model: member.model },
           [201],
         );
       });
@@ -372,7 +373,7 @@ describe("auxiliary generation outcomes", () => {
           member.actor,
           {
             clientThreadId,
-            prompt: "Prepare the launch checklist",
+            prompt: immediateTitlePrompt,
             model: member.model,
           },
           [201],
@@ -417,7 +418,7 @@ describe("auxiliary generation outcomes", () => {
       const sent = await member.run(() => {
         return fixture.chat.requestSendEvent(
           member.actor,
-          { prompt: "Prepare the launch checklist", model: member.model },
+          { prompt: immediateTitlePrompt, model: member.model },
           [201],
         );
       });
@@ -456,7 +457,7 @@ describe("auxiliary generation outcomes", () => {
       const sent = await member.run(() => {
         return fixture.chat.requestSendEvent(
           member.actor,
-          { prompt: "Prepare the launch checklist", model: member.model },
+          { prompt: immediateTitlePrompt, model: member.model },
           [201],
         );
       });
@@ -495,7 +496,7 @@ describe("auxiliary generation outcomes", () => {
       const sent = await member.run(() => {
         return fixture.chat.requestSendEvent(
           member.actor,
-          { prompt: "Prepare the launch checklist", model: member.model },
+          { prompt: immediateTitlePrompt, model: member.model },
           [201],
         );
       });

@@ -1,23 +1,17 @@
 package ai.okou.android.widget
 
 import ai.okou.android.SuspendGate
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ProjectListUiState
-import ai.okou.android.entry.homeSurfaceChat
-import ai.okou.android.entry.homeSurfaceIdentity
-import ai.okou.android.entry.homeSurfaceProject
+import ai.okou.android.api.generated.*
+import ai.okou.android.chat.*
+import ai.okou.android.entry.*
 import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus as RunStatus
 import ai.okou.android.widget.WidgetChatState as ChatState
 import java.io.File
 import kotlinx.coroutines.*
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class StatusChatsWidgetSnapshotTest {
@@ -87,9 +81,7 @@ class StatusChatsWidgetSnapshotTest {
                 Triple(220, 110, StatusChatsWidgetSize.SizeList),
                 Triple(220, 180, StatusChatsWidgetSize.SizeList),
                 Triple(360, 240, StatusChatsWidgetSize.SizeList),
-            )) {
-            assertEquals(expected, selectStatusChatsWidgetSize(widthDp, heightDp))
-        }
+            )) assertEquals(expected, selectStatusChatsWidgetSize(widthDp, heightDp))
         for ((widthDp, heightDp, expected) in
             listOf(
                 Triple(0, 0, QuickCaptureWidgetSize.Size4x1),
@@ -101,9 +93,7 @@ class StatusChatsWidgetSnapshotTest {
                 Triple(110, 110, QuickCaptureWidgetSize.Size2x2),
                 Triple(220, 110, QuickCaptureWidgetSize.Size4x2),
                 Triple(250, 110, QuickCaptureWidgetSize.Size4x2),
-            )) {
-            assertEquals(expected, selectQuickCaptureWidgetSize(widthDp, heightDp))
-        }
+            )) assertEquals(expected, selectQuickCaptureWidgetSize(widthDp, heightDp))
     }
 
     @Test
@@ -134,9 +124,10 @@ class StatusChatsWidgetSnapshotTest {
             )
         }
         val indicatorsMap = buildMap {
-            for (i in 1..13) {
-                put("unread-${i.toString().padStart(2, '0')}", IndicatorsThreadsValue.UNREAD)
-            }
+            for (i in 1..13) put(
+                "unread-${i.toString().padStart(2, '0')}",
+                IndicatorsThreadsValue.UNREAD,
+            )
             put("working-1", IndicatorsThreadsValue.ACTIVE)
             put("archived-unread", IndicatorsThreadsValue.UNREAD)
             put("muted-unread", IndicatorsThreadsValue.UNREAD)
@@ -201,11 +192,8 @@ class StatusChatsWidgetSnapshotTest {
         val store = InMemoryWidgetSnapshotStore()
         val refreshed = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher = publisher(store, onChanged = { refreshed += it })
-        val storedOrgA =
-            widgetSnapshot(
-                unreadCount = 1,
-                chats = listOf(widgetRow("t-old", "Private org A chat", 900L, ChatState.Unread)),
-            )
+        val chats = listOf(widgetRow("t-old", "Private org A chat", 900L, ChatState.Unread))
+        val storedOrgA = widgetSnapshot(unreadCount = 1, chats = chats)
         store.write(storedOrgA)
 
         // Matching user + workspace stays intact with no clear or refresh flicker.
@@ -215,16 +203,14 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(storedOrgA, store.read())
 
         // Different workspace clears immediately and refreshes widget with null.
-        val orgB = identity.copy(workspaceId = "org-b")
-        publisher.clearIfMismatch(orgB)
+        publisher.clearIfMismatch(identity.copy(workspaceId = "org-b"))
         assertEquals(1, store.clearCount)
         assertEquals(listOf<StatusChatsWidgetSnapshot?>(null), refreshed)
         assertNull(store.read())
 
         // Different user also clears immediately.
         store.write(storedOrgA)
-        val userB = identity.copy(userId = "user-b")
-        publisher.clearIfMismatch(userB)
+        publisher.clearIfMismatch(identity.copy(userId = "user-b"))
         assertEquals(2, store.clearCount)
         assertEquals(listOf<StatusChatsWidgetSnapshot?>(null, null), refreshed)
         assertNull(store.read())
@@ -281,10 +267,8 @@ class StatusChatsWidgetSnapshotTest {
         val afterFailed = checkNotNull(lastSnapshot)
         assertEquals(2, afterFailed.unreadCount)
         assertEquals(0, afterFailed.workingCount)
-        assertEquals(
-            listOf("t-failed", "t-running", "t-pinned-old", "t-recent-new"),
-            afterFailed.chats.map { it.threadId },
-        )
+        val expected = listOf("t-failed", "t-running", "t-pinned-old", "t-recent-new")
+        assertEquals(expected, afterFailed.chats.map { it.threadId })
         assertEquals("Nightly check", afterFailed.chats.first().title)
     }
 
@@ -357,12 +341,7 @@ class StatusChatsWidgetSnapshotTest {
     @Test
     fun publisherClearCompletesUnderNonCancellableEvenWhenCallerCancelsWaitingForLock() = runTest {
         val writeGate = SuspendGate()
-        val store =
-            InMemoryWidgetSnapshotStore(
-                beforeWrite = {
-                    writeGate.hold()
-                },
-            )
+        val store = InMemoryWidgetSnapshotStore { writeGate.hold() }
         val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher =
             publisher(store, onChanged = { refreshes += it }, ioDispatcher = Dispatchers.Unconfined)
@@ -388,14 +367,9 @@ class StatusChatsWidgetSnapshotTest {
     fun publishCancellationDuringStoreWriteDoesNotPoisonDedupCache() = runTest {
         val writeGate = SuspendGate()
         var writeCalls = 0
-        val store =
-            InMemoryWidgetSnapshotStore(
-                beforeWrite = {
-                    if (++writeCalls == 1) {
-                        writeGate.hold()
-                    }
-                },
-            )
+        val store = InMemoryWidgetSnapshotStore {
+            if (++writeCalls == 1) writeGate.hold()
+        }
         val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher =
             publisher(store, onChanged = { refreshes += it }, ioDispatcher = Dispatchers.Unconfined)

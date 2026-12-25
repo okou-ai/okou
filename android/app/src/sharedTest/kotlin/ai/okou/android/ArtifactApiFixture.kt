@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import android.graphics.Bitmap
-import android.graphics.Color
+import android.graphics.*
 import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -10,11 +9,9 @@ import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.*
 
 internal class ArtifactApiFixture(
     private val api: ChatListApiFixture,
@@ -30,12 +27,7 @@ internal class ArtifactApiFixture(
     extraFiles: Int = 0,
     extraGalleryImages: Int = 0,
 ) {
-    data class Item(
-        val id: String,
-        val kind: String,
-        val title: String,
-        val date: String,
-    )
+    data class Item(val id: String, val kind: String, val title: String, val date: String)
 
     private fun item(number: Int, kind: String, title: String, date: String) =
         Item("10000000-1000-4000-8000-" + number.toString().padStart(12, '0'), kind, title, date)
@@ -129,9 +121,8 @@ internal class ArtifactApiFixture(
         val chatEvents = api.events
         api.events = { request ->
             if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
-                jsonResponse(
-                    """{"events":[${chatEventWire(title = sourceTitle)}],"hasMore":false}""",
-                )
+                """{"events":[${chatEventWire(title = sourceTitle)}],"hasMore":false}"""
+                    .toJsonResponse()
             } else chatEvents(request)
         }
         api.interceptCommand { request ->
@@ -141,18 +132,14 @@ internal class ArtifactApiFixture(
                     val ids =
                         checkNotNull(request.requestUrl?.queryParameter("artifactIds")).split(",")
                     val statuses = buildJsonObject { ids.forEach { put(it, it in favoriteIds) } }
-                    jsonResponse("""{"favorites":$statuses}""")
+                    """{"favorites":$statuses}""".toJsonResponse()
                 }
                 "/api/artifact-favorites" -> {
                     if (request.method == "POST") {
-                        val id =
-                            Json.parseToJsonElement(request.body.readUtf8())
-                                .jsonObject
-                                .getValue("artifactId")
-                                .jsonPrimitive
-                                .content
+                        val id = parseJsonObject(request.body.readUtf8()).str("artifactId")
+
                         favoriteIds = setOf(id) + favoriteIds
-                        jsonResponse("""{"artifactId":"$id","favorited":true}""")
+                        """{"artifactId":"$id","favorited":true}""".toJsonResponse()
                     } else {
                         val favorites = favoriteIds.map { id ->
                             val item = allItems.first { it.id == id }
@@ -165,7 +152,8 @@ internal class ArtifactApiFixture(
                                 )
                             }
                         }
-                        jsonResponse("""{"favorites":${JsonArray(favorites)},"nextCursor":null}""")
+                        """{"favorites":${JsonArray(favorites)},"nextCursor":null}"""
+                            .toJsonResponse()
                     }
                 }
                 "/api/host/sites/fixture/preview" -> {
@@ -179,20 +167,18 @@ internal class ArtifactApiFixture(
                     requestedSiteGrants.add(grant.toString())
                     beforeSitePreview()
                     val cover = siteCoverUrl?.let { ""","previewImageUrl":"$it"""" }.orEmpty()
-                    jsonResponse("""{"url":"$grant","expiresAt":null$cover}""")
+                    """{"url":"$grant","expiresAt":null$cover}""".toJsonResponse()
                 }
                 "/api/host/sites/coverless/preview" -> {
-                    assertEquals(
-                        "coverless.okou.app",
-                        request.requestUrl?.queryParameter("hostname"),
-                    )
+                    val expectedText = "coverless.okou.app"
+                    assertEquals(expectedText, request.requestUrl?.queryParameter("hostname"))
                     val grant =
                         api.server
                             .url("/artifact-bytes/site")
                             .newBuilder()
                             .addQueryParameter("grant", UUID.randomUUID().toString())
                             .build()
-                    jsonResponse("""{"url":"$grant","expiresAt":null,"previewImageUrl":null}""")
+                    """{"url":"$grant","expiresAt":null,"previewImageUrl":null}""".toJsonResponse()
                 }
                 "/artifact-bytes/site" ->
                     MockResponse()
@@ -225,12 +211,12 @@ internal class ArtifactApiFixture(
                     when {
                         favorite != null && request.method == "DELETE" -> {
                             favoriteIds = favoriteIds - favorite.id
-                            jsonResponse("""{"artifactId":"${favorite.id}","favorited":false}""")
+                            """{"artifactId":"${favorite.id}","favorited":false}""".toJsonResponse()
                         }
                         favorite != null -> detail(favorite, favorite = true)
                         detail != null && request.method == "DELETE" -> {
                             removedCatalogIds = removedCatalogIds + detail.id
-                            jsonResponse("""{"deleted":true}""")
+                            """{"deleted":true}""".toJsonResponse()
                         }
                         detail != null -> detail(detail)
                         path == "/api/artifact-references/checklist1.md" ->
@@ -246,9 +232,8 @@ internal class ArtifactApiFixture(
                             requestedDownloads.add(path)
                             beforeDownload()
                             if (downloadGranted)
-                                jsonResponse(
-                                    """{"kind":"file","filename":"checklist.md","contentType":"text/markdown","url":"${api.server.url("/artifact-bytes/checklist")}"}""",
-                                )
+                                """{"kind":"file","filename":"checklist.md","contentType":"text/markdown","url":"${api.server.url("/artifact-bytes/checklist")}"}"""
+                                    .toJsonResponse()
                             else errorResponse("PAYMENT_REQUIRED", "Unavailable", 402)
                         }
                         else -> null
@@ -292,9 +277,8 @@ internal class ArtifactApiFixture(
         val url = checkNotNull(request.requestUrl)
         val keyword = url.queryParameter("keyword")
         val kind = url.queryParameter("kind")
-        if (url.queryParameter("direction") != null || url.queryParameter("category") != null) {
+        if (url.queryParameter("direction") != null || url.queryParameter("category") != null)
             return MockResponse().setResponseCode(403)
-        }
         val threadId = url.queryParameter("chatThreadId")
         catalogScopes.add(threadId to url.queryParameter("cursor"))
         val offset = url.queryParameter("cursor")?.toInt() ?: 0
@@ -307,8 +291,7 @@ internal class ArtifactApiFixture(
                 (keyword == null || it.title.contains(keyword, ignoreCase = true))
         }
         val selected = items.drop(offset).take(pageSize)
-        return jsonResponse(
-            buildJsonObject {
+        return (buildJsonObject {
                 put("artifacts", JsonArray(selected.map(::wire)))
                 put(
                     "nextCursor",
@@ -318,8 +301,8 @@ internal class ArtifactApiFixture(
                         ?.let(::JsonPrimitive) ?: kotlinx.serialization.json.JsonNull,
                 )
             }
-                .toString(),
-        )
+                .toString())
+            .toJsonResponse()
     }
 
     private fun wire(item: Item) = buildJsonObject {
@@ -342,8 +325,7 @@ internal class ArtifactApiFixture(
     }
 
     private fun detail(item: Item, favorite: Boolean = false) =
-        jsonResponse(
-            buildJsonObject {
+        (buildJsonObject {
                 if (favorite) put("isOwner", item.id !in editorIds)
                 wire(item).forEach { (name, value) -> put(name, value) }
                 if (
@@ -387,9 +369,8 @@ internal class ArtifactApiFixture(
                         val preview = api.server.url("/artifact-bytes/$resource").toString()
                         val source = reference ?: preview
                         val path = if (favorite) preview else source
-                        if (favorite) {
+                        if (favorite)
                             put("sourceUrl", if (item.id in editorIds) preview else source)
-                        }
                         val (filename, type) =
                             when {
                                 item.kind == "image" || item in galleryImages ->
@@ -410,8 +391,8 @@ internal class ArtifactApiFixture(
                     }
                 }
             }
-                .toString(),
-        )
+                .toString())
+            .toJsonResponse()
 
     private fun reference(item: Item, path: String, downloadAllowed: Boolean): MockResponse {
         val filename = if (item == image) "avatar.png" else "$path.md"
@@ -425,8 +406,7 @@ internal class ArtifactApiFixture(
                     ""","previewImageUrl":${JsonPrimitive(it)}"""
                 }
                 .orEmpty()
-        return jsonResponse(
-            """{"artifactId":"${item.id}","url":"$preview","expiresAt":"${date(1)}","downloadUrl":"$original","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$type","target":{"kind":"file","id":"${item.id}"}$cover}""",
-        )
+        return """{"artifactId":"${item.id}","url":"$preview","expiresAt":"${date(1)}","downloadUrl":"$original","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$type","target":{"kind":"file","id":"${item.id}"}$cover}"""
+            .toJsonResponse()
     }
 }

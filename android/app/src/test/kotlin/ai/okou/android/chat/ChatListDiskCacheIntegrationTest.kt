@@ -10,15 +10,13 @@ import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
 import android.database.SQLException
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -328,14 +326,12 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
     fun unchangedSyncRestoresBothListsAfterTheSharedDatabaseIsRecreated() = runTest {
         var corruptNextHistoryRead = false
         val service = researchProjectService()
-        withInterceptedCache(
-            onPrepare = { sql ->
-                if (corruptNextHistoryRead && sql.startsWith("SELECT * FROM history_scopes")) {
-                    corruptNextHistoryRead = false
-                    throw SQLException("Error code: 11, message: malformed database")
-                }
-            },
-        ) { cache ->
+        withInterceptedCache({ sql ->
+            if (corruptNextHistoryRead && sql.startsWith("SELECT * FROM history_scopes")) {
+                corruptNextHistoryRead = false
+                throw SQLException("Error code: 11, message: malformed database")
+            }
+        }) { cache ->
             withRefreshedModel(service, chatCache = cache, settle = true) { model ->
                 val chats = checkNotNull(workspaceCache.load()).checkpoint
                 val projects = checkNotNull(workspaceCache.loadProjects()).checkpoint
@@ -360,24 +356,22 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
         var chatScopeInserts = 0
         var projectScopeInserts = 0
         val service = researchProjectService()
-        withInterceptedCache(
-            onPrepare = { sql ->
-                if (sql.contains("INSERT") && sql.contains("chat_scopes")) {
-                    if (corruptNextChatWrite) {
-                        corruptNextChatWrite = false
-                        throw SQLException("Error code: 11, message: malformed database")
-                    }
-                    chatScopeInserts++
+        withInterceptedCache({ sql ->
+            if (sql.contains("INSERT") && sql.contains("chat_scopes")) {
+                if (corruptNextChatWrite) {
+                    corruptNextChatWrite = false
+                    throw SQLException("Error code: 11, message: malformed database")
                 }
-                if (sql.contains("INSERT") && sql.contains("project_scopes")) {
-                    if (corruptNextProjectWrite) {
-                        corruptNextProjectWrite = false
-                        throw SQLException("Error code: 11, message: malformed database")
-                    }
-                    projectScopeInserts++
+                chatScopeInserts++
+            }
+            if (sql.contains("INSERT") && sql.contains("project_scopes")) {
+                if (corruptNextProjectWrite) {
+                    corruptNextProjectWrite = false
+                    throw SQLException("Error code: 11, message: malformed database")
                 }
-            },
-        ) { cache ->
+                projectScopeInserts++
+            }
+        }) { cache ->
             withCatchUpModel(service, chatCache = cache) { model ->
                 corruptNextChatWrite = true
                 refreshList(model, settle = true)

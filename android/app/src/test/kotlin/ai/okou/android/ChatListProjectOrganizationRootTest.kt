@@ -1,24 +1,15 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ProjectListUiState
+import ai.okou.android.chat.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import java.util.UUID
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -44,7 +35,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 val archived = body.getValue("archived").jsonPrimitive.boolean
                 val seq = writes.size.toLong()
                 events += seq to archiveEvent(body.str("eventId"), seq, archived = archived)
-                jsonResponse(projectJson(CHAT_PROJECT, "Research", "a0", archived))
+                projectJson(CHAT_PROJECT, "Research", "a0", archived).toJsonResponse()
             }
             val archivedChat = "99999999-9999-4999-8999-999999999999"
             fixture.setInitialEvents(
@@ -224,7 +215,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         text("Move down").performClick()
         awaitOrganizingSettled { it.rows.first().id == operations }
 
-        val research = text("Research").assertIsDisplayed().assertIsFocused()
+        val research = text("Research").assertDisplayedAndFocused()
         val row = research.bounds()
         val list = rows.bounds()
         val diagnostic = "Moved header should stay near the bottom of the viewport"
@@ -234,7 +225,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         openProjectMenu("Research")
         text("Move up").performClick()
         awaitOrganizingSettled { it.rows.first().id == CHAT_PROJECT }
-        val movedBack = research.assertIsDisplayed().assertIsFocused().bounds()
+        val movedBack = research.assertDisplayedAndFocused().bounds()
         assertTrue(movedBack.top < (list.top + list.bottom) / 2)
         assertTrue(movedBack.top >= list.top)
     }
@@ -248,7 +239,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             requestGate.hold(10)
             events +=
                 1L to archiveEvent(request.jsonCommandBody().str("eventId"), 1, archived = true)
-            jsonResponse(projectJson(CHAT_PROJECT, "Research", "a0", archived = true))
+            projectJson(CHAT_PROJECT, "Research", "a0", archived = true).toJsonResponse()
         }
         releaseLatches(requestGate.release) {
             startList()
@@ -275,15 +266,15 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         val events = fixture.rowEventTail()
         val projectId = AtomicReference<String>()
         fixture.projects = {
-            jsonResponse("""{"projects":[],"latestEventId":null,"latestSeqId":0}""")
+            """{"projects":[],"latestEventId":null,"latestSeqId":0}""".toJsonResponse()
         }
         fixture.commandResponse = { request ->
             if (request.method == "POST" && request.path == "/api/projects") {
                 val body = request.jsonCommandBody()
-                val id = body.getValue("id").jsonPrimitive.content
-                check(body.getValue("eventId").jsonPrimitive.content == id)
-                check(body.getValue("fromThreadId").jsonPrimitive.content == CHAT_PERSONAL)
-                check(body.getValue("name").jsonPrimitive.content == "Field notes")
+                val id = body.str("id")
+                check(body.str("eventId") == id)
+                check(body.str("fromThreadId") == CHAT_PERSONAL)
+                check(body.str("name") == "Field notes")
                 events +=
                     24L to
                         chatEventWire(
@@ -355,7 +346,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             }
             app.fixture.projectEvents = {
                 if (projectId.get() != null) releaseRefresh.await()
-                jsonResponse("""{"events":[],"hasMore":false}""")
+                """{"events":[],"hasMore":false}""".toJsonResponse()
             }
             releaseLatches(releaseWrite, releaseRefresh) {
                 val _ = startList()
@@ -381,8 +372,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 releaseWrite.countDown()
                 waitExists(createdProject())
                 node(createdProject())
-                    .assertIsDisplayed()
-                    .assertIsFocused()
+                    .assertDisplayedAndFocused()
                     .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
                 text("Show all chats").assertDoesNotExist()
                 assertDisplayed("Native history reply")
@@ -421,8 +411,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             text(warning).assertDoesNotExist()
             field.performTextReplacement("Field notes")
             confirmCreate().performClick()
-            val failure = "Couldn’t create the project. Your name is kept."
-            waitExists(hasText(failure))
+            waitExists(hasText("Couldn’t create the project. Your name is kept."))
             field.assertTextContains("Field notes").performTextReplacement("Revised")
             text("Cancel").performClick()
             filter.assertIsFocused()
@@ -447,7 +436,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                     .get()
                     .takeIf { request.requestUrl?.queryParameter("sinceSeqId") == "0" }
                     .orEmpty()
-            jsonResponse("""{"events":[$events],"hasMore":false}""")
+            """{"events":[$events],"hasMore":false}""".toJsonResponse()
         }
         releaseLatches(releaseWrite) {
             val _ = startList()
@@ -491,10 +480,8 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                     writes.incrementAndGet()
                     val project = request.jsonCommandBody().str("id")
                     id.set(project)
-                    jsonResponse(
-                            """{"id":"$project","name":"Field notes","createdAt":"invalid","updatedAt":"$CHAT_DATE"}""",
-                        )
-                        .setResponseCode(201)
+                    """{"id":"$project","name":"Field notes","createdAt":"invalid","updatedAt":"$CHAT_DATE"}"""
+                        .toJsonResponse(201)
                 }
                 request.method == "GET" && request.path == "/api/projects/${id.get()}" -> {
                     lookups.incrementAndGet()
@@ -547,7 +534,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             when {
                 request.method == "POST" && request.path == "/api/projects" -> {
                     id.set(request.jsonCommandBody().str("id"))
-                    jsonResponse("{}").setResponseCode(201)
+                    "{}".toJsonResponse(201)
                 }
                 request.method == "GET" && request.path == "/api/projects/${id.get()}" ->
                     httpStatusResponse(404)
@@ -561,7 +548,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
                 )
                     """{"id":"${id.get()}","seqId":1,"projectId":"${id.get()}","kind":"created","name":"Field notes","createdAt":"$CHAT_DATE"}"""
                 else ""
-            jsonResponse("""{"events":[$events],"hasMore":false}""")
+            """{"events":[$events],"hasMore":false}""".toJsonResponse()
         }
         val _ = startList()
         val field = openCreate()
@@ -596,7 +583,7 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         desc("Project name").also {
             openFilter("New project")
             waitExists(hasTestTag("name_dialog_field"))
-            val bounds = it.getUnclippedBoundsInRoot()
+            val bounds = it.bounds()
             assertTrue(bounds.bottom - bounds.top >= 56.dp)
         }
 
@@ -606,7 +593,6 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         hasText("Field notes") and SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse)
 
     private fun projectReceipt(id: String) =
-        jsonResponse(
-            """{"id":"$id","name":"Field notes","sortOrder":"a1","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}""",
-        )
+        """{"id":"$id","name":"Field notes","sortOrder":"a1","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}"""
+            .toJsonResponse()
 }

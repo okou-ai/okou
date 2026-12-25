@@ -2,8 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.settings.ModelAccountFramework as SubFramework
 import ai.okou.android.settings.ModelAccountSubscription as SubItem
 import ai.okou.android.settings.ModelAccountType as SubType
@@ -16,16 +15,13 @@ import ai.okou.android.updates.*
 import android.content.ActivityNotFoundException
 import android.icu.util.Calendar
 import android.os.Looper
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.*
+import androidx.compose.ui.input.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
@@ -34,18 +30,22 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 internal class ModelAccountResetUiTest : ActivityFileFixture() {
@@ -142,9 +142,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 val label = "dark=$isDark $name"
                 compose.runOnIdle { expiry.value = value }
                 val layout = partialText("Expires").textLayoutResult()
-                if (expectToday != null) {
+                if (expectToday != null)
                     assertEquals(label, expectToday, layout.layoutInput.text.text.contains("today"))
-                }
                 assertEquals(
                     label,
                     if (imminent) colors.error else colors.onSurfaceVariant,
@@ -159,6 +158,143 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             }
         }
         assertNotEquals(seenSchemes[0].error, seenSchemes[1].error)
+    }
+
+    @Test
+    fun idleResetCreditTransitionsToWarningWithoutQuotaWindows() {
+        val start = Instant.fromEpochMilliseconds(fixedNowMillis)
+        var fakeNow = fixedNowMillis
+        val creditExpiry = start + 24.hours + 5.seconds
+        val state = accountsState(account(resetCredits = 1L, resetExpiry = creditExpiry.toString()))
+        var resolvedColors: ColorScheme? = null
+        fun advanceClock(seconds: Int) {
+            fakeNow += seconds * 1_000L
+            compose.mainClock.advanceTimeBy(seconds * 1_000L)
+            compose.waitForIdle()
+        }
+        setModelAccounts(
+            state = { state },
+            nowMillis = { fakeNow },
+            onColors = { resolvedColors = it },
+        )
+        compose.waitForIdle()
+        val colors = requireNotNull(resolvedColors)
+
+        val initial = partialText("Expires").textLayoutResult()
+        assertEquals(colors.onSurfaceVariant, initial.layoutInput.style.color)
+        assertEquals(FontWeight.Normal, initial.layoutInput.style.fontWeight)
+
+        advanceClock(4)
+        val beforeBoundary = partialText("Expires").textLayoutResult()
+        assertEquals(colors.onSurfaceVariant, beforeBoundary.layoutInput.style.color)
+        assertEquals(FontWeight.Normal, beforeBoundary.layoutInput.style.fontWeight)
+
+        advanceClock(1)
+        val atBoundary = partialText("Expires").textLayoutResult()
+        assertEquals(colors.error, atBoundary.layoutInput.style.color)
+        assertEquals(FontWeight.Medium, atBoundary.layoutInput.style.fontWeight)
+        node(hasText("Resets available") and hasText("1")).assertExists()
+        text("Reset usage").assertIsEnabled()
+    }
+
+    @Test
+    fun resetCreditExpiryDisappearsAfterEarlierQuotaDeadlineWithoutDecrementingCredits() {
+        val start = Instant.fromEpochMilliseconds(fixedNowMillis)
+        var fakeNow = fixedNowMillis
+        val quotaReset = start + 3.seconds
+        val creditExpiry = start + 10.seconds
+        val usage = SubUsage(SubFiveHour(null, 75.0, quotaReset.toString(), 18_000.0), null)
+        val base = account(resetCredits = 1L, resetExpiry = creditExpiry.toString())
+        val codex = base.copy(subscriptionUsage = usage)
+        val state = accountsState(codex)
+        val resets = mutableListOf<String>()
+        var resolvedColors: ColorScheme? = null
+        fun advanceClock(seconds: Int) {
+            fakeNow += seconds * 1_000L
+            compose.mainClock.advanceTimeBy(seconds * 1_000L)
+            compose.waitForIdle()
+        }
+        setModelAccounts(
+            state = { state },
+            nowMillis = { fakeNow },
+            resetAccount = { resets += it },
+            onColors = { resolvedColors = it },
+        )
+        compose.waitForIdle()
+        val colors = requireNotNull(resolvedColors)
+
+        text("5-hour limit").assertIsDisplayed()
+        val initial = partialText("Expires").textLayoutResult()
+        assertEquals(colors.error, initial.layoutInput.style.color)
+        assertEquals(FontWeight.Medium, initial.layoutInput.style.fontWeight)
+
+        // Passing the earlier quota deadline keeps the clock ticking until credit expiry.
+        advanceClock(3)
+        val afterQuota = partialText("Expires").textLayoutResult()
+        assertEquals(colors.error, afterQuota.layoutInput.style.color)
+        assertEquals(FontWeight.Medium, afterQuota.layoutInput.style.fontWeight)
+
+        advanceClock(6)
+        partialText("Expires").assertExists()
+
+        advanceClock(1)
+        partialText("Expires").assertDoesNotExist()
+        node(hasText("Resets available") and hasText("1")).assertExists()
+        text("Reset usage").assertEnabledAndClick()
+        confirmResetDialog()
+        assertEquals(listOf("codex-active"), resets)
+    }
+
+    @Test
+    fun foregroundReturnRecomputesResetCreditWarningAndExpiryWithoutQuotaWindows() {
+        val start = Instant.fromEpochMilliseconds(fixedNowMillis)
+        var fakeNow = fixedNowMillis
+        val creditExpiry = start + 24.hours + 5.seconds
+        val state = accountsState(account(resetCredits = 1L, resetExpiry = creditExpiry.toString()))
+        val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+        var resolvedColors: ColorScheme? = null
+        fun setLifecycle(next: Lifecycle.State) {
+            compose.runOnIdle { lifecycle.currentState = next }
+            compose.waitForIdle()
+        }
+        setModelAccounts(
+            state = { state },
+            nowMillis = { fakeNow },
+            onColors = { resolvedColors = it },
+            lifecycleOwner = lifecycle,
+        )
+        compose.waitForIdle()
+        val colors = requireNotNull(resolvedColors)
+
+        val initial = partialText("Expires").textLayoutResult()
+        assertEquals(colors.onSurfaceVariant, initial.layoutInput.style.color)
+        assertEquals(FontWeight.Normal, initial.layoutInput.style.fontWeight)
+
+        // Pause across the 24-hour warning boundary; update only after returning to foreground.
+        setLifecycle(Lifecycle.State.STARTED)
+        fakeNow += 6_000L
+        compose.mainClock.advanceTimeBy(6_000L)
+        compose.waitForIdle()
+        val pausedBeforeWarning = partialText("Expires").textLayoutResult()
+        assertEquals(colors.onSurfaceVariant, pausedBeforeWarning.layoutInput.style.color)
+        assertEquals(FontWeight.Normal, pausedBeforeWarning.layoutInput.style.fontWeight)
+
+        setLifecycle(Lifecycle.State.RESUMED)
+        val resumedWarning = partialText("Expires").textLayoutResult()
+        assertEquals(colors.error, resumedWarning.layoutInput.style.color)
+        assertEquals(FontWeight.Medium, resumedWarning.layoutInput.style.fontWeight)
+
+        // Pause across the credit expiration boundary; hide timestamp on return without decrement.
+        setLifecycle(Lifecycle.State.STARTED)
+        fakeNow += 24.hours.inWholeMilliseconds
+        compose.mainClock.advanceTimeBy(60_000L)
+        compose.waitForIdle()
+        partialText("Expires").assertExists()
+
+        setLifecycle(Lifecycle.State.RESUMED)
+        partialText("Expires").assertDoesNotExist()
+        node(hasText("Resets available") and hasText("1")).assertExists()
+        text("Reset usage").assertIsEnabled()
     }
 
     @Test
@@ -179,7 +315,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val resetButton = text("Reset usage")
         val dialogWarning = partialText("This can’t be undone.")
         val restingBounds = resetButton.bounds()
-        resetButton.assertIsEnabled().performClick()
+        resetButton.assertEnabledAndClick()
         text(
                 "Use 1 reset credit to reset current usage windows for standby@example.test (2 remaining). This can’t be undone.",
             )
@@ -213,11 +349,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     fun modelAccountDetailsStackAtNarrowWidthAndLargeFont() {
         val width = mutableIntStateOf(360)
         val fontScale = mutableFloatStateOf(1.0f)
-        val usage =
-            SubUsage(
-                SubFiveHour(null, 75.0, null, 18_000.0),
-                SubWeekly(null, 60.0, null, 604_800.0),
-            )
+        val subFiveHour = SubFiveHour(null, 75.0, null, 18_000.0)
+        val usage = SubUsage(subFiveHour, SubWeekly(null, 60.0, null, 604_800.0))
         val codex =
             account(resetExpiry = futureExpiry)
                 .copy(
@@ -358,7 +491,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     @Test
     fun settingsFeedbackShowsNoticesForNothingToResetNoCreditAndFailure() =
         withSettingsModelEnv(
-            key = "settings",
+            "settings",
             admin = false,
             configure = { it.resetCreditsByAccount[SettingsApiFixture.primaryAccount] = 2L },
         ) { fixture, model ->
@@ -370,9 +503,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                     .subscriptionResetCredits
             fun triggerReset(label: String, notice: String, outcome: String) {
                 compose.runOnIdle { model.reset(SettingsApiFixture.primaryAccount) }
-                waitMainIdle(label) {
-                    nodeCount(hasText(notice)) == 1
-                }
+                waitMainIdle(label) { nodeCount(hasText(notice)) == 1 }
                 observedOutcomes += outcome
             }
             fun awaitSettled(label: String, extra: () -> Boolean = { true }) {
@@ -428,7 +559,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         setModelAccounts({ state })
         assertMissing("Account 1", "codex-hidden")
         assertDisplayed(desc("Account 1"), text("Pro"))
-        text("Reset usage").assertIsDisplayed().performClick()
+        text("Reset usage").assertDisplayedAndClick()
         text(
                 "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This can’t be undone.",
             )
@@ -477,9 +608,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         compose.runOnIdle { state.value = accountsState(chatGpt, googleAi) }
         assertTrue(text("Google AI").bounds().top >= text("Claude").bounds().bottom)
         text("google@example.test").assertExists()
-        onIdle {
-            state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt)))
-        }
+        onIdle { state.value = state.value.copy(accounts = SettingsRead(listOf(chatGpt))) }
         assertMissing("Google AI")
         assertExists(desc("Connect account · ChatGPT"), desc("Connect account · Claude"))
         compose.runOnIdle {
@@ -511,15 +640,14 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 SettingsGroup {
                     SettingsRow("Language", leading = {}, value = "English")
                     SettingsDetailRow("Purchased credits", "1,234,567.89")
-                    AppUpdateSettings(
+                    val updateUiState =
                         UpdateUiState(
                             installedVersion = "1.0.0",
                             check = UpdateCheck.Checked,
                             transfer = UpdateTransfer.Idle,
                             sdk = 35,
-                        ),
-                        open = {},
-                    )
+                        )
+                    AppUpdateSettings(updateUiState, open = {})
                     SettingsRow("Inline override", {}, value = "Inline", valueBelowTitle = false)
                     SettingsRow("Stacked override", {}, value = "Below", valueBelowTitle = true)
                 }
@@ -539,7 +667,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     @Test
     fun animatedExitStopsReadsImmediatelyRetainsCreditAndModelUsageThenResetsAfterUnmount() =
         withSettingsNavHarness(
-            key = "animated-exit",
+            "animated-exit",
             configure = { it.enabledFeatureSwitches = listOf("usageSubscriptionTokens") },
         ) { fixture, model, activeDestination, mountedCount ->
             fun creditState() = model.creditUsage.state.value
@@ -696,7 +824,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 }
             }
         }
-        text("Build commit").assertIsDisplayed().performClick()
+        text("Build commit").assertDisplayedAndClick()
         browser.assertCustomTab("https://github.com/okou-ai/okou/commit/$sampleSha")
         compose.runOnIdle { browser.failure = ActivityNotFoundException("No browser") }
         text("Build commit").performClick()
@@ -720,31 +848,27 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
 
         val shaLayout = unmergedText(sampleSha).assertIsDisplayed().textLayoutResult()
         assertEquals(sampleSha, shaLayout.layoutInput.text.text)
-        assertTrue(
+        val message =
             "Expected 40-char commit SHA to wrap across multiple lines at 320dp / 200% font scale " +
-                "(lines=${shaLayout.lineCount})",
-            shaLayout.lineCount > 1,
-        )
-        assertFalse(
+                "(lines=${shaLayout.lineCount})"
+        assertTrue(message, shaLayout.lineCount > 1)
+        val reason =
             "Commit SHA should wrap rather than clip or ellipsize at 320dp / 200% font scale " +
                 "(lines=${shaLayout.lineCount}, size=${shaLayout.size}, " +
-                "overflowW=${shaLayout.didOverflowWidth}, overflowH=${shaLayout.didOverflowHeight})",
-            shaLayout.hasVisualOverflow,
-        )
-        text("1min").performScrollTo().assertIsDisplayed()
+                "overflowW=${shaLayout.didOverflowWidth}, overflowH=${shaLayout.didOverflowHeight})"
+        assertFalse(reason, shaLayout.hasVisualOverflow)
+        text("1min").scrollAndAssertDisplayed()
         assertTrue(text("1min").bounds().bottom <= text("7d").bounds().top)
         for (label in listOf("1min", "5min", "1h", "24h", "7d")) {
-            text(label).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            text(label).scrollAndAssertDisplayed().assertIsNotEnabled()
             val node = text(label, useUnmergedTree = true).assertIsDisplayed()
             val layout = node.textLayoutResult()
             assertEquals(label, 1, layout.lineCount)
             assertFalse(label, layout.didOverflowHeight || layout.isLineEllipsized(0))
             // String semantics can rebuild a wider paragraph. Check the visible line itself.
             val visible = node.fetchSemanticsNode().boundsInRoot
-            assertTrue(
-                label,
-                layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= visible.width + 1f,
-            )
+            val fits = layout.getLineLeft(0) >= -1f && layout.getLineRight(0) <= visible.width + 1f
+            assertTrue(label, fits)
             assertEquals(label, layout.size.height.toFloat(), visible.height, 1f)
         }
     }
@@ -758,7 +882,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         activateAccount: (String) -> Unit = {},
         resetAccount: (String) -> Unit = {},
         nowMillis: () -> Long = { fixedNowMillis },
-    ) {
+    ) =
         ModelAccounts(
             "Test workspace",
             state,
@@ -767,7 +891,6 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             resetAccount = resetAccount,
             nowMillis = nowMillis,
         )
-    }
 
     private fun setModelAccounts(
         state: () -> WorkspaceSettingsState,
@@ -777,9 +900,11 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         resetAccount: (String) -> Unit = {},
         onColors: ((ColorScheme) -> Unit)? = null,
         inputModeManager: InputModeManager? = null,
+        lifecycleOwner: LifecycleOwner? = null,
     ) = compose.setContent {
         CompositionLocalProvider(
             LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
+            LocalLifecycleOwner provides (lifecycleOwner ?: LocalLifecycleOwner.current),
         ) {
             OkouTheme(dark = dark()) {
                 onColors?.invoke(MaterialTheme.colorScheme)
@@ -853,11 +978,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         admin: Boolean,
     ): WorkspaceSettingsModel {
         val file = temporary.newFolder().resolve("$key.preferences_pb")
-        val defaultModelStore =
-            DefaultModelStore(
-                PreferenceDataStoreFactory.create(scope = dataScope) { file },
-                dataScope,
-            )
+        val preferences = PreferenceDataStoreFactory.create(scope = dataScope) { file }
+        val defaultModelStore = DefaultModelStore(preferences, dataScope)
         return WorkspaceSettingsModel(
                 service = api.service,
                 identity = api.identity,
@@ -880,9 +1002,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             val store = ViewModelStore()
             val dataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
             try {
-                block(fixture) { key, admin ->
-                    newSettingsModel(api, store, dataScope, key, admin)
-                }
+                block(fixture) { key, admin -> newSettingsModel(api, store, dataScope, key, admin) }
             } finally {
                 compose.mainClock.autoAdvance = true
                 store.clear()
@@ -921,15 +1041,12 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 val settingsMounted = remember { { mountedSettingsScenes > 0 } }
                 val destination = activeDestination.value
                 val backStack =
-                    if (destination != null) {
+                    if (destination != null)
                         listOf(HostRoute.Workspace, HostRoute.Settings(destination))
-                    } else {
-                        listOf(HostRoute.Workspace)
-                    }
+                    else listOf(HostRoute.Workspace)
                 OkouTheme(dark = false) {
                     WorkspaceSettingsVisibility(model, destination, settingsMounted)
-                    OkouNavDisplay(backStack = backStack, modifier = Modifier.fillMaxSize()) { route
-                        ->
+                    OkouNavDisplay(backStack, modifier = Modifier.fillMaxSize()) { route ->
                         when (route) {
                             HostRoute.Workspace -> Box(Modifier.fillMaxSize()) { Text("Home") }
                             is HostRoute.Settings -> {
@@ -991,9 +1108,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         compose.waitUntil(conditionDescription = label, timeoutMillis = timeoutMillis) {
             Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idle()
-            if (!compose.mainClock.autoAdvance) {
-                advanceFrame()
-            }
+            if (!compose.mainClock.autoAdvance) advanceFrame()
             check()
         }
 

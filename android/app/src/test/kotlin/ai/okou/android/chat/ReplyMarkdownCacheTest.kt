@@ -7,13 +7,10 @@ import androidx.compose.runtime.*
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
 import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.robolectric.annotation.Config
 
-@Config(sdk = [35])
 internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
@@ -174,9 +171,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
             assertSame(settledLayout, cache.get(settledKey))
             text.value = "Partial update"
         }
-        waitIdle(5_000) {
-            isCurrent && currentLayout?.blocks?.single()?.text == "Partial update"
-        }
+        waitIdle(5_000) { isCurrent && currentLayout?.blocks?.single()?.text == "Partial update" }
         compose.runOnIdle {
             assertSame(settledLayout, cache.get(settledKey))
             assertNull(
@@ -199,9 +194,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
                 listOf(testReply("/artifacts/aaaaaaaaaa.pdf", id = "work", streaming = false))
             text.value = "Final answer"
         }
-        waitIdle(5_000) {
-            isCurrent && currentLayout?.blocks?.single()?.text == "Final answer"
-        }
+        waitIdle(5_000) { isCurrent && currentLayout?.blocks?.single()?.text == "Final answer" }
         val finalLayout = compose.runOnIdle {
             val layout = checkNotNull(currentLayout)
             // With maxEntries = 1, caching the now-settled reply evicts the previous settled entry.
@@ -270,20 +263,10 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
     @Test
     fun lruEvictsByEstimatedSourceCharBudgetAndSkipsOversizedEntry() {
         val cache = ReplyMarkdownCache(maxEntries = 10, maxSourceChars = 100)
-        val firstKey =
-            key(
-                messageId = "m1",
-                text = "a".repeat(30),
-                earlier = listOf(testReply("e".repeat(30), id = "w1")),
-            )
+        val firstKey = key("m1", "a".repeat(30), listOf(testReply("e".repeat(30), id = "w1")))
         val secondKey = key(messageId = "m2", text = "b".repeat(40))
         val thirdKey = key(messageId = "m3", text = "c".repeat(50))
-        val oversizedKey =
-            key(
-                messageId = "m4",
-                text = "d".repeat(60),
-                earlier = listOf(testReply("w".repeat(60), id = "w2")),
-            )
+        val oversizedKey = key("m4", "d".repeat(60), listOf(testReply("w".repeat(60), id = "w2")))
         val firstLayout = parsed(firstKey)
         val secondLayout = parsed(secondKey)
         val thirdLayout = parsed(thirdKey)
@@ -312,11 +295,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         val cache = ReplyMarkdownCache()
         val personalKey = key(messageId = "m1", actionContext = ActionContext(CHAT_PERSONAL))
         val personalOptionsKey =
-            key(
-                messageId = "m2",
-                actionContext = null,
-                readOnlyOptions = OptionsText(CHAT_PERSONAL),
-            )
+            key("m2", actionContext = null, readOnlyOptions = OptionsText(CHAT_PERSONAL))
         val projectKey = key(messageId = "m3", actionContext = ActionContext(CHAT_IN_PROJECT))
         val unattributedKey = key(messageId = "m4", actionContext = null, readOnlyOptions = null)
         val blankThreadKey = key(messageId = "m5", actionContext = null, readOnlyOptions = null)

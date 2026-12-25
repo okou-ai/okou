@@ -1,16 +1,13 @@
 package ai.okou.android.auth
 
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.connectors.*
-import ai.okou.android.runStep
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 

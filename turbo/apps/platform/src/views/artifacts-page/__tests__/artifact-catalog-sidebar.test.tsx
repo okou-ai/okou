@@ -556,3 +556,28 @@ test("Sharing follows a changed website URL from a publication notification", as
     screen.findByRole("dialog", { name: "Share artifact" }),
   ).resolves.toBeInTheDocument();
 });
+
+test("A reopened catalog preview resets fullscreen and can enter it again", async () => {
+  const summary = artifact({ title: "reopened.pdf" });
+  serveCatalog(summary);
+  const { detail } = storedFile(summary, summary.title, "application/pdf");
+  context.mocks.api(artifactCatalogContract.get, ({ respond }) => {
+    return respond(200, detail);
+  });
+  await openCatalog();
+  const trigger = await findArtifactAction(summary.title);
+  click(trigger);
+  const first = await screen.findByTestId("artifact-sidebar");
+  click(getButtonByName("Enter fullscreen", first));
+  await waitFor(() => {
+    expect(getButtonByName("Exit fullscreen")).toBeInTheDocument();
+  });
+
+  click(getButtonByName("Close artifact"));
+  click(trigger);
+  const current = await screen.findByTestId("artifact-sidebar");
+  click(getButtonByName("Enter fullscreen", current));
+  await waitFor(() => {
+    expect(getButtonByName("Exit fullscreen")).toBeInTheDocument();
+  });
+});

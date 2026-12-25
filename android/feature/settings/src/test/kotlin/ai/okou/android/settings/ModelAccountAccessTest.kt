@@ -5,8 +5,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -64,18 +63,15 @@ class ModelAccountAccessTest {
         prompt.first { it is AccountPrompt.Link && it.phase == phase } as AccountPrompt.Link
 
     private fun chatGptSession() =
-        jsonResponse(
-            """{"sessionToken":"first","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":60,"browserUrl":"https://auth.example/device"}""",
-        )
+        """{"sessionToken":"first","type":"codex","scope":"personal","status":"pending","verificationCode":"ABCD-EFGH","interval":4,"expiresIn":60,"browserUrl":"https://auth.example/device"}"""
+            .toJsonResponse()
 
     @Test
     fun chatGptWaitsForThePollIntervalAndRequiresACompletionReceipt() =
         withAccess { server, access ->
             server.enqueue(chatGptSession())
-            server.enqueueJson(
-                """{"status":"pending","errorMessage":null}""",
-                """{"status":"complete","created":true}""",
-            )
+            val jsonText = """{"status":"pending","errorMessage":null}"""
+            server.enqueueJson(jsonText, """{"status":"complete","created":true}""")
             access.connect(ModelAccountProvider.ChatGPT, null)
             val session = checkNotNull(access.awaitLink(LinkPhase.Waiting).session)
             assertEquals("ABCD-EFGH", session.verificationCode)
@@ -85,10 +81,8 @@ class ModelAccountAccessTest {
             access.prompt.first { it == null }
             assertTrue(testScheduler.currentTime >= 8000L)
             repeat(2) {
-                server.expectPost(
-                    "codex/device-auth/sessions/complete",
-                    """{"sessionToken":"first"}""",
-                )
+                val payload = """{"sessionToken":"first"}"""
+                server.expectPost("codex/device-auth/sessions/complete", payload)
             }
             assertEquals(listOf<String?>(null), changes)
         }
@@ -96,10 +90,9 @@ class ModelAccountAccessTest {
     @Test
     fun supersededChatGptSessionStopsPollingAndClearsTheCode() = withAccess { server, access ->
         server.enqueue(chatGptSession())
-        server.enqueueJson(
-            """{"status":"pending","errorMessage":"Codex device auth session was superseded"}""",
-            """{"status":"cancelled"}""",
-        )
+        val jsonText =
+            """{"status":"pending","errorMessage":"Codex device auth session was superseded"}"""
+        server.enqueueJson(jsonText, """{"status":"cancelled"}""")
         access.connect(ModelAccountProvider.ChatGPT, null)
         access.awaitLink(LinkPhase.Waiting)
         server.requireRequest()
@@ -112,9 +105,8 @@ class ModelAccountAccessTest {
     }
 
     private fun googleSession() =
-        jsonResponse(
-            """{"sessionToken":"g","type":"antigravity","status":"pending","expiresIn":60,"browserUrl":"https://accounts.example/start"}""",
-        )
+        """{"sessionToken":"g","type":"antigravity","status":"pending","expiresIn":60,"browserUrl":"https://accounts.example/start"}"""
+            .toJsonResponse()
 
     @Test
     fun restrictedGoogleCanRepairItsOwnIdAndCorrectTheRedirectWithoutRestarting() =
@@ -126,10 +118,8 @@ class ModelAccountAccessTest {
             server.enqueueJson("""{"status":"complete","created":false}""")
             access.connect(ModelAccountProvider.GoogleAi, google.id)
             access.awaitLink(LinkPhase.Waiting)
-            server.expectPost(
-                "antigravity/device-auth/sessions",
-                """{"mode":"reconnect","modelProviderId":"${google.id}"}""",
-            )
+            val jsonText = """{"mode":"reconnect","modelProviderId":"${google.id}"}"""
+            server.expectPost("antigravity/device-auth/sessions", jsonText)
             access.submit("  wrong  ")
             access.awaitLink(LinkPhase.InvalidCode)
             assertTrue(changes.isEmpty())
@@ -137,10 +127,8 @@ class ModelAccountAccessTest {
             access.submit(redirect)
             access.prompt.first { it == null }
             for (code in listOf("wrong", redirect)) {
-                server.expectPost(
-                    "antigravity/device-auth/sessions/complete",
-                    """{"sessionToken":"g","authorizationCode":"$code"}""",
-                )
+                val payload = """{"sessionToken":"g","authorizationCode":"$code"}"""
+                server.expectPost("antigravity/device-auth/sessions/complete", payload)
             }
             assertEquals(listOf<String?>(null), changes)
         }
@@ -153,10 +141,8 @@ class ModelAccountAccessTest {
         server.enqueueJson("""{"status":"cancelled"}""")
         access.connect(ModelAccountProvider.Claude, null)
         access.awaitLink(LinkPhase.Waiting)
-        server.expectPost(
-            "claude-code/device-auth/sessions",
-            """{"mode":"add","scope":"personal"}""",
-        )
+        val jsonText = """{"mode":"add","scope":"personal"}"""
+        server.expectPost("claude-code/device-auth/sessions", jsonText)
         advanceTimeBy(5000)
         runCurrent()
         assertNull(access.awaitLink(LinkPhase.Expired).session)
@@ -222,8 +208,7 @@ class ModelAccountAccessTest {
         access.dismiss()
         assertEquals(0, server.requestCount)
         server.enqueue(
-            jsonResponse("""{"error":{"message":"Try again","code":"CONFLICT"}}""")
-                .setResponseCode(409),
+            """{"error":{"message":"Try again","code":"CONFLICT"}}""".toJsonResponse(409),
         )
         server.enqueue(MockResponse().setResponseCode(204))
         access.requestDisconnect(google.id)

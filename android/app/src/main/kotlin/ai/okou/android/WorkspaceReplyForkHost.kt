@@ -15,6 +15,8 @@ import ai.okou.android.chat.ConversationForkSheet
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.rememberChatModelPicker
+import ai.okou.android.chat.rememberWorkspaceComposerAttachmentPreviews
+import ai.okou.android.chat.rememberWorkspaceComposerModelControls
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.settings.DefaultModelSettings
@@ -108,6 +110,22 @@ internal fun WorkspaceReplyForkHost(
                 .takeIf { !feedbackInOptions }
                 ?.let { SettingsSheetFeedback(it, manageTimeout = false) },
     ) {
+        val modelControls =
+            rememberWorkspaceComposerModelControls(
+                defaultModel = defaultModel,
+                modelPicker = rememberChatModelPicker(defaultModel, null, target, state),
+                composer = model,
+                target = target,
+            )
+        val attachmentPreviews =
+            rememberWorkspaceComposerAttachmentPreviews(
+                model = model,
+                target = target,
+                threadId = target.threadId.orEmpty(),
+                inlineImages = images,
+                openUploadedAttachment = null,
+                hostDraftPreviewInRoute = false,
+            )
         ChatComposerField(
             model,
             target,
@@ -121,12 +139,11 @@ internal fun WorkspaceReplyForkHost(
                             else composerDestinationHeadroom() - ChatComposerTopInset,
                     ),
             attachmentPicker = picker,
-            attachmentImages = images,
+            attachmentPreviews = attachmentPreviews,
             workflowOverlay = workflowOverlay,
             conversationSnackbar = forkSnackbar,
             onOptionsFeedbackInOverlay = { feedbackInOptions = it },
-            defaultModel = defaultModel,
-            modelPicker = rememberChatModelPicker(defaultModel, null, target, state),
+            modelControls = modelControls,
             sendDestination = destination,
             focusOnOpen = true,
             editAvailable = !sending,

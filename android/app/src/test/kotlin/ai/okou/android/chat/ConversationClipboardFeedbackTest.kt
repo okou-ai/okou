@@ -1,14 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ConversationCopyFeedback
-import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
-import android.os.Build
-import android.os.TransactionTooLargeException
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
+import android.os.*
+import androidx.compose.ui.platform.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -31,11 +27,9 @@ class ConversationClipboardFeedbackTest {
         val clip = checkNotNull(clipboard.getClipEntry()).clipData
         assertEquals("text/plain", clip.description.getMimeType(0))
         assertEquals(source, clip.getItemAt(0).text.toString())
-        if (Build.VERSION.SDK_INT == 32) {
+        if (Build.VERSION.SDK_INT == 32)
             assertEquals(CopyFeedbackNotice(UiR.string.conversation_code_copied), notice)
-        } else {
-            assertNull(notice)
-        }
+        else assertNull(notice)
     }
 
     @Test

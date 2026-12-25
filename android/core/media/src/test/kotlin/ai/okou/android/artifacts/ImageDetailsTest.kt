@@ -3,16 +3,13 @@ package ai.okou.android.artifacts
 import ai.okou.android.core.media.R
 import android.graphics.Bitmap
 import androidx.exifinterface.media.ExifInterface
-import java.io.File
-import java.io.RandomAccessFile
+import java.io.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS", application = MediaTestApplication::class)
@@ -56,15 +53,14 @@ class ImageDetailsTest {
             setAttribute(ExifInterface.TAG_BODY_SERIAL_NUMBER, "private-id")
         }
         val groups = details(file)
-        assertEquals(
+        val expectedValue =
             listOf(
                 R.string.image_details_basic,
                 R.string.image_details_capture,
                 R.string.image_details_location,
                 R.string.image_details_other,
-            ),
-            groups.map { it.title },
-        )
+            )
+        assertEquals(expectedValue, groups.map { it.title })
         val fields = groups.flatMap { it.rows }.associate { it.label to it.value }
         assertEquals("20 × 40 px", fields[R.string.image_details_dimensions])
         assertEquals("800", fields[R.string.image_details_count])

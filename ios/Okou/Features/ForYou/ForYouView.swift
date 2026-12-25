@@ -85,6 +85,7 @@ struct ForYouView: View {
         .ignoresSafeArea()
       VStack(spacing: 0) {
         ForYouHeader(isBusy: visit.busy, back: goBack)
+          .containerCornerOffset(.horizontal, sizeToFit: true)
         content
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .onGeometryChange(for: CGFloat.self) {

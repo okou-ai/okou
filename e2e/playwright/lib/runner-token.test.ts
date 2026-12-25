@@ -124,6 +124,11 @@ for (const [scenario, expected, forbidden] of [
   ["wrong-owner", /ownership mismatch/, /POST/],
   ["wrong-session", /activate the expected/, /tokens|onboarding/],
   ["invalid-json", /invalid JSON/, /onboarding/],
+  [
+    "live-url",
+    /hosted Stripe test Checkout session/,
+    /checkout\/sessions|payment_methods/,
+  ],
   ["live-session", /Checkout does not belong/, /payment_methods/],
   ["wrong-customer", /Checkout does not belong/, /payment_methods/],
   ["wrong-job", /Checkout does not belong/, /payment_methods/],

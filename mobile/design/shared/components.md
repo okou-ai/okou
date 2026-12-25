@@ -123,9 +123,13 @@ is recorded here or in
   - **Search loading rows:** A search section still loading ends in one row of
     the same height with a spinner in the glyph's column and a muted label at
     `48dp`.
-  - **Segmented list groups:** Tool directories, resource lists, Find messages,
-    and Open source licenses use Material 3 `SegmentedListItem` grouped by
-    semantic section:
+  - **Segmented list groups:** Artifacts, Conversation resources, archive and
+    SQLite directory rows, Find messages, Connector firewall permissions,
+    Computers `My active chats`, and Chat automations use Material 3
+    `SegmentedListItem` grouped by semantic section (Workflows and Connectors
+    catalogs use standalone `CardFill` cards `8dp` apart, Computers uses
+    standalone `CardFill` cards `10dp` apart, and Open source licenses uses an
+    inset grouped card):
     - Inset outer card edges `16dp` horizontally from the content column
       (aligning with the search bar, leading filter chip, and section headings;
       inner text starts at `32dp`).

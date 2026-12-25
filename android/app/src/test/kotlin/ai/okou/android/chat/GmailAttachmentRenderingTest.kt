@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class GmailAttachmentRenderingTest {
@@ -70,15 +69,9 @@ class GmailAttachmentRenderingTest {
             seq: Long? = 1,
         ): Boolean {
             val blocks = sources.map { HistoryBlock(HistoryBlockKind.Text, it) }
+            val role = HistoryRole.Assistant
             val message =
-                HistoryMessage(
-                    event,
-                    null,
-                    HistoryRole.Assistant,
-                    blocks,
-                    status = status,
-                    sourceSeqId = seq,
-                )
+                HistoryMessage(event, null, role, blocks, status = status, sourceSeqId = seq)
             return ReplyMarkdown(
                     blocks,
                     interactiveLinks = true,

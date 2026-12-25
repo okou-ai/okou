@@ -3,36 +3,28 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.chat.ComposerFeedbackBlock as Block
+import ai.okou.android.chat.ComposerFeedbackMailStatus as MailStatus
+import ai.okou.android.chat.ComposerFeedbackSelection as Selection
+import ai.okou.android.chat.ComposerTextGap as TextGap
 import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
-import android.content.ClipData
-import android.content.ComponentName
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.pm.ActivityInfo
-import android.content.pm.ApplicationInfo
+import android.content.*
+import android.content.pm.*
 import android.os.Looper
-import android.widget.Magnifier
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.contextmenu.data.*
-import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.selection.SelectionState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.text.contextmenu.provider.*
+import androidx.compose.foundation.text.selection.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
@@ -43,10 +35,7 @@ import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi", shadows = [NoOpMagnifierShadow::class])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -234,17 +223,14 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     private fun openReplyMenu(
         reply: HistoryMessage,
         label: String,
-        onQuote: ((ComposerFeedbackSelection) -> Boolean)? = { true },
-        onFork: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = { _, _ -> true },
+        onQuote: ((Selection) -> Boolean)? = { true },
+        onFork: ((HistoryMessage, Selection) -> Boolean)? = { _, _ -> true },
         inputMode: InputModeManager? = null,
     ): Pair<CapturingToolbarProvider, List<TextContextMenuItem>> {
         val provider =
             renderWithContextMenu(inputMode = inputMode) {
-                ConversationMessageRow(
-                    ConversationMessage(reply),
-                    onQuoteSelection = onQuote,
-                    onForkSelection = onFork,
-                )
+                val entry = ConversationMessage(reply)
+                ConversationMessageRow(entry, onQuoteSelection = onQuote, onForkSelection = onFork)
             }
         return provider to longClickMenu(provider, label)
     }
@@ -253,8 +239,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         reply: HistoryMessage,
         mermaid: ConversationMermaidRenderer? = null,
         onOpenFullCode: (ConversationCodeTarget) -> Unit = {},
-        onQuote: (ComposerFeedbackSelection) -> Boolean = { true },
-        onFork: (HistoryMessage, ComposerFeedbackSelection) -> Boolean = { _, _ -> true },
+        onQuote: (Selection) -> Boolean = { true },
+        onFork: (HistoryMessage, Selection) -> Boolean = { _, _ -> true },
     ): CapturingToolbarProvider {
         val codeActions =
             ConversationCodeActions(
@@ -349,11 +335,11 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             streaming = streaming,
         )
 
-    private fun feedbackDraft(vararg blocks: ComposerFeedbackBlock) =
+    private fun feedbackDraft(vararg blocks: Block) =
         EditableComposerDraft(
             dirty = true,
             feedbackBlocks = blocks.toList(),
-            textGaps = List(blocks.size + 1) { ComposerTextGap("g-$it") },
+            textGaps = List(blocks.size + 1) { TextGap("g-$it") },
         )
 
     private var disabledQuoteRemoveTint = Color.Unspecified
@@ -400,27 +386,16 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         id: String,
         draft: MailDraft,
         status: MailDraftStatus,
-        onQuote: (ComposerFeedbackSelection) -> Boolean = { true },
+        onQuote: (Selection) -> Boolean = { true },
         test: (CapturingToolbarProvider, List<TextContextMenuItem>) -> Unit,
     ) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val model =
-            MailDraftModel(
-                testMailDraftService(),
-                WorkspaceFeatureSwitches({ emptySet() }),
-                {},
-                scope,
-            )
+        val service = testMailDraftService()
+        val model = MailDraftModel(service, WorkspaceFeatureSwitches({ emptySet() }), {}, scope)
         try {
             val provider = renderWithContextMenu {
                 Box(Modifier.fillMaxWidth()) {
-                    MailDraftBody(
-                        model = model,
-                        id = id,
-                        draft = draft,
-                        effectiveStatus = status,
-                        selectionModifier = mailSelectionQuoteModifier(onQuote),
-                    ) {}
+                    MailDraftBody(model, id, draft, status, mailSelectionQuoteModifier(onQuote)) {}
                 }
             }
             test(provider, longClickMenu(provider, draft.body))
@@ -431,11 +406,10 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
 
     @Test
     fun singleAndMultiQuoteRenderOptionAChromeCountAndNoteEditing() {
-        val mailSource = ComposerFeedbackSource.Mail("mail-1", ComposerFeedbackMailStatus.DRAFT)
-        val initial =
-            feedbackDraft(
-                ComposerFeedbackBlock("q-1", "First excerpt from email draft", source = mailSource),
-            )
+        val mailSource = ComposerFeedbackSource.Mail("mail-1", MailStatus.DRAFT)
+        val composerFeedbackBlock =
+            Block("q-1", "First excerpt from email draft", source = mailSource)
+        val initial = feedbackDraft(composerFeedbackBlock)
         withComposerField(initial) { model, target ->
             assertDisplayed(
                 tag("composer_feedback_blocks"),
@@ -454,9 +428,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 model.uiState.value.draft(target)?.feedbackBlocks?.single()?.noteText ==
                     "Tighten phrasing"
             }
-            onIdle {
-                assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Second excerpt")))
-            }
+            onIdle { assertTrue(model.addFeedback(target, Selection("Second excerpt"))) }
             waitMainIdle(5_000) { model.uiState.value.draft(target)?.feedbackBlocks?.size == 2 }
             compose.waitForIdle()
             assertDisplayed(tag("composer_quote_count"), text("2 quotes"))
@@ -529,13 +501,9 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             ComposerInlineMention(0, raw.length, ComposerMentionTarget.Chat(CHAT_PERSONAL, name))
         val project = chat.copy(target = ComposerMentionTarget.Project(CHAT_PERSONAL, name))
         val draft =
-            feedbackDraft(ComposerFeedbackBlock("q", "Quote", raw, listOf(project)))
+            feedbackDraft(Block("q", "Quote", raw, listOf(project)))
                 .copy(
-                    textGaps =
-                        listOf(
-                            ComposerTextGap("before", raw, listOf(chat)),
-                            ComposerTextGap("after"),
-                        ),
+                    textGaps = listOf(TextGap("before", raw, listOf(chat)), TextGap("after")),
                 )
         withComposerField(draft) { model, target ->
             val gap = tag("composer_gap_before")
@@ -573,22 +541,18 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     fun optionAQuoteLayoutFitsIn320dpAt200PercentFontScale() {
         val draft =
             feedbackDraft(
-                ComposerFeedbackBlock(
+                Block(
                     "q-1",
                     "Long quoted sentence that wraps across two lines inside narrow composer bounds",
                 ),
-                ComposerFeedbackBlock(
-                    "q-2",
-                    "Second long quoted sentence for multi-quote layout verification",
-                ),
+                Block("q-2", "Second long quoted sentence for multi-quote layout verification"),
             )
         withComposerField(draft, fontScale = 2f, boxSize = DpSize(320.dp, 480.dp)) { _, _ ->
             val cardBounds = tag("chat_input_card").displayedBounds()
             assertDisplayed(tag("composer_feedback_blocks"), tag("composer_quote_count"))
             val sendBounds =
                 desc(compose.activity.getString(UiR.string.composer_send))
-                    .assertIsDisplayed()
-                    .assertIsEnabled()
+                    .assertDisplayedAndEnabled()
                     .bounds()
             assertTrue(sendBounds.right <= cardBounds.right)
             assertTrue(sendBounds.bottom <= cardBounds.bottom)
@@ -597,7 +561,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
 
     @Test
     fun optionAQuoteHeaderRespectsRtlLayoutDirection() {
-        val draft = feedbackDraft(ComposerFeedbackBlock("q-rtl", "RTL quoted passage"))
+        val draft = feedbackDraft(Block("q-rtl", "RTL quoted passage"))
         withComposerField(draft, layoutDirection = LayoutDirection.Rtl) { _, _ ->
             val quoteTextBounds = text("RTL quoted passage").displayedBounds()
             val removeBounds = tag("composer_quote_remove_q-rtl").displayedBounds()
@@ -609,8 +573,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     fun completedForkableAssistantReplyInjectsQuoteAndForkIntoNativeContextMenu() {
         val text = "Alpha bravo charlie delta echo."
         val reply = assistantReply(text, seqId = 7)
-        var quoted: ComposerFeedbackSelection? = null
-        var forked: Pair<HistoryMessage, ComposerFeedbackSelection>? = null
+        var quoted: Selection? = null
+        var forked: Pair<HistoryMessage, Selection>? = null
         val (provider, items) =
             openReplyMenu(
                 reply,
@@ -649,7 +613,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     fun aSelectedWorkflowStepKeepsItsActionsWhenAConfirmationArrives() {
         val card = recapEvent(1)
         var history by mutableStateOf(projectEvents(card))
-        var quoted: ComposerFeedbackSelection? = null
+        var quoted: Selection? = null
         var forked: HistoryMessage? = null
         val provider = renderWithContextMenu {
             ConversationMessageRow(
@@ -706,7 +670,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     fun forkableAssistantReplyStillInjectsForkWhenQuoteIsUnavailable() {
         val text = "Forkable unsupported reply."
         val reply = assistantReply(text, seqId = 9)
-        var forked: Pair<HistoryMessage, ComposerFeedbackSelection>? = null
+        var forked: Pair<HistoryMessage, Selection>? = null
         val (provider, items) =
             openReplyMenu(
                 reply,
@@ -732,7 +696,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                     gmailMessageId = "gmail-msg-99",
                     body = "Quarterly forecast summary approved.",
                 )
-        var captured: ComposerFeedbackSelection? = null
+        var captured: Selection? = null
         withMailBodyMenu(
             "mail-1",
             draft,
@@ -755,14 +719,9 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             val selection = checkNotNull(captured)
             assertNull(selection.eventId)
             assertNull(selection.range)
-            assertEquals(
-                ComposerFeedbackSource.Mail(
-                    "mail-1",
-                    ComposerFeedbackMailStatus.SENT,
-                    sentId = "gmail-msg-99",
-                ),
-                selection.source,
-            )
+            val expected =
+                ComposerFeedbackSource.Mail("mail-1", MailStatus.SENT, sentId = "gmail-msg-99")
+            assertEquals(expected, selection.source)
         }
     }
 
@@ -779,7 +738,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     fun prioritizedSelectAllSelectsFullReplyAndKeepsTouchToolbarOpen() {
         val text = "Alpha bravo charlie delta echo."
         val reply = assistantReply(text, seqId = 11)
-        var quoted: ComposerFeedbackSelection? = null
+        var quoted: Selection? = null
         val (provider, items) =
             openReplyMenu(
                 reply,
@@ -804,9 +763,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val keyboard = testInputModeManager({ InputMode.Keyboard }) { true }
         val (_, keyboardItems) = openReplyMenu(reply, text, inputMode = keyboard)
         val keyboardSession = FakeSession()
-        updateAndSettle {
-            keyboardItems.item(MenuKeys.SelectAll).onClick.invoke(keyboardSession)
-        }
+        updateAndSettle { keyboardItems.item(MenuKeys.SelectAll).onClick.invoke(keyboardSession) }
         assertTrue(keyboardSession.closed)
     }
 
@@ -834,9 +791,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 MenuKeys.Quote,
                 MenuKeys.Fork,
                 MenuKeys.SelectAll,
-                trailing = {
-                    it.key is MenuKeys.ProcessText && it.label == "Translate"
-                },
+                trailing = { it.key is MenuKeys.ProcessText && it.label == "Translate" },
             )
         assertFalse(items.any { it.key is ProcessTextKey })
         assertFalse(items.any { it.label == "Private" })
@@ -847,10 +802,9 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val launched = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
         assertEquals(Intent.ACTION_PROCESS_TEXT, launched.action)
         assertEquals("text/plain", launched.type)
-        assertEquals(
-            ComponentName("com.example.translate", "com.example.translate.TranslateActivity"),
-            launched.component,
-        )
+        val expected =
+            ComponentName("com.example.translate", "com.example.translate.TranslateActivity")
+        assertEquals(expected, launched.component)
         assertTrue(launched.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false))
         val processText = checkNotNull(launched.getStringExtra(Intent.EXTRA_PROCESS_TEXT))
         assertTrue(processText.isNotEmpty() && text.contains(processText))
@@ -906,8 +860,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 )
                 .joinToString("\n\n")
         val reply = assistantReply(markdown, seqId = 19)
-        val quoted = mutableListOf<ComposerFeedbackSelection>()
-        val forked = mutableListOf<ComposerFeedbackSelection>()
+        val quoted = mutableListOf<Selection>()
+        val forked = mutableListOf<Selection>()
         val openedFullCode = mutableListOf<ConversationCodeTarget>()
         val provider =
             renderMarkdownReply(
@@ -918,11 +872,10 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                     quoted += it
                     true
                 },
-                onFork = { _, selection ->
-                    forked += selection
-                    true
-                },
-            )
+            ) { _, selection ->
+                forked += selection
+                true
+            }
         awaitText("Diagram source")
         awaitText("Couldn’t render this diagram")
         fun assertCleanSelection(selected: String) =
@@ -962,7 +915,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         // Expand Mermaid source -> its label still excluded, expanded source directly copyable.
         val mermaidSource =
             hasTestTag("conversation_code_source") and hasText("flowchart LR", substring = true)
-        text("Diagram source").performScrollTo().performClick()
+        text("Diagram source").scrollAndClick()
         waitMainIdle(5_000) { hasAny(mermaidSource) }
         assertCopyAndQuoteClean()
         // Direct selection inside expanded Mermaid source and Kotlin code card stays copyable.
@@ -977,7 +930,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         }
         // Dedicated Copy code, Copy table, Diagram source, and View full code actions stay intact.
         resetClipboard()
-        compose.onAllNodesWithContentDescription("Copy code")[0].performScrollTo().performClick()
+        compose.onAllNodesWithContentDescription("Copy code")[0].scrollAndClick()
         assertEquals(kotlinSource, awaitClipboardUpdate())
         resetClipboard()
         val table = node(hasTableCopy)
@@ -986,7 +939,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
 
         text("View full code").performScrollTo().clickAndSettle()
         assertEquals(1, openedFullCode.size)
-        text("Diagram source").performScrollTo().performClick()
+        text("Diagram source").scrollAndClick()
         waitMainIdle(5_000) { !hasAny(mermaidSource) }
     }
 
@@ -1009,16 +962,14 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         for (expected in listOf("Streaming intro.", "Service", "Ready")) {
             assertTrue(copied.contains(expected))
         }
-        for (forbidden in listOf("Kotlin", "Table")) {
-            assertFalse(copied.contains(forbidden))
-        }
+        for (forbidden in listOf("Kotlin", "Table")) assertFalse(copied.contains(forbidden))
     }
 
     @Test
     fun quoteRemoveButtonDrawsKeyboardFocusOutlineAndHonorsDisabledOpacity() {
         val keyboard = testInputModeManager({ InputMode.Keyboard }) { true }
         val editAvailable = mutableStateOf(true)
-        val initial = feedbackDraft(ComposerFeedbackBlock("q-1", "Quoted excerpt"))
+        val initial = feedbackDraft(Block("q-1", "Quoted excerpt"))
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         withComposerField(initial, editAvailable = editAvailable, inputMode = keyboard) { _, _ ->
             val removeButton = tag("composer_quote_remove_q-1")
@@ -1054,26 +1005,4 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb
             }
         }
-}
-
-/** Robolectric API 35 lacks a Surface-backed Magnifier popup; avoid NPE on selection dismiss. */
-@Implements(Magnifier::class)
-class NoOpMagnifierShadow {
-    @Implementation fun show(sourceCenterX: Float, sourceCenterY: Float) = Unit
-
-    @Implementation
-    fun show(
-        sourceCenterX: Float,
-        sourceCenterY: Float,
-        magnifierCenterX: Float,
-        magnifierCenterY: Float,
-    ) = Unit
-
-    @Implementation fun update() = Unit
-
-    @Implementation fun dismiss() = Unit
-
-    @Implementation fun getWidth(): Int = 100
-
-    @Implementation fun getHeight(): Int = 48
 }

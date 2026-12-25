@@ -67,8 +67,13 @@ export function workflowAutomationColumns(
     deferredReason: varchar("deferred_reason", { length: 32 }),
     /** The queued input that owns the next occurrence, including while its Run is active. */
     pendingScheduleEventId: uuid("pending_schedule_event_id"),
+    // For loops this remains the scheduling anchor used by edits and re-enabling.
     lastRunAt: timestamp("last_run_at"),
     lastRunId: uuid("last_run_id"),
+    // A manual launch can update the start without replacing the scheduled input.
+    // The input outlives pending ownership, but its chat history can expire.
+    lastLoopStartedAt: timestamp("last_loop_started_at"),
+    lastLoopInputId: uuid("last_loop_input_id"),
     // The latest ordinary cron occurrence either entered chat or skipped for credit.
     // Chat retention can remove the referenced event independently.
     lastCronInputId: uuid("last_cron_input_id"),

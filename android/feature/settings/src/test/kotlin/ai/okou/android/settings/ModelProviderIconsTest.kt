@@ -1,33 +1,27 @@
 package ai.okou.android.settings
 
-import ai.okou.android.MemorySnapshotClock
-import ai.okou.android.OkouTheme
-import ai.okou.android.api.generated.settings.ImageToolVendor
-import ai.okou.android.api.generated.settings.imageToolOptions
-import ai.okou.android.api.generated.settings.publicImageToolOptions
+import ai.okou.android.*
+import ai.okou.android.api.generated.settings.*
 import ai.okou.android.auth.WorkspaceIdentity
 import android.graphics.Insets
 import android.view.WindowInsets as PlatformInsets
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
@@ -96,9 +90,9 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             assertEquals(label, 16f, (textLeft - row.getUnclippedBoundsInRoot().left).value, 1f)
             assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
         }
-        for (company in listOf("ChatGPT / Codex", "Claude Code", "Google AI")) {
-            compose.onNode(hasText(company) and isHeading()).assertExists()
-        }
+        for (company in listOf("ChatGPT / Codex", "Claude Code", "Google AI")) compose
+            .onNode(hasText(company) and isHeading())
+            .assertExists()
         compose
             .onNode(hasText("GPT 5.6 Sol") and isSelectable())
             .assertIsSelected()
@@ -136,11 +130,8 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         for ((id, title) in sampleByVendor) {
             list.performScrollToKey(id)
             val row = compose.onNode(dialogSelectable(title)).assertIsDisplayed()
-            assertLeadingIconRow(
-                label = title,
-                row = row,
-                textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true),
-            )
+            val textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true)
+            assertLeadingIconRow(label = title, row = row, textNode = textNode)
         }
     }
 
@@ -153,18 +144,12 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         compose.onNode(dialogSelectable("Flux Pro v1.1")).assertDoesNotExist()
         val disabledMatcher =
             dialogSelectable("GPT Image 2.6 Sunburst") and
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    "Requires a paid plan",
-                )
+                Matcher.expectValue(SemanticsProperties.StateDescription, "Requires a paid plan")
         val disabledRow = compose.onNode(disabledMatcher).assertIsDisplayed().assertIsNotEnabled()
         val rows = listOf("Nano Banana 3" to enabledRow, "GPT Image 2.6 Sunburst" to disabledRow)
         for ((title, row) in rows) {
-            assertLeadingIconRow(
-                label = title,
-                row = row,
-                textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true),
-            )
+            val textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true)
+            assertLeadingIconRow(label = title, row = row, textNode = textNode)
         }
     }
 
@@ -178,9 +163,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 ModelAccounts("Test workspace", state.value, 800.dp, {})
             }
         }
-        for (title in listOf("ChatGPT", "Claude")) {
-            assertMergedIconHeading(title)
-        }
+        for (title in listOf("ChatGPT", "Claude")) assertMergedIconHeading(title)
         val chatGpt =
             accountItem(
                 "chatgpt-1",
@@ -189,21 +172,15 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 "chatgpt@example.test",
             )
         val claude = claudeAccount("claude-1")
+        val codex = ModelAccountFramework.CODEX
         val googleAi =
-            accountItem(
-                "google-1",
-                ModelAccountType.ANTIGRAVITY,
-                ModelAccountFramework.CODEX,
-                "google@example.test",
-            )
+            accountItem("google-1", ModelAccountType.ANTIGRAVITY, codex, "google@example.test")
         compose.runOnIdle {
             state.value =
                 WorkspaceSettingsState(accounts = SettingsRead(listOf(chatGpt, claude, googleAi)))
         }
         val allProviders = listOf("ChatGPT", "Claude", "Google AI")
-        for (title in allProviders) {
-            assertMergedIconHeading(title)
-        }
+        for (title in allProviders) assertMergedIconHeading(title)
         assertNoOverlapAtNarrowLargeFont(
             width = width,
             fontScale = fontScale,
@@ -370,7 +347,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             .assertIsDisplayed()
             .assertIsNotEnabled()
             .assertTextEquals("Connect account", reason)
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, reason))
+            .assert(Matcher.expectValue(SemanticsProperties.StateDescription, reason))
             .performTouchInput { click(center) }
         compose.runOnIdle {
             assertTrue(connections.isEmpty())
@@ -393,7 +370,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             List(40) { DefaultModelChoice("model-$it", "Model $it", true, emptyList(), null, null) }
         compose.setContent {
             OkouTheme(false) {
-                if (open.value) {
+                if (open.value)
                     ModelPickerSheet(
                         title = "Model",
                         choices = choices,
@@ -405,7 +382,6 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                         selectFast = {},
                         dismiss = { open.value = false },
                     )
-                }
             }
         }
         val statusBarHeight = with(compose.density) { 24.dp.roundToPx() }
@@ -518,11 +494,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     private fun dialogSelectableText(title: String) =
         hasText(title) and hasAnyAncestor(isSelectable() and hasAnyAncestor(isDialog()))
 
-    private fun assertLeadingIconRow(
-        label: String,
-        row: SemanticsNodeInteraction,
-        textNode: SemanticsNodeInteraction,
-    ) {
+    private fun assertLeadingIconRow(label: String, row: Node, textNode: Node) {
         val rowBounds = row.getUnclippedBoundsInRoot()
         val textBounds = textNode.getUnclippedBoundsInRoot()
         // 16dp start padding + 28dp leading slot (iOS rowLeadingSlot) + 12dp row gap = 56dp.
@@ -548,12 +520,11 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 },
         ) {
             OkouTheme(dark = false) {
-                Column(
+                val modifier =
                     Modifier.width(widthDp.dp)
                         .padding(horizontal = horizontalPadding)
-                        .verticalScroll(rememberScrollState()),
-                    content = content,
-                )
+                        .verticalScroll(rememberScrollState())
+                Column(modifier, content = content)
             }
         }
     }
@@ -564,8 +535,8 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         labels: List<String>,
         overlapKind: String,
         tolerance: Float = 0f,
-        matcherFor: (String) -> SemanticsMatcher,
-        verifyNode: (SemanticsNodeInteraction, String) -> Unit = { _, _ -> },
+        matcherFor: (String) -> Matcher,
+        verifyNode: (Node, String) -> Unit = { _, _ -> },
     ) {
         compose.runOnIdle {
             width.intValue = 320

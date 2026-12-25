@@ -1,19 +1,16 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -23,8 +20,7 @@ import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
@@ -119,9 +115,8 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             else {
                 val id = "77777777-7777-4777-8777-777777777777"
                 val second = chatEventWire(id, 23, CHAT_IN_PROJECT, title = "Second chat")
-                jsonResponse(
-                    """{"events":[${chatEventWire(title = fixture.sourceTitle)},$second],"hasMore":false}""",
-                )
+                """{"events":[${chatEventWire(title = fixture.sourceTitle)},$second],"hasMore":false}"""
+                    .toJsonResponse()
             }
         }
         awaitSourceChat(fixture.sourceTitle)
@@ -157,9 +152,8 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
                     "/artifact-bytes/checklist" ->
                         MockResponse().setBody("[Second doc](/artifacts/seconddoc1.md)")
                     "/api/artifact-references/seconddoc1.md" ->
-                        jsonResponse(
-                            """{"artifactId":"10000000-1000-4000-8000-000000000098","url":"$secondUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$secondUrl","downloadAllowed":true,"filename":"seconddoc1.md","contentType":"text/markdown","target":{"kind":"file","id":"10000000-1000-4000-8000-000000000098"}}""",
-                        )
+                        """{"artifactId":"10000000-1000-4000-8000-000000000098","url":"$secondUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$secondUrl","downloadAllowed":true,"filename":"seconddoc1.md","contentType":"text/markdown","target":{"kind":"file","id":"10000000-1000-4000-8000-000000000098"}}"""
+                            .toJsonResponse()
                     "/artifact-bytes/second" -> MockResponse().setBody("Second linked file body")
                     else -> respond(request)
                 }
@@ -190,7 +184,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     fun fullCodeFromDocumentSurvivesRecreationAndClosesOnAccessLoss() {
         val source = (1..16).joinToString("\n", postfix = "\n") { "val item$it = $it" }
         openDocument(markdown = "~~~kotlin\n$source~~~")
-        awaitAnyMatch(hasText("View full code")).performScrollTo().performClick()
+        awaitAnyMatch(hasText("View full code")).scrollAndClick()
         awaitText("Full code")
         tag("conversation_full_code").assertIsDisplayed()
         compose.activityRule.scenario.recreate()
@@ -223,12 +217,11 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {
                 "/api/chat-drafts/composer" ->
-                    if (request.method == "GET") jsonResponse(draftDocument)
+                    if (request.method == "GET") draftDocument.toJsonResponse()
                     else httpStatusResponse(204)
                 "/api/web/file-url" ->
-                    jsonResponse(
-                        """{"url":"$draftUrl","downloadUrl":"$draftUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                    )
+                    """{"url":"$draftUrl","downloadUrl":"$draftUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                        .toJsonResponse()
                 "/draft-bytes" -> MockResponse().setBody(draftBody)
                 "/artifact-bytes/checklist" ->
                     MockResponse().setBody("[Overlay chat](/chats/$CHAT_PERSONAL)")
@@ -317,11 +310,10 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         expandMermaidSource()
         val end = text("Document end")
         // Revealing the last line still leaves the bottom padding outside the viewport.
-        val document =
-            node(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
-                    hasAnyDescendant(hasText("Document end")),
-            )
+        val matcher =
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange) and
+                hasAnyDescendant(hasText("Document end"))
+        val document = node(matcher)
         fun range() =
             document.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         val bottom = range().maxValue()
@@ -353,12 +345,11 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             hasText("Timeline starts", substring = true) and hasText("2026", substring = true)
         val event = "<time datetime=\"2026-02-02T18:30:00Z\">then</time>"
         val intro = "Introduction\n\n".repeat(18)
-        openDocument(
-            markdown =
-                "${intro}Timeline starts at $event and continues at $event. Last update at $event.\n\n[Checklist](/artifacts/checklist1.md)",
-        )
+        val source =
+            "${intro}Timeline starts at $event and continues at $event. Last update at $event.\n\n[Checklist](/artifacts/checklist1.md)"
+        openDocument(markdown = source)
         waitExists(localTimes)
-        val link = text("Checklist").performScrollTo().assertIsDisplayed()
+        val link = text("Checklist").scrollAndAssertDisplayed()
         val original = link.bounds()
         link.performFirstLinkClick()
         awaitText("Check the release notes")
@@ -373,7 +364,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val md = "| Owner |\n|---|\n| Sam |\n\n~~~kotlin\n$code\n~~~\n\n$MERMAID_TD\n\nDocument end"
         openDocument(markdown = md)
         expandMermaidSource()
-        val end = text("Document end").performScrollTo().assertIsDisplayed()
+        val end = text("Document end").scrollAndAssertDisplayed()
         val original = end.bounds()
         end.performTouchInput { swipeRight() }
         awaitAnyMatch(hasText("Check the release notes")).performTouchInput { swipeLeft() }
@@ -414,7 +405,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val source = (1..16).joinToString("\n", postfix = "\n") { "val item$it = $it" }
         openDocument(markdown = "Notes\n\n".repeat(14) + "~~~kotlin\n$source~~~")
         awaitText("Showing 12 / 16 lines")
-        desc("Copy code").performScrollTo().performClick()
+        desc("Copy code").scrollAndClick()
         assertClipboard(source)
         val open = text("View full code").performScrollTo().focus()
         val origin = open.bounds()
@@ -518,7 +509,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             assertMissing(text("View source conversation"), text("View full code"))
             awaitTagNode("conversation_mermaid_preview").performScrollTo().clickAndSettle()
             tag("artifact_image_transform").assertDoesNotExist()
-            node(diagramSource).performScrollTo().performClick()
+            node(diagramSource).scrollAndClick()
             node(openDiagramSource).assertExists()
             partialText("Overlay chat").performScrollTo().performFirstLinkClick()
             assertConversationUnavailable()
@@ -533,7 +524,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             val intro = "Introduction\n\n".repeat(12)
             openDocument(markdown = "$intro$MERMAID_TD\n\n[Discussion](/chats/$CHAT_PERSONAL)")
             expandMermaidSource()
-            val link = partialText("Discussion").performScrollTo().assertIsDisplayed()
+            val link = partialText("Discussion").scrollAndAssertDisplayed()
             val original = link.bounds()
             link.performFirstLinkClick()
             waitTag("conversation")
@@ -567,8 +558,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         awaitText("Proposal")
         val axis = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
         val table = axis and hasAnyDescendant(hasText("Proposal")) and inTag("image_viewer_pager")
-        val code = axis and inTag("conversation_code_card")
-        for (matcher in listOf(table, code)) {
+        for (matcher in listOf(table, axis and inTag("conversation_code_card"))) {
             val scroll = node(matcher)
             fun range() =
                 scroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
@@ -610,11 +600,10 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
 
     @Test
     fun missingEventReturnsToTheDocumentWithFeedback() = compose.withKeyboardInput {
-        openDocument(
-            markdown =
-                "[Missing event](/chats/$CHAT_PERSONAL#event-missing)\n\n" +
-                    "[Hidden chat](/chats/$CHAT_IN_PROJECT)",
-        )
+        val linkSource =
+            "[Missing event](/chats/$CHAT_PERSONAL#event-missing)\n\n" +
+                "[Hidden chat](/chats/$CHAT_IN_PROJECT)"
+        openDocument(markdown = linkSource)
         openLink("Missing event", partial = true)
         assertConversationUnavailable()
         assertLinkFocused("Missing event")
@@ -626,10 +615,8 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
 
     @Test
     fun missingRunReturnsToTheMessageCardDocumentWithFeedback() = compose.withKeyboardInput {
-        openSummaryDocument(
-            markdown = "[Missing run](/chats/$CHAT_PERSONAL#run-missing)",
-            inline = true,
-        )
+        val markdown = "[Missing run](/chats/$CHAT_PERSONAL#run-missing)"
+        openSummaryDocument(markdown = markdown, inline = true)
         openLink("Missing run", partial = true)
         awaitText(app.getString(R.string.conversation_link_unavailable))
         assertLinkFocused("Missing run")
@@ -676,7 +663,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         }
 
     private fun expandMermaidSource() {
-        awaitMatch(diagramSource).performScrollTo().performClick()
+        awaitMatch(diagramSource).scrollAndClick()
         waitExists(openDiagramSource)
     }
 
@@ -785,7 +772,7 @@ private fun ArtifactMarkdownRootFixture.openSummaryDocument(
     if (inline) text(fixture.sourceTitle).performClick()
     else {
         tag("workspace_search_entry").performClick()
-        tag("search_type_Artifacts").performScrollTo().performClick()
+        tag("search_type_Artifacts").scrollAndClick()
     }
     clickAfter(fixture.summary.title)
     return fixture

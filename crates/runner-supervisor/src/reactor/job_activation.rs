@@ -598,56 +598,6 @@ async fn complete_without_sandbox(
     completion.flush_telemetry().await;
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_fixtures::execution_context::execution_context_for_test;
-    use runner_types::types::{HOME_AFFINITY_VERSION, HeldHomeState, HomeCacheCapability};
-
-    #[test]
-    fn checkout_policy_selects_local_reclamation_for_supplied_and_source_bound_runs() {
-        let run_id = RunId::new_v4();
-        let source = RunId::new_v4();
-        let profile = "vm0/default";
-        let context = || {
-            let mut context = execution_context_for_test(run_id);
-            context.reuse_key = Some("thread:checkout-policy".into());
-            context
-        };
-        let local = ExecutionJob::local_with_active_input_source(run_id, context(), None).unwrap();
-        let supplied = ExecutionJob::supplied(context(), None);
-        let snapshot = HomeCacheStateSnapshot::new();
-        assert_eq!(
-            select_home_prepare_policy(&local, None, profile, Some(&snapshot)),
-            HomeImagePreparePolicy::SkipCache
-        );
-        assert_eq!(
-            select_home_prepare_policy(&supplied, None, profile, Some(&snapshot)),
-            HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
-        );
-        snapshot.upsert_home_cache_state(
-            "physical-entry".into(),
-            HeldHomeState {
-                reuse_key: "thread:checkout-policy".into(),
-                last_completed_at: "2026-12-04T00:00:00Z".into(),
-                home_caches: vec![HomeCacheCapability {
-                    profile: profile.into(),
-                    home_affinity_version: HOME_AFFINITY_VERSION,
-                    source_run_id: source,
-                }],
-            },
-        );
-        assert_eq!(
-            select_home_prepare_policy(&supplied, None, profile, Some(&snapshot)),
-            HomeImagePreparePolicy::TryCacheWithLockWait
-        );
-        assert_eq!(
-            select_home_prepare_policy(&supplied, Some(source), profile, Some(&snapshot)),
-            HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
-        );
-    }
-}
-
 #[derive(Clone, Copy)]
 struct ActivationFailureDiagnostics {
     blank_pool_selection: Option<BlankPoolSelection>,
@@ -718,4 +668,54 @@ pub(super) async fn recover_unconsumed_finalizing_activation(
     // Keep the finalizing predecessor proof owned through provider completion.
     drop(handoff_context);
     completion.flush_telemetry().await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_fixtures::execution_context::execution_context_for_test;
+    use runner_types::types::{HOME_AFFINITY_VERSION, HeldHomeState, HomeCacheCapability};
+
+    #[test]
+    fn checkout_policy_selects_local_reclamation_for_supplied_and_source_bound_runs() {
+        let run_id = RunId::new_v4();
+        let source = RunId::new_v4();
+        let profile = "vm0/default";
+        let context = || {
+            let mut context = execution_context_for_test(run_id);
+            context.reuse_key = Some("thread:checkout-policy".into());
+            context
+        };
+        let local = ExecutionJob::local_with_active_input_source(run_id, context(), None).unwrap();
+        let supplied = ExecutionJob::supplied(context(), None);
+        let snapshot = HomeCacheStateSnapshot::new();
+        assert_eq!(
+            select_home_prepare_policy(&local, None, profile, Some(&snapshot)),
+            HomeImagePreparePolicy::SkipCache
+        );
+        assert_eq!(
+            select_home_prepare_policy(&supplied, None, profile, Some(&snapshot)),
+            HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
+        );
+        snapshot.upsert_home_cache_state(
+            "physical-entry".into(),
+            HeldHomeState {
+                reuse_key: "thread:checkout-policy".into(),
+                last_completed_at: "2026-12-04T00:00:00Z".into(),
+                home_caches: vec![HomeCacheCapability {
+                    profile: profile.into(),
+                    home_affinity_version: HOME_AFFINITY_VERSION,
+                    source_run_id: source,
+                }],
+            },
+        );
+        assert_eq!(
+            select_home_prepare_policy(&supplied, None, profile, Some(&snapshot)),
+            HomeImagePreparePolicy::TryCacheWithLockWait
+        );
+        assert_eq!(
+            select_home_prepare_policy(&supplied, Some(source), profile, Some(&snapshot)),
+            HomeImagePreparePolicy::TryCacheWaitForLocalReclamation
+        );
+    }
 }

@@ -7,15 +7,13 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.runChatApiTest
 import ai.okou.android.settings.ProactiveSetting as Setting
 import ai.okou.android.settings.SettingsNotice as Notice
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 private class BlockingGate(startedCount: Int = 1) {
@@ -34,9 +32,7 @@ private class BlockingGate(startedCount: Int = 1) {
 private fun withProactive(
     configure: ProactiveSettingsApiFixture.() -> Unit = {},
     block: suspend TestScope.(ChatListApiFixture, ProactiveSettingsApiFixture) -> Unit,
-) = runChatApiTest { api ->
-    block(api, ProactiveSettingsApiFixture(api).apply(configure))
-}
+) = runChatApiTest { api -> block(api, ProactiveSettingsApiFixture(api).apply(configure)) }
 
 private suspend fun withGate(
     startedCount: Int = 1,
@@ -45,9 +41,7 @@ private suspend fun withGate(
 ) {
     val gate = BlockingGate(startedCount)
     attach(gate)
-    releaseLatches(gate.release) {
-        block(gate)
-    }
+    releaseLatches(gate.release) { block(gate) }
 }
 
 private fun TestScope.proactiveModel(
@@ -170,12 +164,11 @@ class ProactiveSettingsModelTest {
         withNoticeModel({ scheduleError = true }) { fixture, m, notices ->
             m.showMorning()
             m.morning.choose(true)
-            assertEquals(
-                true,
+            val actual =
                 m.morning
                     .await { it.confirmed?.status == ProactiveStatus.Error && it.choice == null }
-                    .enabled,
-            )
+                    .enabled
+            assertEquals(true, actual)
             fixture.morningWriteStatus = 400
             val feedback = nextNotice(notices)
             m.morning.choose(false)
@@ -321,12 +314,8 @@ class ProactiveSettingsModelTest {
         withProactive { api, fixture ->
             val job = Job(backgroundScope.coroutineContext[Job])
             var authorized = true
-            val m =
-                proactiveModel(
-                    api,
-                    scope = CoroutineScope(backgroundScope.coroutineContext + job),
-                    authorized = { authorized },
-                )
+            val scope = CoroutineScope(backgroundScope.coroutineContext + job)
+            val m = proactiveModel(api, scope = scope, authorized = { authorized })
             try {
                 withGate(attach = { g -> fixture.beforeMorningRead = g::block }) { gate ->
                     m.show()
@@ -402,16 +391,15 @@ class ProactiveSettingsModelTest {
                 )
             }
             assertEquals(5, notices.value.size)
-            assertEquals(
+            val expected =
                 setOf(
                     Notice.MorningBriefSaveFailed,
                     Notice.SuggestionsSaveFailed,
                     Notice.WhatsNewSaveFailed,
                     Notice.OffersSaveFailed,
                     Notice.SystemUpdatesSaveFailed,
-                ),
-                notices.value.toSet(),
-            )
+                )
+            assertEquals(expected, notices.value.toSet())
         } finally {
             cancelAndJoinFixtureJobs(listOf(backgroundScope.coroutineContext.job))
         }
@@ -498,7 +486,7 @@ class ForYouSourceSettingsTest {
                 assertEquals(false, offers.state.value.enabled)
                 assertEquals(false, systemUpdates.state.value.enabled)
                 assertEquals(true, model.suggestions.state.value.enabled)
-                assertEquals(
+                val expected =
                     listOf(
                         Setting.WhatsNew to false,
                         Setting.Offers to false,
@@ -506,9 +494,8 @@ class ForYouSourceSettingsTest {
                         Setting.Suggestions to true,
                         Setting.MorningBrief to true,
                         Setting.WhatsNew to true,
-                    ),
-                    fixture.writes,
-                )
+                    )
+                assertEquals(expected, fixture.writes)
                 assertTrue(fixture.cardsEnabled)
                 assertFalse(fixture.offers)
                 assertFalse(fixture.systemUpdates)
@@ -545,10 +532,7 @@ class ForYouSourceSettingsTest {
             original.leaveSettings()
 
             fixture.offers = true
-            withGate(
-                startedCount = 3,
-                attach = { gate -> fixture.beforeSourcesReadResponse = gate::block },
-            ) { gate ->
+            withGate(3, { gate -> fixture.beforeSourcesReadResponse = gate::block }) { gate ->
                 val reopened = proactiveModel(api, cache)
                 val otherWorkspace =
                     proactiveModel(api, cache, api.identity.copy(workspaceId = "other"))

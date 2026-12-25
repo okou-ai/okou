@@ -9,12 +9,11 @@ import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.api.generated.ChatResponseFeedbackRating as Rating
-import ai.okou.android.api.generated.ChatResponseFeedbackRequestReasonsItem as Reason
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.okouFormFooterAllowance
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -38,8 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -66,21 +66,26 @@ internal fun ReplyFeedbackButtons(
 ) {
     val (runId, state, model) = feedback
     val editing = state.draft?.runId == runId
+    val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     val downFocus = remember { FocusRequester() }
+    var rowHasFocus by remember { mutableStateOf(false) }
     var restore by remember(runId, LocalConversationOverlayEpoch.current) { mutableStateOf(false) }
     LaunchedEffect(editing, active) {
-        if (active && !editing && restore && inputMode.inputMode == InputMode.Keyboard) {
-            downFocus.requestFocus()
+        if (active && editing) {
+            if (rowHasFocus) focus.clearFocus()
+            restore = true
+        } else {
+            if (active && restore) downFocus.restoreFocusIfKeyboard(inputMode)
+            restore = false
         }
-        restore = active && editing && inputMode.inputMode == InputMode.Keyboard
     }
     val colors = MaterialTheme.colorScheme
     val glyph = LocalOkouColors.current.placeholder
     val dimmed = state.readPhase == ChatReadPhase.Failed || state.pending != null
-    Row {
-        for (rating in Rating.entries) {
-            val up = rating == Rating.UP
+    Row(Modifier.onFocusChanged { rowHasFocus = it.hasFocus }) {
+        for (rating in ResponseRating.entries) {
+            val up = rating == ResponseRating.UP
             val checked = state.ratings[runId] == rating
             val label =
                 stringResource(
@@ -139,15 +144,15 @@ internal fun ReplyFeedbackButtons(
     }
 }
 
-private val Reason.label: Int
+private val ResponseReason.label: Int
     get() =
         when (this) {
-            Reason.INACCURATE -> R.string.response_feedback_inaccurate
-            Reason.INSTRUCTIONS -> R.string.response_feedback_instructions
-            Reason.INCOMPLETE -> R.string.response_feedback_incomplete
-            Reason.FORMATTING -> R.string.response_feedback_formatting
-            Reason.SLOW -> R.string.response_feedback_slow
-            Reason.OTHER -> R.string.response_feedback_other
+            ResponseReason.INACCURATE -> R.string.response_feedback_inaccurate
+            ResponseReason.INSTRUCTIONS -> R.string.response_feedback_instructions
+            ResponseReason.INCOMPLETE -> R.string.response_feedback_incomplete
+            ResponseReason.FORMATTING -> R.string.response_feedback_formatting
+            ResponseReason.SLOW -> R.string.response_feedback_slow
+            ResponseReason.OTHER -> R.string.response_feedback_other
         }
 
 @Composable
@@ -198,7 +203,7 @@ internal fun ResponseFeedbackSheet(
                     Modifier.padding(horizontal = 4.dp),
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (reason in Reason.entries) {
+                    for (reason in ResponseReason.entries) {
                         OkouFilterChip(
                             selected = reason in draft.reasons,
                             onClick = { model.toggle(reason) },

@@ -1,35 +1,26 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ContentComposeFixture
-import ai.okou.android.assertDisplayed
-import ai.okou.android.inTag
+import ai.okou.android.*
+import ai.okou.android.chat.HistoryBlockKind as BlockKind
 import android.graphics.Canvas
 import android.graphics.Paint
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w320dp-h780dp")
+@Config(qualifiers = "en-rUS-w320dp-h780dp")
 internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
 
     private fun setMathContent(
@@ -56,14 +47,8 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         if (highlight == null) {
             HistoryMarkdown(source, MaterialTheme.typography.bodyLarge, null, id, id)
         } else {
-            HistoryMarkdown(
-                source,
-                MaterialTheme.typography.bodyLarge,
-                null,
-                id,
-                id,
-                highlight = highlight,
-            )
+            val style = MaterialTheme.typography.bodyLarge
+            HistoryMarkdown(source, style, null, id, id, highlight = highlight)
         }
     }
 
@@ -71,10 +56,8 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         compose.onAllNodesWithTag("conversation_math_inline", useUnmergedTree = true)
 
     private fun assertHorizontalScrolls(expectNonReversed: Boolean = false) {
-        val scroller =
-            unmergedNode(
-                SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange),
-            )
+        val matcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        val scroller = unmergedNode(matcher)
         val range =
             scroller.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
         if (expectNonReversed) assertFalse(range.reverseScrolling)
@@ -89,7 +72,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         setMathContent { Box(Modifier.width(110.dp).testTag("column")) { MathMarkdown(raw) } }
         val inline = unmergedTag("conversation_math_inline")
         assertDisplayed(inline, unmergedText(raw))
-        val bounds = inline.getUnclippedBoundsInRoot()
+        val bounds = inline.bounds()
         assertTrue(bounds.right - bounds.left <= 110.dp)
     }
 
@@ -123,11 +106,8 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         val inset = left.first.left - left.second.left
         assertTrue("The left-aligned formula should start at the cell inset", inset in 1.dp..24.dp)
         assertEquals(inset.value, (right.second.right - right.first.right).value, 1f)
-        assertEquals(
-            (center.first.left - center.second.left).value,
-            (center.second.right - center.first.right).value,
-            1f,
-        )
+        val expected = (center.first.left - center.second.left).value
+        assertEquals(expected, (center.second.right - center.first.right).value, 1f)
         assertTrue(center.first.left - center.second.left > inset)
     }
 
@@ -150,10 +130,10 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         setMathContent(locals = arrayOf(LocalLayoutDirection provides LayoutDirection.Rtl)) {
             Box(Modifier.width(260.dp).testTag("rtl_container")) { MathMarkdown(raw) }
         }
-        val container = tag("rtl_container").getUnclippedBoundsInRoot()
+        val container = tag("rtl_container").bounds()
         val block = unmergedTag("conversation_math_block")
         block.assertIsDisplayed()
-        assertEquals(container.left.value, block.getUnclippedBoundsInRoot().left.value, 1f)
+        assertEquals(container.left.value, block.bounds().left.value, 1f)
         assertHorizontalScrolls(expectNonReversed = true)
     }
 
@@ -171,10 +151,10 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             inlineFormulaNodes().fetchSemanticsNodes().size == 2
         }
         val formulas = inlineFormulaNodes()
-        assertTrue(
+        val inOrder =
             formulas[0].getUnclippedBoundsInRoot().left <
-                formulas[1].getUnclippedBoundsInRoot().left,
-        )
+                formulas[1].getUnclippedBoundsInRoot().left
+        assertTrue(inOrder)
     }
 
     @Test
@@ -211,9 +191,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             ConversationShareMessage(reply("```math\nx^2\n```"))
         }
         unmergedTag("conversation_math_block").assertIsDisplayed()
-        onIdle {
-            assertEquals(listOf(MathRenderRequest("x^2", true, ink)), renderer.requests)
-        }
+        onIdle { assertEquals(listOf(MathRenderRequest("x^2", true, ink)), renderer.requests) }
     }
 
     @Test
@@ -221,48 +199,36 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         var ink = 0
         val renderer = setMathContent {
             ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
-            MathMarkdown(
-                "Intro\n\n> \\[invalid\\]",
-                highlight =
-                    ConversationFindHighlight(
-                        ConversationFindTarget("reply", "1/0"),
-                        reveal = null,
-                    ),
-            )
+            val conversationFindHighlight =
+                ConversationFindHighlight(
+                    ConversationFindTarget("reply", "1/0"),
+                    reveal = null,
+                )
+            MathMarkdown("Intro\n\n> \\[invalid\\]", highlight = conversationFindHighlight)
         }
         assertDisplayed(tag("conversation_find_hit"), text("\\[invalid\\]"))
-        onIdle {
-            assertEquals(listOf(MathRenderRequest("invalid", true, ink)), renderer.requests)
-        }
+        onIdle { assertEquals(listOf(MathRenderRequest("invalid", true, ink)), renderer.requests) }
     }
 
     @Test
     fun multipleFeedbackQuotesRenderOrdinaryMathAndKeepSuggestionSnapshotsLiteral() {
         val raw = "\\(x^2\\)"
         val suggestion = "Review $raw"
-        val message =
-            HistoryMessage(
-                "prompt",
-                null,
-                HistoryRole.User,
-                listOf(
-                    HistoryBlock(
-                        HistoryBlockKind.Feedback,
-                        "",
-                        feedback = HistoryFeedback("Quoted: $raw"),
-                    ),
-                    HistoryBlock(
-                        HistoryBlockKind.Feedback,
-                        "",
-                        feedback =
-                            HistoryFeedback(
-                                "agent description",
-                                HistoryFeedbackSource.Suggestion("suggestion"),
-                                suggestionTitle = suggestion,
-                            ),
-                    ),
+        val historyBlocks =
+            listOf(
+                HistoryBlock(BlockKind.Feedback, "", feedback = HistoryFeedback("Quoted: $raw")),
+                HistoryBlock(
+                    BlockKind.Feedback,
+                    "",
+                    feedback =
+                        HistoryFeedback(
+                            "agent description",
+                            HistoryFeedbackSource.Suggestion("suggestion"),
+                            suggestionTitle = suggestion,
+                        ),
                 ),
             )
+        val message = HistoryMessage("prompt", null, HistoryRole.User, historyBlocks)
         val renderer = setMathContent { ConversationMessageRow(ConversationMessage(message)) }
         assertDisplayed(unmergedTag("conversation_math_inline"), text(suggestion))
         compose.runOnIdle { assertEquals(listOf("x^2"), renderer.requests.map { it.source }) }
@@ -276,10 +242,8 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
             settledPage = pagerState.settledPage
             scrollInProgress = pagerState.isScrollInProgress
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize().testTag("math_pager"),
-            ) { page ->
+            val modifier = Modifier.fillMaxSize().testTag("math_pager")
+            HorizontalPager(state = pagerState, modifier = modifier) { page ->
                 when (page) {
                     0 -> Text("Previous page")
                     1 ->
@@ -328,14 +292,12 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
 
         // Narrow display math has zero horizontal overflow and passes swipes directly to the pager.
         val narrowMathScroll = node(axis and inTag("math_page_2"))
-        assertEquals(
-            0f,
+        val actual =
             narrowMathScroll
                 .fetchSemanticsNode()
                 .config[SemanticsProperties.HorizontalScrollAxisRange]
-                .maxValue(),
-            0f,
-        )
+                .maxValue()
+        assertEquals(0f, actual, 0f)
         unmergedNode(hasTestTag("conversation_math_block") and inTag("math_page_2"))
             .assertIsDisplayed()
         narrowMathScroll.performTouchInput { swipeRight() }

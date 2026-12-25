@@ -2,10 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.settings.ProactiveSetting
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
 import org.junit.Assert.assertEquals
 
 internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
@@ -98,9 +96,8 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
 
     private fun sources(code: Int): MockResponse =
         if (code == 200)
-            jsonResponse(
-                """{"suggestions":$cardsEnabled,"whatsNew":$whatsNew,"offers":$offers,"systemUpdates":$systemUpdates}""",
-            )
+            """{"suggestions":$cardsEnabled,"whatsNew":$whatsNew,"offers":$offers,"systemUpdates":$systemUpdates}"""
+                .toJsonResponse()
         else
             errorResponse("FIXTURE", "Unavailable", code).apply {
                 if (code == 429) setHeader("Retry-After", "0")
@@ -137,9 +134,7 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
         needsTimezone: Boolean = false,
         scheduleError: Boolean = false,
     ): MockResponse {
-        if (code != 200) {
-            return errorResponse("FIXTURE", "Unavailable", code)
-        }
+        if (code != 200) return errorResponse("FIXTURE", "Unavailable", code)
         val status =
             when {
                 !enabled -> "paused"
@@ -148,8 +143,7 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
                 else -> "enabled"
             }
         val reason = if (needsTimezone) "\"missing-timezone\"" else "null"
-        return jsonResponse(
-            """{"enabled":$enabled,"status":"$status","unavailableReason":$reason}""",
-        )
+        val body = """{"enabled":$enabled,"status":"$status","unavailableReason":$reason}"""
+        return body.toJsonResponse()
     }
 }

@@ -175,6 +175,7 @@ internal constructor(
     internal val inputReceipts: Map<String, FollowupDelivery> = emptyMap(),
     internal val optionsSelections: Map<String, ChatOptionsSelection> = emptyMap(),
     internal val responseRunIds: Set<String> = emptySet(),
+    internal val latestAssistantFailure: AssistantFailure? = null,
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
@@ -233,6 +234,9 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     var previousModel: HistoryModelSelection? = null
     var runStartedAt: Long? = null
     var skippedSave: HistoryEvent? = null
+    var lastBoundaryIndex = -1
+    var lastBoundaryRow: HistoryEvent? = null
+    var emittedIndex = 0
     val messages = ordered.mapNotNull { row ->
         val blocks = mutableListOf<HistoryBlock>()
         var trigger: HistoryTrigger? = null
@@ -383,13 +387,26 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 visualization = visualization,
             )
         // Keep the original list anchor when the first save disappears, only within its turn.
-        val skipped = skippedSave ?: return@mapNotNull message
-        if (!message.continuesDisplayTurn(skipped.runId)) skippedSave = null
-        else if (message.hasReplyBody()) {
-            skippedSave = null
-            return@mapNotNull message.copy(replyAnchorId = skipped.id)
+        val projected =
+            when (val skipped = skippedSave) {
+                null -> message
+                else ->
+                    if (!message.continuesDisplayTurn(skipped.runId)) {
+                        skippedSave = null
+                        message
+                    } else if (message.hasReplyBody()) {
+                        skippedSave = null
+                        message.copy(replyAnchorId = skipped.id)
+                    } else {
+                        message
+                    }
+            }
+        if (!projected.queued && row.isAssistantFailureBoundary()) {
+            lastBoundaryIndex = emittedIndex
+            lastBoundaryRow = row
         }
-        message
+        emittedIndex++
+        projected
     }
     return HistoryTranscript(
         messages = messages,
@@ -408,6 +425,8 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         inputReceipts = inputReceipts,
         optionsSelections = optionsSelections,
         responseRunIds = responseRunIds,
+        latestAssistantFailure =
+            latestAssistantFailure(messages, lastBoundaryIndex, lastBoundaryRow),
     )
 }
 

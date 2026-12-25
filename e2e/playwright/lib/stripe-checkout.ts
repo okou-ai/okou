@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 
+import { stripeTestSessionId } from "./stripe-checkout-url";
 import type { StripeInputName } from "./stripe-checkout-observation";
 
 const FIELD_TIMEOUT_MS = 10_000;
@@ -652,25 +653,6 @@ async function disableLinkSaveInfo(frame: Frame): Promise<void> {
   if (await saveInfo.isVisible({ timeout: 5_000 }).catch(() => false)) {
     await saveInfo.uncheck();
   }
-}
-
-function stripeTestSessionId(value: string, expected?: string): string {
-  const url = URL.parse(value);
-  const sessionId = url?.pathname.match(
-    /^\/c\/pay\/(cs_test_[a-zA-Z0-9_]+)$/u,
-  )?.[1];
-  if (
-    url?.origin !== "https://checkout.stripe.com" ||
-    url.username ||
-    url.password ||
-    !sessionId ||
-    (expected !== undefined && sessionId !== expected)
-  ) {
-    throw new Error(
-      "Expected the original hosted Stripe test Checkout session",
-    );
-  }
-  return sessionId;
 }
 
 export async function submitHostedCheckout(

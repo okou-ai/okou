@@ -2,12 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.chat.plainDraftDocument
 import java.io.Closeable
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 
 /** Isolated external HTTP content; installed session, transport and native consumers are real. */
 class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeable {
@@ -52,7 +49,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                     requests += request
                     val body = drafts[path] ?: plainDraftDocument("")
                     beforeDraftRead(path)
-                    jsonResponse(body.toString()).setResponseCode(draftReadStatus)
+                    body.toString().toJsonResponse(draftReadStatus)
                 }
                 request.method == "PATCH" &&
                     (path == "/api/chat-drafts/composer" ||
@@ -69,9 +66,8 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                 path == "/api/onboarding/status" -> {
                     requests += request
                     beforeContextReturn()
-                    jsonResponse(
-                        """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",
-                    )
+                    """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}"""
+                        .toJsonResponse()
                 }
                 path == "/api/chat-threads" && request.method == "POST" && rejectCreate -> {
                     requests += request
@@ -81,22 +77,19 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                 path == "/api/chat-threads" && request.method == "POST" -> {
                     requests += request
                     val body = request.jsonBody()
-                    val id = body.getValue("clientThreadId").jsonPrimitive.content
-                    if (created.none { it.getValue("clientThreadId").jsonPrimitive.content == id })
-                        created += body
+                    val id = body.str("clientThreadId")
+                    if (created.none { it.str("clientThreadId") == id }) created += body
                     beforeCreateReturn()
-                    jsonResponse(
-                            buildJsonObject {
-                                put("id", JsonPrimitive(id))
-                                put("projectId", body["projectId"] ?: JsonNull)
-                                put("title", JsonNull)
-                                put("createdAt", JsonPrimitive(CHAT_DATE))
-                                put("selectedModel", JsonNull)
-                                put("serviceTier", JsonNull)
-                            }
-                                .toString(),
-                        )
-                        .setResponseCode(201)
+                    (buildJsonObject {
+                            put("id", JsonPrimitive(id))
+                            put("projectId", body["projectId"] ?: JsonNull)
+                            put("title", JsonNull)
+                            put("createdAt", JsonPrimitive(CHAT_DATE))
+                            put("selectedModel", JsonNull)
+                            put("serviceTier", JsonNull)
+                        }
+                            .toString())
+                        .toJsonResponse(201)
                 }
                 path == "/api/chat/events" && request.method == "POST" && rejectSend -> {
                     requests += request
@@ -116,7 +109,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                                 "Input rejected",
                                 403,
                             )
-                        if (created.none { it["clientThreadId"] == newThreadId }) {
+                        if (created.none { it["clientThreadId"] == newThreadId })
                             created +=
                                 JsonObject(
                                     buildMap {
@@ -136,22 +129,19 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                                             put("serviceTier", JsonPrimitive("priority"))
                                     },
                                 )
-                        }
                     }
                     val body =
                         if (newThreadId == null) wire
                         else JsonObject(wire + ("threadId" to newThreadId))
-                    val event = body.getValue("clientEventId").jsonPrimitive.content
+                    val event = body.str("clientEventId")
                     val prior = inputs.putIfAbsent(event, body)
                     if (prior == null) inputOrder += event
                     if (prior != null && prior != body)
                         errorResponse("CONFLICT", "Input identity changed", 409)
                     else {
                         beforeSendReturn()
-                        jsonResponse(
-                                """{"threadId":${body.getValue("threadId")},"createdAt":"$CHAT_DATE"}""",
-                            )
-                            .setResponseCode(201)
+                        """{"threadId":${body.getValue("threadId")},"createdAt":"$CHAT_DATE"}"""
+                            .toJsonResponse(201)
                             .also {
                                 if (disconnectSend)
                                     it.setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
@@ -181,9 +171,8 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                         if (status in setOf("completed", "failed", "cancelled"))
                             "{\"eventId\":\"$CHAT_EVENT\",\"seqId\":42,\"createdAt\":\"$CHAT_DATE\"}"
                         else "null"
-                    jsonResponse(
-                        """{"threadId":"${parts[2]}","eventId":"${parts[4]}","input":$coordinate,"replacement":$replacement,"status":"$status","runId":${if (consumed) "\"$HISTORY_RUN\"" else "null"},"terminal":$terminal}""",
-                    )
+                    """{"threadId":"${parts[2]}","eventId":"${parts[4]}","input":$coordinate,"replacement":$replacement,"status":"$status","runId":${if (consumed) "\"$HISTORY_RUN\"" else "null"},"terminal":$terminal}"""
+                        .toJsonResponse()
                 }
                 else -> null
             }
@@ -191,43 +180,39 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
         chats.events = { request ->
             val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0
             val rows = mutableListOf<JsonObject>()
-            if (since < 17) rows += Json.parseToJsonElement(chatEventWire()).jsonObject
+            if (since < 17) rows += parseJsonObject(chatEventWire())
             if (since < 23)
                 rows +=
-                    Json.parseToJsonElement(
-                            chatEventWire(
-                                id = "77777777-7777-4777-8777-777777777777",
-                                seq = 23,
-                                thread = CHAT_IN_PROJECT,
-                                extra = ",\"projectId\":\"$CHAT_PROJECT\"",
-                                title = "Project chat",
-                            ),
-                        )
-                        .jsonObject
+                    parseJsonObject(
+                        chatEventWire(
+                            id = "77777777-7777-4777-8777-777777777777",
+                            seq = 23,
+                            thread = CHAT_IN_PROJECT,
+                            extra = ",\"projectId\":\"$CHAT_PROJECT\"",
+                            title = "Project chat",
+                        ),
+                    )
+
             val existingRows = rows.size
             val createdChats = created.toList()
             createdChats.forEachIndexed { index, body ->
                 val seq = 30L + index
                 if (seq > since)
                     rows +=
-                        Json.parseToJsonElement(
-                                chatEventWire(
-                                    id = body.getValue("eventId").jsonPrimitive.content,
-                                    seq = seq,
-                                    thread = body.getValue("clientThreadId").jsonPrimitive.content,
-                                    title = "New conversation",
-                                    extra =
-                                        body["projectId"]?.let { ",\"projectId\":$it" }.orEmpty(),
-                                ),
-                            )
-                            .jsonObject
+                        parseJsonObject(
+                            chatEventWire(
+                                id = body.str("eventId"),
+                                seq = seq,
+                                thread = body.str("clientThreadId"),
+                                title = "New conversation",
+                                extra = body["projectId"]?.let { ",\"projectId\":$it" }.orEmpty(),
+                            ),
+                        )
             }
             val containsCreatedChat = rows.size > existingRows
-            additionalCreatedChatListEvent(createdChats, since)?.let {
-                rows += Json.parseToJsonElement(it).jsonObject
-            }
+            additionalCreatedChatListEvent(createdChats, since)?.let { rows += parseJsonObject(it) }
             beforeListReturn(containsCreatedChat)
-            jsonResponse("""{"events":${JsonArray(rows)},"hasMore":false}""")
+            """{"events":${JsonArray(rows)},"hasMore":false}""".toJsonResponse()
         }
         chats.isAdditionalHistoryThread = ::isCreatedThread
         chats.historyRows = ::rowsResponse
@@ -235,7 +220,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
     }
 
     private fun isCreatedThread(thread: String): Boolean = created.any {
-        it.getValue("clientThreadId").jsonPrimitive.content == thread
+        it.str("clientThreadId") == thread
     }
 
     private fun catchUpResponse(request: RecordedRequest): MockResponse {
@@ -253,7 +238,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                     }
                 thread to rows
             }
-        return jsonResponse("""{"events":${JsonObject(events)},"notFoundThreads":[]}""")
+        return """{"events":${JsonObject(events)},"notFoundThreads":[]}""".toJsonResponse()
     }
 
     private fun history(thread: String, since: Long): List<JsonObject> =
@@ -261,19 +246,18 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
             .mapNotNull(inputs::get)
             .filter { it["threadId"]?.jsonPrimitive?.content == thread }
             .mapIndexed { index, body ->
-                Json.parseToJsonElement(
-                        historyEventWire(
-                            id = body.getValue("clientEventId").jsonPrimitive.content,
-                            seq = 40L + index,
-                            thread = thread,
-                            type = "input.prompt",
-                            payload = "{\"userMessage\":${body.getValue("userMessage")}}",
-                            run = null,
-                        ),
-                    )
-                    .jsonObject
+                parseJsonObject(
+                    historyEventWire(
+                        id = body.str("clientEventId"),
+                        seq = 40L + index,
+                        thread = thread,
+                        type = "input.prompt",
+                        payload = "{\"userMessage\":${body.getValue("userMessage")}}",
+                        run = null,
+                    ),
+                )
             }
-            .filter { it.getValue("seqId").jsonPrimitive.content.toLong() > since }
+            .filter { it.str("seqId").toLong() > since }
 
     private fun rowsResponse(request: RecordedRequest): MockResponse {
         val thread = checkNotNull(request.requestUrl).pathSegments[2]
@@ -298,7 +282,7 @@ class ComposerApiFixture(private val simulateHistory: Boolean = true) : Closeabl
                 "{\"lastEventId\":${it.getValue("id")},\"lastSeqId\":${it.getValue("seqId")}}"
             }
                 ?: "{\"lastEventId\":${url.queryParameter("sinceEventId")?.let { "\"$it\"" } ?: "null"},\"lastSeqId\":$since}"
-        return jsonResponse("""{"rows":${JsonArray(rows)},"cursor":$cursor,"hasMore":false}""")
+        return """{"rows":${JsonArray(rows)},"cursor":$cursor,"hasMore":false}""".toJsonResponse()
     }
 
     override fun close() = chats.close()

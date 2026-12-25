@@ -2,12 +2,10 @@ package ai.okou.android
 
 import ai.okou.android.MissingChatFallback as Fallback
 import ai.okou.android.WorkspaceBackStep as BackStep
-import ai.okou.android.artifacts.ArtifactPreviewEntry
-import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationLinkSource as LinkSource
-import ai.okou.android.connectors.ConnectorBrowseFilter
-import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.connectors.*
 import ai.okou.android.state.*
 import ai.okou.android.state.SettingsDestination as Dest
 import ai.okou.android.state.WorkflowsMode as Mode
@@ -20,8 +18,7 @@ internal class WorkspaceNavigationTransitionsTest {
     @Test
     fun resolveWorkspaceBackStepRespectsFindAndSettingsHierarchy() {
         val chat = Target.Chat("chat-1")
-        assertEquals(
-            BackStep.CloseFind,
+        val actualValue =
             backStep(
                 hasFind = true,
                 depth = 2,
@@ -31,12 +28,10 @@ internal class WorkspaceNavigationTransitionsTest {
                 artifact = "chat-1",
                 search = true,
                 workflows = true,
-            ),
-        )
-        assertEquals(
-            BackStep.ReturnFindToResults,
-            backStep(hasFind = true, hasFindTarget = true, target = chat),
-        )
+            )
+        assertEquals(BackStep.CloseFind, actualValue)
+        val actual = backStep(hasFind = true, hasFindTarget = true, target = chat)
+        assertEquals(BackStep.ReturnFindToResults, actual)
         fun check(
             next: Dest?,
             cur: Dest,
@@ -46,13 +41,8 @@ internal class WorkspaceNavigationTransitionsTest {
             clear: Boolean = false,
         ) = assertEquals(BackStep.NavigateSettings(next, reset, clear), backStep(cur, direct, find))
 
-        check(
-            Dest.OpenSourceLicenses,
-            Dest.OpenSourceLicenseDetail,
-            direct = true,
-            find = true,
-            reset = false,
-        )
+        val detail = Dest.OpenSourceLicenseDetail
+        check(Dest.OpenSourceLicenses, detail, direct = true, find = true, reset = false)
         check(Dest.DeveloperOptions, Dest.FeatureSwitches, direct = true)
         check(null, Dest.Overview, clear = true)
         check(Dest.Overview, Dest.ModelAccounts)
@@ -132,15 +122,14 @@ internal class WorkspaceNavigationTransitionsTest {
         assertEquals(second, popped.source)
         assertEquals(listOf(first), popped.remaining)
         assertEquals(4, popped.nextDepth)
-        assertEquals(
+        val expected =
             WorkspaceNavigation(
                 target = Target.Chat("chat-b"),
                 settings = Dest.Account,
                 settingsReturnDirectly = true,
                 search = SearchRoute.ReturnOnBack,
-            ),
-            popped.nextNavigation,
-        )
+            )
+        assertEquals(expected, popped.nextNavigation)
         assertNull(popped.restorePosition?.destination)
         assertEquals(second.source, popped.restorePosition?.source)
         assertEquals(second.source.key, popped.restoreFocusKey)
@@ -187,13 +176,12 @@ internal class WorkspaceNavigationTransitionsTest {
                 WorkspaceNavigation(chatArtifactLink = "artifact://shared"),
                 remaining,
             )
-        assertEquals(
+        val expected =
             RetiredLinkPageKeys(
                 listOf("chat-b"),
                 listOf(checkNotNull(unique.navigation.inlineArtifactPageKey())),
-            ),
-            actual,
-        )
+            )
+        assertEquals(expected, actual)
     }
 
     @Test
@@ -207,10 +195,9 @@ internal class WorkspaceNavigationTransitionsTest {
             confirmed: Boolean = true,
         ) = resolveUnavailableTriggerLink(source, d, target, confirmed)
 
-        assertEquals(
-            ConversationLink.Chat("chat-target", MessageLinkAnchor("run-4", isRun = true)),
-            resolve(),
-        )
+        val expected =
+            ConversationLink.Chat("chat-target", MessageLinkAnchor("run-4", isRun = true))
+        assertEquals(expected, resolve())
         assertNull(resolve(confirmed = false))
         assertNull(resolve(source = entry.copy(source = LinkSource("link-1", null))))
         assertNull(resolve(d = null))
@@ -275,18 +262,15 @@ internal class WorkspaceNavigationTransitionsTest {
     fun workflowReturnRouteCollapsesCreateDraftOnPhoneButPreservesWideAndUse() {
         val createDraft = WorkflowDraftReturn(WorkflowDraftAction.Create, restoreFocus = true)
         val route = Route(Mode.Chat, "wf-1", WorkflowTab.Automations, draftReturn = createDraft)
-        assertEquals(
-            Route(Mode.Directory, null, WorkflowTab.Instructions, draftReturn = createDraft),
-            workflowReturnRoute(route, false),
-        )
+        val expected =
+            Route(Mode.Directory, null, WorkflowTab.Instructions, draftReturn = createDraft)
+        assertEquals(expected, workflowReturnRoute(route, false))
         val wide = workflowReturnRoute(route, true)
         assertEquals("wf-1", wide.id)
         assertEquals(WorkflowTab.Automations, wide.tab)
-        val use =
-            workflowReturnRoute(
-                route.copy(draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, false)),
-                false,
-            )
+        val updatedRoute =
+            route.copy(draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, false))
+        val use = workflowReturnRoute(updatedRoute, false)
         assertEquals("wf-1", use.id)
         assertEquals(WorkflowTab.Automations, use.tab)
         assertNull(use.draftReturn)
@@ -377,10 +361,8 @@ internal class WorkspaceNavigationTransitionsTest {
         val expected = WorkspaceNavigation(target = Target.Chat("chat-1"))
         assertEquals(expected, dismissOverlaysNavigation(dirty))
         assertEquals("thread:c1", resolveDeepLinkOriginComposerKey(Target.Chat("c1"), false))
-        assertEquals(
-            ComposerTarget(projectId = "p1").key,
-            resolveDeepLinkOriginComposerKey(Target.NewChat("p1"), false),
-        )
+        val expectedValue = ComposerTarget(projectId = "p1").key
+        assertEquals(expectedValue, resolveDeepLinkOriginComposerKey(Target.NewChat("p1"), false))
         assertEquals(ComposerTarget().key, resolveDeepLinkOriginComposerKey(Target.List, true))
         assertNull(resolveDeepLinkOriginComposerKey(Target.List, false))
         assertEquals(listOf("b", "a"), appendDismissedComposerOption(listOf("a", "b"), "a", 3))
@@ -410,15 +392,15 @@ internal class WorkspaceNavigationTransitionsTest {
         assertEquals(SearchRoute.Closed, conv(fromSearch = true, wide = true))
         assertEquals(SearchRoute.Open, resolveStartNewChatSearchRoute(SearchRoute.Open, false))
         assertEquals(SearchRoute.Closed, resolveStartNewChatSearchRoute(SearchRoute.Open, true))
-        assertFalse(
+        val reset =
             shouldResetSearchOnExit(
                 SearchRoute.Open,
                 SearchRoute.Closed,
                 Mode.Chat,
                 workflowOriginSearchOpen = true,
                 chatFromWorkflows = true,
-            ),
-        )
+            )
+        assertFalse(reset)
         assertTrue(
             shouldResetSearchOnExit(
                 SearchRoute.Closed,
@@ -476,12 +458,10 @@ internal class WorkspaceNavigationTransitionsTest {
         assertFalse(hub.connectorDirectoryVisible)
         assertEquals(ConnectorBrowseFilter.of("git", "dev"), hub.connectorBrowseFilter)
 
+        val artifacts = ArtifactsDestination(sourceId = "chat-1")
         val direct =
             vis(
-                WorkspaceNavigation(
-                    search = SearchRoute.Open,
-                    artifacts = ArtifactsDestination(sourceId = "chat-1"),
-                ),
+                WorkspaceNavigation(search = SearchRoute.Open, artifacts = artifacts),
                 Route(Mode.Directory, "wf-1"),
                 art = "art-1",
                 type = WorkspaceSearchType.All,

@@ -1,13 +1,11 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ChatListApiFixture
+import ai.okou.android.*
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.jsonResponse
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ArtifactPresentationLogicTest {
@@ -21,9 +19,8 @@ class ArtifactPresentationLogicTest {
             val videoUrl = api.server.url("/artifact-bytes/avatar.mp4").toString()
             val updatedAt = "2026-12-14T08:30:00.000Z"
             api.interceptCommandPath("/api/artifacts/catalog/$avatarId") {
-                jsonResponse(
-                    """{"id":"$avatarId","kind":"avatar","title":"Host avatar intro","thumbnail":{"url":"$posterUrl"},"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"$updatedAt","sourceChatThreadId":"thread-1","file":{"id":"file-avatar-1","filename":"avatar.mp4","contentType":"video/mp4","size":2048,"url":"$videoUrl","previewImageUrl":null},"model":"avatar-v1","durationSeconds":12.5}""",
-                )
+                """{"id":"$avatarId","kind":"avatar","title":"Host avatar intro","thumbnail":{"url":"$posterUrl"},"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"$updatedAt","sourceChatThreadId":"thread-1","file":{"id":"file-avatar-1","filename":"avatar.mp4","contentType":"video/mp4","size":2048,"url":"$videoUrl","previewImageUrl":null},"model":"avatar-v1","durationSeconds":12.5}"""
+                    .toJsonResponse()
             }
 
             val info = api.service.artifacts.info(avatarId)
@@ -129,14 +126,11 @@ class ArtifactPresentationLogicTest {
         val output = ByteArrayOutputStream()
         assertEquals(ArtifactSaveResult.Saved, copyLocalFileToOutput(existing) { output })
         assertTrue(payload.contentEquals(output.toByteArray()))
-        assertEquals(
-            ArtifactSaveResult.Denied,
-            copyLocalFileToOutput(existing) { throw SecurityException("denied") },
-        )
-        assertEquals(
-            ArtifactSaveResult.Failed,
-            copyLocalFileToOutput(existing) { throw IllegalArgumentException("broken provider") },
-        )
+        val actual = copyLocalFileToOutput(existing) { throw SecurityException("denied") }
+        assertEquals(ArtifactSaveResult.Denied, actual)
+        val actualValue =
+            copyLocalFileToOutput(existing) { throw IllegalArgumentException("broken provider") }
+        assertEquals(ArtifactSaveResult.Failed, actualValue)
         assertEquals(ArtifactSaveResult.Failed, copyLocalFileToOutput(existing) { null })
     }
 }

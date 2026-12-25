@@ -1,11 +1,9 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.state.ArtifactImageViewerState
+import android.graphics.*
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
 import android.view.KeyEvent
 import android.view.View
 import android.view.View.MeasureSpec
@@ -20,18 +18,14 @@ import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.*
 import androidx.test.core.app.ActivityScenario
-import com.github.panpf.zoomimage.compose.ZoomState
-import com.github.panpf.zoomimage.compose.rememberZoomState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import com.github.panpf.zoomimage.compose.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "mdpi", application = MediaTestApplication::class)
@@ -44,8 +38,7 @@ class ImageViewerFirstFrameTest {
 
     @Test
     fun initialTransformEffectDoesNotResetAZoomStartedBeforeReady() = withTestBitmaps {
-        val thumbnail = solid(160, 80, Color.BLUE)
-        withManualFirstFrame(thumbnail) { harness ->
+        withManualFirstFrame(solid(160, 80, Color.BLUE)) { harness ->
             harness.drawFrame()
 
             runBlocking { harness.zoom.zoomable.scale(harness.zoom.zoomable.mediumScale) }
@@ -76,11 +69,8 @@ class ImageViewerFirstFrameTest {
             harness.settle()
 
             assertTrue(harness.zoom.zoomable.isZoomed)
-            assertEquals(
-                3f,
-                harness.zoom.zoomable.transform.scaleX / harness.zoom.zoomable.minScale,
-                0.05f,
-            )
+            val actual = harness.zoom.zoomable.transform.scaleX / harness.zoom.zoomable.minScale
+            assertEquals(3f, actual, 0.05f)
         }
     }
 
@@ -343,9 +333,7 @@ internal class TestBitmaps {
         }
 
     fun recycleAll() {
-        for (index in allocated.lastIndex downTo 0) {
-            allocated[index].recycle()
-        }
+        for (index in allocated.lastIndex downTo 0) allocated[index].recycle()
         allocated.clear()
     }
 }

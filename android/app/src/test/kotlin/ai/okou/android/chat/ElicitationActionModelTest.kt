@@ -1,17 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.chat.FollowupState.*
-import ai.okou.android.completeOnExit
-import ai.okou.android.settleAfter
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -125,11 +121,8 @@ class ElicitationActionModelTest {
 
     @Test
     fun forbiddenInlineChoiceDoesNotReappearAfterReactivation() = runElicitationModel {
-        val choice =
-            elicitationFixtureRequest(
-                """"env":{"type":"string","enum":["dev","prod"]}""",
-                """"env"""",
-            )
+        val jsonText = """"env":{"type":"string","enum":["dev","prod"]}"""
+        val choice = elicitationFixtureRequest(jsonText, """"env"""")
         activateReady(choice)
         val initial = card(choice).inlineDraft
         model.selectInlineChoice(choice, JsonPrimitive("prod"))
@@ -260,7 +253,6 @@ class ElicitationActionModelTest {
             submit()
             assertEditorClosed()
             assertEquals(listOf(form.threadId), accepted)
-            assertEquals(2, api.writes.size)
             val expectedList = listOf(form.requestId, form.requestId)
             assertEquals(expectedList, api.writes.map { it.clientEventId })
         }
@@ -354,22 +346,18 @@ class ElicitationActionModelTest {
             runStep { history.value = ConversationUiState() }
             assertEditorClosed(Revoked)
 
+            val threadId = "11111111-1111-4111-8111-111111111111"
             val otherForm =
-                form.copy(
-                    requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                    threadId = "11111111-1111-4111-8111-111111111111",
-                )
+                form.copy(requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", threadId = threadId)
             openForm(otherForm)
             assertEquals(otherForm, editor(otherForm)?.request)
         }
 
     @Test
     fun inlineChoicePersistsAcrossOffscreenScrollAndClearsOnReceipt() = runElicitationModel {
-        val inlineChoice =
-            elicitationFixtureRequest(
-                """"env":{"type":"string","title":"Environment","enum":["dev","staging","prod"]}""",
-                """"env"""",
-            )
+        val jsonText =
+            """"env":{"type":"string","title":"Environment","enum":["dev","staging","prod"]}"""
+        val inlineChoice = elicitationFixtureRequest(jsonText, """"env"""")
         activateReady(inlineChoice)
         model.selectInlineChoice(inlineChoice, JsonPrimitive("staging"))
         val expected = mapOf("env" to JsonPrimitive("staging"))

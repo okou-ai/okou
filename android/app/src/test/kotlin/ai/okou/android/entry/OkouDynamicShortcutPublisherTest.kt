@@ -1,29 +1,17 @@
 package ai.okou.android.entry
 
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ConfirmedProject
-import ai.okou.android.releaseLatches
-import ai.okou.android.settleAfter
-import ai.okou.android.testConfirmedChat
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import ai.okou.android.chat.*
+import java.util.concurrent.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
 internal val homeSurfaceIdentity =
-    WorkspaceIdentity(
-        apiOrigin = "https://api.okou.test",
-        userId = "user-a",
-        sessionId = "session-a",
-        workspaceId = "org-a",
-    )
+    WorkspaceIdentity("https://api.okou.test", "user-a", "session-a", "org-a")
 
 internal fun homeSurfaceChat(
     id: String,
@@ -89,7 +77,7 @@ class OkouDynamicShortcutPublisherTest {
                 unreadChatIds = setOf("unread-old", "unread-new"),
                 limit = 12,
             )
-        assertEquals(
+        val expected =
             listOf(
                 "unread-new",
                 "unread-old",
@@ -99,9 +87,8 @@ class OkouDynamicShortcutPublisherTest {
                 "pinned-old",
                 "recent-new",
                 "recent-old",
-            ),
-            selected.map { it.id },
-        )
+            )
+        assertEquals(expected, selected.map { it.id })
     }
 
     @Test
@@ -221,13 +208,12 @@ class OkouDynamicShortcutPublisherTest {
             )
         publisher.publish(identity, confirmed)
         publisher.publish(identity, confirmed)
-        assertEquals(
+        val expected =
             listOf(
                 DynamicChatShortcut("user-a", "org-a", "t1", "New chat"),
                 DynamicChatShortcut("user-a", "org-a", "t2", "Second"),
-            ),
-            store.publishCalls.single(),
-        )
+            )
+        assertEquals(expected, store.publishCalls.single())
     }
 
     @Test
@@ -260,10 +246,8 @@ class OkouDynamicShortcutPublisherTest {
 
     @Test
     fun publisherClearIfMismatchPreservesMatchingScopeAndClearsStaleWorkspaceOrUser() = runTest {
-        val store =
-            RecordingDynamicShortcutStore(
-                persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha")),
-            )
+        val dynamicChatShortcuts = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
+        val store = RecordingDynamicShortcutStore(persisted = dynamicChatShortcuts)
         val publisher = publisher(store)
 
         // Cold start matching persisted scope keeps launcher shortcuts intact.
@@ -277,8 +261,7 @@ class OkouDynamicShortcutPublisherTest {
         assertEquals(emptyList<DynamicChatShortcut>(), store.persisted)
 
         // Warm publisher clears when identity changes to another user.
-        val confirmed = confirmedThread("t2", "Beta")
-        publisher.publish(identity, confirmed)
+        publisher.publish(identity, confirmedThread("t2", "Beta"))
         publisher.clearIfMismatch(identity)
         assertEquals(1, store.clearCount)
         publisher.clearIfMismatch(identity.copy(userId = "user-b"))
@@ -365,10 +348,8 @@ class OkouDynamicShortcutPublisherTest {
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
     fun homeScreenSyncPreservesConflatedClearsAndIgnoresStaleOwnerDetach() = runTest {
-        val store =
-            RecordingDynamicShortcutStore(
-                persisted = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha")),
-            )
+        val dynamicChatShortcuts = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
+        val store = RecordingDynamicShortcutStore(persisted = dynamicChatShortcuts)
         val dispatcher = StandardTestDispatcher(testScheduler)
         val publisher = publisher(store, ioDispatcher = dispatcher)
         val syncScope = CoroutineScope(SupervisorJob() + dispatcher)

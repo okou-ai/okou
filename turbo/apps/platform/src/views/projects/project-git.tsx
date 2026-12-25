@@ -35,9 +35,10 @@ import {
 import type { ReactNode } from "react";
 import { MarkdownEventBody } from "../components/markdown.tsx";
 import { useTranslation } from "react-i18next";
-import { Link } from "../router/link.tsx";
+import { openProjectGit$ } from "../../signals/chat-page/panel-coordinator.ts";
 import { ResizeSeam } from "../okou-page/resize-seam.tsx";
 import { projects$ } from "../../signals/projects/projects.ts";
+import { localCodingAgents$ } from "../../signals/external/feature-switch.ts";
 import {
   explicitLocalTab$,
   folderKey,
@@ -50,6 +51,7 @@ import {
   type GitStatusError,
   type GitSummary,
 } from "../../signals/projects/project-git.ts";
+import type { LocalAgentPanel } from "../../signals/projects/project-local-agent.ts";
 import {
   LocalAgentApprovalSlot,
   LocalAgentListView,
@@ -124,18 +126,16 @@ export function ProjectGitSummary({
   list: boolean;
 }) {
   const summary = useGet(gitSummaries$).get(folderKey(project))?.summary;
+  const localAgentsEnabled = useGet(localCodingAgents$);
+  const open = useSet(openProjectGit$);
   const { t } = useTranslation();
   const base = folderBasename(project.path ?? "");
   const description = `project-git-${list ? "list" : "sidebar"}-${project.id}`;
   return (
-    <Link
-      pathname="/projects/:projectId"
-      options={{
-        pathParams: { projectId: project.id },
-        panel: new URLSearchParams({
-          pnl_type: "local",
-          pnl_projectId: project.id,
-        }),
+    <button
+      type="button"
+      onClick={() => {
+        open(project.id);
       }}
       aria-label={t(
         ($) => {
@@ -144,9 +144,8 @@ export function ProjectGitSummary({
         { name: project.name },
       )}
       aria-describedby={description}
-      title={project.path ?? undefined}
       className={cn(
-        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
+        "flex w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-nav-copy-muted hover:bg-state-hover hover:text-nav-copy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&>svg]:shrink-0",
         list ? "h-14 text-base" : "h-8 text-sm",
       )}
     >
@@ -167,13 +166,15 @@ export function ProjectGitSummary({
         )}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-1.5">
-        <LocalAgentSidebarBadge
-          connectionId={project.connectionId}
-          path={project.path}
-        />
+        {localAgentsEnabled && (
+          <LocalAgentSidebarBadge
+            connectionId={project.connectionId}
+            path={project.path}
+          />
+        )}
         <ChevronRight className="shrink-0" size={14} />
       </span>
-    </Link>
+    </button>
   );
 }
 
@@ -402,13 +403,14 @@ function CleanChanges() {
 function LocalPanelTabs({
   activeTab,
   changesCount,
-  agentCount,
+  localAgent,
 }: {
   readonly activeTab: LocalPanelTab;
   readonly changesCount: number;
-  readonly agentCount: number;
+  readonly localAgent: LocalAgentPanel;
 }) {
   const { t } = useTranslation();
+  const agentCount = useGet(localAgent.sessionCount$);
   const selectTab = useSet(selectLocalTab$);
   return (
     <div className="shrink-0 px-3 pb-2">
@@ -490,76 +492,105 @@ function resolveGitStatus(
   return null;
 }
 
-function Review({ project, reader }: { project: Project; reader: Reader }) {
+function ReviewHeader({
+  project,
+  status,
+  ready,
+  loading,
+  showCount,
+}: {
+  readonly project: Project;
+  readonly status: GitStatus | GitStatusError | null;
+  readonly ready: GitStatus | null;
+  readonly loading: boolean;
+  readonly showCount: boolean;
+}) {
   const { t } = useTranslation();
+  return (
+    <div
+      className="flex shrink-0 items-center gap-2 px-4 py-3 text-sm"
+      aria-busy={loading}
+    >
+      {ready && (
+        <>
+          <div className="flex min-w-0 max-w-1/2 items-center gap-2 font-medium [&>svg]:shrink-0">
+            <Branch status={ready} />
+          </div>
+          {ready.branch && !ready.oid && (
+            <span className="truncate text-xs text-muted-foreground">
+              {t(($) => {
+                return $.projectGit.noCommits;
+              })}
+            </span>
+          )}
+          <span aria-hidden className="text-muted-foreground">
+            ·
+          </span>
+        </>
+      )}
+      <span
+        title={project.path ?? undefined}
+        className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+      >
+        {project.path}
+      </span>
+      {loading && status && (
+        <LoaderCircle
+          aria-hidden
+          className="size-4 shrink-0 motion-safe:animate-spin"
+        />
+      )}
+      {ready && ready.count > 0 && showCount && (
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {t(
+            ($) => {
+              return $.projectGit.count;
+            },
+            { n: ready.count },
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Review({ project, reader }: { project: Project; reader: Reader }) {
+  const localAgentsEnabled = useGet(localCodingAgents$);
   const result = useLastLoadable(reader.status$);
   const loading = useLoadableState(reader.status$) === "loading";
-  const agentCount = useGet(reader.localAgent.sessionCount$);
   const explicitTab = useGet(explicitLocalTab$);
   const hasSelection = useGet(hasGitSelection$);
   const initialTab = resolveInitialTab(useLastLoadable(reader.initialTab$));
   const status = resolveGitStatus(result);
   const ready = typeof status === "object" ? status : null;
-  const activeTab: LocalPanelTab | null =
-    explicitTab ?? (hasSelection ? "changes" : initialTab);
+  const activeTab: LocalPanelTab | null = localAgentsEnabled
+    ? (explicitTab ?? (hasSelection ? "changes" : initialTab))
+    : "changes";
 
   return (
     <>
-      <div
-        className="flex shrink-0 items-center gap-2 px-4 py-3 text-sm"
-        aria-busy={loading}
-      >
-        {ready && (
-          <>
-            <div className="flex min-w-0 max-w-1/2 items-center gap-2 font-medium [&>svg]:shrink-0">
-              <Branch status={ready} />
-            </div>
-            {ready.branch && !ready.oid && (
-              <span className="truncate text-xs text-muted-foreground">
-                {t(($) => {
-                  return $.projectGit.noCommits;
-                })}
-              </span>
-            )}
-            <span aria-hidden className="text-muted-foreground">
-              ·
-            </span>
-          </>
-        )}
-        <span
-          title={project.path ?? undefined}
-          className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-        >
-          {project.path}
-        </span>
-        {loading && status && (
-          <LoaderCircle
-            aria-hidden
-            className="size-4 shrink-0 motion-safe:animate-spin"
-          />
-        )}
-        {ready && ready.count > 0 && activeTab === "changes" && (
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {t(
-              ($) => {
-                return $.projectGit.count;
-              },
-              { n: ready.count },
-            )}
-          </span>
-        )}
-      </div>
-      <LocalAgentApprovalSlot localAgent={reader.localAgent} />
-      {activeTab !== null && (
-        <LocalPanelTabs
-          activeTab={activeTab}
-          changesCount={ready?.count ?? 0}
-          agentCount={agentCount}
-        />
+      <ReviewHeader
+        project={project}
+        status={status}
+        ready={ready}
+        loading={loading}
+        showCount={activeTab === "changes"}
+      />
+      {localAgentsEnabled && (
+        <>
+          <LocalAgentApprovalSlot localAgent={reader.localAgent} />
+          {activeTab !== null && (
+            <LocalPanelTabs
+              activeTab={activeTab}
+              changesCount={ready?.count ?? 0}
+              localAgent={reader.localAgent}
+            />
+          )}
+        </>
       )}
       {activeTab === null ? (
         <LoadingChanges />
-      ) : activeTab === "agents" ? (
+      ) : localAgentsEnabled && activeTab === "agents" ? (
         <LocalAgentListView
           localAgent={reader.localAgent}
           connectionId={project.connectionId}

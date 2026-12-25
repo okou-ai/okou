@@ -7,38 +7,31 @@ import ai.okou.android.artifacts.ArtifactImageFiles
 import android.util.Base64
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import okhttp3.mockwebserver.*
 import okio.Buffer
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
@@ -47,10 +40,9 @@ class BrowserSessionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val defaultSessionUrl = "/browsers/$BROWSER_TEST_THREAD"
     private val samplePng by lazy {
-        Base64.decode(
-            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
-            Base64.DEFAULT,
-        )
+        val encodedImage =
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC"
+        Base64.decode(encodedImage, Base64.DEFAULT)
     }
 
     private fun pngResponse() =
@@ -81,7 +73,7 @@ class BrowserSessionCardTest {
         onBrowser: (MockWebServer) -> MockResponse,
         block:
             (MockWebServer, BrowserHttpFixture, SignedTransferClient, ArtifactImageFiles) -> Unit,
-    ) {
+    ): Unit =
         withImageServer(dispatchImage) { imageServer ->
             withBrowserApi({ onBrowser(imageServer) }) { api ->
                 SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
@@ -91,7 +83,6 @@ class BrowserSessionCardTest {
                 }
             }
         }
-    }
 
     private fun card() = compose.onNodeWithTag("browser-session-card")
 
@@ -167,9 +158,7 @@ class BrowserSessionCardTest {
                 images = images,
                 allowLoopbackCleartext = true,
             )
-        if (changes != null) {
-            scope.launch { changes.collect(model::onChatChanges) }
-        }
+        if (changes != null) scope.launch { changes.collect(model::onChatChanges) }
         try {
             releaseLatches(*listOfNotNull(release).toTypedArray()) {
                 compose.setContent {
@@ -206,17 +195,16 @@ class BrowserSessionCardTest {
                 entered.countDown()
                 assertTrue(release.await(10, TimeUnit.SECONDS))
             }
-            jsonResponse(browserSessionWire(name = if (first) "Old browser" else "Current browser"))
+            browserSessionWire(name = if (first) "Old browser" else "Current browser")
+                .toJsonResponse()
         }) { api ->
             withBrowserCard(api, release = release) {
                 awaitLatch(entered)
                 card().assertIsDisplayed()
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 reenterFromCreated { release.countDown() }
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Current browser", substring = true),
-                    5_000,
-                )
+                val matcher = hasText("Current browser", substring = true)
+                compose.waitUntilAtLeastOneExists(matcher, 5_000)
                 val colors = resolvePalette(Palette.DEFAULT, false)
                 assertStatusColor("Live · Open viewer · Current browser", colors.onSurfaceVariant)
                 // Without a screenshot the card is its heading alone, at the media card's width.
@@ -273,9 +261,8 @@ class BrowserSessionCardTest {
                 }
             },
             onBrowser = {
-                jsonResponse(
-                    browserSessionWire(name = currentName.get(), screenshotUrl = currentShot.get()),
-                )
+                browserSessionWire(name = currentName.get(), screenshotUrl = currentShot.get())
+                    .toJsonResponse()
             },
         ) { imageServer, api, transfers, images ->
             val signedFirst = imageServer.url("/shot-1.png?X-Amz-Signature=sig1").toString()
@@ -290,12 +277,8 @@ class BrowserSessionCardTest {
                 emitBrowserChange(changes)
                 compose.waitUntilAtLeastOneExists(hasText(name, substring = true), 5_000)
             }
-            withBrowserCard(
-                api,
-                changes = changes,
-                images = images,
-                release = secondResumeRelease,
-            ) {
+            val release = secondResumeRelease
+            withBrowserCard(api, changes = changes, images = images, release = release) {
                 compose.waitUntilAtLeastOneExists(hasText("Unsafe shot", substring = true), 5_000)
                 screenshotNodes().assertCountEquals(0)
                 assertEquals(0, recordedImages.size)
@@ -418,7 +401,7 @@ class BrowserSessionCardTest {
             },
             onBrowser = { imageServer ->
                 val signedShot = imageServer.url("/snap-shot.png?X-Amz-Signature=sig1").toString()
-                jsonResponse(browserSessionWire(screenshotUrl = signedShot))
+                browserSessionWire(screenshotUrl = signedShot).toJsonResponse()
             },
         ) { _, api, _, images ->
             val platformScale = mutableFloatStateOf(0f)
@@ -447,10 +430,8 @@ class BrowserSessionCardTest {
                 platformScale = platformScale,
             ) {
                 compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
-                awaitLatch(
-                    downloadEntered,
-                    "Expected screenshot download; recorded=${recordedImages.size}",
-                )
+                val description = "Expected screenshot download; recorded=${recordedImages.size}"
+                awaitLatch(downloadEntered, description)
                 assertFrameOneSnap(
                     "Expected reduced-motion screenshot to snap to full opacity on frame 1",
                 ) {
@@ -467,11 +448,8 @@ class BrowserSessionCardTest {
                 platformScale = platformScale,
                 mounted = { mounted.value },
             ) {
-                assertFrameOneSnap(
-                    "Expected cached screenshot to snap to full opacity on frame 1",
-                ) {
-                    compose.runOnUiThread { mounted.value = true }
-                }
+                val reason = "Expected cached screenshot to snap to full opacity on frame 1"
+                assertFrameOneSnap(reason) { compose.runOnUiThread { mounted.value = true } }
                 assertEquals(1, recordedImages.size)
             }
         }
@@ -514,6 +492,45 @@ class BrowserSessionCardTest {
         compose.onNode(isDialog()).assertDoesNotExist()
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun datetimeLocalPickerPreservesSpaceSeparatedPartsAndNormalizesToT() {
+        val field =
+            browserInputField(
+                "when",
+                BrowserUserActionFieldKind.DATE_TIME,
+                BrowserUserActionInputType.DATETIME_LOCAL,
+            )
+        val state = TextFieldState("2026-03-01 10:15")
+        val picked = mutableListOf<String>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                BrowserDateTimeActions(field, state, enabled = true, secure = false) {
+                    picked += it
+                }
+            }
+        }
+        compose.onNodeWithText("Choose date").performClick()
+        compose.onNodeWithText("Select").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("2026-03-01T10:15", state.text.toString()) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+
+        compose.runOnIdle { state.setTextAndPlaceCursorAtEnd("2026-03-02 11:45") }
+        compose.onNodeWithText("Choose time").performClick()
+        compose.onNodeWithText("Select").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("2026-03-02T11:45", state.text.toString()) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+
+        compose.runOnIdle { state.setTextAndPlaceCursorAtEnd("2026-03-01 bad") }
+        compose.onNodeWithText("Choose date").performClick()
+        compose.onNodeWithText("Select").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals("2026-03-01T", state.text.toString())
+            assertEquals(listOf("2026-03-01T10:15", "2026-03-02T11:45", "2026-03-01T"), picked)
+        }
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
     private fun assertStatusColor(label: String, expected: Color) {
         compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
         compose.assertStatusColor(label, expected)
@@ -528,7 +545,7 @@ class BrowserSessionCardTest {
         withBrowserApi({
             entered.countDown()
             assertTrue(release.await(10, TimeUnit.SECONDS))
-            jsonResponse(browserSessionWire(name = "Cloud Browser"))
+            browserSessionWire(name = "Cloud Browser").toJsonResponse()
         }) { api ->
             withBrowserCard(api, release = release, fontScale = 2f) {
                 awaitLatch(entered)

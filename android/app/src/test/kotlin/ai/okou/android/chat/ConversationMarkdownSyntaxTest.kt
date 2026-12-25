@@ -1,37 +1,27 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.chat.ConversationHtmlViewport as HtmlViewport
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutBounds
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 
-@Config(sdk = [35])
 internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     @Test
     fun doubleTildeStrikethroughRendersLineThroughWhileSingleTildeStaysLiteral() {
@@ -51,8 +41,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         val literalText = partialText("Range ~100 to ~200").annotatedText()
         assertEquals("Range ~100 to ~200 stays plain with ~~~.", literalText.text)
         assertTrue(literalText.spanStyles.none { it.item.textDecoration.hasStrike() })
-        val cellText = text("$20 $15").annotatedText()
-        assertSpan(cellText, "$20") { it.textDecoration.hasStrike() }
+        assertSpan(text("$20 $15").annotatedText(), "$20") { it.textDecoration.hasStrike() }
     }
 
     @Test
@@ -68,10 +57,9 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         assertLinkStrike(firstParagraph, "keep old text", struck = false)
         assertSpan(firstParagraph, "old") { it.textDecoration.hasStrike() }
         val secondParagraph = partialText("https://example.com/bare").annotatedText()
-        assertEquals(
-            "https://example.com/bare and https://example.com/~user and https://example.com/~kept.",
-            secondParagraph.text,
-        )
+        val expected =
+            "https://example.com/bare and https://example.com/~user and https://example.com/~kept."
+        assertEquals(expected, secondParagraph.text)
         assertEquals(3, secondParagraph.getLinkAnnotations(0, secondParagraph.length).size)
         assertLinkStrike(secondParagraph, "https://example.com/bare", struck = true)
         assertLinkStrike(secondParagraph, "https://example.com/~user", struck = true)
@@ -87,12 +75,8 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     @Test
     fun streamingClosedStrikethroughBareUrlPromotesImmediatelyWhileOpenTailWaits() {
         val source = "~~https://example.com/done~~\n\n~~https://example.com/pending"
-        renderMarkdown(
-            source,
-            "strike-stream",
-            links = recordingLinks(),
-            requireUrlTerminator = true,
-        )
+        val links = recordingLinks()
+        renderMarkdown(source, "strike-stream", links = links, requireUrlTerminator = true)
         val closed = text("https://example.com/done").annotatedText()
         assertEquals(1, closed.getLinkAnnotations(0, closed.length).size)
         val pending = text("~~https://example.com/pending").annotatedText()
@@ -119,9 +103,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 "2.",
                 "First ordered task",
                 "Second ordered task",
-            )) {
-            text(label).assertIsDisplayed()
-        }
+            )) text(label).assertIsDisplayed()
         // Unordered task items replace the bullet with the checkbox icon.
         compose.onAllNodes(hasText("•")).assertCountEquals(0)
         val completedNodes = compose.onAllNodes(hasContentDescription("Completed"))
@@ -154,21 +136,15 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
             assertEquals(expectedText, rendered.text)
             assertSpan(rendered, expectedBold) { it.fontWeight == FontWeight.SemiBold }
         }
-        assertSpan(text("甲「一和二」乙").annotatedText(), "二」") {
-            it.fontWeight == FontWeight.SemiBold
-        }
-        assertSpan(text("开(复核)关").annotatedText(), "(复核)") {
-            it.fontStyle == FontStyle.Italic
-        }
+        assertSpan(text("甲「一和二」乙").annotatedText(), "二」") { it.fontWeight == FontWeight.SemiBold }
+        assertSpan(text("开(复核)关").annotatedText(), "(复核)") { it.fontStyle == FontStyle.Italic }
         val boldItalic = text("前「紧急」后").annotatedText()
         assertSpan(boldItalic, "「紧急」") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(boldItalic, "「紧急」") { it.fontStyle == FontStyle.Italic }
         val nested = text("前（外层 内层）乙").annotatedText()
         assertSpan(nested, "（外层 内层）") { it.fontWeight == FontWeight.SemiBold }
         assertSpan(nested, "内层") { it.fontStyle == FontStyle.Italic }
-        assertSpan(text("前「旧价」后").annotatedText(), "「旧价」") {
-            it.textDecoration.hasStrike()
-        }
+        assertSpan(text("前「旧价」后").annotatedText(), "「旧价」") { it.textDecoration.hasStrike() }
     }
 
     @Test
@@ -213,7 +189,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         val markdown = mutableStateOf(opening)
         val enabled = mutableStateOf(true)
         val streaming = mutableStateOf(true)
-        val viewport = ConversationHtmlViewport(LazyListState()) { CompletableDeferred(true) }
+        val viewport = HtmlViewport(LazyListState()) { CompletableDeferred(true) }
         compose.setOkouContent {
             CompositionLocalProvider(LocalHtmlViewport provides viewport) {
                 Box(Modifier.layoutBounds(viewport.bounds)) {
@@ -258,9 +234,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     fun cjkEmphasisWorksWithFencedCodeBlocksAndCleanCopy() {
         val source = "前**「说明」**后\n\n```kotlin\nval x = 1 * 2\n```"
         renderMarkdown(source, "cjk-code", code = dummyCodeBody("cjk-code"))
-        assertSpan(text("前「说明」后").annotatedText(), "「说明」") {
-            it.fontWeight == FontWeight.SemiBold
-        }
+        assertSpan(text("前「说明」后").annotatedText(), "「说明」") { it.fontWeight == FontWeight.SemiBold }
         tag("conversation_code_card").assertIsDisplayed()
         val copied = conversationMarkdownForCopy(source, imageLabel = "Image")
         assertTrue(copied.startsWith("前「说明」后"))
@@ -332,9 +306,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         renderMarkdown(source, "dividers")
         compose.onAllNodes(hasTestTag("conversation_markdown_divider")).assertCountEquals(2)
         compose.onAllNodes(hasText("────────", substring = true)).assertCountEquals(0)
-        for (label in listOf("Above", "Middle", "Below")) {
-            text(label).assertIsDisplayed()
-        }
+        for (label in listOf("Above", "Middle", "Below")) text(label).assertIsDisplayed()
         assertTrue(conversationMarkdownForCopy(source, imageLabel = "Image").contains("────────"))
         val passages =
             conversationMarkdownFindPassages(source, artifactCards = false, imageNames = emptyMap())
@@ -347,9 +319,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         val enabled = mutableStateOf(true)
         compose.setOkouContent {
             val context = LocalContext.current
-            val viewport = remember {
-                ConversationHtmlViewport(LazyListState()) { startChatWebView(context) }
-            }
+            val viewport = remember { HtmlViewport(LazyListState()) { startChatWebView(context) } }
             val active = viewport.takeIf { enabled.value }
             CompositionLocalProvider(LocalHtmlViewport provides active) {
                 Box(Modifier.width(260.dp).height(200.dp).layoutBounds(viewport.bounds)) {
@@ -385,8 +355,8 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         code: ConversationCodeBody? = null,
         highlight: ConversationFindHighlight? = null,
         wrapper: @Composable (@Composable () -> Unit) -> Unit = { it() },
-    ) = compose.setContent {
-        OkouTheme(dark = dark) {
+    ) =
+        compose.setOkouContent(dark) {
             wrapper {
                 HistoryMarkdown(
                     source = source,
@@ -401,7 +371,6 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 )
             }
         }
-    }
 
     private fun recordingLinks(opened: MutableList<ConversationLink> = mutableListOf()) =
         testLinkActions { link, _ ->
@@ -438,12 +407,11 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         val start = text.text.indexOf(substring)
         val end = start + substring.length
         assertNull(text.getLinkAnnotations(start, end).single().item.styles?.style?.textDecoration)
-        assertEquals(
-            struck,
+        val actual =
             text.spanStyles.any {
                 it.start <= start && it.end >= end && it.item.textDecoration.hasStrike()
-            },
-        )
+            }
+        assertEquals(struck, actual)
     }
 
     private fun SemanticsNodeInteraction.annotatedText(): AnnotatedString =

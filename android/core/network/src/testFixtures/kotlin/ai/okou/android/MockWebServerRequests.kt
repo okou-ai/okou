@@ -1,12 +1,8 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.*
 import java.util.concurrent.TimeUnit
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 
 fun MockWebServer.requireRequest(): RecordedRequest =
     checkNotNull(takeRequest(5, TimeUnit.SECONDS)) {
@@ -15,9 +11,8 @@ fun MockWebServer.requireRequest(): RecordedRequest =
 
 fun MockWebServer.requireRequest(method: String, path: String): RecordedRequest {
     val request = requireRequest()
-    if (request.method != method || request.path != path) {
+    if (request.method != method || request.path != path)
         throw AssertionError("Expected $method $path, got ${request.method} ${request.path}")
-    }
     return request
 }
 
@@ -26,14 +21,17 @@ fun MockWebServer.enqueueBody(vararg bodies: String) = bodies.forEach {
 }
 
 fun MockWebServer.enqueueJson(vararg bodies: String) = bodies.forEach {
-    enqueue(jsonResponse(it))
+    enqueue(it.toJsonResponse())
 }
 
-fun jsonResponse(body: String): MockResponse =
-    MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+fun String.toJsonResponse(status: Int = 200): MockResponse =
+    MockResponse()
+        .setResponseCode(status)
+        .setHeader("Content-Type", "application/json")
+        .setBody(this)
 
 fun errorResponse(code: String, message: String, status: Int): MockResponse =
-    jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
+    """{"error":{"code":"$code","message":"$message"}}""".toJsonResponse(status)
 
 fun MockWebServer.testApiTransport(
     version: String = "0.1.0",

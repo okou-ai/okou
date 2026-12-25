@@ -105,7 +105,7 @@ internal fun ConversationTriggerSource(
                     namedTrigger(
                         stringResource(R.string.conversation_trigger_external, "MCP"),
                         source.clientName,
-                    ) to R.drawable.ic_extension
+                    ) to UiR.drawable.okou_ic_extension
                 } else {
                     val name = source.displayName()
                     val label =

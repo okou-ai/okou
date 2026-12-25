@@ -1,10 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
+import ai.okou.android.api.generated.*
 import java.io.IOException
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
@@ -160,10 +158,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
                 settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
                 assertEquals(CHAT_DATE, serverReadAt)
                 assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
-                assertEquals(
-                    newerReadAt,
-                    model.uiState.value.indicators?.unreadAt?.get(CHAT_IN_PROJECT),
-                )
+                val actual = model.uiState.value.indicators?.unreadAt?.get(CHAT_IN_PROJECT)
+                assertEquals(newerReadAt, actual)
                 model.assertProjectUnreadViews(true)
                 settleAfter { visit.confirmDisplayed(next) }
                 settleAfter { realtime.invalidate(ChatChanges(readCursor = true)) }
@@ -178,11 +174,8 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     fun rejectedBoundaryRestoresUnreadSilentlyWithoutAnUnboundedRequest() =
         gatedDisplayedTest { receipt, service, model, visit ->
             assertFalse(model.isProjectChatUnread())
-            failRead(
-                receipt,
-                httpError(404, "NOT_FOUND", message = "Read boundary not found"),
-                settle = true,
-            )
+            val failure = httpError(404, "NOT_FOUND", message = "Read boundary not found")
+            failRead(receipt, failure, settle = true)
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
             assertEquals(HistoryReadState.Failed, visit.readState.value)
             assertTrue(model.isProjectChatUnread())
@@ -198,14 +191,9 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
             val latest = workspaceHistory.synchronizeNextTerminal()
             assertEquals(HistoryReadState.Pending, visit.readState.value)
             model.assertProjectUnreadViews(true)
-            failRead(
-                receipt,
-                httpError(
-                    400,
-                    "BAD_REQUEST",
-                    message = "Read boundary overlaps a later terminal event",
-                ),
-            )
+            val failure =
+                httpError(400, "BAD_REQUEST", "Read boundary overlaps a later terminal event")
+            failRead(receipt, failure)
             assertEquals(listOf(HISTORY_LAST_EVENT), service.readBoundaries)
             assertTrue(model.isProjectChatUnread())
             model.assertNoRowActionFailures()
@@ -397,14 +385,12 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     fun markingUnreadAfterSwitchingChatsTakesPrecedenceOverTheOutstandingAutomaticRead() {
         val explicit = CompletableDeferred<ReadState>()
         var markingUnread = false
-        gatedDisplayedTest(
-            setup = {
-                markExplicitlyUnread = {
-                    markingUnread = true
-                    explicit.await()
-                }
-            },
-        ) { receipt, service, model, visit ->
+        gatedDisplayedTest({
+            markExplicitlyUnread = {
+                markingUnread = true
+                explicit.await()
+            }
+        }) { receipt, service, model, visit ->
             assertFalse(model.isProjectChatUnread())
             syncAndDisplayNext(service, visit)
             assertEquals(1, service.submissions)
@@ -426,14 +412,12 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     @Test
     fun manualUnreadProceedsAsSoonAsAnAutomaticSubmissionFailsBeforeRetry() {
         var unreadWrites = 0
-        gatedDisplayedTest(
-            setup = {
-                markExplicitlyUnread = {
-                    unreadWrites++
-                    ReadState(null)
-                }
-            },
-        ) { receipt, service, model, visit ->
+        gatedDisplayedTest({
+            markExplicitlyUnread = {
+                unreadWrites++
+                ReadState(null)
+            }
+        }) { receipt, service, model, visit ->
             workspaceHistory.endVisit(visit)
             runRowAction(model, ChatRowAction.MarkUnread, CHAT_IN_PROJECT)
             assertEquals(0, unreadWrites)

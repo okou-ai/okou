@@ -1,21 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -458,6 +454,33 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.settled { it.followup == FollowupState.Sent }
             assertNull(model.currentEntry(request)?.editor)
         }
+
+    @Test
+    fun fractionalDateStepValidationRejectsMismatchBeforeApplyAndSubmitsRoundedStep() =
+        modelTest { api, model, _ ->
+            val dateField =
+                browserInputField("date", FieldKind.DATE_TIME, InputType.DATE, label = "Date") {
+                    it.copy(min = "2026-01-01", step = "1.5")
+                }
+            api.response = browserInputResponse(dateField)
+            model.openEditor()
+
+            model.edit(request, "date", BrowserFieldEdit.Text("2026-01-04"))
+            model.submit(request)
+            val invalid = checkNotNull(model.currentEntry(request)?.editor)
+            assertEquals(setOf("date"), invalid.invalidFields)
+            assertEquals(1, invalid.validationAttempt)
+            assertEquals(0, api.requestCount("/apply"))
+
+            model.edit(request, "date", BrowserFieldEdit.Text("2026-01-03"))
+            api.apply = { api.jsonState(ActionState.SUCCEEDED) }
+            model.submit(request)
+            model.settled { it.followup == FollowupState.Sent }
+            val appliedBody =
+                api.requests.single { it.path.orEmpty().endsWith("/apply") }.body.readUtf8()
+            assertTrue(appliedBody.contains(""""value":"2026-01-03""""))
+            assertNull(model.currentEntry(request)?.editor)
+        }
 }
 
 private val nameField = browserInputField("name", FieldKind.TEXT, InputType.TEXT, label = "Name")
@@ -537,12 +560,7 @@ abstract class BrowserUserActionModelFixture {
                 MutableSharedFlow<ChatChanges>,
             ) -> Unit,
     ) = runTest {
-        withModel(
-            initialState = initialState,
-            onAccepted = onAccepted,
-            continuation = continuation,
-            test = block,
-        )
+        withModel(initialState, onAccepted, continuation = continuation, test = block)
     }
 
     internal suspend fun TestScope.withModel(

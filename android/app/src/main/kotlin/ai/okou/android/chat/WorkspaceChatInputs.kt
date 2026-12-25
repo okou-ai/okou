@@ -12,6 +12,7 @@ import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowSnapshot
 import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workflows.WorkflowRepository
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Clock
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -174,7 +176,9 @@ internal fun composerChromeProfiles(
                         return@launch
                     }
                     val grant =
-                        directory.firstOrNull { it.id == deviceId }?.chromeProfileGrant(now())
+                        directory
+                            .firstOrNull { it.id.equals(deviceId, ignoreCase = true) }
+                            ?.chromeProfileGrant(now())
                     if (grant == null) {
                         invalidate()
                         return@launch
@@ -209,10 +213,11 @@ internal fun composerChromeProfiles(
                         retireWithoutUnavailable()
                         return@launch
                     }
+                    val distinct = profiles.distinctBy { it.profileId.lowercase(Locale.ROOT) }
                     val published =
                         synchronized(publishLock) {
                             if (active.get() && current()) {
-                                trySend(ComposerChromeProfileRead.Available(profiles, ::current))
+                                trySend(ComposerChromeProfileRead.Available(distinct, ::current))
                                 true
                             } else {
                                 false
@@ -350,23 +355,48 @@ private fun SubscriptionResetOutcome.toComposerOutcome(): RecoveryResetOutcome =
         SubscriptionResetOutcome.ALREADYREDEEMED -> RecoveryResetOutcome.ALREADYREDEEMED
     }
 
+private fun ConfirmedProject.isValidMentionProject(): Boolean =
+    isStrictUuid(id) && name.isNotEmpty() && name.hasAtMostCodePoints(120)
+
+private fun ConfirmedProject.toMentionTarget(): ComposerMentionTarget.Project? =
+    if (isValidMentionProject()) ComposerMentionTarget.Project(id, name) else null
+
+private fun ConfirmedChat.isValidMentionChat(): Boolean =
+    hidden != true && !title.isNullOrEmpty() && isStrictUuid(id)
+
+private fun ConfirmedChat.toMentionTarget(title: String): ComposerMentionTarget.Chat? =
+    if (isStrictUuid(id)) ComposerMentionTarget.Chat(id, title) else null
+
+private class WorkspaceMentionLocalCatalog(
+    private val projects: List<ConfirmedProject>,
+    private val confirmedThreads: List<ConfirmedChat>,
+) : ComposerMentionLocalCatalog {
+    override val isEmpty: Boolean
+        get() =
+            projects.none(ConfirmedProject::isValidMentionProject) &&
+                confirmedThreads.none(ConfirmedChat::isValidMentionChat)
+
+    override fun rankProjects(needle: String, limit: Int): List<MentionCandidate> =
+        projects.rankMentionItems(
+            needle = needle,
+            limit = limit,
+            titleOf = { it.name.takeIf(String::isNotEmpty) },
+            buildTarget = { item, _ -> item.toMentionTarget() },
+        )
+
+    override fun rankChats(needle: String, limit: Int): List<MentionCandidate> =
+        confirmedThreads.rankMentionItems(
+            needle = needle,
+            limit = limit,
+            titleOf = { if (it.hidden == true) null else it.title?.takeIf(String::isNotEmpty) },
+            buildTarget = { item, title -> item.toMentionTarget(title) },
+        )
+}
+
 internal fun composerMentionSource(
     projects: List<ConfirmedProject>,
     chats: List<ConfirmedChat>,
-): ComposerMentionSource =
-    ComposerMentionSource(
-        projects.mapNotNull {
-            ComposerMentionTarget.Project(it.id, it.name)
-                .takeIf(ComposerMentionTarget::isValidMention)
-        },
-        chats.mapNotNull {
-            val title = it.title?.takeIf { title -> title.isNotEmpty() }
-            if (it.hidden == true || title == null) null
-            else
-                ComposerMentionTarget.Chat(it.id, title)
-                    .takeIf(ComposerMentionTarget::isValidMention)
-        },
-    )
+): ComposerMentionSource = ComposerMentionSource(WorkspaceMentionLocalCatalog(projects, chats))
 
 internal fun ChatListUiState.mentionProject(destination: MentionDestination): MentionProject? =
     mentionProject(projects, confirmedThreads, destination)
@@ -382,44 +412,92 @@ private fun mentionProject(
         if (threadId == null) destination.destination.projectId
         else confirmedThreads.firstOrNull { it.id == threadId && it.hidden != true }?.projectId
     if (projectId == null || projects.none { it.id == projectId }) return null
-    val members =
-        confirmedThreads
-            .asSequence()
-            .filter { it.hidden != true && it.projectId == projectId }
-            .map { it.id }
-            .toSet()
-    val anchor = threadId ?: members.firstOrNull() ?: return null
-    return MentionProject(projectId, anchor, members)
+    var anchor = threadId
+    var members: LinkedHashSet<String>? = null
+    for (thread in confirmedThreads) {
+        if (thread.hidden == true || thread.projectId != projectId) continue
+        if (anchor == null) anchor = thread.id
+        val set = members ?: LinkedHashSet<String>().also { members = it }
+        set.add(thread.id)
+    }
+    val resolvedAnchor = anchor ?: return null
+    return MentionProject(projectId, resolvedAnchor, members ?: emptySet())
 }
 
 private fun composerMentionCatalog(
     projects: List<ConfirmedProject>,
     confirmedThreads: List<ConfirmedChat>,
     destination: MentionDestination,
-): ComposerMentionCatalog {
-    val local = composerMentionSource(projects, confirmedThreads)
-    return ComposerMentionCatalog(
-        projects = local.projects,
-        chats = local.chats,
+): ComposerMentionCatalog =
+    ComposerMentionCatalog(
+        local = WorkspaceMentionLocalCatalog(projects, confirmedThreads),
         project = mentionProject(projects, confirmedThreads, destination),
     )
-}
+
+private class DeliveredMentionCatalog(
+    val projects: List<ConfirmedProject>,
+    val threads: List<ConfirmedChat>,
+    val catalog: ComposerMentionCatalog,
+)
 
 internal fun StateFlow<ChatListUiState>.composerMentionDirectory(): ComposerMentionDirectory =
     object : ComposerMentionDirectory {
-        override fun catalog(destination: MentionDestination): Flow<ComposerMentionCatalog> = map {
-            it.projects to it.confirmedThreads
-        }
-            .distinctUntilChanged()
-            .map { (projects, threads) ->
-                composerMentionCatalog(projects, threads, destination)
+        override fun observe(destination: MentionDestination): ComposerMentionCatalogObservation {
+            val initialState = value
+            val initialProjects = initialState.projects
+            val initialThreads = initialState.confirmedThreads
+            val initialCatalog =
+                composerMentionCatalog(initialProjects, initialThreads, destination)
+            val delivered =
+                AtomicReference(
+                    DeliveredMentionCatalog(initialProjects, initialThreads, initialCatalog),
+                )
+            val updates = flow {
+                this@composerMentionDirectory.collect { state ->
+                    val current = delivered.get()
+                    val projects = state.projects
+                    val threads = state.confirmedThreads
+                    if (projects === current.projects && threads === current.threads) {
+                        return@collect
+                    }
+                    if (projects == current.projects && threads == current.threads) {
+                        delivered.set(DeliveredMentionCatalog(projects, threads, current.catalog))
+                        return@collect
+                    }
+                    val next = composerMentionCatalog(projects, threads, destination)
+                    emit(next)
+                    delivered.set(DeliveredMentionCatalog(projects, threads, next))
+                }
             }
-            .distinctUntilChanged()
-
-        override fun currentCatalog(destination: MentionDestination): ComposerMentionCatalog {
-            val state = value
-            return composerMentionCatalog(state.projects, state.confirmedThreads, destination)
+            return ComposerMentionCatalogObservation(
+                initial = initialCatalog,
+                updates = updates,
+                currentProject = {
+                    val state = value
+                    val current = delivered.get()
+                    if (
+                        state.projects === current.projects &&
+                            state.confirmedThreads === current.threads
+                    ) {
+                        current.catalog.project
+                    } else {
+                        mentionProject(state.projects, state.confirmedThreads, destination)
+                    }
+                },
+            )
         }
+
+        override fun containsProject(target: ComposerMentionTarget.Project): Boolean =
+            target.isValidMention() &&
+                value.projects.any { it.id == target.projectId && it.name == target.nameSnapshot }
+
+        override fun containsChat(target: ComposerMentionTarget.Chat): Boolean =
+            target.isValidMention() &&
+                value.confirmedThreads.any {
+                    it.hidden != true &&
+                        it.id == target.threadId &&
+                        it.title == target.titleSnapshot
+                }
     }
 
 internal fun ConfirmedProject.skillProject() = SkillProject(id, connectionId, path)

@@ -2,16 +2,11 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.instructions.styleInstructionsMarkdown
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import org.commonmark.node.Block
-import org.commonmark.node.Code
-import org.commonmark.node.Link
-import org.commonmark.node.Node
+import org.commonmark.node.*
 import org.commonmark.node.Paragraph
-import org.commonmark.node.StrongEmphasis
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -26,12 +21,11 @@ class ConversationMarkdownMathTest {
         val expectedList = List(4) { formula.substring(2, formula.length - 2) }
         assertEquals(expectedList, formulas.map { it.formula.source })
         assertTrue(formulas.all { it.firstChild == null })
-        assertEquals(
-            4,
+        val actual =
             Regex(Regex.escape(formula))
                 .findAll(conversationMarkdownForCopy(source, "Image"))
-                .count(),
-        )
+                .count()
+        assertEquals(4, actual)
     }
 
     @Test
@@ -70,14 +64,13 @@ class ConversationMarkdownMathTest {
                 parseWorkspaceSearchMarkdownDocument(source),
                 parseConversationMarkdownWithLinks(source),
             )) {
-            assertEquals(
-                expected,
+            val actual =
                 document
                     .descendants()
                     .filterIsInstance<MarkdownMathBlock>()
                     .map { it.formula.source }
-                    .toList(),
-            )
+                    .toList()
+            assertEquals(expected, actual)
         }
     }
 
@@ -119,8 +112,7 @@ class ConversationMarkdownMathTest {
     fun mathFencePreservesCopyAndFindWithoutExposingAFullCodeCard() {
         val formula = "\\sqrt{x_1}"
         val closed = "```MaTh\n$formula\n```"
-        val open = "```math\n$formula"
-        for (source in listOf(closed, open)) {
+        for (source in listOf(closed, "```math\n$formula")) {
             assertEquals(formula, conversationMarkdownForCopy(source, "Image"))
             assertEquals(
                 formula,

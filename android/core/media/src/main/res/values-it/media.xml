@@ -58,9 +58,18 @@
     <string name="artifact_share_image">Condividi immagine</string>
     <string name="artifact_share_preparing">Preparazione della condivisione…</string>
     <string name="artifact_unmute">Riattiva audio</string>
+    <string name="artifact_audio">Audio</string>
+    <string name="artifact_database">Database SQLite</string>
+    <string name="artifact_file">File</string>
+    <string name="artifact_pdf">PDF</string>
     <string name="artifact_video">Video</string>
+    <string name="artifact_zip">Archivio</string>
     <string name="artifact_view_source">Vedi la conversazione di origine</string>
     <string name="inline_video_loading">Caricamento video…</string>
     <string name="inline_video_unavailable">Video non disponibile</string>
     <string name="artifact_find">Cerca</string>
+    <string name="chat_attachment_too_large">Il file supera 512 MiB</string>
+    <string name="chat_attachment_type_image">Immagine</string>
+    <string name="chat_attachment_type_text">Testo</string>
+    <string name="chat_attachments">Allegati</string>
 </resources>

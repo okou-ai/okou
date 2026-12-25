@@ -104,8 +104,3 @@ per-CPU locks coordinate driver invocations, but do not reserve capacity against
 other Runner services or collectors. Provision that isolation before measuring.
 Use a new run/attempt identity for a new execution; do not replay an uncertain
 measurement by changing its mode under the same durable identity.
-
-Local infrastructure regressions are `tests/*-test.sh`; invoke them with Bash.
-They prove command outcomes with controlled external boundaries, rather than real
-CPU fairness or guest RPC. Existing CI shards execute them exactly once; real
-functional binary execution remains in the existing native PR jobs.

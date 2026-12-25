@@ -7,29 +7,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
+import androidx.lifecycle.compose.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -148,12 +139,8 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             val key2 = BankingCardKey.forCard(bankingRequest, "message-2", bankingUrl)
             renderModel(api, store) { model ->
                 Column {
-                    BankingActionCard(
-                        key1,
-                        bankingRequest,
-                        model,
-                        Modifier.testTag("banking-card-1"),
-                    )
+                    val modifier = Modifier.testTag("banking-card-1")
+                    BankingActionCard(key1, bankingRequest, model, modifier)
                     BankingActionCard(
                         key2,
                         bankingRequest,
@@ -212,7 +199,7 @@ abstract class BankingActionCardFixture {
         granted: Boolean = false,
         repair: Boolean = false,
         block: (BankingTestServer, ViewModelStore) -> Unit,
-    ) {
+    ): Unit =
         BankingTestServer().use { api ->
             api.status = bankingStatusFixture(connected, granted, repair)
             val store = ViewModelStore()
@@ -222,7 +209,6 @@ abstract class BankingActionCardFixture {
                 compose.runOnUiThread { store.clear() }
             }
         }
-    }
 
     internal fun withHeldSession(
         connected: Boolean = true,
@@ -288,7 +274,7 @@ abstract class BankingActionCardFixture {
         showCard: () -> Boolean = { true },
         showOverlay: () -> Boolean = { true },
         unavailable: () -> Unit = {},
-    ) {
+    ): Unit =
         renderModel(api, store, clock) { model ->
             CompositionLocalProvider(
                 LocalLifecycleOwner provides compose.activity,
@@ -300,7 +286,7 @@ abstract class BankingActionCardFixture {
                     if (activeEditor != null && !workspaceState.disabled) {
                         val card = model.activeCard(activeEditor.key, activeEditor.request)
                         val editor = card.workspace.editor
-                        if (!card.workspace.disabled && editor != null) {
+                        if (!card.workspace.disabled && editor != null)
                             BankingAccessSheet(
                                 model,
                                 activeEditor.key,
@@ -311,13 +297,11 @@ abstract class BankingActionCardFixture {
                             ) {
                                 model.dismissEditor(activeEditor.key)
                             }
-                        }
                     }
                 }
                 if (showCard()) BankingActionCard(defaultKey, bankingRequest, model)
             }
         }
-    }
 
     internal fun text(label: String) = compose.onNodeWithText(label)
 
@@ -369,9 +353,7 @@ abstract class BankingActionCardFixture {
     }
 
     internal fun expireGrant(api: BankingTestServer) =
-        pushStatus(api) {
-            it.copy(grant = it.grant!!.copy(status = BankingGrantStatus.EXPIRED))
-        }
+        pushStatus(api) { it.copy(grant = it.grant!!.copy(status = BankingGrantStatus.EXPIRED)) }
 
     internal fun assertMissing(vararg labels: String) = labels.forEach {
         text(it).assertDoesNotExist()
@@ -401,13 +383,12 @@ abstract class BankingActionCardFixture {
         compose.waitUntilAtLeastOneExists(pendingWait, 5_000)
         compose.onNode(pendingFocused).assertIsNotEnabled().assertIsFocused()
         if (singleStatusScope != null) {
-            assertEquals(
-                1,
+            val actual =
                 compose
                     .onAllNodes(hasText("Starting bank connection…") and singleStatusScope)
                     .fetchSemanticsNodes()
-                    .size,
-            )
+                    .size
+            assertEquals(1, actual)
         }
         compose.onNode(other).assertIsNotEnabled().assert(isNotFocusable())
     }
@@ -415,9 +396,8 @@ abstract class BankingActionCardFixture {
     internal fun cardText(text: String): SemanticsMatcher =
         hasTestTag("banking-action-card") and hasText(text, substring = true)
 
-    internal fun waitForCard(text: String) {
+    internal fun waitForCard(text: String) =
         compose.waitUntilAtLeastOneExists(cardText(text) and isEnabled(), 5_000)
-    }
 
     /** Opens the card once its status line says [status]. */
     internal fun openCard(status: String) {
@@ -503,14 +483,13 @@ class BankingActionCardTest : BankingActionCardFixture() {
             text("Saving…").assertIsNotEnabled()
             compose.onNode(hasContentDescription("Close") and inSheet).assertIsNotEnabled()
             gate.open()
-            assertEquals(
+            val expected =
                 SavedGrantPayload(
                     listOf(BANK_ACCOUNT),
                     BankingGrantDuration.VALUE_24H,
                     BANK_REASON,
-                ),
-                api.savedGrant(),
-            )
+                )
+            assertEquals(expected, api.savedGrant())
             waitForText("Accounts with access: 1")
             assertTrue(api.continuation.inputs.isEmpty())
             waitForText("Continue")
@@ -559,10 +538,9 @@ class BankingActionCardTest : BankingActionCardFixture() {
             text("Business checking").assertIsOff()
             text("Savings").assertIsOn()
             clickAndWait("Allow selected accounts", "Change")
-            assertEquals(
-                SavedGrantPayload(listOf(savings.id), BankingGrantDuration.VALUE_1H, BANK_REASON),
-                api.savedGrant(),
-            )
+            val expected =
+                SavedGrantPayload(listOf(savings.id), BankingGrantDuration.VALUE_1H, BANK_REASON)
+            assertEquals(expected, api.savedGrant())
         }
 
     @Test
@@ -588,9 +566,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
             assertMissing("Savings")
             pushStatus(api) {
                 val repaired =
-                    it.connection!!.accounts.map { account ->
-                        account.copy(repairRequired = false)
-                    }
+                    it.connection!!.accounts.map { account -> account.copy(repairRequired = false) }
                 it.copy(connection = bankingStatusFixture().connection!!.copy(accounts = repaired))
             }
             waitForText("Savings")
@@ -775,12 +751,8 @@ class BankingActionCardTest : BankingActionCardFixture() {
             val repairOnlyStatus =
                 bankingStatusFixture(repair = true).let { base ->
                     val connection = checkNotNull(base.connection)
-                    base.copy(
-                        connection =
-                            connection.copy(
-                                accounts = connection.accounts.filter { it.repairRequired },
-                            ),
-                    )
+                    val newAccounts = connection.accounts.filter { it.repairRequired }
+                    base.copy(connection = connection.copy(accounts = newAccounts))
                 }
             val repairButton = sheetButton("Repair")
             val connectButton = sheetButton("Connect bank account")

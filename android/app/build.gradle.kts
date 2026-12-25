@@ -53,7 +53,12 @@ val appApiOrigin = providers.gradleProperty("okou.apiOrigin").getOrElse("https:/
 val appWebOrigin = providers.gradleProperty("okou.webOrigin").getOrElse("https://app.okou.ai")
 val appClerkPublishableKey =
     providers.gradleProperty("okou.clerkPublishableKey").getOrElse("pk_live_Y2xlcmsub2tvdS5haSQ")
+val releasePostHogKey = providers.environmentVariable("POSTHOG_KEY").getOrElse("")
 val releaseSentryDsn = providers.environmentVariable("SENTRY_DSN_ANDROID").getOrElse("")
+
+require(releasePostHogKey.matches(Regex("(phc_[A-Za-z0-9_-]+)?"))) {
+    "POSTHOG_KEY must be a public PostHog project key"
+}
 
 require(releaseSentryDsn.matches(Regex("(https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+)?"))) {
     "SENTRY_DSN_ANDROID must be a public HTTPS Sentry DSN"
@@ -255,6 +260,7 @@ abstract class GenerateAppBuildConfig : DefaultTask() {
     @get:Input abstract val apiOrigin: Property<String>
     @get:Input abstract val webOrigin: Property<String>
     @get:Input abstract val clerkPublishableKey: Property<String>
+    @get:Input abstract val postHogKey: Property<String>
     @get:Input abstract val sentryDsn: Property<String>
     @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
 
@@ -272,6 +278,7 @@ abstract class GenerateAppBuildConfig : DefaultTask() {
                 public const val API_ORIGIN: String = "${apiOrigin.get()}"
                 public const val WEB_ORIGIN: String = "${webOrigin.get()}"
                 public const val CLERK_PUBLISHABLE_KEY: String = "${clerkPublishableKey.get()}"
+                public const val POSTHOG_KEY: String = "${postHogKey.get()}"
                 public const val SENTRY_DSN: String = "${sentryDsn.get()}"
             }
             """
@@ -612,6 +619,7 @@ androidComponents.onVariants { variant ->
             apiOrigin.set(appApiOrigin)
             webOrigin.set(appWebOrigin)
             clerkPublishableKey.set(appClerkPublishableKey)
+            postHogKey.set(if (variant.debuggable) "" else releasePostHogKey)
             sentryDsn.set(if (variant.debuggable) "" else releaseSentryDsn)
         }
     checkNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(generateAppBuildConfig) {
@@ -733,6 +741,7 @@ dependencies {
     releaseImplementation(project(":feature:banking"))
     implementation(project(":feature:browser"))
     implementation(project(":feature:chat-list"))
+    implementation(project(":feature:composer"))
     implementation(project(":feature:connectors"))
     implementation(project(":feature:mail"))
     implementation(project(":feature:remote-devices"))
@@ -749,6 +758,7 @@ dependencies {
         add(testConfig, testFixtures(project(":core:ui")))
         add(testConfig, testFixtures(project(":feature:artifacts")))
         add(testConfig, testFixtures(project(":feature:chat-list")))
+        add(testConfig, testFixtures(project(":feature:composer")))
         add(testConfig, testFixtures(project(":feature:connectors")))
         add(testConfig, testFixtures(project(":feature:updates")))
         add(testConfig, libs.androidx.pdf.document.service)

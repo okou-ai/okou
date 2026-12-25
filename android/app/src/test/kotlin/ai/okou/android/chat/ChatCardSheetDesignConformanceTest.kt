@@ -5,13 +5,11 @@ import ai.okou.android.connectors.*
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.CountDownLatch
@@ -22,7 +20,7 @@ import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
 
     private val onSheet = inTag("connector-sheet")
@@ -46,11 +44,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 var canModify by mutableStateOf(true)
                 compose.setContent {
                     val model = viewModel {
-                        ConnectorModel(
-                            fixture.service,
-                            authorized = { true },
-                            sessionFailure = { throw it },
-                        )
+                        ConnectorModel(fixture.service, { true }, sessionFailure = { throw it })
                     }
                     OkouTheme(dark = false) {
                         ConnectorAuthorizationSheet(
@@ -145,14 +139,12 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 compose.runOnIdle {}
                 compose.waitUntilAtLeastOneExists(hasTestTag("connector-sheet"), 5_000)
                 node(hasText("Connect account") and onSheet).assertIsDisplayed()
-                node(hasText("Cancel") and onSheet).assertIsDisplayed().assertIsEnabled()
+                node(hasText("Cancel") and onSheet).assertDisplayedAndEnabled()
                 val loadingDialog = checkNotNull(ShadowDialog.getLatestDialog())
 
                 detailGate.countDown()
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Connect account · Google Calendar") and onSheet,
-                    10_000,
-                )
+                val matcher = hasText("Connect account · Google Calendar") and onSheet
+                compose.waitUntilAtLeastOneExists(matcher, 10_000)
                 compose.waitUntilAtLeastOneExists(
                     hasText("Continue to provider") and onSheet,
                     10_000,
@@ -172,7 +164,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 configure(fixture)
                 mountConnectorAuthorization(fixture, key = key, connectionId = connectionId)
                 compose.waitUntilAtLeastOneExists(hasText(expectedNotice) and onSheet, 10_000)
-                node(hasText("Cancel") and onSheet).assertIsDisplayed().assertIsEnabled()
+                node(hasText("Cancel") and onSheet).assertDisplayedAndEnabled()
                 node(hasText("Continue to provider") and onSheet).assertDoesNotExist()
             }
         }
@@ -185,11 +177,9 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             connectionId = "missing-account-id",
         )
         // Detail read failure renders load-failed notice inside the same connector-sheet.
-        assertUnavailableSheet(
-            key = "host-failure",
-            expectedNotice = "Couldn’t load connectors.",
-            configure = { it.denyCatalogDetail = true },
-        )
+        assertUnavailableSheet(key = "host-failure", expectedNotice = "Couldn’t load connectors.") {
+            it.denyCatalogDetail = true
+        }
     }
 
     @Test
@@ -203,10 +193,8 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                     connectionId = CONNECTOR_CALENDAR_SECONDARY,
                 )
 
-            compose.waitUntilAtLeastOneExists(
-                hasText("Continue to provider") and isEnabled() and onSheet,
-                10_000,
-            )
+            val matcher = hasText("Continue to provider") and isEnabled() and onSheet
+            compose.waitUntilAtLeastOneExists(matcher, 10_000)
 
             // Transient background accounts refresh failure while cached accounts exist keeps the
             // form.
@@ -249,14 +237,10 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
 
             compose.setContent {
                 val model = viewModel {
-                    ConnectorModel(
-                        fixture.service,
-                        authorized = { true },
-                        sessionFailure = { throw it },
-                    )
+                    ConnectorModel(fixture.service, { true }, sessionFailure = { throw it })
                 }
                 OkouTheme(dark = false) {
-                    if (visible) {
+                    if (visible)
                         ConnectorAuthorizationSheet(
                             model = model,
                             service = "Sample",
@@ -276,7 +260,6 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                             cancel = {},
                             readFeedback = remember { SnackbarHostState() },
                         )
-                    }
                 }
             }
 
@@ -323,9 +306,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         BankingApiFixture().use { api ->
             compose.setContent {
                 val scope = rememberCoroutineScope()
-                val model = remember {
-                    api.actionModel(scope)
-                }
+                val model = remember { api.actionModel(scope) }
                 OkouTheme(dark = false) {
                     BankingAccessSheet(
                         model = model,
@@ -382,9 +363,8 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                                 Text("Clickable card")
                             }
                         }
-                        ConversationResourceCard(
-                            contentModifier = Modifier.testTag("deleted-resource-card"),
-                        ) { cardContent ->
+                        val contentModifier = Modifier.testTag("deleted-resource-card")
+                        ConversationResourceCard(contentModifier = contentModifier) { cardContent ->
                             ConversationResourceCardHeader(
                                 modifier = cardContent,
                                 leading = {},
@@ -419,7 +399,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             assertEquals(1, cardClicks)
             assertEquals(listOf("https://files.example/report.pdf"), openedArtifacts)
 
-            deletedCard.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            deletedCard.focus()
             deletedCard.assertIsFocused()
         }
 
@@ -470,25 +450,24 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
     ) {
         val continueButton =
             node(hasText("Continue to provider") and hasClickAction() and inActions)
-        continueButton.assertIsDisplayed().assertIsEnabled()
-        continueButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        continueButton.assertDisplayedAndEnabled()
+        continueButton.focus()
         continueButton.assertIsFocused()
-        val idleBounds = continueButton.getUnclippedBoundsInRoot()
+        val idleBounds = continueButton.bounds()
 
         compose.runOnIdle(startBusy)
         val submittingButton = node(hasText("Submitting…") and hasClickAction() and inActions)
         submittingButton.assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
-        assertEquals(idleBounds, submittingButton.getUnclippedBoundsInRoot())
+        assertEquals(idleBounds, submittingButton.bounds())
         compose.onAllNodes(hasText("Submitting…") and inActions).assertCountEquals(1)
         compose.onAllNodes(anyProgress and inActions).assertCountEquals(0)
-        if (verifyNoContinueWhileBusy) {
+        if (verifyNoContinueWhileBusy)
             node(hasText("Continue to provider") and inActions).assertDoesNotExist()
-        }
 
         compose.runOnIdle(failWithNetwork)
         val restored = node(hasText("Continue to provider") and inActions)
         if (verifyNoContinueWhileBusy) restored.assertIsEnabled()
-        assertEquals(idleBounds, restored.getUnclippedBoundsInRoot())
+        assertEquals(idleBounds, restored.bounds())
     }
 
     private fun assertSecuredAndClearedOnDispose(
@@ -521,15 +500,10 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         compose.setContent {
             model =
                 viewModel(key = key) {
-                    ConnectorModel(
-                            fixture.service,
-                            authorized = { true },
-                            sessionFailure = { throw it },
-                        )
-                        .apply {
-                            setOpen(true, loadBrowse = false)
-                            select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
-                        }
+                    ConnectorModel(fixture.service, { true }, sessionFailure = { throw it }).apply {
+                        setOpen(true, loadBrowse = false)
+                        select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
+                    }
                 }
             OkouTheme(dark = false) {
                 ConnectorAccountAuthorizationHost(model, CONNECTOR_CALENDAR, connectionId, {})

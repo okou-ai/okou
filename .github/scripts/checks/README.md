@@ -1,8 +1,8 @@
 # Repository and CI Checks
 
 This directory owns repository policy validators and the event/security adapters
-that feed them. Regression fixtures stay in `../tests/`. Follow the shared
-[GitHub scripts standard](../../../docs/github-scripts.md) when changing either.
+that feed them. Follow the shared
+[GitHub scripts standard](../../../docs/github-scripts.md) when changing them.
 
 All files here are **executable commands**, not sourced helpers. Invoke shell
 commands directly or with their specified shell, and Python commands with
@@ -53,7 +53,7 @@ utilities.
 | `changed-base-ref.sh`                        | Git checkout; `EVENT_NAME`/`GITHUB_EVENT_NAME`, `CHECKOUT_REF`/`GITHUB_REF`. PR direct-head mode requires `PULL_REQUEST_BASE_SHA`; queue mode requires `MERGE_GROUP_BASE_SHA` matching HEAD's parent.                                                  | Base revision on stdout, diagnostics on stderr. PR merge checkouts use their first parent; direct heads use merge-base; other events print `HEAD^`. Missing/mismatched identities exit 2; Git failures propagate.                                                       |
 | `report-ios-api-usage.sh`                    | Current and submitted `build.json` paths, then an output directory. Each manifest needs its sibling `<commit>.json.gz`. Requires Git, origin read access for missing commits, GNU `realpath`, `jq`, `tar`, pnpm and installed Turbo dependencies.      | Scans archived Swift files at both commits. Writes `usage.json` and `summary.md` and prints the summary. Invalid inputs or scan failures exit nonzero. Temporary source trees are removed on exit.                                                                      |
 | `detect-native-only.sh`                      | Git checkout and required `EVENT_NAME`; PR inputs follow the sibling base selector, queue events require `MERGE_GROUP_BASE_SHA`. Resolves the root.                                                                                                    | Emits the selection below. Invalid bases fail. Main pushes and empty diffs select all checks. Only Markdown and known non-inputs under native/docs roots qualify for a CodeQL skip.                                                                                     |
-| `classify-native-changes.sh`                 | Git checkout, base and head commit arguments. The caller resolves the event range. Desktop can compare shallow endpoints directly.                                                                                                                     | Emits `ios-only`, `turbo-ts-checks-needed`, `codeql-needed`, `workflow-script-tests-needed` and `desktop-needed`. Moves check both paths. Invalid inputs and failed comparisons exit nonzero.                                                                           |
+| `classify-native-changes.sh`                 | Git checkout, base and head commit arguments. The caller resolves the event range. Desktop can compare shallow endpoints directly.                                                                                                                     | Emits `ios-only`, `turbo-ts-checks-needed`, `codeql-needed` and `desktop-needed`. Moves check both paths. Invalid inputs and failed comparisons exit nonzero.                                                                                                          |
 | `codeql-overlay-cache.sh`                    | `prepare` or `publish`; `RUNNER_TEMP`, repo ID, R2 credentials, AWS CLI, Python 3.12+, zstd and jq. Prepare needs the event. Publish needs the CodeQL binary/version and GitHub SHA/run/attempt. See the script header for env names.                  | Uses `$RUNNER_TEMP/codeql_databases`. Prepare exports the mode and emits the CLI version on a hit. A rejected base selects a full scan. Main uploads immutable payloads, conditionally advances the manifest and prunes the obsolete generation.                        |
 | `install-subscription-usage-clis.sh`         | `restore`, `install`, or `publish` plus `<install-dir>`. Reads pinned CLI versions/digests from `crates/runner/scripts/build-template.sh`. `restore`/`publish` use R2 credentials, AWS CLI, zstd, jq and Python 3.12+; `install` uses curl, jq, npm, tar and sha256/sha512. | Installs or restores verified `claude`, `codex`, and `agy` CLIs keyed by their pinned version/digest hash under `subscription-usage-clis/v1/<arch>/`. `restore`/`publish` fail safe (exit 0) and emit `cache-hit`/`cache-status`/`cache-key`; `publish` uploads immutably with `--if-none-match '*'`. |
 | `run-semgrep.sh`                             | Run with `sh` from the checked-out root; `semgrep`, Git and required `EVENT_NAME`. PR mode needs HEAD's first parent; queue mode requires `MERGE_GROUP_BASE_SHA`.                                                                                      | Announces mode on stdout, writes `semgrep-results.json` and `semgrep-results.sarif` in the current directory, then propagates Semgrep's status via `exec`. Unsupported events exit 2; missing inputs/Git failures fail.                                                 |
@@ -79,12 +79,10 @@ cargo metadata --locked --no-deps --format-version 1 --manifest-path crates/Carg
 
 Workflows own permissions, applicability and required gates. These commands do
 not publish a passing check to replace a failed child. Changes to paths must
-update all workflow/manual callers, fixture copies, lint/shard registrations,
+update all workflow/manual callers, fixture copies, lint registrations,
 changed-path selectors and source-input hashes together. In particular, the
 shared base selector is an input to iOS selection/archive identity and Crates
 native selection, not just a command in a workflow.
 
-Run the existing affected fixtures in `../tests/` and the consumers' own checks;
-validate their shard manifest with
-`../run-workflow-script-test-shard.sh --validate-only`. Add coverage only for an
-independent observable guarantee.
+Run the affected checks and their consumers directly when changing scripts here.
+Add coverage only for an independent observable guarantee.

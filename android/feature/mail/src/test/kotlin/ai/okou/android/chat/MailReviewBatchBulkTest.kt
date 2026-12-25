@@ -1,20 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.GeistFontFamily
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.chat.MailDraftBatchSendOutcome as BatchOutcome
 import ai.okou.android.chat.MailDraftBatchSendResult as BatchResult
 import ai.okou.android.chat.MailDraftStatus as Status
-import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.designsystem.foundations.okouTypography
-import ai.okou.android.resolvePalette
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import ai.okou.android.designsystem.foundations.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
@@ -22,10 +15,10 @@ import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBatchBulkTest : MailReviewPanelFixture() {
@@ -123,11 +116,48 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         val extraIds = (1..20).map { i -> "00000000-0000-4000-8000-%012d".format(i) }
         val extraDrafts =
             extraIds.mapIndexed { index, id -> id to mailDraft("Extra draft ${index + 1}") }.toMap()
-        withBatch(moreDrafts = extraDrafts, waitFor = hasText("Page 1 of 2")) { fixture ->
-            waitNode(checkboxTag(firstMailId))
+        val page2DraftId = extraIds[18]
+        lateinit var releasePage2: CompletableDeferred<Unit>
+        withBatch(
+            moreDrafts = extraDrafts,
+            waitFor = hasText("Page 1 of 2"),
+            configure = { fixture ->
+                releasePage2 = fixture.gate()
+                fixture.reviewStreamHandler = {
+                    flow {
+                        emit(MailReviewItem(firstMailId.uppercase(), mailDraft().toReviewDraft()))
+                        emit(
+                            MailReviewItem(
+                                secondMailId,
+                                mailDraft("Quarterly follow-up").toReviewDraft(),
+                            ),
+                        )
+                        for (id in extraIds.take(18)) {
+                            emit(MailReviewItem(id, extraDrafts.getValue(id).toReviewDraft()))
+                        }
+                        releasePage2.await()
+                        // Deliver page-2 rows out of order with mixed-case IDs and a duplicate.
+                        emit(
+                            MailReviewItem(
+                                extraIds[19].uppercase(),
+                                extraDrafts.getValue(extraIds[19]).toReviewDraft(),
+                            ),
+                        )
+                        emit(
+                            MailReviewItem(
+                                page2DraftId.uppercase(),
+                                extraDrafts.getValue(page2DraftId).toReviewDraft(),
+                            ),
+                        )
+                        emit(MailReviewItem(firstMailId, mailDraft().toReviewDraft()))
+                        emit(MailReviewItem(unavailableMailId, draft = null))
+                    }
+                }
+            },
+        ) { fixture ->
+            waitNode(checkboxTag(firstMailId) and isEnabled())
             assertTextNotShown("Extra draft 19")
-            // Streaming review populates headers across all pages without eager per-draft GETs.
-            val page2DraftId = extraIds[18]
+            // Streaming review populates page-1 headers progressively without eager per-draft GETs.
             onIdle {
                 assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
                 assertEquals(listOf(firstMailId), fixture.reads)
@@ -136,10 +166,13 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             selectAll().assertToggle(ToggleableState.Indeterminate)
             panelText("1 selected").assertIsDisplayed()
             panelText("Send 1").assertIsEnabled()
+
+            // Release page-2 items while page-1 selection is active.
+            releasePage2.complete(Unit)
             // Navigate to page 2: page 1 selection stays verified and selected without extra reads.
             panelText("Next").performClick()
             waitText("Page 2 of 2")
-            waitNode(checkboxTag(page2DraftId))
+            waitNode(checkboxTag(page2DraftId) and isEnabled())
             assertTextNotShown("Extra draft 18")
             onIdle { assertEquals(listOf(firstMailId), fixture.reads) }
             panelText("Send 1").assertIsEnabled()
@@ -162,6 +195,27 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             selectAll().performClick().assertToggle(ToggleableState.On)
             selectAll().performClick().assertToggle(ToggleableState.Off)
             panelText("Send").assertIsNotEnabled()
+
+            // Closing and reopening the panel keeps both pages' rows and actions available without
+            // eager per-draft GETs.
+            clickBack()
+            assertPanelClosed()
+            openBatch()
+            waitText("Page 1 of 2")
+            waitNode(checkboxTag(firstMailId) and isEnabled())
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").assertIsEnabled()
+            panelText("Next").performClick()
+            waitText("Page 2 of 2")
+            waitNode(checkboxTag(page2DraftId) and isEnabled())
+            node(batchRow("Extra draft 19")).performScrollTo().assertIsDisplayed()
+            checkbox(page2DraftId).performClick()
+            panelText("2 selected").assertIsDisplayed()
+            panelText("Send 2").assertIsEnabled()
+            onIdle {
+                assertEquals(listOf(mailBatchId, mailBatchId), fixture.batchReviewStreams)
+                assertEquals(listOf(firstMailId, page2DraftId), fixture.reads)
+            }
         }
     }
 
@@ -395,11 +449,9 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             waitFor = checkboxTag(firstMailId),
             configure = {
                 it.onSendBatch = {
+                    val batchResult = BatchResult(firstMailId, BatchOutcome.FAILED)
                     MailDraftBatchSendResponse(
-                        listOf(
-                            BatchResult(firstMailId, BatchOutcome.FAILED),
-                            BatchResult(secondMailId, BatchOutcome.RATE_LIMITED),
-                        ),
+                        listOf(batchResult, BatchResult(secondMailId, BatchOutcome.RATE_LIMITED)),
                     )
                 }
             },
@@ -413,10 +465,9 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             val footerSend = panelText("Send 2").assertIsDisplayed().assertIsEnabled()
             val panelBounds = compose.onNodeWithTag("mail-review-panel").getUnclippedBoundsInRoot()
             val sendBounds = footerSend.getUnclippedBoundsInRoot()
-            assertTrue(
-                "Expected footer action (${sendBounds.bottom}) within panel (${panelBounds.bottom})",
-                sendBounds.bottom <= panelBounds.bottom,
-            )
+            val message =
+                "Expected footer action (${sendBounds.bottom}) within panel (${panelBounds.bottom})"
+            assertTrue(message, sendBounds.bottom <= panelBounds.bottom)
         }
 
     @Test
@@ -443,21 +494,19 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             val rowCheckboxBounds = checkbox(firstMailId).getUnclippedBoundsInRoot()
             val rowCheckboxCenterX = (rowCheckboxBounds.left + rowCheckboxBounds.right) / 2f
             val selectAllCheckboxCenterX = selectAllBounds.left + 24.dp
-            assertTrue(
+            val message =
                 "Expected select-all checkbox center ($selectAllCheckboxCenterX) to align " +
-                    "with batch checkbox center ($rowCheckboxCenterX)",
-                abs((selectAllCheckboxCenterX - rowCheckboxCenterX).value) <= 1f,
-            )
+                    "with batch checkbox center ($rowCheckboxCenterX)"
+            assertTrue(message, abs((selectAllCheckboxCenterX - rowCheckboxCenterX).value) <= 1f)
             val selectAllTitleBounds = titleNode.getUnclippedBoundsInRoot()
             val batchTitleBounds =
                 compose
                     .onNode(inPanel and hasText("Release review"), useUnmergedTree = true)
                     .getUnclippedBoundsInRoot()
-            assertTrue(
+            val reason =
                 "Expected select-all label (${selectAllTitleBounds.left}) to align " +
-                    "with batch row title (${batchTitleBounds.left})",
-                abs((selectAllTitleBounds.left - batchTitleBounds.left).value) <= 1f,
-            )
+                    "with batch row title (${batchTitleBounds.left})"
+            assertTrue(reason, abs((selectAllTitleBounds.left - batchTitleBounds.left).value) <= 1f)
             checkbox(firstMailId).performClick()
             checkbox(secondMailId).performClick()
             compose
@@ -549,9 +598,8 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                     abs(pixel.red - target.red) <= 0.05f &&
                         abs(pixel.green - target.green) <= 0.05f &&
                         abs(pixel.blue - target.blue) <= 0.05f
-                ) {
+                )
                     return true
-                }
             }
         }
         return false

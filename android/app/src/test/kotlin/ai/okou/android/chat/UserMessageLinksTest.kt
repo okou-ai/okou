@@ -1,24 +1,19 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.RemoteDeviceReadFailure
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import ai.okou.android.remotedevices.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.LinkAnnotation
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w360dp-h800dp")
+@Config(qualifiers = "en-rUS-w360dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class UserMessageLinksTest : ActivityComposeFixture() {
     private val opened = mutableListOf<ConversationLink>()
@@ -40,7 +35,6 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
     @Test
     fun tappingTheSecondChatRespectsReplacementAndRevocationWithoutChangingTheSentence() {
         val id = mutableStateOf(CHAT_IN_PROJECT)
-        val label = "Weekly Chat Weekly / Chat Weekly!"
         compose.setOkouContent {
             val message =
                 message(
@@ -56,7 +50,7 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
                 ConversationMessageRow(message, userActions = actions)
             }
         }
-        val paragraph = unmergedText(label)
+        val paragraph = unmergedText("Weekly Chat Weekly / Chat Weekly!")
         fun tap(offset: (String) -> Int) {
             val layout = paragraph.textLayoutResult()
             val point = layout.getBoundingBox(offset(layout.layoutInput.text.text)).center
@@ -85,10 +79,9 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
 
     @Test
     fun computerOpensOnlyItsBoundDeviceAndNeverUsesAProfileOrTheSnapshotAsAUrl() {
-        val entry =
-            message(
-                """{"type":"remote_device","deviceId":"$CHAT_PROJECT","nameSnapshot":"www.example.org","chromeProfiles":[{"profileId":"$CHAT_IN_PROJECT","name":"Work"}]}""",
-            )
+        val jsonText =
+            """{"type":"remote_device","deviceId":"$CHAT_PROJECT","nameSnapshot":"www.example.org","chromeProfiles":[{"profileId":"$CHAT_IN_PROJECT","name":"Work"}]}"""
+        val entry = message(jsonText)
         val interactive = mutableStateOf(false)
         compose.setOkouContent {
             CompositionLocalProvider(
@@ -159,13 +152,8 @@ internal class UserMessageLinksTest : ActivityComposeFixture() {
 
     private fun message(parts: String): ConversationMessage {
         val document = Json.parseToJsonElement("""{"version":1,"parts":[$parts]}""")
-        return ConversationMessage(
-            HistoryMessage(
-                CHAT_EVENT,
-                HISTORY_RUN,
-                HistoryRole.User,
-                projectUserMessageBlocks(document),
-            ),
-        )
+        val blocks = projectUserMessageBlocks(document)
+        val historyMessage = HistoryMessage(CHAT_EVENT, HISTORY_RUN, HistoryRole.User, blocks)
+        return ConversationMessage(historyMessage)
     }
 }

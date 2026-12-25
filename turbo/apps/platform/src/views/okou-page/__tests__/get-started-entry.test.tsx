@@ -173,15 +173,15 @@ test("get-started-entry-002 browser history returns to chat with the invitation 
     expect(location.pathname).toBe("/workflows");
   });
   window.history.back();
-  const gift = await findFastControl("button", "Invite your friends");
-  click(gift);
+  await open();
+  click(await screen.findByTestId("get-started-friend-referral"));
   await screen.findByRole("dialog", { name: "Invite friends, get $20 each" });
   window.history.forward();
   await waitFor(() => {
     expect(location.pathname).toBe("/workflows");
   });
   window.history.back();
-  await findFastControl("button", "Invite your friends");
+  await screen.findByTestId("get-started-entry");
   expect(
     screen.queryByRole("dialog", { name: "Invite friends, get $20 each" }),
   ).toBeNull();
@@ -193,7 +193,8 @@ test("get-started-entry-003 a denied invitation link can be retried in the open 
     return allowed;
   });
   await home();
-  click(await findFastControl("button", "Invite your friends"));
+  await open();
+  click(await screen.findByTestId("get-started-friend-referral"));
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByText(
     "Your invitation link could not be loaded. Try again.",
@@ -836,9 +837,8 @@ test("Copying a pending invitation preserves its referral code and restores focu
     return true;
   }, release.promise);
   await home();
-  const entry = await findFastControl("button", "Invite your friends");
-  entry.focus();
-  click(entry);
+  const entry = await open();
+  click(await screen.findByTestId("get-started-friend-referral"));
   const dialog = await screen.findByRole("dialog", { name: /invite friends/i });
   await expect(
     within(dialog).findByText(/buys a usage pack/i),
@@ -870,8 +870,10 @@ test("Copying a pending invitation preserves its referral code and restores focu
     );
   });
   await keyboard.keyboard("{Escape}");
-  expect(dialog).not.toBeInTheDocument();
-  expect(entry).toHaveFocus();
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+    expect(entry).toHaveFocus();
+  });
 });
 test("The tenth claim makes the named connector quest non-actionable", async () => {
   const data = rewards(["connector", "workflow"]);

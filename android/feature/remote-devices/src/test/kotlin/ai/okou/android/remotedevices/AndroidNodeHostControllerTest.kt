@@ -2,27 +2,20 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.api.generated.remotedevices.NodeHostRealtimeToken
-import ai.okou.android.api.generated.remotedevices.NodeHostV3Access
-import ai.okou.android.api.generated.remotedevices.NodeHostV3AccessMembersItem
+import ai.okou.android.api.generated.remotedevices.*
 import ai.okou.android.remotedevices.AndroidNodeHostError as HostError
-import java.io.File
-import java.io.IOException
+import java.io.*
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -59,7 +52,7 @@ class AndroidNodeHostControllerTest {
             createdIdentities += installationId
             val handle = nextHandle.incrementAndGet()
             return EmbeddedHostIdentityResult(
-                handle = handle,
+                handle,
                 registration =
                     AndroidHostTransportRegistration(
                         endpointId = "a".repeat(64),
@@ -78,7 +71,7 @@ class AndroidNodeHostControllerTest {
             hostEvents[handle] = Channel(Channel.UNLIMITED)
             currentHostHandle = handle
             return EmbeddedHostStarted(
-                handle = handle,
+                handle,
                 registration =
                     AndroidHostTransportRegistration(
                         endpointId = "a".repeat(64),
@@ -119,9 +112,8 @@ class AndroidNodeHostControllerTest {
         override fun reply(hostHandle: Long, replyId: Long, payload: ByteArray?) {
             replies += Triple(hostHandle, replyId, payload?.decodeToString())
             if (payload == null && closeEventsOnNullReply) {
-                if (emitReadyBeforeCloseOnNullReply) {
+                if (emitReadyBeforeCloseOnNullReply)
                     hostEvents[hostHandle]?.trySend(EmbeddedHostEvent.Ready)
-                }
                 hostEvents[hostHandle]?.trySend(null)
             }
         }
@@ -164,11 +156,7 @@ class AndroidNodeHostControllerTest {
         var syncStateHandler:
             suspend (String, Long, AndroidHostTransportRegistration) -> AndroidHostStateSyncResult =
             { hostId, _, _ ->
-                AndroidHostStateSyncResult(
-                    hostId = hostId,
-                    relayUrls = listOf("https://relay.example"),
-                    relayToken = "okr1.token",
-                )
+                AndroidHostStateSyncResult(hostId, listOf("https://relay.example"), "okr1.token")
             }
         var realtimeTokenHandler: suspend (String, Long) -> ByteArray = { _, _ ->
             """{"keyName":"k","timestamp":1700000000000,"capability":"{}","nonce":"n","mac":"m"}"""
@@ -241,12 +229,10 @@ class AndroidNodeHostControllerTest {
                 )
         val controller =
             AndroidNodeHostController(
-                api = api,
-                engine = engine,
+                api,
+                engine,
                 identityStore = store,
-                deviceInfo = {
-                    AndroidHostDeviceInfo("Pixel 9", "0.197.1", "Android 17")
-                },
+                deviceInfo = { AndroidHostDeviceInfo("Pixel 9", "0.197.1", "Android 17") },
                 dispatcher = dispatcher,
             )
         return Triple(controller, api, engine)
@@ -444,9 +430,7 @@ class AndroidNodeHostControllerTest {
             val api = FakeHostApi()
             var failRealtime = true
             api.realtimeTokenHandler = { _, _ ->
-                if (failRealtime) {
-                    throw httpError(401, message = "expired")
-                }
+                if (failRealtime) throw httpError(401, message = "expired")
                 """{"keyName":"k","timestamp":1700000000000,"capability":"{}","nonce":"n","mac":"m"}"""
                     .encodeToByteArray()
             }
@@ -508,9 +492,7 @@ class AndroidNodeHostControllerTest {
             var fetchCount = 0
             api.fetchKeysHandler = {
                 fetchCount += 1
-                if (fetchCount > 1) {
-                    throw ApiFailure.UpdateRequired(RequiredUpdate("0.201.0"))
-                }
+                if (fetchCount > 1) throw ApiFailure.UpdateRequired(RequiredUpdate("0.201.0"))
                 listOf(AndroidHostTicketKey(kid = "k1", publicKey = "A".repeat(43)))
             }
             val (controller, _, engine) = newController(api = api)
@@ -582,8 +564,7 @@ class AndroidNodeHostControllerTest {
                     closeEventsOnNullReply = true
                     emitReadyBeforeCloseOnNullReply = true
                 }
-            val (controller, _, _) =
-                newController(api = api, engine = engine, dispatcher = latchingDispatcher)
+            val (controller, _, _) = newController(api, engine, dispatcher = latchingDispatcher)
             startAndDrain(controller)
             assertStatus(controller, AndroidNodeHostStatus.Connecting)
 
@@ -684,7 +665,7 @@ class AndroidNodeHostControllerTest {
             val api = FakeHostApi()
             api.registerHandler = { _, _ -> withContext(NonCancellable) { registerGate.await() } }
             val (controller, _, engine) =
-                newController(api = api, dir = File(tempDir.root, "unlink-race-store"))
+                newController(api, dir = File(tempDir.root, "unlink-race-store"))
 
             startAndDrain(controller)
             val unlinkJob = launch { controller.unlink() }
@@ -809,17 +790,11 @@ class AndroidNodeHostControllerTest {
         api.syncStateHandler = { hostId, _, _ ->
             if (failRemaining > 0) {
                 failRemaining -= 1
-                if (failRemaining % 2 == 0) {
-                    throw ApiFailure.Network(IOException("transient drop"))
-                } else {
-                    throw httpError(503, "UNAVAILABLE", message = "try again")
-                }
+                if (failRemaining % 2 == 0) throw ApiFailure.Network(IOException("transient drop"))
+                else throw httpError(503, "UNAVAILABLE", message = "try again")
             }
-            AndroidHostStateSyncResult(
-                hostId = hostId,
-                relayUrls = listOf("https://relay.example"),
-                relayToken = nextRelayToken,
-            )
+            val relayUrls = listOf("https://relay.example")
+            AndroidHostStateSyncResult(hostId, relayUrls = relayUrls, relayToken = nextRelayToken)
         }
         val engine = FakeHostEngine()
         // Fail the very first initial syncState once; retry must recover automatically.
@@ -870,9 +845,7 @@ class AndroidNodeHostControllerTest {
         failRemaining = 6
         val baseHandler = api.syncStateHandler
         api.syncStateHandler = { hostId, gen, transport ->
-            if (failRemaining == 1) {
-                finalAttemptBarrier.hold()
-            }
+            if (failRemaining == 1) finalAttemptBarrier.hold()
             baseHandler(hostId, gen, transport)
         }
         settleAfter { engine.sendEvent(EmbeddedHostEvent.RefreshCredentials) }
@@ -947,7 +920,7 @@ class AndroidNodeHostControllerTest {
             object : AndroidHostIdentityStore {
                 override fun read(): StoredAndroidHostIdentity =
                     StoredAndroidHostIdentity(
-                        installationId = "11111111-1111-4111-8111-111111111111",
+                        "11111111-1111-4111-8111-111111111111",
                         hostId = "host-clear-fail",
                     )
 
@@ -969,10 +942,10 @@ class AndroidNodeHostControllerTest {
         clearFailController.close()
 
         // 5. Invalid workspace storage keys are rejected up front.
-        for (badKey in listOf("", "  ", "a/b", "a\\b", "..")) {
-            expectFailure<IllegalArgumentException> {
-                FileAndroidHostIdentityStore({ dir }, badKey)
-            }
+        for (badKey in listOf("", "  ", "a/b", "a\\b", "..")) expectFailure<
+            IllegalArgumentException,
+        > {
+            FileAndroidHostIdentityStore({ dir }, badKey)
         }
     }
 
@@ -1011,9 +984,7 @@ class AndroidNodeHostControllerTest {
     fun cancellingPauseCallerStillCompletesTeardownAndTransitionsToPaused() = runTest {
         val unregisterBarrier = SuspendGate()
         val api = FakeHostApi()
-        api.unregisterHandler = { _, _ ->
-            unregisterBarrier.hold()
-        }
+        api.unregisterHandler = { _, _ -> unregisterBarrier.hold() }
         val (controller, _, engine) = newController(api = api)
 
         startAndDrain(controller)
@@ -1144,19 +1115,17 @@ class AndroidNodeHostControllerTest {
             assertFalse(tokenJson.contains("E12"))
             assertFalse(tokenJson.contains(".0"))
 
-            val accessJson =
-                encodeV3AccessForRust(
-                        NodeHostV3Access(
-                            control = 3L,
-                            network = 2L,
-                            generation = 4L,
-                            members =
-                                listOf(
-                                    NodeHostV3AccessMembersItem("m1", control = 1L, network = 0L),
-                                ),
+            val nodeHostV3Access =
+                NodeHostV3Access(
+                    control = 3L,
+                    network = 2L,
+                    generation = 4L,
+                    members =
+                        listOf(
+                            NodeHostV3AccessMembersItem("m1", control = 1L, network = 0L),
                         ),
-                    )
-                    .decodeToString()
+                )
+            val accessJson = encodeV3AccessForRust(nodeHostV3Access).decodeToString()
             val parsedAccess = OkouJson.parseToJsonElement(accessJson).jsonObject
             assertEquals("3", parsedAccess["control"]?.jsonPrimitive?.content)
             assertEquals(1, parsedAccess["members"]?.jsonArray?.size)
@@ -1178,10 +1147,9 @@ class AndroidNodeHostControllerTest {
                     """{"ok":true,"hostId":"$hostId","irohRelays":["https://relay.example"],"irohRelayToken":"okr1.def"}""",
                     """{"keyName":"app.key","ttl":3600000,"timestamp":1766412345678,"capability":"{}","clientId":"$hostId","nonce":"n1","mac":"m1"}""",
                 )
-                server.enqueueBody(
-                    """{"control":2,"network":1,"generation":3,"members":[{"memberId":"u1","control":1,"network":0}]}""",
-                    """{"ok":true,"hostId":"$hostId"}""",
-                )
+                val payload =
+                    """{"control":2,"network":1,"generation":3,"members":[{"memberId":"u1","control":1,"network":0}]}"""
+                server.enqueueBody(payload, """{"ok":true,"hostId":"$hostId"}""")
                 server.enqueue(MockResponse().setResponseCode(204))
 
                 server
@@ -1205,7 +1173,7 @@ class AndroidNodeHostControllerTest {
 
                         val reg =
                             api.register(
-                                installationId = "22222222-2222-4222-8222-222222222222",
+                                "22222222-2222-4222-8222-222222222222",
                                 hostName = "Pixel 9",
                                 appVersion = "0.197.1",
                                 osVersion = "Android 17",
@@ -1230,7 +1198,7 @@ class AndroidNodeHostControllerTest {
 
                         val synced =
                             api.syncState(
-                                hostId = hostId,
+                                hostId,
                                 connectionGeneration = 1L,
                                 installationId = "22222222-2222-4222-8222-222222222222",
                                 hostName = "Pixel 9",

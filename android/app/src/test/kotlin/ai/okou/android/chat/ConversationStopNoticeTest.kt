@@ -17,13 +17,13 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
     fun anUnconfirmedStopStaysOnScreenUntilTheRunSettles() {
         val prompt =
             historyEventWire(HISTORY_LAST_EVENT, 1, type = "input.prompt", payload = PROMPT)
-        fixture.setHistoryEvents(CHAT_PERSONAL, listOf(prompt))
+        fixture.setChatHistory(prompt)
         val stops = AtomicInteger()
         fixture.commandResponse = { request ->
             if (request.requestUrl?.encodedPath == "/api/chat/events") {
                 stops.incrementAndGet()
-                jsonResponse("""{"error":{"code":"UNAVAILABLE","message":"Unknown after write"}}""")
-                    .setResponseCode(503)
+                """{"error":{"code":"UNAVAILABLE","message":"Unknown after write"}}"""
+                    .toJsonResponse(503)
             } else null
         }
         val shown = mutableStateOf<RunControlsModel?>(null)
@@ -47,7 +47,7 @@ internal class ConversationStopNoticeTest : ConversationRouteTestFixture() {
         waitIdle(10_000) { stops.get() > sent }
 
         val settled = historyEventWire(SETTLED_ID, 2, type = "run.cancelled", payload = "null")
-        fixture.setHistoryEvents(CHAT_PERSONAL, listOf(prompt, settled))
+        fixture.setChatHistory(prompt, settled)
         compose.runOnIdle { model.history.refresh() }
         waitIdle(10_000) {
             model.history.uiState.value.transcript?.execution != HistoryExecution.Running

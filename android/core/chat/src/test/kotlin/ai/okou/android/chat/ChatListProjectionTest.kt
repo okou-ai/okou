@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.*
 import ai.okou.android.ChatReplayFixture.chatRow
 import ai.okou.android.ChatReplayFixture.decodeEvents
 import ai.okou.android.ChatReplayFixture.edit
@@ -138,8 +136,7 @@ class ChatListProjectionTest {
         assertEquals("a3", projection.rows().threads.last().pinOrder)
 
         val unpinnedEvent = event(unpin, 101, EventKind.UNPINNED)
-        val firstRead = baseline.withEvents(unpinnedEvent)
-        projection.read(firstRead)
+        projection.read(baseline.withEvents(unpinnedEvent))
         val stillPending = projection.rows()
         assertThreadOrder(stillPending.threads, 2, 3, 1)
         assertNotNull(stillPending.threads.last().pinnedAt)
@@ -552,21 +549,11 @@ class ChatListProjectionTest {
         completed: Map<String, ChatListProjection.OutgoingAttempt> = emptyMap(),
         acknowledgedBeforeRead: Set<String> = emptySet(),
     ) {
-        reconcile(
-            ChatListSync.Result(checkpoint, changed = true),
-            checkpoint,
-            replayChatList(checkpoint),
-            completed,
-            acknowledgedBeforeRead,
-        )
+        val read = ChatListSync.Result(checkpoint, changed = true)
+        reconcile(read, checkpoint, replayChatList(checkpoint), completed, acknowledgedBeforeRead)
     }
 
-    private fun event(
-        edit: ChatRowEdit,
-        seq: Long,
-        kind: EventKind,
-        pinOrder: String? = null,
-    ) =
+    private fun event(edit: ChatRowEdit, seq: Long, kind: EventKind, pinOrder: String? = null) =
         ChatEventsEventsItemVariant1(
             id = edit.eventId,
             seqId = seq,

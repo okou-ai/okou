@@ -1,17 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.jsonResponse
-import ai.okou.android.testApiTransport
-import ai.okou.android.withTouchMode
+import ai.okou.android.*
+import ai.okou.android.api.*
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -23,8 +19,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 
 internal const val BROWSER_TEST_THREAD = "44444444-4444-4444-8444-444444444444"
 
@@ -179,9 +174,7 @@ internal class BrowserHttpFixture(
         sessions = CanonicalBrowserSessionService(transport)
     }
 
-    override fun close() {
-        server.use { transport.close() }
-    }
+    override fun close(): Unit = server.use { transport.close() }
 }
 
 internal class BrowserUserActionTestFixture(
@@ -200,14 +193,14 @@ internal class BrowserUserActionTestFixture(
     @Volatile var response = browserInputResponse()
     @Volatile var beforeRead: () -> Unit = {}
     @Volatile var readFailure: MockResponse? = null
-    @Volatile var preflight: () -> MockResponse = { jsonResponse(response.toWireJson()) }
+    @Volatile var preflight: () -> MockResponse = { response.toWireJson().toJsonResponse() }
     @Volatile var prepareUrl: String? = null
     @Volatile var apply: () -> MockResponse = { jsonState(BrowserUserActionState.SUCCEEDED) }
     @Volatile var cancel: () -> MockResponse = { jsonState(BrowserUserActionState.CANCELLED) }
 
     fun jsonState(state: BrowserUserActionState? = null): MockResponse {
         if (state != null) response = response.copy(state = state)
-        return jsonResponse(response.toWireJson())
+        return response.toWireJson().toJsonResponse()
     }
 
     init {
@@ -221,16 +214,15 @@ internal class BrowserUserActionTestFixture(
                     return when (path.removePrefix(base)) {
                         "" -> {
                             beforeRead()
-                            readFailure ?: jsonResponse(response.toWireJson())
+                            readFailure ?: response.toWireJson().toJsonResponse()
                         }
                         "/preflight" -> preflight()
                         "/apply" -> apply()
                         "/cancel" -> cancel()
                         "/files/prepare" ->
-                            jsonResponse(
-                                buildJsonObject { put("uploadUrl", checkNotNull(prepareUrl)) }
-                                    .toString(),
-                            )
+                            (buildJsonObject { put("uploadUrl", checkNotNull(prepareUrl)) }
+                                    .toString())
+                                .toJsonResponse()
                         else -> MockResponse().setResponseCode(404)
                     }
                 }
@@ -246,9 +238,7 @@ internal class BrowserUserActionTestFixture(
             )
     }
 
-    override fun close() {
-        server.use { transfers.use { transport.close() } }
-    }
+    override fun close(): Unit = server.use { transfers.use { transport.close() } }
 }
 
 internal fun BrowserUserAction.toWireJson(): String = buildJsonObject {
@@ -290,45 +280,35 @@ internal fun BrowserUserAction.toWireJson(): String = buildJsonObject {
                     field.control.fileSetFingerprint?.let { put("fileSetFingerprint", it) }
                     field.control.files?.let { files ->
                         putJsonArray("files") {
-                            for (file in files) {
-                                addJsonObject {
-                                    put("name", file.name)
-                                    put("type", file.type)
-                                    put("size", file.size)
-                                }
+                            for (file in files) addJsonObject {
+                                put("name", file.name)
+                                put("type", file.type)
+                                put("size", file.size)
                             }
                         }
                     }
                     field.control.checked?.let { put("checked", it) }
-                    field.control.radioGroupFingerprint?.let {
-                        put("radioGroupFingerprint", it)
-                    }
+                    field.control.radioGroupFingerprint?.let { put("radioGroupFingerprint", it) }
                     field.control.radioOptions?.let { options ->
                         putJsonArray("radioOptions") {
-                            for (option in options) {
-                                addJsonObject {
-                                    put("index", option.index)
-                                    put("label", option.label)
-                                    put("disabled", option.disabled)
-                                    put("selected", option.selected)
-                                }
+                            for (option in options) addJsonObject {
+                                put("index", option.index)
+                                put("label", option.label)
+                                put("disabled", option.disabled)
+                                put("selected", option.selected)
                             }
                         }
                     }
                     field.control.multiple?.let { put("multiple", it) }
-                    field.control.optionSetFingerprint?.let {
-                        put("optionSetFingerprint", it)
-                    }
+                    field.control.optionSetFingerprint?.let { put("optionSetFingerprint", it) }
                     field.control.options?.let { options ->
                         putJsonArray("options") {
-                            for (option in options) {
-                                addJsonObject {
-                                    put("index", option.index)
-                                    put("label", option.label)
-                                    put("disabled", option.disabled)
-                                    put("selected", option.selected)
-                                    put("empty", option.empty)
-                                }
+                            for (option in options) addJsonObject {
+                                put("index", option.index)
+                                put("label", option.label)
+                                put("disabled", option.disabled)
+                                put("selected", option.selected)
+                                put("empty", option.empty)
                             }
                         }
                     }
@@ -361,9 +341,8 @@ internal fun ComposeTestRule.assertStatusColor(text: String, expected: Color) {
     onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
 }
 
-internal fun ComposeTestRule.waitForCardText(value: String) {
+internal fun ComposeTestRule.waitForCardText(value: String): Unit =
     waitUntilAtLeastOneExists(hasText(value), 10_000)
-}
 
 internal fun ComposeTestRule.tapCardAction(value: String, fromDialog: Boolean = false) {
     val button =
@@ -382,10 +361,7 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
 }
 
 internal inline fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
-    .withKeyboardInput(
-    recreate: Boolean = true,
-    block: () -> Unit,
-) =
+    .withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
     withTouchMode(false) {
         if (recreate) activityRule.scenario.recreate()
         block()

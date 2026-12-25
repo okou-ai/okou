@@ -8,17 +8,118 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouGroupedItem
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.composer.R as ComposerR
+import ai.okou.android.state.ComposerDestinationPanel
+import ai.okou.android.state.rememberComposerDestinationPanel
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 
 private const val OUTSIDE_DESTINATION_KEY = "outside"
 private const val CREATE_DESTINATION_KEY = "create"
+
+@Composable
+internal fun rememberWorkspaceComposerDestination(
+    targetKey: String,
+    projects: State<List<ConfirmedProject>>,
+): ComposerDestinationPicker {
+    val panel = rememberComposerDestinationPanel(targetKey)
+    return remember(panel, projects) { WorkspaceComposerDestinationPicker(panel, projects) }
+}
+
+@Stable
+private class WorkspaceComposerDestinationPicker(
+    private val panel: MutableState<ComposerDestinationPanel?>,
+    private val projects: State<List<ConfirmedProject>>,
+) : ComposerDestinationPicker {
+    override val isOpen: Boolean
+        get() = panel.value != null
+
+    override fun open() {
+        panel.value = ComposerDestinationPanel.Picker
+    }
+
+    override fun dismiss() {
+        panel.value = null
+    }
+
+    @Composable
+    override fun destination(
+        selected: DraftSendDestination,
+        selectionEnabled: Boolean,
+        onSelect: () -> Unit,
+    ): ComposerDestination {
+        val projectId = selected.projectId
+        val name =
+            selected.projectName
+                ?: if (projectId == null) {
+                    stringResource(R.string.composer_no_project)
+                } else {
+                    projects.value.firstOrNull { it.id == projectId }?.name
+                        ?: stringResource(ChatListR.string.chat_project_name)
+                }
+        return ComposerDestination(
+            name,
+            when {
+                selected.projectName != null -> UiR.drawable.okou_ic_create_new_folder
+                projectId != null -> UiR.drawable.okou_ic_folder
+                else -> null
+            },
+            onSelect = onSelect,
+            selectionEnabled = selectionEnabled,
+            isProject = projectId != null || selected.projectName != null,
+        )
+    }
+
+    @Composable
+    override fun Overlay(
+        selected: DraftSendDestination,
+        visible: Boolean,
+        onSelect: (DraftSendDestination) -> Unit,
+    ) {
+        if (!visible) return
+        when (val active = panel.value) {
+            ComposerDestinationPanel.Picker ->
+                FirstInputDestinationSheet(
+                    projects.value,
+                    selected,
+                    dismiss = { panel.value = null },
+                    select = {
+                        onSelect(it)
+                        panel.value = null
+                    },
+                    nameProject = {
+                        panel.value =
+                            ComposerDestinationPanel.NewProject(
+                                ProjectCreationEditor(
+                                    restoreFocus = false,
+                                    initialName = selected.projectName.orEmpty(),
+                                ),
+                            )
+                    },
+                )
+            is ComposerDestinationPanel.NewProject ->
+                CreateProjectNameDialog(
+                    active.editor,
+                    create = {
+                        onSelect(DraftSendDestination(projectName = it))
+                        panel.value = null
+                    },
+                    dismiss = { panel.value = null },
+                )
+            null -> Unit
+        }
+    }
+}
 
 private data class DestinationOption(
     val key: String,
@@ -71,7 +172,7 @@ internal fun FirstInputDestinationSheet(
         }
     }
     SettingsChoicePanel(
-        title = stringResource(R.string.composer_send_to),
+        title = stringResource(ComposerR.string.composer_send_to),
         dismiss = dismiss,
         initialKey = options.first().key,
         isAvailable = { key -> options.any { it.key == key } },

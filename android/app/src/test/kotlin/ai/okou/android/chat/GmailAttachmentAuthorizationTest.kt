@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_CODE
-import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.*
 import ai.okou.android.connectors.ConnectorAuthorization
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -52,9 +50,7 @@ class GmailAttachmentAuthorizationTest {
         ConnectorApiFixture().use { fixture ->
             withConnectorModelEnv(fixture.service) { env ->
                 val model = env.overlay.connector
-                val attempt = async {
-                    env.overlay.authorizeGmail(null)
-                }
+                val attempt = async { env.overlay.authorizeGmail(null) }
                 val pending =
                     model.uiState.first {
                         val action = it.action
@@ -100,14 +96,12 @@ class GmailAttachmentAuthorizationTest {
                 assertFalse(model.beginGoogleNativeAuthorization(step.attemptId))
                 assertEquals(GmailSignIn.Failed, env.overlay.authorizeGmail(null))
                 assertNull(env.auth.authorizing.value)
-                if (cancel) {
-                    model.cancelGoogleNativeAuthorization(step.attemptId)
-                } else {
+                if (cancel) model.cancelGoogleNativeAuthorization(step.attemptId)
+                else
                     model.completeGoogleNativeAuthorization(
                         step.attemptId,
                         CONNECTOR_GOOGLE_NATIVE_CODE,
                     )
-                }
                 assertEquals(
                     when {
                         cancel -> GmailSignIn.Cancelled

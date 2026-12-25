@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.R
 import ai.okou.android.chat.ReplyPhase.*
 import androidx.annotation.StringRes
 import androidx.compose.ui.text.TextRange
@@ -163,12 +164,8 @@ class ConversationTurnsTest {
         val answer = row(4, time = "10:00:20")
         val delivered = prompt(5, promptPayload("Prompt 2"), revoke = pending.id, time = "10:00:25")
         val completed = done(6, time = "10:00:30")
-        val cached =
-            HistoryCheckpoint(
-                CHAT_PERSONAL,
-                listOf(start, pending, earlier, answer),
-                HistoryCursor(answer.id, answer.seqId),
-            )
+        val rows = listOf(start, pending, earlier, answer)
+        val cached = HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor(answer.id, answer.seqId))
         val service =
             object : TestChatService() {
                 override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
@@ -212,8 +209,7 @@ class ConversationTurnsTest {
     fun theFollowupKeyIsTheLatestUserInputOnceItsRunCompleted() {
         val input = prompt(1, time = "10:00:00")
         val reply = row(2, time = "10:00:25")
-        val completed = done(3, time = "10:00:46")
-        val base = arrayOf(input, reply, completed)
+        val base = arrayOf(input, reply, done(3, time = "10:00:46"))
         assertNull(projectEvents(input, reply).followupKey)
         val doneContent = content(*base)
         val finished = checkNotNull(doneContent.completion)

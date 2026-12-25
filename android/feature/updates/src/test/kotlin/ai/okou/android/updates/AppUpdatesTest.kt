@@ -1,15 +1,10 @@
 package ai.okou.android.updates
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.HttpRejection
-import ai.okou.android.api.RequiredUpdate
-import java.io.File
-import java.io.IOException
+import ai.okou.android.api.*
+import java.io.*
 import java.net.SocketTimeoutException
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -231,11 +226,9 @@ class AppUpdatesTest {
                 heldRecovery = CompletableDeferred()
                 recoverFailure = UpdateProblem.Integrity
             }
-        val store =
-            MemoryUpdateStore(
-                UpdateRecord("0.12.0", UpdateInfo(null, latest), true, "0.13.0", target = selected),
-            )
-        withUpdates(recovery, store) { owner ->
+        val updateRecord =
+            UpdateRecord("0.12.0", UpdateInfo(null, latest), true, "0.13.0", target = selected)
+        withUpdates(recovery, MemoryUpdateStore(updateRecord)) { owner ->
             runCurrent()
             assertTrue(owner.ui.preparing)
             assertTrue(owner.ui.required)
@@ -391,19 +384,39 @@ class AppUpdatesTest {
     @Test
     fun higherMinimumRetiresProgressAndReadyStateRequiresActualCompletion() = runTest {
         val service = ControlledUpdates()
-        withUpdates(service) { owner ->
+        val store = MemoryUpdateStore()
+        var currentTime = 1_000L
+        withUpdates(service, store, now = { currentTime }) { owner ->
             checkIdle(owner)
+            assertEquals(1, store.saves)
             downloadNow(owner, updateRelease())
+            assertEquals(2, store.saves)
             service.progress!!(500)
             assertEquals(500L, (owner.ui.transfer as UpdateTransfer.Downloading).downloadedBytes)
             val staleProgress = service.progress!!
             val newer = updateRelease("0.14.0")
             service.response = UpdateInfo(null, newer)
-            requireIdle(owner, newer.version)
+            val followUp = CompletableDeferred<Unit>()
+            service.heldCheck = followUp
+            currentTime = 2_000L
+            requireNow(owner, newer.version)
+            assertEquals(3, store.saveAttempts)
+            assertEquals(3, store.saves)
+            assertTrue(owner.ui.required)
+            assertEquals(newer.version, owner.ui.minimum)
+            assertNull(store.record?.target)
             staleProgress(1000)
             assertEquals(UpdateTransfer.Idle, owner.ui.transfer)
+            service.heldCheck = null
+            release(followUp)
+            assertEquals(4, store.saveAttempts)
+            assertEquals(4, store.saves)
+            assertEquals(newer, store.record?.info?.release)
             service.transfer = CompletableDeferred()
             downloadNow(owner, newer)
+            assertEquals(5, store.saveAttempts)
+            assertEquals(5, store.saves)
+            assertEquals(newer, store.record?.target)
             service.transfer.complete(File("verified.apk"))
             advanceUntilIdle()
             assertTrue(owner.ui.transfer is UpdateTransfer.Ready)
@@ -414,6 +427,7 @@ class AppUpdatesTest {
             assertEquals(UpdateCheck.Failed, owner.ui.check)
             assertTrue(owner.ui.transfer is UpdateTransfer.Ready)
             assertEquals(UpdateProblem.Install, owner.ui.problem)
+            assertEquals(5, store.saves)
             service.downloaded = null
             assertNull(owner.installationFile(newer))
             assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
@@ -437,10 +451,8 @@ class AppUpdatesTest {
                 )
                 service.response = UpdateInfo(null, updateRelease("0.14.0"))
                 checkIdle(owner)
-                assertEquals(
-                    if (complete) "0.13.0" else "0.14.0",
-                    owner.ui.displayedRelease!!.version,
-                )
+                val expected = if (complete) "0.13.0" else "0.14.0"
+                assertEquals(expected, owner.ui.displayedRelease!!.version)
             }
         }
         withUpdates(store = MemoryUpdateStore(saved), installedVersion = "0.13.0") { updated ->
@@ -459,6 +471,25 @@ class AppUpdatesTest {
             assertTrue(owner.ui.required)
             assertEquals(UpdateCheck.Checked, owner.ui.check)
             assertEquals(UpdateProblem.Storage, owner.ui.problem)
+            assertEquals(2, store.saveAttempts)
+            assertEquals(0, store.saves)
+            assertNull(store.record)
+
+            store.fail = false
+            requireIdle(owner, null)
+            assertEquals(3, store.saveAttempts)
+            assertEquals(1, store.saves)
+            assertTrue(store.record!!.blocked)
+
+            requireIdle(owner, null)
+            assertEquals(3, store.saveAttempts)
+            assertEquals(1, store.saves)
+        }
+        withUpdates(store = MemoryUpdateStore(store.record)) { restarted ->
+            advanceUntilIdle()
+            assertTrue(restarted.ui.required)
+            assertEquals(UpdateCheck.Checked, restarted.ui.check)
+            assertEquals("0.13.0", restarted.ui.candidate?.version)
         }
     }
 
@@ -469,8 +500,13 @@ class AppUpdatesTest {
         val store = MemoryUpdateStore()
         withUpdates(service, store) { owner ->
             checkIdle(owner)
+            assertEquals(1, store.saveAttempts)
+            assertEquals(1, store.saves)
             store.fail = true
             assertTrue(downloadNow(owner, release))
+            assertEquals(2, store.saveAttempts)
+            assertEquals(1, store.saves)
+            assertNull(store.record?.target)
             assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
             assertEquals(UpdateProblem.Storage, owner.ui.problem)
             assertTrue(owner.ui.required)
@@ -481,6 +517,8 @@ class AppUpdatesTest {
             store.fail = false
             service.transfer.complete(File("verified.apk"))
             assertTrue(downloadNow(owner, release))
+            assertEquals(3, store.saveAttempts)
+            assertEquals(2, store.saves)
             assertEquals(listOf(release), service.downloadedReleases)
             assertEquals(release, store.record?.target)
             assertEquals(UpdateTransfer.Ready(release), owner.ui.transfer)

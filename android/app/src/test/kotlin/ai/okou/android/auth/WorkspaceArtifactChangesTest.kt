@@ -1,17 +1,13 @@
 package ai.okou.android.auth
 
 import ai.okou.android.*
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -163,12 +159,10 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 val id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
                 api.rowEventTail() +=
                     41L to chatEventWire(id, 41, kind = "renamed", title = "Changed title")
-                api.interceptCommandPath(
-                    "/api/chat-threads/$CHAT_PERSONAL/relations/communications",
-                ) {
-                    jsonResponse(
-                        """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
-                    )
+                val path = "/api/chat-threads/$CHAT_PERSONAL/relations/communications"
+                api.interceptCommandPath(path) {
+                    """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}"""
+                        .toJsonResponse()
                 }
                 source.invalidate(ChatChanges(list = true))
                 chats.uiState.first { it.threads.any { row -> row.title == "Changed title" } }
@@ -179,7 +173,7 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 api.interceptCommandPath(
                     "/api/chat-threads/$CHAT_PERSONAL/relations/communications",
                 ) {
-                    jsonResponse("""{"items":[]}""")
+                    """{"items":[]}""".toJsonResponse()
                 }
                 api.setChatHistory(historyEventWire(id, 42))
                 source.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
@@ -234,10 +228,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         val visit = checkNotNull(owner.visit.value)
         visit.state.first { it.canCreate }
         withGate { gate ->
-            api.interceptCommandPath(
-                "/api/chat-threads/$CHAT_PERSONAL/shared-threads/visibility",
-                method = "POST",
-            ) {
+            val path = "/api/chat-threads/$CHAT_PERSONAL/shared-threads/visibility"
+            api.interceptCommandPath(path, method = "POST") {
                 gate.hold()
                 null
             }

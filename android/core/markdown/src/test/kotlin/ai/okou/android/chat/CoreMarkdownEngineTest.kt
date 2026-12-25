@@ -4,13 +4,9 @@ import ai.okou.android.chat.MarkdownMathBlock as MathBlock
 import ai.okou.android.instructions.styleInstructionsMarkdown
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.FontWeight
-import io.ratex.DisplayItem
-import io.ratex.DisplayList
-import io.ratex.RaTeXColor
+import io.ratex.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.commonmark.node.FencedCodeBlock
-import org.commonmark.node.Node
-import org.commonmark.node.Paragraph
+import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -21,10 +17,8 @@ class CoreMarkdownEngineTest {
     fun conversationLinkClassifiesPlatformChatWebMailAndExclusions() {
         val expectedChat = ConversationLink.Chat(chatId, MessageLinkAnchor("evt-1", isRun = false))
         assertEquals(expectedChat, conversationLink("/chats/$chatId#event-evt-1"))
-        assertEquals(
-            ConversationLink.Chat(chatId, MessageLinkAnchor("run-9", isRun = true)),
-            conversationLink("https://app.okou.ai/chats/$chatId/#run-run-9"),
-        )
+        val expected = ConversationLink.Chat(chatId, MessageLinkAnchor("run-9", isRun = true))
+        assertEquals(expected, conversationLink("https://app.okou.ai/chats/$chatId/#run-run-9"))
         val expectedMail = ConversationLink.Mail("mailto:team@okou.ai")
         assertEquals(expectedMail, conversationLink("mailto:team@okou.ai"))
         assertNull(conversationLink("/computer-use/authorize/req-1"))
@@ -42,10 +36,8 @@ class CoreMarkdownEngineTest {
                 webOrigin = "https://staging.example.com",
             ),
         )
-        assertEquals(
-            ConversationLink.Web("https://staging.example.com/chats/$chatId".toHttpUrl()),
-            conversationLink("https://staging.example.com/chats/$chatId"),
-        )
+        val web = ConversationLink.Web("https://staging.example.com/chats/$chatId".toHttpUrl())
+        assertEquals(web, conversationLink("https://staging.example.com/chats/$chatId"))
     }
 
     @Test
@@ -272,9 +264,8 @@ class CoreMarkdownEngineTest {
 
     @Test
     fun inlineMathNeverTakesItsClosingDelimiterFromTheNextLineOrParagraph() {
-        val source = "unfinished \\( no\ncloser \\)\n\nfollowed by \\(x^2\\)"
         val formulas =
-            parseHistoryMarkdownDocument(source)
+            parseHistoryMarkdownDocument("unfinished \\( no\ncloser \\)\n\nfollowed by \\(x^2\\)")
                 .descendants()
                 .filterIsInstance<MarkdownMathInline>()
                 .toList()
@@ -305,26 +296,21 @@ class CoreMarkdownEngineTest {
     @Test
     fun quotesKeepCurrencyAndMarkupLiteralAndShareBothMathModes() {
         val source = "**plain** \$5 \\\\(escaped\\\\) \\(x_2\\)\n$$\ny^2\n$$\nAfter"
-        assertEquals(
+        val expected =
             listOf(
                 QuotedMathPart.Text("**plain** \$5 \\\\(escaped\\\\) "),
                 QuotedMathPart.Formula(MathFormula("\\(x_2\\)", "x_2"), false),
                 QuotedMathPart.Formula(MathFormula("$$\ny^2\n$$", "y^2"), true),
                 QuotedMathPart.Text("After"),
-            ),
-            splitQuotedMath(source),
-        )
+            )
+        assertEquals(expected, splitQuotedMath(source))
     }
 
     @Test
     fun quotedMathSkipsEmptyDisplayBlocksHandlesEscapedClosersAndStaysLinear() {
-        assertEquals(
-            listOf(
-                QuotedMathPart.Text("$$\n$$\nHello"),
-                QuotedMathPart.Formula(MathFormula("$$\nx^2\n$$", "x^2"), true),
-            ),
-            splitQuotedMath("$$\n$$\nHello\n$$\nx^2\n$$"),
-        )
+        val text = QuotedMathPart.Text("$$\n$$\nHello")
+        val expected = listOf(text, QuotedMathPart.Formula(MathFormula("$$\nx^2\n$$", "x^2"), true))
+        assertEquals(expected, splitQuotedMath("$$\n$$\nHello\n$$\nx^2\n$$"))
         assertEquals(
             listOf(
                 QuotedMathPart.Formula(
@@ -334,10 +320,7 @@ class CoreMarkdownEngineTest {
             ),
             splitQuotedMath("""\(a \\) + b\)"""),
         )
-        assertEquals(
-            listOf(QuotedMathPart.Text("""\[a \\]""")),
-            splitQuotedMath("""\[a \\]"""),
-        )
+        assertEquals(listOf(QuotedMathPart.Text("""\[a \\]""")), splitQuotedMath("""\[a \\]"""))
         val unclosedInline = "\\( ".repeat(5_000)
         assertEquals(listOf(QuotedMathPart.Text(unclosedInline)), splitQuotedMath(unclosedInline))
         val unclosedDisplay = "\\[\n".repeat(5_000)
@@ -355,15 +338,11 @@ class CoreMarkdownEngineTest {
                 .filterIsInstance<MarkdownMathInline>()
                 .map { it.formula }
                 .toList()
-        assertEquals(
-            listOf(MathFormula("\\(  \\)", null), MathFormula("\\($oversized\\)", null)),
-            inline,
-        )
+        val expected = listOf(MathFormula("\\(  \\)", null), MathFormula("\\($oversized\\)", null))
+        assertEquals(expected, inline)
         assertNull(document.descendants().filterIsInstance<MathBlock>().single().formula.source)
-        assertEquals(
-            "x".repeat(MaxMathSourceLength),
-            renderableMathSource(" " + "x".repeat(MaxMathSourceLength)),
-        )
+        val expectedText = "x".repeat(MaxMathSourceLength)
+        assertEquals(expectedText, renderableMathSource(" " + "x".repeat(MaxMathSourceLength)))
         assertNull(renderableMathSource("x\u0000"))
     }
 

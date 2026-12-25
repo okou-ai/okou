@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.artifacts.ArtifactKind as Kind
+import ai.okou.android.artifacts.ArtifactPreviewEntry as PreviewEntry
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -15,16 +16,13 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.PdfPasswordException
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.io.*
+import java.util.concurrent.atomic.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -229,7 +227,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         mountChatAttachmentPreview("missing-attachment.bin", 12L) {
             LocalFileState.Ready(missingFile)
         }
-        text(openWithLabel).assertIsEnabled().performClick()
+        text(openWithLabel).assertEnabledAndClick()
         waitText(str(MediaR.string.artifact_open_failed))
         assertMissing(str(MediaR.string.artifact_open_denied))
         assertNoLaunch()
@@ -380,7 +378,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 if (password == "pass") handle.document else throw PdfPasswordException("Locked")
             }
             val imageEntry =
-                ArtifactPreviewEntry(
+                PreviewEntry(
                     source = fixture.image.id,
                     description = fixture.image.title,
                     item = ArtifactItem(fixture.image.id, fixture.image.title, Kind.Image, null),
@@ -416,11 +414,8 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             onPath = { api, path ->
                 when (path) {
                     "/api/web/file-url" ->
-                        if (revoked.get()) {
-                            MockResponse().setResponseCode(403)
-                        } else {
-                            fileUrlJson(api, "/artifact-bytes/fallback.pdf")
-                        }
+                        if (revoked.get()) MockResponse().setResponseCode(403)
+                        else fileUrlJson(api, "/artifact-bytes/fallback.pdf")
                     "/artifact-bytes/fallback.pdf" -> {
                         remoteDownloads.incrementAndGet()
                         MockResponse().setBody("%PDF-1.7 remote-fallback")
@@ -434,9 +429,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             val openedUris = mutableListOf<Uri>()
             val opener = PdfDocumentOpener { _, uri, _ ->
                 openedUris.add(uri)
-                if (uri == localUri) {
-                    throw IOException("Corrupt local PDF")
-                }
+                if (uri == localUri) throw IOException("Corrupt local PDF")
                 FakePdfDocumentHandle(uri).document
             }
             val pdfEntry = pdfPreviewEntry("att-corrupt-pdf", "Corrupt.pdf", corruptLocal)
@@ -494,9 +487,8 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             onPath = { api, path ->
                 when (path) {
                     "/api/artifacts/catalog/$pdfId" ->
-                        jsonResponse(
-                            """{"id":"$pdfId","title":"Rotate.pdf","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-rotate-1","filename":"rotate.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/rotate.pdf")}","previewImageUrl":null}}""",
-                        )
+                        """{"id":"$pdfId","title":"Rotate.pdf","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-rotate-1","filename":"rotate.pdf","contentType":"application/pdf","size":64,"url":"${api.server.url("/artifact-bytes/rotate.pdf")}","previewImageUrl":null}}"""
+                            .toJsonResponse()
                     "/artifact-bytes/rotate.pdf" -> {
                         remoteDownloads.incrementAndGet()
                         MockResponse().setBody("%PDF-1.7 rotate")
@@ -512,13 +504,12 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             attachRobolectricDisplay(compose.activity)
             mountInteractive(LocalPdfDocumentOpener provides opener) {
                 val preview by previewFlow.collectAsStateWithLifecycle()
-                if (mounted.value) {
+                if (mounted.value)
                     PdfViewerPage(
                         source = ViewerMediaSource.Artifact(preview, model),
                         description = "Rotate.pdf",
                         modifier = Modifier.fillMaxSize(),
                     )
-                }
             }
             waitTag("artifact_pdf_surface", 5_000)
             assertEquals(1, remoteDownloads.get())
@@ -527,10 +518,8 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             updateAndSettle { mounted.value = false }
             // Recreated Activity composes before ON_START resume(): must not flash error.
             updateAndSettle { mounted.value = true }
-            assertMissing(
-                text(str(ArtifactsR.string.artifact_pdf_open_failed)),
-                tag("artifact_pdf_loading_skeleton"),
-            )
+            val missingLabel = text(str(ArtifactsR.string.artifact_pdf_open_failed))
+            assertMissing(missingLabel, tag("artifact_pdf_loading_skeleton"))
             // ON_START resume() reopens from disk cache with no extra remote download.
             compose.runOnIdle { model.resume() }
             waitTag("artifact_pdf_surface", 5_000)
@@ -570,17 +559,13 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         downloadPart: (File) -> Unit,
         block: () -> Unit,
     ) {
-        val service =
-            testMailDraftService(
-                delete = {},
-                downloadPart = { _, _, file, _ -> downloadPart(file) },
-            )
+        val service = testMailDraftService(delete = {}) { _, _, file, _ -> downloadPart(file) }
         val visible = mutableStateOf(true)
         compose.withViewModel("mail switches", { WorkspaceFeatureSwitches({ emptySet() }) }) {
             switches ->
             val model = MailDraftModel(service, switches, { throw it }, switches.viewModelScope)
             mountInteractive {
-                if (visible.value) {
+                if (visible.value)
                     MailPartPreview(
                         model = model,
                         id = id,
@@ -588,7 +573,6 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                         attachmentHost = AppMailAttachmentHost,
                         close = { visible.value = false },
                     )
-                }
             }
             block()
         }
@@ -642,7 +626,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         val extras =
             listOfNotNull(opener?.let { LocalPdfDocumentOpener provides it }).toTypedArray()
         mountInteractive(*extras) {
-            if (openLocalPreview != null) {
+            if (openLocalPreview != null)
                 DraftAttachmentPreviewHost(
                     model,
                     attachments(),
@@ -650,14 +634,13 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                     previewTarget = previewTarget,
                     openLocalPreview = openLocalPreview,
                 )
-            } else {
+            else
                 DraftAttachmentPreviewHost(
                     model,
                     attachments(),
                     openUploaded = openUploaded,
                     previewTarget = previewTarget,
                 )
-            }
         }
     }
 
@@ -692,29 +675,19 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 )
                 .toTypedArray()
         mountInteractive(*extras) {
-            ChatArtifactSequence(
-                model,
-                visit,
-                wide = false,
-                onBack = {},
-                actions = rememberArtifactPreviewActions(),
-            )
+            val actions = rememberArtifactPreviewActions()
+            ChatArtifactSequence(model, visit, wide = false, onBack = {}, actions = actions)
         }
     }
 
     private fun fileUrlJson(api: ChatListApiFixture, path: String) =
-        jsonResponse(
-            """{"url":"${api.server.url(path)}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url(path)}","publicUrl":null,"previewImageUrl":null}""",
-        )
+        """{"url":"${api.server.url(path)}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url(path)}","publicUrl":null,"previewImageUrl":null}"""
+            .toJsonResponse()
 
-    private fun pdfPreviewEntry(
-        id: String,
-        filename: String,
-        localFile: File,
-    ): ArtifactPreviewEntry {
+    private fun pdfPreviewEntry(id: String, filename: String, localFile: File): PreviewEntry {
         val attachment = ChatAttachmentReference(id, filename, "application/pdf", 128L)
         val previewId = attachment.attachmentPreviewId()
-        return ArtifactPreviewEntry(
+        return PreviewEntry(
             source = previewId,
             description = filename,
             localFile = localFile,

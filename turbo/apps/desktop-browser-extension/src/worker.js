@@ -426,6 +426,7 @@ let activations = 0;
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   activations++;
   const binding = bindings.get(owned.get(tabId));
+  binding?.driver?.cancelFileChooser();
   if (binding) binding.enterWorld = undefined;
 });
 async function bind({ binding: id, tab: reference, group, run, title }) {

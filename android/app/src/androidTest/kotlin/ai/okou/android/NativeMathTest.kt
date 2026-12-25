@@ -1,8 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.chat.MathRenderOutput
-import ai.okou.android.chat.MathRenderRequest
-import ai.okou.android.chat.RaTeXMathRenderer
+import ai.okou.android.chat.*
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.ui.graphics.toArgb
@@ -10,8 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlin.math.ceil
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -28,15 +25,12 @@ class NativeMathTest {
                 false to """\ce{2 H2 + O2 -> 2 H2O}""",
             )
         for (dark in listOf(false, true)) {
-            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
-            val ink = colors.onSurface.toArgb()
+            val ink = resolvePalette(OkouColorPalette.DEFAULT, dark).onSurface.toArgb()
             for ((display, source) in formulas) {
                 val request = MathRenderRequest(source, display, ink)
                 val output = renderer.render(request)
-                assertTrue(
-                    "Could not typeset $source (dark=$dark)",
-                    output is MathRenderOutput.Ready,
-                )
+                val diagnostic = "Could not typeset $source (dark=$dark)"
+                assertTrue(diagnostic, output is MathRenderOutput.Ready)
                 assertSame(output, renderer.render(request))
                 assertDrawn(output as MathRenderOutput.Ready, ink, source)
             }
@@ -48,10 +42,8 @@ class NativeMathTest {
         val renderer = renderer()
         val ink = android.graphics.Color.BLACK
         for (source in listOf("\u0000", "\\frac{1}{", "x".repeat(10_001))) {
-            assertSame(
-                MathRenderOutput.Unavailable,
-                renderer.render(MathRenderRequest(source, false, ink)),
-            )
+            val actual = renderer.render(MathRenderRequest(source, false, ink))
+            assertSame(MathRenderOutput.Unavailable, actual)
         }
         assertTrue(
             renderer.render(MathRenderRequest("x + 1", false, ink)) is MathRenderOutput.Ready,

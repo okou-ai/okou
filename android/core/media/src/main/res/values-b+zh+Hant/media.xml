@@ -58,9 +58,18 @@
     <string name="artifact_share_image">分享圖片</string>
     <string name="artifact_share_preparing">正在準備分享…</string>
     <string name="artifact_unmute">取消靜音</string>
+    <string name="artifact_audio">音訊</string>
+    <string name="artifact_database">SQLite 資料庫</string>
+    <string name="artifact_file">檔案</string>
+    <string name="artifact_pdf">PDF</string>
     <string name="artifact_video">影片</string>
+    <string name="artifact_zip">壓縮檔</string>
     <string name="artifact_view_source">查看來源對話</string>
     <string name="inline_video_loading">正在載入影片</string>
     <string name="inline_video_unavailable">影片無法使用</string>
     <string name="artifact_find">尋找</string>
+    <string name="chat_attachment_too_large">檔案超過 512 MiB</string>
+    <string name="chat_attachment_type_image">圖片</string>
+    <string name="chat_attachment_type_text">文字</string>
+    <string name="chat_attachments">附件</string>
 </resources>

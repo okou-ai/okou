@@ -1,47 +1,35 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.SettledRunUsage
-import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.RemoteDeviceReadFailure
+import ai.okou.android.remotedevices.*
+import android.content.Context
 import android.os.Looper
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import java.time.Instant
 import java.util.TimeZone
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35])
 internal class ChatRecompositionTest : ContentComposeFixture() {
 
     private val chat = testConfirmedChat(title = "Created chat")
@@ -202,24 +190,17 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val card = projectEvents(recapEvent(1)).messages.single()
         val live = testReply("Draft", runId = HISTORY_RUN, streaming = true)
         val output = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(live)))
-        val history =
-            mutableStateOf(
-                HistoryTranscript(listOf(prompt, card), HistoryExecution.Running, 0, HISTORY_RUN),
-            )
+        val historyTranscript =
+            HistoryTranscript(listOf(prompt, card), HistoryExecution.Running, 0, HISTORY_RUN)
+        val history = mutableStateOf(historyTranscript)
         lateinit var shown: ConversationContent
         compose.setContent {
             val content = rememberConversationContent(history.value, output.value, CHAT_PERSONAL)
             SideEffect { shown = content }
         }
         for (status in listOf("run.failed", "run.cancelled")) {
-            val feedback =
-                HistoryMessage(
-                    status,
-                    HISTORY_RUN,
-                    if (status == "run.failed") HistoryRole.System else HistoryRole.Assistant,
-                    emptyList(),
-                    status = status,
-                )
+            val role = if (status == "run.failed") HistoryRole.System else HistoryRole.Assistant
+            val feedback = HistoryMessage(status, HISTORY_RUN, role, emptyList(), status = status)
             compose.runOnIdle {
                 history.value =
                     HistoryTranscript(
@@ -256,9 +237,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     persistedIds = setOf(saved.id),
                 )
         }
-        onIdle {
-            assertEquals(saved, shown.messages.last().turnActions?.reply?.forkMessage)
-        }
+        onIdle { assertEquals(saved, shown.messages.last().turnActions?.reply?.forkMessage) }
     }
 
     @Test
@@ -331,25 +310,27 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         assertEquals(confirmed, after { composer.value = saving })
         val clear = SavedDraftMarker(hasContent = false)
         val saved =
-            saving.copy(
+            ComposerState(
+                journal,
                 synchronization = mapOf(added to ComposerSync.Saved, cleared to ComposerSync.Saved),
                 draftFlags = ThreadDraftFlags(saved = mapOf(marked.id to clear)),
             )
         assertTrue(after { composer.value = saved }.isEmpty())
         val addition = SavedDraftMarker(hasContent = true)
-        assertEquals(
-            both,
-            after {
-                listReadOrder.longValue = clear.order
-                composer.value =
-                    saved.copy(
-                        draftFlags =
-                            ThreadDraftFlags(
-                                saved = mapOf(marked.id to clear, chat.id to addition),
-                            ),
-                    )
-            },
-        )
+        val actual = after {
+            listReadOrder.longValue = clear.order
+            val threadDraftFlags =
+                ThreadDraftFlags(
+                    saved = mapOf(marked.id to clear, chat.id to addition),
+                )
+            composer.value =
+                ComposerState(
+                    journal,
+                    synchronization = saved.synchronization,
+                    draftFlags = threadDraftFlags,
+                )
+        }
+        assertEquals(both, actual)
         assertEquals(confirmed, after { listReadOrder.longValue = addition.order })
         assertEquals(confirmed, after { composer.value = ComposerState() })
 
@@ -369,7 +350,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val other = ComposerTarget(threadId = CHAT_IN_PROJECT)
         val file = DraftChatAttachment("file", "draft.txt", "text/plain", staged = true)
         val draft = EditableComposerDraft(text = "Local draft", attachments = listOf(file))
-        val journal = ComposerJournal(format = 3, drafts = mapOf(active.draftKey(null) to draft))
+        val journal = ComposerJournal(format = 3, drafts = mapOf(active.key to draft))
         val composer = mutableStateOf(ComposerState(journal = journal))
         var compositions = 0
         compose.setContent {
@@ -381,29 +362,30 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         assertDisplayed("Local draft")
         val before = compose.runOnIdle { compositions }
         onIdle {
-            composer.value = composer.value.copy(attachmentProgress = mapOf(file.key to 70))
+            composer.value =
+                ComposerState(journal = journal, attachmentProgress = mapOf(file.key to 70))
         }
         compose.runOnIdle {
             assertEquals(before, compositions)
             composer.value =
-                composer.value.copy(
+                ComposerState(
                     journal =
                         journal.copy(
                             drafts =
-                                journal.drafts +
-                                    (other.draftKey(journal) to EditableComposerDraft("Elsewhere")),
+                                journal.drafts + (other.key to EditableComposerDraft("Elsewhere")),
                         ),
+                    attachmentProgress = composer.value.attachmentProgress,
                 )
         }
         compose.runOnIdle {
             assertEquals(before, compositions)
             composer.value =
-                composer.value.copy(
+                ComposerState(
                     journal =
                         journal.copy(
-                            drafts =
-                                mapOf(active.draftKey(journal) to draft.copy(text = "Edited here")),
+                            drafts = mapOf(active.key to draft.copy(text = "Edited here")),
                         ),
+                    attachmentProgress = composer.value.attachmentProgress,
                 )
         }
         assertDisplayed("Edited here")
@@ -422,8 +404,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val composer = mutableStateOf(ComposerState(journal = journal))
         var compositions = 0
         compose.setContent {
-            val selection = rememberDraftModelSelection(composer, target).value
-            Text(selection?.model ?: "Default")
+            Text(rememberDraftModelSelection(composer, target).value?.model ?: "Default")
             SideEffect { compositions++ }
         }
         assertDisplayed("Default")
@@ -483,8 +464,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     return rows[index]
                 }
             }
-        val list =
-            mutableStateOf(ChatListUiState(threads = threads, listPhase = ChatReadPhase.Ready))
+        val list = mutableStateOf(ChatListUiState(threads, listPhase = ChatReadPhase.Ready))
         compose.setContent {
             val navigation = rememberWorkspaceChatNavigation(list, selected.value).value
             val row = rememberConversationRow(list, selected.value).value
@@ -571,10 +551,37 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             list.value = list.value.withUpdates(threads = listOf(chat.copy(title = "New name")))
         }
         assertDisplayed("New name")
-        onIdle {
-            list.value = list.value.withUpdates(threads = listOf(chat.copy(hidden = true)))
-        }
+        onIdle { list.value = list.value.withUpdates(threads = listOf(chat.copy(hidden = true))) }
         assertDisplayed("Missing")
+    }
+
+    private fun withStaticHistory(
+        events: List<HistoryEvent>,
+        runUsageService: ConversationRunUsageService? = null,
+        block: (ConversationHistoryModel) -> Unit,
+    ) {
+        val ownerJob = SupervisorJob()
+        val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
+        val model =
+            ConversationHistoryModel(
+                service = StaticConversationHistoryService(events),
+                cache = InMemoryConversationHistoryCache(),
+                parentScope = scope,
+                authorized = { true },
+                onFailure = {},
+                onRead = {},
+                dispatcher = Dispatchers.Main.immediate,
+                runUsageService = runUsageService,
+            )
+        try {
+            block(model)
+        } finally {
+            compose.runOnUiThread {
+                model.close()
+                ownerJob.cancel()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
     }
 
     @Test
@@ -596,27 +603,14 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             )
         val usageRequested = CompletableDeferred<List<String>>()
         val usageResponse = CompletableDeferred<Map<String, SettledRunUsage>>()
-        val ownerJob = SupervisorJob()
-        val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
         val runUsageService = ConversationRunUsageService { _, runIds ->
             usageRequested.complete(runIds)
             usageResponse.await()
         }
-        val model =
-            ConversationHistoryModel(
-                service = StaticConversationHistoryService(events),
-                cache = InMemoryConversationHistoryCache(),
-                parentScope = scope,
-                authorized = { true },
-                onFailure = {},
-                onRead = {},
-                dispatcher = Dispatchers.Main.immediate,
-                runUsageService = runUsageService,
-            )
         val find = CountingMarkdownFind()
         val codeReading = ConversationCodeReading(mutableStateOf(null))
         lateinit var interaction: ConversationInteraction
-        try {
+        withStaticHistory(events, runUsageService) { model ->
             compose.runOnUiThread { model.open(chat) }
             compose.setOkouContent {
                 val list = remember { mutableStateOf(ChatListUiState()) }
@@ -627,7 +621,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     LocalPlatformAnimationScale provides remember { mutableFloatStateOf(0f) },
                 ) {
                     ConversationRoute(
-                        model = model,
+                        model,
                         threadId = CHAT_PERSONAL,
                         listState = list,
                         codeReading = codeReading,
@@ -638,54 +632,40 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     )
                 }
             }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitMainIdle(5_000) {
                 hasAny(hasText("Bare prompt")) &&
                     hasAny(hasText("First settled answer")) &&
                     hasAny(hasText("Second settled answer")) &&
                     usageRequested.isCompleted &&
                     nodeCount(hasTestTag("conversation_reply_actions")) == 3
             }
-            val bareGapBefore =
+            fun bareGap() =
                 tag("message_${eventId(3)}").bounds().top -
                     tag("message_${eventId(1)}").bounds().bottom
-            assertTrue(bareGapBefore > OkouSpace.xxl)
-            val firstBefore = compose.runOnIdle { find.counts.getValue("First settled answer") }
-            val secondBefore = compose.runOnIdle { find.counts.getValue("Second settled answer") }
+            assertTrue(bareGap() > OkouSpace.xxl)
+            val firstBefore = onIdle { find.counts.getValue("First settled answer") }
+            val secondBefore = onIdle { find.counts.getValue("Second settled answer") }
+            fun assertUnchanged() {
+                assertEquals(firstBefore, find.counts["First settled answer"])
+                assertEquals(secondBefore, find.counts["Second settled answer"])
+            }
             val usage = SettledRunUsage(CanonicalInteger1, 12, CHAT_DATE, emptyList())
-            compose.runOnIdle { usageResponse.complete(mapOf(runOne to usage)) }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            onIdle { usageResponse.complete(mapOf(runOne to usage)) }
+            waitMainIdle(5_000) {
                 hasAny(hasText("12")) && nodeCount(hasTestTag("conversation_reply_actions")) == 2
             }
             assertDisplayed("12")
-            val bareGapAfter =
-                tag("message_${eventId(3)}").bounds().top -
-                    tag("message_${eventId(1)}").bounds().bottom
-            assertEquals(OkouSpace.sm.value, bareGapAfter.value, 1f)
-            compose.runOnIdle {
-                assertEquals(firstBefore, find.counts["First settled answer"])
-                assertEquals(secondBefore, find.counts["Second settled answer"])
+            assertEquals(OkouSpace.sm.value, bareGap().value, 1f)
+            onIdle {
+                assertUnchanged()
                 interaction.usageRunId = runOne
             }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                hasAny(hasText("Credit usage"))
-            }
-            compose.runOnIdle {
-                assertEquals(firstBefore, find.counts["First settled answer"])
-                assertEquals(secondBefore, find.counts["Second settled answer"])
-            }
+            waitMainIdle(5_000) { hasAny(hasText("Credit usage")) }
+            onIdle { assertUnchanged() }
             val bareUsage = ResolvedTurnActions(usageRunId = runTwo)
             assertFalse(bareUsage.hasNonUsageActions)
             assertTrue(bareUsage.isVisible)
             assertFalse(bareUsage.withUsage(RunUsageResult(0L, null)).isVisible)
-        } finally {
-            compose.runOnUiThread {
-                model.close()
-                ownerJob.cancel()
-            }
-            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
@@ -696,34 +676,22 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             for (turn in 1..8) {
                 val runId = "22222222-2222-4222-8222-${turn.toString().padStart(12, '0')}"
                 add(promptEvent(seq++, runId, "Prompt $turn"))
-                add(
+                val event =
                     replyEvent(
                         seq++,
                         runId,
                         "Settled reply $turn\n\nParagraph A $turn\n\nParagraph B $turn",
-                    ),
-                )
+                    )
+                add(event)
                 add(completedEvent(seq++, runId))
             }
         }
-        val ownerJob = SupervisorJob()
-        val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
-        val model =
-            ConversationHistoryModel(
-                service = StaticConversationHistoryService(events),
-                cache = InMemoryConversationHistoryCache(),
-                parentScope = scope,
-                authorized = { true },
-                onFailure = {},
-                onRead = {},
-                dispatcher = Dispatchers.Main.immediate,
-            )
         val find = CountingMarkdownFind()
         val workflowOpen = mutableStateOf(false)
         val animationScale = mutableFloatStateOf(1f)
         val codeReading = ConversationCodeReading(mutableStateOf(null))
         val replySeven = "Settled reply 7"
-        try {
+        withStaticHistory(events) { model ->
             compose.runWithManualClock {
                 compose.runOnUiThread { model.open(chat) }
                 compose.setOkouContent {
@@ -734,7 +702,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     ) {
                         Box(Modifier.size(width = 360.dp, height = 520.dp)) {
                             ConversationRoute(
-                                model = model,
+                                model,
                                 threadId = CHAT_PERSONAL,
                                 listState = list,
                                 workflowOpen = workflowOpen.value,
@@ -746,88 +714,62 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                         }
                     }
                 }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
+                waitMainIdle(5_000) {
+                    advanceFrame()
                     hasAny(hasText(replySeven)) &&
                         compose.runOnUiThread {
                             model.uiState.value.phase == HistoryPhase.Ready &&
                                 model.readSessionFor(CHAT_PERSONAL) != null
                         }
                 }
-                repeat(3) { compose.mainClock.advanceTimeByFrame() }
+                repeat(3) { advanceFrame() }
                 val before = compose.runOnUiThread { find.counts.getValue(replySeven) }
                 compose.runOnUiThread { workflowOpen.value = true }
                 shadowOf(Looper.getMainLooper()).idle()
-                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                repeat(2) { advanceFrame() }
                 compose.runOnUiThread { workflowOpen.value = false }
                 shadowOf(Looper.getMainLooper()).idle()
-                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                repeat(2) { advanceFrame() }
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
+                fun awaitJump(visible: Boolean) =
+                    waitMainIdle(5_000) {
+                        advanceFrame()
+                        hasAny(hasTestTag("conversation_jump")) == visible
+                    }
                 tag("conversation").performScrollToIndex(3)
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
-                    hasAny(hasTestTag("conversation_jump"))
-                }
+                awaitJump(visible = true)
                 assertTrue(hasAny(hasText(replySeven)))
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
                 compose.runOnUiThread { workflowOpen.value = true }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
-                    !hasAny(hasTestTag("conversation_jump"))
-                }
+                awaitJump(visible = false)
                 compose.runOnUiThread { workflowOpen.value = false }
-                compose.waitUntil(5_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    compose.mainClock.advanceTimeByFrame()
-                    hasAny(hasTestTag("conversation_jump"))
-                }
+                awaitJump(visible = true)
                 assertEquals(before, compose.runOnUiThread { find.counts[replySeven] })
 
-                val rowA =
-                    ConversationMessage(
-                        HistoryMessage("a", HISTORY_RUN, HistoryRole.Assistant, blocks("A")),
-                    )
-                val rowB =
-                    ConversationMessage(
-                        HistoryMessage("b", HISTORY_RUN, HistoryRole.Assistant, blocks("B")),
-                    )
+                val messageA = HistoryMessage("a", HISTORY_RUN, HistoryRole.Assistant, blocks("A"))
+                val rowA = ConversationMessage(messageA)
+                val messageB = HistoryMessage("b", HISTORY_RUN, HistoryRole.Assistant, blocks("B"))
+                val rowB = ConversationMessage(messageB)
                 val arrivalA = ConversationRowArrival(ConversationEntrance.Row, "a")
-                val active =
-                    ConversationMotion(
-                        listOf(
-                            ConversationArrivalAnimation(
-                                ConversationArrivals(mapOf(rowA.key to arrivalA)),
-                                null,
-                            ),
-                        ),
-                        null,
-                    )
+                val arrivals = ConversationArrivals(mapOf(rowA.key to arrivalA))
+                val animation = ConversationArrivalAnimation(arrivals, null)
+                val active = ConversationMotion(listOf(animation), null)
                 assertSame(active, active.forRow(rowA))
                 assertSame(ConversationMotion.Immediate, active.forRow(rowB))
                 compose.runOnUiThread { animationScale.floatValue = 0f }
                 shadowOf(Looper.getMainLooper()).idle()
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
             }
-        } finally {
-            compose.runOnUiThread {
-                model.close()
-                ownerJob.cancel()
-            }
-            shadowOf(Looper.getMainLooper()).idle()
         }
     }
 
     @Test
     fun collapsedWorkDisclosureStaysUnmountedUntilExpandedAndAnimatesCleanly() {
-        val earlier =
-            listOf(
-                HistoryMessage("earlier-1", HISTORY_RUN, HistoryRole.Assistant, blocks("Step one")),
-            )
+        val historyMessage =
+            HistoryMessage("earlier-1", HISTORY_RUN, HistoryRole.Assistant, blocks("Step one"))
+        val earlier = listOf(historyMessage)
         val latest =
             HistoryMessage("latest", HISTORY_RUN, HistoryRole.Assistant, blocks("Final answer"))
         val entry =
@@ -847,7 +789,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     LocalPlatformAnimationScale provides scale,
                 ) {
                     ConversationMessageRow(
-                        entry = entry,
+                        entry,
                         findHighlight = findHighlight.value,
                         beforeEarlierRepliesResize = { resizeCalls++ },
                     )
@@ -864,10 +806,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             val afterExpandStart = resizeCalls
             assertTrue(afterExpandStart >= 1)
             repeat(4) { compose.mainClock.advanceTimeByFrame() }
-            assertTrue(
-                "Expected animated expand frames to keep invoking beforeResize",
-                resizeCalls > afterExpandStart,
-            )
+            val diagnostic = "Expected animated expand frames to keep invoking beforeResize"
+            assertTrue(diagnostic, resizeCalls > afterExpandStart)
             compose.mainClock.advanceTimeBy(1_000L)
             compose.mainClock.advanceTimeByFrame()
             val settledExpand = resizeCalls
@@ -896,37 +836,26 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             // Collapse and verify reduced motion expands immediately without a frame loop.
             tag("conversation_reply_summary").performClick()
             compose.mainClock.advanceTimeBy(1_000L)
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            nextFrameAndSettle()
             tag("message_earlier-1").assertDoesNotExist()
-            compose.runOnIdle { scale.floatValue = 0f }
-            compose.waitForIdle()
+            updateAndSettle { scale.floatValue = 0f }
             compose.mainClock.advanceTimeByFrame()
             val beforeReducedExpand = resizeCalls
             tag("conversation_reply_summary").performClick()
-            repeat(3) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-            }
+            repeat(3) { nextFrameAndSettle() }
             tag("message_earlier-1").assertExists()
             assertEquals(beforeReducedExpand + 1, resizeCalls)
 
             tag("conversation_reply_summary").performClick()
-            repeat(3) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-            }
+            repeat(3) { nextFrameAndSettle() }
             tag("message_earlier-1").assertDoesNotExist()
 
             // Find opens collapsed earlier work immediately without starting the disclosure spring.
             val beforeFindExpand = resizeCalls
             compose.runOnIdle {
                 scale.floatValue = 1f
-                findHighlight.value =
-                    ConversationFindHighlight(
-                        ConversationFindTarget("earlier-1", null),
-                        reveal = {},
-                    )
+                val conversationFindTarget = ConversationFindTarget("earlier-1", null)
+                findHighlight.value = ConversationFindHighlight(conversationFindTarget, reveal = {})
             }
             repeat(4) {
                 compose.waitForIdle()
@@ -940,10 +869,9 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
 
     @Test
     fun userMessageLinksSkipEmptyCandidatesAndStayReactiveToDirectoryLoads() {
-        val plainEntry =
-            ConversationMessage(
-                HistoryMessage("plain-user", HISTORY_RUN, HistoryRole.User, blocks("Just text")),
-            )
+        val historyMessage =
+            HistoryMessage("plain-user", HISTORY_RUN, HistoryRole.User, blocks("Just text"))
+        val plainEntry = ConversationMessage(historyMessage)
         val deviceJson =
             """{"version":1,"parts":[{"type":"remote_device",""" +
                 """"deviceId":"$CHAT_PROJECT","nameSnapshot":"Mac Studio"}]}"""
@@ -984,17 +912,10 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             val canOpenReference by rememberUpdatedState(checkReference)
             val userActions =
                 remember(context, links) {
-                    UserMessageActions(
-                        context = context,
-                        links = links,
-                        artifacts = null,
-                        canOpenReference = { canOpenReference(it) },
-                    )
+                    UserMessageActions(context, links, artifacts = null) { canOpenReference(it) }
                 }
-            ConversationMessageRow(
-                entry = if (showDevice.value) deviceEntry else plainEntry,
-                userActions = userActions,
-            )
+            val entry = if (showDevice.value) deviceEntry else plainEntry
+            ConversationMessageRow(entry = entry, userActions = userActions)
         }
         assertDisplayed("Just text")
         compose.runOnIdle {
@@ -1009,36 +930,638 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         assertEquals(1, available.getLinkAnnotations(0, available.length).size)
     }
 
+    @Test
+    fun streamingTextReusesTimelineOrderAndUsageAnchorsAcrossStateTransitions() {
+        val run1 = "33333333-3333-4333-8333-000000000001"
+        val run2 = "33333333-3333-4333-8333-000000000002"
+        val run3 = "33333333-3333-4333-8333-000000000003"
+        val baseEvents =
+            listOf(
+                promptEvent(1, run1, "Prompt 1"),
+                replyEvent(2, run1, "Reply 1"),
+                completedEvent(3, run1),
+                promptEvent(4, run2, "Prompt 2"),
+                replyEvent(5, run2, "Reply 2"),
+                completedEvent(6, run2),
+                promptEvent(7, run3, "Prompt 3"),
+                replyEvent(8, run3, "Reply 3"),
+                completedEvent(9, run3),
+                promptEvent(10, HISTORY_RUN, "Live prompt"),
+            )
+        val initialTranscript = projectEvents(baseEvents)
+        val firstBlock = testReply(" ", id = "live-1", runId = HISTORY_RUN, streaming = true)
+        val activeThread = mutableStateOf(CHAT_PERSONAL)
+        val history = mutableStateOf<HistoryTranscript?>(initialTranscript)
+        val live = mutableStateOf(RunOutputState(CHAT_PERSONAL, listOf(firstBlock)))
+        val heldTimeline = mutableStateOf<List<ConversationTimelineRow>?>(null)
+        val sharedTimeline = mutableStateOf<List<ConversationTimelineRow>?>(null)
+        val shareSelectionActive = mutableStateOf(false)
+        val hiddenTimeline = mutableStateOf(false)
+        val remoteAccessVerified = mutableStateOf(true)
+
+        lateinit var shownContent: ConversationContent
+        lateinit var shownIncoming: List<ConversationTimelineRow>
+        lateinit var shownVisible: List<ConversationTimelineRow>
+        lateinit var shownAnchors: Map<Any, String>
+
+        compose.setContent {
+            val threadId = activeThread.value
+            val transcript = history.value
+            val output = live.value
+            val presentation = rememberConversationContent(transcript, output, threadId)
+            val messages = presentation.messages
+            val structuralMessages = messages.structuralMessages()
+            val activeRun = transcript?.activeRunId
+            val execution =
+                when {
+                    transcript?.execution == HistoryExecution.Running && activeRun != null ->
+                        HistoryExecution.Running
+                    presentation.waitingToStart -> HistoryExecution.Queued
+                    else -> null
+                }
+            val activeMessage =
+                remember(structuralMessages, activeRun, execution) {
+                    if (execution == null) null
+                    else
+                        structuralMessages.lastOrNull {
+                            it.message.isUnclaimedPrompt() ||
+                                (execution == HistoryExecution.Running &&
+                                    it.message.runId == activeRun &&
+                                    (it.message.isOutputReply() ||
+                                        it.message.role == HistoryRole.User))
+                        }
+                }
+            val replying = activeMessage?.message?.isOutputReply() == true
+            val activity =
+                when (execution) {
+                    HistoryExecution.Running -> R.string.conversation_processing
+                    HistoryExecution.Queued -> R.string.conversation_run_queued
+                    else -> null
+                }
+            val summarizeRun = activeRun.takeIf { execution == HistoryExecution.Running }
+            val completion = presentation.completion?.takeIf { activity == null }
+            val incoming =
+                rememberConversationTimeline(
+                    content = messages,
+                    activity = activity,
+                    activeMessage = activeMessage,
+                    replying = replying,
+                    completion = completion,
+                    summarizeRun = summarizeRun,
+                )
+            val visible =
+                when {
+                    hiddenTimeline.value -> emptyList()
+                    sharedTimeline.value != null -> checkNotNull(sharedTimeline.value)
+                    heldTimeline.value != null -> checkNotNull(heldTimeline.value)
+                    else -> incoming
+                }
+            val terminatedRuns =
+                transcript?.terminatedRunIds?.takeIf { remoteAccessVerified.value }.orEmpty()
+            val anchors =
+                rememberRunUsageAnchors(
+                    visibleTimeline = visible,
+                    terminatedRuns = terminatedRuns,
+                    shareSelectionActive = shareSelectionActive.value,
+                )
+            SideEffect {
+                shownContent = presentation
+                shownIncoming = incoming
+                shownVisible = visible
+                shownAnchors = anchors
+            }
+        }
+
+        fun assertMatchesFull(): Pair<List<ConversationTimelineRow>, Map<Any, String>> =
+            compose.runOnIdle {
+                val transcript = history.value
+                val output = live.value
+                val threadId = activeThread.value
+                val fullContent =
+                    conversationContent(transcript, output, threadId, emptyList(), emptySet())
+                val activeRun = transcript?.activeRunId
+                val execution =
+                    when {
+                        transcript?.execution == HistoryExecution.Running && activeRun != null ->
+                            HistoryExecution.Running
+                        fullContent.waitingToStart -> HistoryExecution.Queued
+                        else -> null
+                    }
+                val fullActive =
+                    if (execution == null) null
+                    else
+                        fullContent.messages.lastOrNull {
+                            it.message.isUnclaimedPrompt() ||
+                                (execution == HistoryExecution.Running &&
+                                    it.message.runId == activeRun &&
+                                    (it.message.isOutputReply() ||
+                                        it.message.role == HistoryRole.User))
+                        }
+                val activity =
+                    when (execution) {
+                        HistoryExecution.Running -> R.string.conversation_processing
+                        HistoryExecution.Queued -> R.string.conversation_run_queued
+                        else -> null
+                    }
+                val fullIncoming =
+                    conversationTimeline(
+                        content = fullContent.messages,
+                        activity = activity,
+                        activeMessage = fullActive,
+                        replying = fullActive?.message?.isOutputReply() == true,
+                        completion = fullContent.completion?.takeIf { activity == null },
+                        summarizeRun = activeRun.takeIf { execution == HistoryExecution.Running },
+                    )
+                assertEquals(fullContent, shownContent)
+                assertEquals(fullIncoming, shownIncoming)
+                assertEquals(shownIncoming, fullIncoming)
+                assertEquals(fullIncoming.hashCode(), shownIncoming.hashCode())
+                val fullVisible =
+                    when {
+                        hiddenTimeline.value -> emptyList()
+                        sharedTimeline.value != null -> checkNotNull(sharedTimeline.value)
+                        heldTimeline.value != null -> checkNotNull(heldTimeline.value)
+                        else -> fullIncoming
+                    }
+                assertEquals(fullVisible, shownVisible)
+                val terminated =
+                    transcript?.terminatedRunIds?.takeIf { remoteAccessVerified.value }.orEmpty()
+                val fullAnchors =
+                    if (terminated.isEmpty() || shareSelectionActive.value) emptyMap()
+                    else runUsageAnchors(fullVisible, terminated)
+                assertEquals(fullAnchors, shownAnchors)
+                shownIncoming to shownAnchors
+            }
+
+        // Blank chunk keeps activity header and only settled run anchors.
+        val (blankTimeline, _) = assertMatchesFull()
+        assertTrue((blankTimeline.first() as ConversationActivityRow).showHeader)
+
+        // First visible chunk changes grouping and updates activity header.
+        val visibleFirst = firstBlock.copy(blocks = blocks("First"))
+        compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(visibleFirst)) }
+        val (firstTimeline, firstAnchors) = assertMatchesFull()
+        assertFalse((firstTimeline.first() as ConversationActivityRow).showHeader)
+        assertEquals(
+            mapOf(eventId(8) to run3, eventId(5) to run2, eventId(2) to run1),
+            firstAnchors,
+        )
+
+        // Text-only updates reuse settled rows, activity row, and anchor map while keeping older
+        // snapshots immutable.
+        val grownFirst = firstBlock.copy(blocks = blocks("First words growing"))
+        compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(grownFirst)) }
+        val (grownTimeline, grownAnchors) = assertMatchesFull()
+        assertSame(firstAnchors, grownAnchors)
+        assertSame(firstTimeline[0], grownTimeline[0])
+        for (index in 2 until firstTimeline.size) {
+            assertSame("Row $index should be reused", firstTimeline[index], grownTimeline[index])
+        }
+        assertEquals(
+            "First",
+            (firstTimeline[1] as ConversationMessage).message.blocks.single().text,
+        )
+        assertEquals(
+            "First words growing",
+            (grownTimeline[1] as ConversationMessage).message.blocks.single().text,
+        )
+
+        // New block changes grouping; subsequent dual-block text updates reuse prefix and anchors.
+        val secondBlock = testReply("Step 2", id = "live-2", runId = HISTORY_RUN, streaming = true)
+        compose.runOnIdle {
+            live.value = RunOutputState(CHAT_PERSONAL, listOf(grownFirst, secondBlock))
+        }
+        val (twoBlockTimeline, twoBlockAnchors) = assertMatchesFull()
+        val grownFirst2 = grownFirst.copy(blocks = blocks("First expanded"))
+        val grownSecond = secondBlock.copy(blocks = blocks("Step 2 expanded"))
+        compose.runOnIdle {
+            live.value = RunOutputState(CHAT_PERSONAL, listOf(grownFirst2, grownSecond))
+        }
+        val (twoBlockAfter, twoBlockAfterAnchors) = assertMatchesFull()
+        assertSame(twoBlockAnchors, twoBlockAfterAnchors)
+        assertSame(twoBlockTimeline[0], twoBlockAfter[0])
+        for (index in 2 until twoBlockTimeline.size) {
+            assertSame(twoBlockTimeline[index], twoBlockAfter[index])
+        }
+        assertEquals(
+            "First words growing",
+            (twoBlockTimeline[1] as ConversationMessage).work.single().blocks.single().text,
+        )
+        assertEquals(
+            "First expanded",
+            (twoBlockAfter[1] as ConversationMessage).work.single().blocks.single().text,
+        )
+
+        // Steer splits the turn; streaming text updates on the steered turn reuse settled rows.
+        val steerEvents = baseEvents + promptEvent(11, HISTORY_RUN, "Steer prompt")
+        val steeredBlock =
+            testReply("Steered", id = "live-3", runId = HISTORY_RUN, streaming = true)
+        compose.runOnIdle {
+            history.value = projectEvents(steerEvents)
+            live.value = RunOutputState(CHAT_PERSONAL, listOf(steeredBlock))
+        }
+        val (steeredTimeline, steeredAnchors) = assertMatchesFull()
+        val steeredUpdated = steeredBlock.copy(blocks = blocks("Steered answer"))
+        compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(steeredUpdated)) }
+        val (steeredAfter, steeredAfterAnchors) = assertMatchesFull()
+        assertSame(steeredAnchors, steeredAfterAnchors)
+        assertSame(steeredTimeline[0], steeredAfter[0])
+        for (index in 2 until steeredTimeline.size) {
+            assertSame(steeredTimeline[index], steeredAfter[index])
+        }
+
+        // Termination with retained streaming text (failed and cancelled) anchors the status row
+        // and reuses usage anchors while refreshing retained text on both reply and action rows.
+        for (status in listOf("run.failed", "run.cancelled")) {
+            val terminal =
+                testHistoryEvent(eventId(12), 12, type = status, payload = "{}", run = HISTORY_RUN)
+            compose.runOnIdle { history.value = projectEvents(steerEvents + terminal) }
+            val (termTimeline, termAnchors) = assertMatchesFull()
+            assertEquals(HISTORY_RUN, termAnchors[eventId(12)])
+            val previousText = (termTimeline[1] as ConversationMessage).message.blocks.single().text
+            val retained = steeredUpdated.copy(blocks = blocks("Retained after $status"))
+            compose.runOnIdle { live.value = RunOutputState(CHAT_PERSONAL, listOf(retained)) }
+            val (termAfter, termAfterAnchors) = assertMatchesFull()
+            assertSame(termAnchors, termAfterAnchors)
+            assertEquals(
+                previousText,
+                (termTimeline[0] as ConversationMessage)
+                    .turnActions
+                    ?.reply
+                    ?.message
+                    ?.blocks
+                    ?.single()
+                    ?.text,
+            )
+            assertEquals(
+                previousText,
+                (termTimeline[1] as ConversationMessage).message.blocks.single().text,
+            )
+            assertEquals(
+                "Retained after $status",
+                (termAfter[0] as ConversationMessage)
+                    .turnActions
+                    ?.reply
+                    ?.message
+                    ?.blocks
+                    ?.single()
+                    ?.text,
+            )
+            assertEquals(
+                "Retained after $status",
+                (termAfter[1] as ConversationMessage).message.blocks.single().text,
+            )
+            for (index in 2 until termTimeline.size) {
+                assertSame(termTimeline[index], termAfter[index])
+            }
+        }
+
+        // A later completed run shifts completionIndex ahead of retained earlier streaming rows.
+        val run4 = "33333333-3333-4333-8333-000000000004"
+        val failedThenCompleted =
+            steerEvents +
+                testHistoryEvent(
+                    eventId(12),
+                    12,
+                    type = "run.failed",
+                    payload = "{}",
+                    run = HISTORY_RUN,
+                ) +
+                promptEvent(13, run4, "Follow-up prompt") +
+                replyEvent(14, run4, "Follow-up reply") +
+                completedEvent(15, run4)
+        val retainedEarlier = steeredUpdated.copy(blocks = blocks("Retained before follow-up"))
+        compose.runOnIdle {
+            history.value = projectEvents(failedThenCompleted)
+            live.value = RunOutputState(CHAT_PERSONAL, listOf(retainedEarlier))
+        }
+        val (withCompletion, withCompletionAnchors) = assertMatchesFull()
+        assertTrue(withCompletion.first() is ConversationCompletion)
+        val retainedEarlierUpdated =
+            retainedEarlier.copy(blocks = blocks("Retained before follow-up v2"))
+        compose.runOnIdle {
+            live.value = RunOutputState(CHAT_PERSONAL, listOf(retainedEarlierUpdated))
+        }
+        val (withCompletionAfter, withCompletionAfterAnchors) = assertMatchesFull()
+        assertSame(withCompletionAnchors, withCompletionAfterAnchors)
+        assertSame(withCompletion[0], withCompletionAfter[0])
+        assertSame(withCompletion[1], withCompletionAfter[1])
+        assertSame(withCompletion[2], withCompletionAfter[2])
+
+        // Held timeline uses its own captured rows when incoming structure changes, then catches
+        // up; holding a same-structure timeline also reuses anchors.
+        val completedRunEvents =
+            steerEvents +
+                replyEvent(12, HISTORY_RUN, "Final saved") +
+                completedEvent(13, HISTORY_RUN)
+        compose.runOnIdle {
+            heldTimeline.value = withCompletion
+            live.value =
+                RunOutputState(
+                    CHAT_PERSONAL,
+                    listOf(retainedEarlier.copy(blocks = blocks("Retained while held"))),
+                )
+        }
+        assertSame(withCompletionAfterAnchors, assertMatchesFull().second)
+        compose.runOnIdle {
+            heldTimeline.value = blankTimeline
+            history.value = projectEvents(completedRunEvents)
+            live.value = RunOutputState(CHAT_PERSONAL)
+        }
+        val (_, heldBlankAnchors) = assertMatchesFull()
+        assertFalse(HISTORY_RUN in heldBlankAnchors.values)
+        assertEquals(firstAnchors, heldBlankAnchors)
+        compose.runOnIdle { heldTimeline.value = firstTimeline }
+        val (_, heldStreamingAnchors) = assertMatchesFull()
+        assertEquals(HISTORY_RUN, heldStreamingAnchors["live-1"])
+        assertFalse(eventId(12) in heldStreamingAnchors)
+        compose.runOnIdle { heldTimeline.value = null }
+        val (releasedTimeline, releasedAnchors) = assertMatchesFull()
+        assertEquals(HISTORY_RUN, releasedAnchors[eventId(12)])
+
+        // Shared, hidden, and revoked-access transitions clear and restore anchors accurately.
+        compose.runOnIdle {
+            shareSelectionActive.value = true
+            sharedTimeline.value = releasedTimeline.filterIsInstance<ConversationMessage>()
+        }
+        assertTrue(assertMatchesFull().second.isEmpty())
+        compose.runOnIdle {
+            shareSelectionActive.value = false
+            sharedTimeline.value = null
+        }
+        assertEquals(releasedAnchors, assertMatchesFull().second)
+
+        compose.runOnIdle { hiddenTimeline.value = true }
+        assertTrue(assertMatchesFull().second.isEmpty())
+        compose.runOnIdle { hiddenTimeline.value = false }
+        assertEquals(releasedAnchors, assertMatchesFull().second)
+
+        compose.runOnIdle { remoteAccessVerified.value = false }
+        assertTrue(assertMatchesFull().second.isEmpty())
+        compose.runOnIdle { remoteAccessVerified.value = true }
+        assertEquals(releasedAnchors, assertMatchesFull().second)
+
+        // Textless steered completion anchors the final steer; promptless completion anchors the
+        // completion row itself.
+        val textlessSteer =
+            listOf(
+                promptEvent(1, HISTORY_RUN, "Initial"),
+                replyEvent(2, HISTORY_RUN, "Reply"),
+                promptEvent(3, HISTORY_RUN, "Steer"),
+                completedEvent(4, HISTORY_RUN),
+            )
+        compose.runOnIdle { history.value = projectEvents(textlessSteer) }
+        assertEquals(mapOf(eventId(3) to HISTORY_RUN), assertMatchesFull().second)
+
+        compose.runOnIdle {
+            history.value = projectEvents(listOf(completedEvent(1, HISTORY_RUN)))
+        }
+        assertEquals(mapOf(ConversationCompletionKey to HISTORY_RUN), assertMatchesFull().second)
+
+        // Thread switch rebuilds timeline and usage anchors for the new thread.
+        val otherRun = "44444444-4444-4444-8444-000000000001"
+        val otherEvents =
+            listOf(
+                promptEvent(1, otherRun, "Other prompt", thread = CHAT_IN_PROJECT),
+                replyEvent(2, otherRun, "Other reply", thread = CHAT_IN_PROJECT),
+                completedEvent(3, otherRun, thread = CHAT_IN_PROJECT),
+            )
+        compose.runOnIdle {
+            activeThread.value = CHAT_IN_PROJECT
+            history.value = projectEvents(otherEvents, threadId = CHAT_IN_PROJECT)
+            live.value = RunOutputState(CHAT_IN_PROJECT)
+        }
+        assertEquals(mapOf(eventId(2) to otherRun), assertMatchesFull().second)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp")
+    fun streamingConversationRouteKeepsSettledRowsUsageActionsAndPlacementStable() {
+        val runLive = "55555555-5555-4555-8555-000000000099"
+        val runLatestSettled = "55555555-5555-4555-8555-000000000006"
+        val events = buildList {
+            var seq = 1L
+            for (turn in 1..6) {
+                val runId = "55555555-5555-4555-8555-${turn.toString().padStart(12, '0')}"
+                add(promptEvent(seq++, runId, "Prompt $turn"))
+                add(replyEvent(seq++, runId, "Settled reply $turn\n\nDetail paragraph $turn"))
+                add(completedEvent(seq++, runId))
+            }
+            add(promptEvent(seq, runLive, "Live prompt"))
+        }
+        val liveEventId = eventId(99)
+        val ownerJob = SupervisorJob()
+        val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
+        val runUsageService = ConversationRunUsageService { _, runIds ->
+            runIds.associateWith { runId ->
+                val credits = if (runId == runLatestSettled) 12L else 7L
+                SettledRunUsage(CanonicalInteger1, credits, CHAT_DATE, emptyList())
+            }
+        }
+        val model =
+            ConversationHistoryModel(
+                service = StaticConversationHistoryService(events),
+                cache = InMemoryConversationHistoryCache(),
+                parentScope = scope,
+                authorized = { true },
+                onFailure = {},
+                onRead = {},
+                dispatcher = Dispatchers.Main.immediate,
+                runUsageService = runUsageService,
+            )
+        val find = CountingMarkdownFind()
+        val animationScale = mutableFloatStateOf(1f)
+        val codeReading = ConversationCodeReading(mutableStateOf(null))
+        lateinit var interaction: ConversationInteraction
+        try {
+            compose.runWithManualClock {
+                compose.runOnUiThread { model.open(chat) }
+                compose.setOkouContent {
+                    val list = remember { mutableStateOf(ChatListUiState()) }
+                    val routeInteraction = rememberConversationInteraction(CHAT_PERSONAL, 0, null)
+                    SideEffect { interaction = routeInteraction }
+                    CompositionLocalProvider(
+                        LocalMarkdownFind provides find,
+                        LocalPlatformAnimationScale provides animationScale,
+                    ) {
+                        Box(Modifier.size(width = 360.dp, height = 560.dp)) {
+                            ConversationRoute(
+                                model = model,
+                                threadId = CHAT_PERSONAL,
+                                listState = list,
+                                codeReading = codeReading,
+                                onLink = { _, _ -> },
+                                onShareReply = { true },
+                                onForkReply = { _, _ -> true },
+                                interaction = routeInteraction,
+                            )
+                        }
+                    }
+                }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    compose.mainClock.advanceTimeByFrame()
+                    hasAny(hasText("Settled reply 6")) &&
+                        hasAny(hasText("Live prompt")) &&
+                        hasAny(hasText("12")) &&
+                        compose.runOnUiThread {
+                            model.uiState.value.phase == HistoryPhase.Ready &&
+                                model.readSessionFor(CHAT_PERSONAL) != null &&
+                                model.output.target.value?.runId == runLive
+                        }
+                }
+                repeat(3) { compose.mainClock.advanceTimeByFrame() }
+
+                fun emitChunk(index: Long, delta: String, expectedText: String? = delta) {
+                    compose.runOnUiThread {
+                        model.output.receive(
+                            checkNotNull(model.output.target.value),
+                            RunOutputSignal.Delta(
+                                SessionOutputDelta(
+                                    CHAT_PERSONAL,
+                                    runLive,
+                                    liveEventId,
+                                    "stream-$index",
+                                    CHAT_DATE,
+                                    index,
+                                    delta,
+                                ),
+                            ),
+                        )
+                    }
+                    shadowOf(Looper.getMainLooper())
+                        .idleFor(OkouMotion.streamFlushMillis.toLong(), TimeUnit.MILLISECONDS)
+                    compose.waitUntil(5_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        compose.mainClock.advanceTimeByFrame()
+                        if (expectedText != null) hasAny(hasText(expectedText, substring = true))
+                        else
+                            compose.runOnUiThread {
+                                model.output.state.value.messages
+                                    .singleOrNull()
+                                    ?.blocks
+                                    ?.singleOrNull()
+                                    ?.text
+                                    ?.contains(delta) == true
+                            }
+                    }
+                }
+
+                // First visible chunk enters with lift motion.
+                emitChunk(0, "Opening live reply", "Opening live reply")
+                val enteringTop =
+                    compose.onNode(hasText("Opening live reply", substring = true)).bounds().top
+                compose.mainClock.advanceTimeBy(224L)
+                compose.mainClock.advanceTimeByFrame()
+                val settledTop =
+                    compose.onNode(hasText("Opening live reply", substring = true)).bounds().top
+                assertTrue(
+                    "Expected entrance lift from $enteringTop to $settledTop",
+                    enteringTop > settledTop,
+                )
+
+                val processingLabel =
+                    ApplicationProvider.getApplicationContext<Context>()
+                        .getString(R.string.conversation_processing)
+                val settledCountBefore = compose.runOnUiThread {
+                    find.counts.getValue("Settled reply 6")
+                }
+                val footerBoundsBefore = text(processingLabel).bounds()
+
+                // Text-only appends update the live reply without recomposing settled rows or
+                // shifting the pinned bottom status row.
+                emitChunk(1, "\n\nAppended paragraph 1", "Appended paragraph 1")
+                emitChunk(2, "\n\nAppended paragraph 2", "Appended paragraph 2")
+                assertEquals(
+                    settledCountBefore,
+                    compose.runOnUiThread { find.counts["Settled reply 6"] },
+                )
+                assertEquals(footerBoundsBefore, text(processingLabel).bounds())
+
+                // Completed run keeps its single interactive usage action after streaming updates.
+                val usageButton = hasContentDescription("Credit usage") and hasText("12")
+                assertEquals(1, nodeCount(usageButton))
+                node(usageButton).performClick()
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    compose.mainClock.advanceTimeByFrame()
+                    hasAny(hasText("Credit usage"))
+                }
+                compose.runOnUiThread { interaction.usageRunId = null }
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    compose.mainClock.advanceTimeByFrame()
+                    !hasAny(hasText("Credit usage"))
+                }
+                assertEquals(
+                    settledCountBefore,
+                    compose.runOnUiThread { find.counts["Settled reply 6"] },
+                )
+
+                // Scrolled-up reading position stays anchored while new text streams in below.
+                tag("conversation").performScrollToIndex(6)
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    compose.mainClock.advanceTimeByFrame()
+                    hasAny(hasTestTag("message_${eventId(11)}"))
+                }
+                val anchorBoundsBefore = tag("message_${eventId(11)}").bounds()
+                emitChunk(3, "\n\nAppended while scrolled", expectedText = null)
+                repeat(2) { compose.mainClock.advanceTimeByFrame() }
+                assertEquals(anchorBoundsBefore, tag("message_${eventId(11)}").bounds())
+
+                compose.runOnUiThread { animationScale.floatValue = 0f }
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.mainClock.advanceTimeByFrame()
+            }
+        } finally {
+            compose.runOnUiThread {
+                model.close()
+                ownerJob.cancel()
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
     private fun blocks(value: String) = listOf(HistoryBlock(HistoryBlockKind.Text, value))
 
     private fun eventId(sequence: Long) =
         "bbbbbbbb-bbbb-4bbb-8bbb-${sequence.toString().padStart(12, '0')}"
 
-    private fun promptEvent(seq: Long, runId: String, text: String) =
+    private fun promptEvent(
+        seq: Long,
+        runId: String,
+        text: String,
+        thread: String = CHAT_PERSONAL,
+    ) =
         testHistoryEvent(
-            id = eventId(seq),
-            seq = seq,
-            thread = CHAT_PERSONAL,
+            eventId(seq),
+            seq,
+            thread = thread,
             type = "input.prompt",
-            payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
+            payload = promptPartsPayload("""{"type":"text","text":"$text"}"""),
             run = runId,
         )
 
-    private fun replyEvent(seq: Long, runId: String, text: String) =
+    private fun replyEvent(
+        seq: Long,
+        runId: String,
+        text: String,
+        thread: String = CHAT_PERSONAL,
+    ) =
         testHistoryEvent(
-            id = eventId(seq),
-            seq = seq,
-            thread = CHAT_PERSONAL,
-            type = "output.message",
+            eventId(seq),
+            seq,
+            thread = thread,
             payload = """{"content":${Json.encodeToString(text)}}""",
             run = runId,
         )
 
-    private fun completedEvent(seq: Long, runId: String) =
+    private fun completedEvent(seq: Long, runId: String, thread: String = CHAT_PERSONAL) =
         testHistoryEvent(
-            id = eventId(seq),
-            seq = seq,
-            thread = CHAT_PERSONAL,
+            eventId(seq),
+            seq,
+            thread = thread,
             type = "run.completed",
             payload = "{}",
             run = runId,

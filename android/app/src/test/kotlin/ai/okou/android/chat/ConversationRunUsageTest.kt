@@ -5,8 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.ApiHeaders.CHAT_THREAD_USAGE_RUN_LIMIT
 import ai.okou.android.api.httpError
-import ai.okou.android.settings.CreditUsageDisplayLabel
-import ai.okou.android.settings.CreditUsageManagedLabel
+import ai.okou.android.settings.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -457,7 +456,7 @@ class ConversationRunUsageTest {
                     kind("model", provider("vendor/blank-name", 6, "   ")),
                 ),
             )
-        assertEquals(
+        val expected =
             listOf(
                 CreditUsageDisplayLabel.Managed(CreditUsageManagedLabel.AppName) to 10.0,
                 CreditUsageDisplayLabel.Name("Retired model") to 17.0,
@@ -466,9 +465,8 @@ class ConversationRunUsageTest {
                 CreditUsageDisplayLabel.Name("Seedance 2.5") to 7.0,
                 CreditUsageDisplayLabel.Name("Bytedance Custom Video") to 4.0,
                 CreditUsageDisplayLabel.Name("vendor/blank-name") to 6.0,
-            ),
-            creditUsageRows(usage).map { it.label to it.credits },
-        )
+            )
+        assertEquals(expected, creditUsageRows(usage).map { it.label to it.credits })
     }
 
     @Test
@@ -476,8 +474,7 @@ class ConversationRunUsageTest {
         val runId = "4c4f797d-fe54-46b2-bf18-3e997647f7d0"
         assertEquals("https://debug.okou.ai/runs/$runId", runDebugUrl(runId).toString())
         val encoded = runDebugUrl("run/1?env=dev#frag")
-        val expectedText = "https://debug.okou.ai/runs/run%2F1%3Fenv=dev%23frag"
-        assertEquals(expectedText, encoded.toString())
+        assertEquals("https://debug.okou.ai/runs/run%2F1%3Fenv=dev%23frag", encoded.toString())
         assertEquals(listOf("runs", "run/1?env=dev#frag"), encoded.pathSegments)
         assertNull(encoded.query)
         assertNull(encoded.fragment)

@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.48.1](https://github.com/okou-ai/okou/compare/okou-node-v1.48.0...okou-node-v1.48.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **okou-node:** acquire exec job directory lease before http upgrade ([#59733](https://github.com/okou-ai/okou/issues/59733)) ([b822afa](https://github.com/okou-ai/okou/commit/b822afae81b6e98fa6fe601d8427b4561f6f209e))
+
+## [1.48.0](https://github.com/okou-ai/okou/compare/okou-node-v1.47.0...okou-node-v1.48.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** add privacy screens to remote mac sessions ([#59630](https://github.com/okou-ai/okou/issues/59630)) ([9741e50](https://github.com/okou-ai/okou/commit/9741e50feb0be3040e0348cd41d36cb0e2be0632))
+
+## [1.47.0](https://github.com/okou-ai/okou/compare/okou-node-v1.46.3...okou-node-v1.47.0) (2026-12-25)
+
+
+### Features
+
+* **remote:** wire svc:local-agent ls, read, and approvals to okou remote ([#59592](https://github.com/okou-ai/okou/issues/59592)) ([9544a37](https://github.com/okou-ai/okou/commit/9544a3747f207019e1ad2e2a2acbc412af1c5b79))
+
+## [1.46.3](https://github.com/okou-ai/okou/compare/okou-node-v1.46.2...okou-node-v1.46.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **okou-node:** remove 15s local-agent hooks polling and isolate accept loop ([#59613](https://github.com/okou-ai/okou/issues/59613)) ([1ce098f](https://github.com/okou-ai/okou/commit/1ce098fea08d0606a1b327d05c36216e88f154bb)) [#59590](https://github.com/okou-ai/okou/issues/59590)
+
 ## [1.46.2](https://github.com/okou-ai/okou/compare/okou-node-v1.46.1...okou-node-v1.46.2) (2026-12-25)
 
 

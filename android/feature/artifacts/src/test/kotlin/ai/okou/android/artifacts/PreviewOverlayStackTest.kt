@@ -1,19 +1,16 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageMotion
+import ai.okou.android.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.File
 import java.util.concurrent.Executor
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import java.util.zip.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import okio.ByteString
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class PreviewOverlayStackTest {
@@ -58,12 +55,8 @@ class PreviewOverlayStackTest {
             WorkspacePageDirection.entries
                 .map { direction ->
                     val push = direction == WorkspacePageDirection.Push
-                    previewOverlayTransition(
-                            if (push) "page" else moving,
-                            if (push) moving else "page",
-                            direction,
-                        )!!
-                        .motion
+                    val from = if (push) "page" else moving
+                    previewOverlayTransition(from, if (push) moving else "page", direction)!!.motion
                 }
                 .distinct()
                 .single()
@@ -117,9 +110,7 @@ class PreviewOverlayStackTest {
         val stack = newStack(Executor(reads::addLast).asCoroutineDispatcher())
         val layer = stack.open("a.pdf" to "A".encodeToByteArray(), "b.bin" to byteArrayOf(1))
         fun startRead(overlay: ZipEntryOverlay) =
-            launch(start = CoroutineStart.UNDISPATCHED) {
-                stack.prepareEntry(overlay, 0)
-            }
+            launch(start = CoroutineStart.UNDISPATCHED) { stack.prepareEntry(overlay, 0) }
 
         // Finish the first A only after the second A has been accepted.
         val first = startRead(layer)

@@ -11,8 +11,7 @@ import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort as Eff
 import ai.okou.android.feature.chatlist.R
 import java.net.SocketTimeoutException
 import java.util.UUID
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -607,13 +606,8 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
         modelEditTest { service, model ->
             runStep { model.selectModel("first-model") }
             assertEquals("first-model", model.confirmedChat.selectedModel)
-            service.snapshot =
-                ChatSnapshotVariant1(
-                    "https://example.test/chat-archive",
-                    60L,
-                    UUID.randomUUID().toString(),
-                    30L,
-                )
+            val url = "https://example.test/chat-archive"
+            service.snapshot = ChatSnapshotVariant1(url, 60L, UUID.randomUUID().toString(), 30L)
             service.archive =
                 ChatArchive(listOf(model.confirmedChat.copy(selectedModel = "from-snapshot")))
             service.listRead = { page(emptyList()) }

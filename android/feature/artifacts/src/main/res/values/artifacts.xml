@@ -32,7 +32,6 @@
     <string name="artifact_filter_sites">Websites</string>
     <string name="artifact_filter_images">Images</string>
     <string name="artifact_filter_presentations">Presentations</string>
-    <string name="artifact_file">File</string>
     <string name="artifact_site">Website</string>
     <string name="artifact_image">Image</string>
     <string name="artifact_shared_chat">Shared conversation</string>
@@ -91,8 +90,6 @@
     <string name="artifact_role_editor_hint">Can edit the original.</string>
     <string name="artifact_access_changed">Access changed. Review the current settings.</string>
     <string name="artifact_website_cover_description">Website cover</string>
-    <string name="artifact_audio">Audio</string>
-    <string name="artifact_pdf">PDF</string>
     <string name="artifact_pdf_load_failed">Couldn’t load PDF</string>
     <string name="artifact_pdf_open_failed">Couldn’t open PDF</string>
     <string name="artifact_pdf_unavailable">PDF unavailable</string>
@@ -104,7 +101,6 @@
     <string name="artifact_pdf_password_unsupported">Password-protected PDFs aren’t supported on this device</string>
     <string name="artifact_pdf_link_title">Open link?</string>
     <string name="artifact_pdf_link_unsupported">Couldn’t open this link.</string>
-    <string name="artifact_zip">Archive</string>
     <plurals name="artifact_zip_file_count">
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>
@@ -154,7 +150,6 @@
         <item quantity="one">%1$d of %2$d row</item>
         <item quantity="other">%1$d of %2$d rows</item>
     </plurals>
-    <string name="artifact_database">SQLite database</string>
     <plurals name="artifact_sqlite_table_count">
         <item quantity="one">%d table</item>
         <item quantity="other">%d tables</item>

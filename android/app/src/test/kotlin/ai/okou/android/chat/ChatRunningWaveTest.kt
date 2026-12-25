@@ -2,35 +2,27 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.runWithManualClock
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private const val ALPHA_TOLERANCE = 0.01f
 
@@ -178,10 +170,9 @@ class ChatRunningWaveTest {
         assertEquals(restHollow, countCenterHollowPixels(wrap))
         assertEquals(mid0Hollow, mid1Hollow)
         assertEquals(contractingHollow, expandingHollow)
-        assertTrue(
-            "expected short-axis circle ($mid0Hollow) < contracting ($contractingHollow) < rest ($restHollow)",
-            mid0Hollow < contractingHollow && contractingHollow < restHollow,
-        )
+        val message =
+            "expected short-axis circle ($mid0Hollow) < contracting ($contractingHollow) < rest ($restHollow)"
+        assertTrue(message, mid0Hollow < contractingHollow && contractingHollow < restHollow)
 
         // Full 1.6s (180°) cycle wraps identically back to beat 0 start.
         assertEquals(beat0Start[60, 32], wrap[60, 32])
@@ -193,10 +184,8 @@ class ChatRunningWaveTest {
         var count = 0
         // Outer cleft sits at r ≈ 23.6 px; x/y in 17..47 (max r ≈ 21.2 px) isolates the inner
         // cutout.
-        for (y in 17..47) {
-            for (x in 17..47) {
-                if (pixels[x, y].alpha < 0.5f) count++
-            }
+        for (y in 17..47) for (x in 17..47) {
+            if (pixels[x, y].alpha < 0.5f) count++
         }
         return count
     }
@@ -313,31 +302,23 @@ class ChatRunningWaveComposeTest {
             }
 
             val activeFrame = sample()
-            assertTrue(
-                "expected active frame while interactive, got $activeFrame",
-                activeFrame >= 0,
-            )
+            val diagnostic = "expected active frame while interactive, got $activeFrame"
+            assertTrue(diagnostic, activeFrame >= 0)
 
             // Every vsync advances the shared clock without a frame-rate cap.
             val firstFrame = nextFrame()
-            assertTrue(
-                "expected frame 1 to advance: $activeFrame -> $firstFrame",
-                firstFrame > activeFrame,
-            )
+            val message = "expected frame 1 to advance: $activeFrame -> $firstFrame"
+            assertTrue(message, firstFrame > activeFrame)
             val secondFrame = nextFrame()
-            assertTrue(
-                "expected frame 2 to advance: $firstFrame -> $secondFrame",
-                secondFrame > firstFrame,
-            )
+            val failureMessage = "expected frame 2 to advance: $firstFrame -> $secondFrame"
+            assertTrue(failureMessage, secondFrame > firstFrame)
 
             // Losing interactivity (back-stacked underlay) pauses the clock without snapping to
             // static mid-transition once the recomposition frame applies the change.
             compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = false } }
             val pausedFrame = nextFrame()
-            assertTrue(
-                "expected paused frame >= active ($secondFrame), got $pausedFrame",
-                pausedFrame >= secondFrame,
-            )
+            val reason = "expected paused frame >= active ($secondFrame), got $pausedFrame"
+            assertTrue(reason, pausedFrame >= secondFrame)
             assertEquals(pausedFrame, sample())
             assertEquals(pausedFrame, sample())
 

@@ -498,19 +498,14 @@ const saveConnectorAccountRenameCommand$ = command(
     signal.throwIfAborted();
     await waitLoopUntil(
       async (loopSignal) => {
-        const accountsPromise = get(settingsConnectorAccounts.accounts$);
-        const [refresh] = await Promise.allSettled([accountsPromise]);
+        const accounts = await set(
+          settingsConnectorAccounts.readCurrentPage$,
+          loopSignal,
+        );
         loopSignal.throwIfAborted();
-        // Search or pagination may change while the mutation refresh is pending.
-        // A superseded debounced search can also reject with its own cancellation.
-        // Only the currently rendered query can determine the return destination.
-        if (accountsPromise !== get(settingsConnectorAccounts.accounts$)) {
+        if (!accounts) {
           return false;
         }
-        if (refresh.status === "rejected") {
-          throw refresh.reason;
-        }
-        const accounts = refresh.value;
         const pinnedDefault =
           !get(settingsConnectorAccounts.search$).trim() &&
           accounts.defaultConnection;

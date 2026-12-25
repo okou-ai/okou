@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
 
 import { previewHeaders, requestApi, RunnerApiError } from "./api-response";
+import { stripeTestSessionId } from "./stripe-checkout-url";
 
 // The preview webhook rejects usage-pack snapshots with malformed UUIDs.
 const SNAPSHOT_ID =
@@ -164,12 +165,7 @@ export function createRunnerCheckoutProvisioner(preview: PreviewBilling) {
   });
 
   return async (checkoutUrl: string, organizationId: string) => {
-    const sessionId = /^\/c\/pay\/(cs_test_[a-zA-Z0-9_]+)$/.exec(
-      new URL(checkoutUrl).pathname,
-    )?.[1];
-    if (!sessionId) {
-      throw new RunnerApiError("Expected a Stripe test Checkout session");
-    }
+    const sessionId = stripeTestSessionId(checkoutUrl);
     const session = await stripe.checkout.sessions.retrieve(sessionId, {
       expand: ["customer", "line_items"],
     });

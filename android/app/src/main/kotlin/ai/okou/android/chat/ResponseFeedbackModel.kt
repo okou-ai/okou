@@ -2,14 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.R
-import ai.okou.android.api.ApiClient
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ChatResponseFeedbackRating as Rating
-import ai.okou.android.api.generated.ChatResponseFeedbackRequest
-import ai.okou.android.api.generated.ChatResponseFeedbackRequestRating as RequestRating
-import ai.okou.android.api.generated.ChatResponseFeedbackRequestReasonsItem as Reason
-import ai.okou.android.api.readWithBoundedRetry
-import ai.okou.android.api.targetUnavailable
 import androidx.compose.foundation.text.input.TextFieldState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -21,48 +13,49 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
-interface ResponseFeedbackService {
-    suspend fun ratings(threadId: String): Map<String, Rating>
-
-    suspend fun save(threadId: String, runId: String, request: ChatResponseFeedbackRequest): Rating
-
-    suspend fun remove(threadId: String, runId: String)
+@Serializable
+enum class ResponseRating {
+    UP,
+    DOWN,
 }
 
-internal class CanonicalResponseFeedbackService(private val api: ApiClient) :
-    ResponseFeedbackService {
-    override suspend fun ratings(threadId: String) =
-        api.chatResponseFeedback(threadId).feedback.associate { it.runId to it.rating }
+enum class ResponseReason {
+    INACCURATE,
+    INSTRUCTIONS,
+    INCOMPLETE,
+    FORMATTING,
+    SLOW,
+    OTHER,
+}
 
-    override suspend fun save(
-        threadId: String,
-        runId: String,
-        request: ChatResponseFeedbackRequest,
-    ): Rating {
-        val receipt = api.saveChatResponseFeedback(threadId, runId, request)
-        check(receipt.runId == runId)
-        return receipt.rating
-    }
+data class ResponseFeedback(
+    val rating: ResponseRating,
+    val reasons: List<ResponseReason> = emptyList(),
+    val comment: String = "",
+)
 
-    override suspend fun remove(threadId: String, runId: String) =
-        api.removeChatResponseFeedback(threadId, runId)
+interface ResponseFeedbackService {
+    suspend fun ratings(threadId: String): Map<String, ResponseRating>
+
+    suspend fun update(threadId: String, runId: String, feedback: ResponseFeedback?)
 }
 
 internal const val FeedbackCommentLimit = 2000
 
 internal data class FeedbackDraft(
     val runId: String,
-    val reasons: Set<Reason> = emptySet(),
+    val reasons: Set<ResponseReason> = emptySet(),
     val comment: TextFieldState = TextFieldState(),
     val failed: Boolean = false,
 )
 
 internal data class ResponseFeedbackState(
     val threadId: String? = null,
-    val ratings: Map<String, Rating> = emptyMap(),
+    val ratings: Map<String, ResponseRating> = emptyMap(),
     val readPhase: ChatReadPhase = ChatReadPhase.Idle,
-    val pending: Pair<String, Rating>? = null,
+    val pending: Pair<String, ResponseRating>? = null,
     val draft: FeedbackDraft? = null,
     val failure: FeedbackReceipt<Int>? = null,
 ) {
@@ -75,7 +68,6 @@ internal class ResponseFeedbackModel(
     private val service: ResponseFeedbackService,
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
-    private val onFailure: (Exception) -> Unit,
 ) {
     private val mutable = MutableStateFlow(ResponseFeedbackState())
     val state = mutable.asStateFlow()
@@ -102,22 +94,17 @@ internal class ResponseFeedbackModel(
         read = scope.launch {
             writes[threadId]?.join()
             try {
-                val ratings = readWithBoundedRetry(authorized) { service.ratings(threadId) }
+                val ratings = service.ratings(threadId)
                 ensureActive()
                 if (authorized())
                     mutable.value =
                         mutable.value.copy(ratings = ratings, readPhase = ChatReadPhase.Ready)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 if (!isActive || !authorized()) return@launch
-                onFailure(error)
-                val current =
-                    if (error is ApiFailure && error.targetUnavailable())
-                        ResponseFeedbackState(threadId = threadId)
-                    else mutable.value
                 mutable.value =
-                    current.copy(
+                    mutable.value.copy(
                         readPhase = ChatReadPhase.Failed,
                         failure = FeedbackReceipt(R.string.response_feedback_load_failed),
                     )
@@ -131,18 +118,18 @@ internal class ResponseFeedbackModel(
         mutable.value = mutable.value.copy(readPhase = ChatReadPhase.Idle, failure = null)
     }
 
-    fun rate(runId: String, rating: Rating) {
+    fun rate(runId: String, rating: ResponseRating) {
         val current = mutable.value
         if (!authorized() || runId !in runs || !current.canRate || current.draft != null) return
         when {
             current.ratings[runId] == rating -> save(runId, rating, null)
-            rating == Rating.DOWN -> mutable.value = current.copy(draft = FeedbackDraft(runId))
-            else ->
-                save(runId, rating, ChatResponseFeedbackRequest(RequestRating.UP, emptyList(), ""))
+            rating == ResponseRating.DOWN ->
+                mutable.value = current.copy(draft = FeedbackDraft(runId))
+            else -> save(runId, rating, ResponseFeedback(rating))
         }
     }
 
-    fun toggle(reason: Reason) {
+    fun toggle(reason: ResponseReason) {
         val current = mutable.value
         val draft = current.draft ?: return
         if (current.pending != null) return
@@ -167,16 +154,16 @@ internal class ResponseFeedbackModel(
         if (!authorized() || !current.canRate) return
         save(
             draft.runId,
-            Rating.DOWN,
-            ChatResponseFeedbackRequest(
-                RequestRating.DOWN,
+            ResponseRating.DOWN,
+            ResponseFeedback(
+                ResponseRating.DOWN,
                 draft.reasons.toList(),
                 draft.comment.text.toString(),
             ),
         )
     }
 
-    private fun save(runId: String, rating: Rating, request: ChatResponseFeedbackRequest?) {
+    private fun save(runId: String, rating: ResponseRating, feedback: ResponseFeedback?) {
         val current = mutable.value
         val threadId = current.threadId ?: return
         mutable.value =
@@ -188,11 +175,8 @@ internal class ResponseFeedbackModel(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             writes[threadId] = coroutineContext.job
             try {
-                val saved =
-                    if (request == null) {
-                        service.remove(threadId, runId)
-                        null
-                    } else service.save(threadId, runId, request)
+                service.update(threadId, runId, feedback)
+                val saved = feedback?.rating
                 ensureActive()
                 if (!authorized() || mutable.value.threadId != threadId) return@launch
                 val latest = mutable.value
@@ -206,9 +190,8 @@ internal class ResponseFeedbackModel(
                     )
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Exception) {
+            } catch (_: Exception) {
                 if (!isActive || !authorized()) return@launch
-                onFailure(error)
                 val latest = mutable.value
                 if (latest.threadId != threadId) return@launch
                 mutable.value =

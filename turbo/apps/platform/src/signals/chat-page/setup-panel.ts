@@ -10,6 +10,7 @@ import { artifactCatalogSidebar } from "../artifacts-page/artifact-catalog-insta
 import { setupBrowserPanel$ } from "./browser-panel.ts";
 import { command, computed, state } from "ccstate";
 import { authenticatedSessionKey$ } from "../auth.ts";
+import { localCodingAgents$ } from "../external/feature-switch.ts";
 import { setupToolPanel$, toolPanel$ } from "./tool-panel.ts";
 import { setAblyLoop$ } from "../realtime.ts";
 import { artifactChangedTopic } from "@okouai/api-contracts/validators/realtime";
@@ -88,6 +89,7 @@ const currentPanel$ = computed((get) => {
       return params.get("pnl_" + name);
     }),
     folder && folderKey(folder),
+    id === "local" ? get(localCodingAgents$) : null,
   ]);
   return { id, kind, key, folder, threadId };
 });
@@ -151,13 +153,6 @@ const setupPanel$ = command(({ get, set }, signal: AbortSignal) => {
       },
       signal,
     );
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(artifactCatalogSidebar.close$);
-      },
-      { once: true },
-    );
     detach(
       set(artifactCatalogSidebar.openArtifact$, libraryId, signal),
       Reason.Daemon,
@@ -214,10 +209,18 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
   set(session$, { key, signal, selection });
   if (changed) {
+    const libraryId = get(libraryArtifactId$);
     signal.addEventListener(
       "abort",
       () => {
+        if (get(session$)?.signal !== signal) {
+          return;
+        }
         set(session$, null);
+        if (libraryId) {
+          // The panel is already aborting. Its workspace owns the reveal.
+          set(artifactCatalogSidebar.close$, parent);
+        }
       },
       { once: true },
     );

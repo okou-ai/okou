@@ -1,34 +1,37 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
-import ai.okou.android.state.DirectoryOpeningRow
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
+import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinner
+import ai.okou.android.state.DirectoryOpeningRow as OpeningRow
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.navigationevent.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w840dp-h820dp")
+@Config(qualifiers = "en-rUS-w840dp-h820dp")
 internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
     @Test
@@ -108,9 +111,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     fun keepsKeyboardFocusMovedWhileTheDirectoryIsLoading() = compose.withKeyboardInput {
         var loaded by mutableStateOf(false)
         val returnFocus = pendingReturn()
-        compose.setContent {
-            Directory(loaded, returnFocus, hasRow = loaded)
-        }
+        compose.setContent { Directory(loaded, returnFocus, hasRow = loaded) }
 
         compose.onRoot().press(Key.Tab)
         tag("fallback").assertIsFocused().press(Key.Tab)
@@ -282,9 +283,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                 )
             val missingHitId = "00000000-0000-4000-8000-000000000099"
             var visit by
-                mutableStateOf(
-                    awaitingFindVisit("Launch marker", missingHitId, DirectoryOpeningRow(1, 0)),
-                )
+                mutableStateOf(awaitingFindVisit("Launch marker", missingHitId, OpeningRow(1, 0)))
             var showingFind by mutableStateOf(true)
             var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
             compose.setOkouContent {
@@ -302,8 +301,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             }
             compose.runOnIdle {
                 visit =
-                    awaitingFindVisit("Unmatched keyword", missingHitId, DirectoryOpeningRow(1, 0))
-                        .apply { hydrateSnapshot(transcript, rows, false, null) }
+                    awaitingFindVisit("Unmatched keyword", missingHitId, OpeningRow(1, 0)).apply {
+                        hydrateSnapshot(transcript, rows, false, null)
+                    }
                 showingFind = true
             }
             waitIdle(5_000) { visit.results?.isEmpty() == true }
@@ -316,9 +316,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         val workflowFocus = pendingReturn()
         val connectorFocus = pendingReturn()
         val computersFocus = pendingReturn()
-        var workflowOpening: DirectoryOpeningRow? = DirectoryOpeningRow(3, 12)
-        var connectorOpening: DirectoryOpeningRow? = DirectoryOpeningRow(4, 24)
-        var computersOpening: DirectoryOpeningRow? = DirectoryOpeningRow(5, 36)
+        var workflowOpening: OpeningRow? = OpeningRow(3, 12)
+        var connectorOpening: OpeningRow? = OpeningRow(4, 24)
+        var computersOpening: OpeningRow? = OpeningRow(5, 36)
         lateinit var workflowPos: LazyListState
         lateinit var connectorPos: LazyListState
         lateinit var computersPos: LazyListState
@@ -346,9 +346,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             assertEquals("row", workflowFocus.pending?.rowKey)
             assertEquals("row", connectorFocus.pending?.rowKey)
             assertEquals("row", computersFocus.pending?.rowKey)
-            assertEquals(DirectoryOpeningRow(3, 12), workflowOpening)
-            assertEquals(DirectoryOpeningRow(4, 24), connectorOpening)
-            assertEquals(DirectoryOpeningRow(5, 36), computersOpening)
+            assertEquals(OpeningRow(3, 12), workflowOpening)
+            assertEquals(OpeningRow(4, 24), connectorOpening)
+            assertEquals(OpeningRow(5, 36), computersOpening)
         }
 
         // Changing the search keyword cancels all three return focuses, clears opening rows,
@@ -393,13 +393,12 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                         Text("List content")
                     }
                 },
-                detail = { modifier ->
-                    expandHost = LocalWideDetailExpandHost.current
-                    Box(modifier.testTag("detail_pane").clickable { detailClicks++ }) {
-                        Text("Detail content")
-                    }
-                },
-            )
+            ) { modifier ->
+                expandHost = LocalWideDetailExpandHost.current
+                Box(modifier.testTag("detail_pane").clickable { detailClicks++ }) {
+                    Text("Detail content")
+                }
+            }
         }
 
         val host = checkNotNull(expandHost)
@@ -433,6 +432,135 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1100dp-h800dp")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun wideDetailExpandHostCapsListLifecycleInteractivityAndAnimations() {
+        val platformScale = mutableFloatStateOf(1f)
+        val sourceFlow = MutableStateFlow("initial")
+        var expandHost: WideDetailExpandHost? = null
+        var listLifecycle: Lifecycle.State? = null
+        var listInteractive: Boolean? = null
+        var listResumed: Boolean? = null
+        var listAnimationActive: Boolean? = null
+        var detailLifecycle: Lifecycle.State? = null
+        var detailInteractive: Boolean? = null
+        var collectedFlow = ""
+        var observedCounter = -1
+        var incrementCounter: (() -> Unit)? = null
+        var listTick by mutableIntStateOf(0)
+        var listDraws = 0
+        var token: Any? = null
+
+        compose.runWithManualClock {
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    WorkspaceTwoPaneLayout(
+                        listWidth = 320,
+                        showList = true,
+                        showDetail = true,
+                        list = { modifier ->
+                            val owner = LocalLifecycleOwner.current
+                            val state by owner.lifecycle.currentStateAsState()
+                            val flowValue by sourceFlow.collectAsStateWithLifecycle()
+                            var counter by remember { mutableIntStateOf(0) }
+                            listLifecycle = state
+                            listInteractive = LocalDestinationInteractive.current
+                            listResumed = rememberDestinationResumed()
+                            listAnimationActive = rememberAnimationActive()
+                            collectedFlow = flowValue
+                            observedCounter = counter
+                            incrementCounter = { counter++ }
+                            Column(
+                                modifier
+                                    .drawBehind { if (listTick >= 0) listDraws++ }
+                                    .testTag("list_pane"),
+                            ) {
+                                OkouRunningSpinner(Modifier.testTag("list_spinner"))
+                                OkouLoadingMark(Modifier.testTag("list_loading_mark"))
+                                Text("List $counter:$flowValue")
+                            }
+                        },
+                        detail = { modifier ->
+                            expandHost = LocalWideDetailExpandHost.current
+                            val owner = LocalLifecycleOwner.current
+                            val state by owner.lifecycle.currentStateAsState()
+                            detailLifecycle = state
+                            detailInteractive = LocalDestinationInteractive.current
+                            Box(modifier.testTag("detail_pane")) { Text("Detail") }
+                        },
+                    )
+                }
+            }
+
+            repeat(2) { nextFrameAndSettle() }
+            compose.onRoot().captureToImage()
+            assertEquals(Lifecycle.State.RESUMED, listLifecycle)
+            assertEquals(true, listInteractive)
+            assertEquals(true, listResumed)
+            assertEquals(true, listAnimationActive)
+            assertEquals(Lifecycle.State.RESUMED, detailLifecycle)
+            assertEquals(true, detailInteractive)
+            assertEquals("initial", collectedFlow)
+            assertTrue("Expected initial list draw", listDraws > 0)
+
+            compose.runOnIdle { Snapshot.withMutableSnapshot { incrementCounter?.invoke() } }
+            nextFrameAndSettle()
+            assertEquals(1, observedCounter)
+
+            val host = checkNotNull(expandHost)
+            compose.runOnIdle { Snapshot.withMutableSnapshot { token = host.acquire() } }
+            assertTrue(host.expanded)
+            repeat(3) { nextFrameAndSettle() }
+            assertEquals(Lifecycle.State.CREATED, listLifecycle)
+            assertEquals(false, listInteractive)
+            assertEquals(false, listResumed)
+            assertEquals(false, listAnimationActive)
+            assertEquals(Lifecycle.State.RESUMED, detailLifecycle)
+            assertEquals(true, detailInteractive)
+
+            val drawsWhileCovered = listDraws
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot {
+                    sourceFlow.value = "while-covered"
+                    listTick++
+                }
+            }
+            repeat(2) { nextFrameAndSettle() }
+            compose.onRoot().captureToImage()
+            assertEquals("initial", collectedFlow)
+            assertEquals(drawsWhileCovered, listDraws)
+        }
+
+        // Settling idle under autoAdvance proves covered list animations stopped completely.
+        compose.waitForIdle()
+
+        compose.runWithManualClock {
+            val drawsBeforeRestore = listDraws
+            val host = checkNotNull(expandHost)
+            compose.runOnIdle {
+                Snapshot.withMutableSnapshot { host.release(checkNotNull(token)) }
+            }
+            assertFalse(host.expanded)
+            repeat(3) { nextFrameAndSettle() }
+            compose.onRoot().captureToImage()
+            assertEquals(Lifecycle.State.RESUMED, listLifecycle)
+            assertEquals(true, listInteractive)
+            assertEquals(true, listResumed)
+            assertEquals(true, listAnimationActive)
+            assertEquals(1, observedCounter)
+            assertEquals("while-covered", collectedFlow)
+            assertTrue(
+                "Expected list draw to resume after collapse",
+                listDraws > drawsBeforeRestore,
+            )
+
+            compose.runOnIdle { Snapshot.withMutableSnapshot { platformScale.floatValue = 0f } }
+            nextFrameAndSettle()
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1100dp-h800dp")
     fun compactToWideResizePreservesListAndDetailStateAcrossSingleAndTwoPaneScenes() {
         var listWidth by mutableStateOf<Int?>(null)
         var showList by mutableStateOf(true)
@@ -449,13 +577,12 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                         Text("List $count")
                     }
                 },
-                detail = { modifier ->
-                    var count by remember { mutableIntStateOf(0) }
-                    Box(modifier.testTag("detail_counter").clickable { count++ }) {
-                        Text("Detail $count")
-                    }
-                },
-            )
+            ) { modifier ->
+                var count by remember { mutableIntStateOf(0) }
+                Box(modifier.testTag("detail_counter").clickable { count++ }) {
+                    Text("Detail $count")
+                }
+            }
         }
 
         assertDisplayed("List 0")
@@ -504,30 +631,24 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                     if (expanded) {
                         WorkspacePaneBack(WorkspacePane.Start) { expanded = false }
                     } else null,
-                expandedCodeContent = { modifier ->
-                    Box(modifier.background(Color.Blue).testTag("expanded_code"))
-                },
+                expandedCodeContent = { Box(it.background(Color.Blue).testTag("expanded_code")) },
                 list = { modifier -> Box(modifier.background(Color.Red).testTag("list_pane")) },
-                detail = { modifier ->
-                    Box(modifier.background(Color.Green).testTag("detail_pane"))
-                },
+                detail = { Box(it.background(Color.Green).testTag("detail_pane")) },
             )
         }
 
         tag("expanded_code").assertIsDisplayed()
         updateAndSettle {
             back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
-            back.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.60f),
-            )
+            val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.60f)
+            back.backProgressed(event)
         }
 
         val frame = compose.onRoot().pixels()
         val revealed = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
-        assertTrue(
-            "Expected live two-pane list underlay (red) to appear during drag, saw $revealed",
-            revealed.red > 0.75f && revealed.blue < 0.1f,
-        )
+        val message =
+            "Expected live two-pane list underlay (red) to appear during drag, saw $revealed"
+        assertTrue(message, revealed.red > 0.75f && revealed.blue < 0.1f)
 
         updateAndSettle { back.backCompleted() }
         tag("expanded_code").assertDoesNotExist()
@@ -542,7 +663,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     private fun awaitingFindVisit(
         query: String,
         focusedResult: String,
-        openingRow: DirectoryOpeningRow? = null,
+        openingRow: OpeningRow? = null,
     ) =
         ConversationFindVisit(
                 transcript = null,
@@ -582,7 +703,7 @@ private fun Directory(
             }
             Button(onClick = {}, modifier = Modifier.testTag("other")) { Text("Other action") }
             LazyColumn(state = position) {
-                if (hasRow) {
+                if (hasRow)
                     item(key = "row") {
                         Button(
                             onClick = {},
@@ -592,7 +713,6 @@ private fun Directory(
                             Text("Row")
                         }
                     }
-                }
             }
         }
     }

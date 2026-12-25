@@ -93,33 +93,27 @@ export function createMailReviewReader(
           controller.enqueue(batch.splice(0));
         }
       };
-      const [result] = await Promise.allSettled([
-        readHeaders(
-          client,
-          batchId,
-          (lines) => {
-            collectReviewItems(lines, receipts, batch);
-            flush();
-          },
-          signal,
-        ),
-      ]);
-      signal.removeEventListener("abort", abort);
-      if (signal.aborted) {
-        return;
-      }
-      // Keep verified rows even if a later line in the same chunk was invalid.
-      flush();
-      controller.close();
-      for (const entry of receipts.values()) {
-        if (!entry.settled()) {
-          entry.reject(
-            result.status === "rejected"
-              ? result.reason
-              : new Error("Incomplete mail review response"),
-          );
+      // Release every unfilled row on EOF or a failed stream. The original
+      // transport/parse error is delivered to the stream consumer.
+      await readHeaders(
+        client,
+        batchId,
+        (lines) => {
+          collectReviewItems(lines, receipts, batch);
+          flush();
+        },
+        signal,
+      ).finally(() => {
+        signal.removeEventListener("abort", abort);
+        flush();
+        for (const entry of receipts.values()) {
+          if (!entry.settled()) {
+            entry.reject(new Error("Incomplete mail review response"));
+          }
         }
-      }
+      });
+      signal.throwIfAborted();
+      controller.close();
     },
   });
   return {

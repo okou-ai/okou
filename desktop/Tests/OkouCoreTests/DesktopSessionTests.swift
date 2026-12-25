@@ -121,7 +121,7 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
         "enabled": .array(org == "org_a"
           ? [
             .string("_debug"), .string("_geminiAntigravity"), .string("okouChromeExtension"),
-            .string("desktopComputers"),
+            .string("desktopComputers"), .string("localCodingAgents"),
           ]
           : []),
       ]))
@@ -158,17 +158,20 @@ private func sessionTestAPI() -> (APIClient, URLSession) {
 
 final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
   @MainActor
-  func testComputersFollowsLabChangesWithoutChangingHostAccess() async throws {
+  func testComputersAndChromeFollowLabChangesWithoutChangingHostAccess() async throws {
     SessionURLProtocol.boundary.set(replySessionRequest)
+    let source = SessionBoundary()
     let (api, session) = sessionTestAPI()
     defer { session.invalidateAndCancel() }
     let view = SessionView()
     let coordinator = DesktopSessionCoordinator(
-      source: SessionBoundary(), api: api,
-      stopHost: { XCTFail("Viewer rollout must not stop the host") }, onChange: view.apply)
+      source: source, api: api,
+      stopHost: { XCTFail("Changing Lab switches must not stop the host") }, onChange: view.apply)
     XCTAssertFalse(view.state.computersAvailable)
+    XCTAssertFalse(view.state.chromeAvailable)
     await coordinator.start()
     XCTAssertTrue(view.state.computersAvailable)
+    XCTAssertTrue(view.state.chromeAvailable)
 
     SessionURLProtocol.boundary.set { connection in
       if connection.request.url!.path == "/api/feature-switches/enabled" {
@@ -179,14 +182,55 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     }
     await coordinator.synchronize()
     XCTAssertFalse(view.state.computersAvailable)
+    XCTAssertFalse(view.state.chromeAvailable)
     XCTAssertTrue(view.state.developerToolsAvailable)
     XCTAssertTrue(view.state.canAuthenticateHost)
     let token = try await coordinator.token(forceRefresh: false)
     XCTAssertEqual(token, "token-a")
 
+    let renamed = expectation(description: "The workspace name updates with Chrome disabled")
+    view.conditions = [("renamed", { $0.organizationName == "Renamed" }, renamed)]
+    source.change(signedInSnapshot(name: "Renamed"))
+    await fulfillment(of: [renamed], timeout: 1)
+    XCTAssertFalse(view.state.chromeAvailable)
+
     SessionURLProtocol.boundary.set(replySessionRequest)
     await coordinator.synchronize()
     XCTAssertTrue(view.state.computersAvailable)
+    XCTAssertTrue(view.state.chromeAvailable)
+    XCTAssertTrue(view.state.localCodingAgentsAvailable)
+    await coordinator.stop()
+  }
+
+  @MainActor
+  func testLocalCodingAgentsFollowsLabChangesWithoutChangingHostAccess() async throws {
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    let (api, session) = sessionTestAPI()
+    defer { session.invalidateAndCancel() }
+    let view = SessionView()
+    let coordinator = DesktopSessionCoordinator(
+      source: SessionBoundary(), api: api,
+      stopHost: { XCTFail("Local coding agents rollout must not stop the host") },
+      onChange: view.apply)
+    XCTAssertFalse(view.state.localCodingAgentsAvailable)
+    await coordinator.start()
+    XCTAssertTrue(view.state.localCodingAgentsAvailable)
+
+    SessionURLProtocol.boundary.set { connection in
+      if connection.request.url!.path == "/api/feature-switches/enabled" {
+        connection.reply(.object(["enabled": .array([.string("desktopComputers")])]))
+      } else {
+        replySessionRequest(connection)
+      }
+    }
+    await coordinator.synchronize()
+    XCTAssertFalse(view.state.localCodingAgentsAvailable)
+    XCTAssertTrue(view.state.computersAvailable)
+    XCTAssertTrue(view.state.canAuthenticateHost)
+
+    SessionURLProtocol.boundary.set(replySessionRequest)
+    await coordinator.synchronize()
+    XCTAssertTrue(view.state.localCodingAgentsAvailable)
     await coordinator.stop()
   }
 
@@ -220,6 +264,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     pending.reply()
     await refresh.value
     XCTAssertTrue(view.state.computersAvailable)
+    XCTAssertTrue(view.state.localCodingAgentsAvailable)
     await coordinator.stop()
   }
 
@@ -336,6 +381,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertFalse(view.state.developerToolsAvailable)
     XCTAssertFalse(view.state.antigravityAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
+    XCTAssertFalse(view.state.localCodingAgentsAvailable)
     XCTAssertTrue(
       SessionURLProtocol.boundary.captured.allSatisfy {
         $0.value(forHTTPHeaderField: "Authorization") == "Bearer token-b"
@@ -368,6 +414,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertFalse(view.state.developerToolsAvailable)
     XCTAssertFalse(view.state.antigravityAvailable)
     XCTAssertFalse(view.state.computersAvailable)
+    XCTAssertFalse(view.state.localCodingAgentsAvailable)
     XCTAssertNotNil(view.state.error)
     view.conditions = [
       (
@@ -548,6 +595,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await fulfillment(of: [verified], timeout: 1)
     XCTAssertTrue(view.state.signedIn)
     XCTAssertTrue(view.state.chromeAvailable)
+    XCTAssertTrue(view.state.localCodingAgentsAvailable)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/auth/me"), 1)
     source.change(DesktopSessionSnapshot(loaded: true, active: false, identity: nil))
     await fulfillment(of: [retired], timeout: 1)
@@ -555,6 +603,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertFalse(view.state.canAuthenticateHost)
     XCTAssertFalse(view.state.antigravityAvailable)
     XCTAssertFalse(view.state.chromeAvailable)
+    XCTAssertFalse(view.state.localCodingAgentsAvailable)
     await coordinator.stop()
   }
 
@@ -656,6 +705,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertFalse(coordinator.state.developerToolsAvailable)
     XCTAssertFalse(coordinator.state.antigravityAvailable)
     XCTAssertFalse(coordinator.state.computersAvailable)
+    XCTAssertFalse(coordinator.state.localCodingAgentsAvailable)
     let token = try await coordinator.token(forceRefresh: false)
     XCTAssertEqual(token, "token-a")
     await coordinator.stop()

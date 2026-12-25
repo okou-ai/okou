@@ -1,10 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.preferences.TimezoneOption
-import ai.okou.android.preferences.timezoneLabel
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
+import ai.okou.android.preferences.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -14,20 +11,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.time.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeMark
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -272,6 +263,72 @@ class ContentReadTimingTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun rememberExpiryClockAdvancesAcrossMultipleDeadlinesAndResumesAcrossBoundaries() {
+        val owner = MutableLifecycleOwner()
+        var fakeNow = Instant.fromEpochSeconds(4_000L)
+        val firstBoundary = Instant.fromEpochSeconds(4_005L)
+        val secondBoundary = Instant.fromEpochSeconds(4_020L)
+        val pausedBoundary = Instant.fromEpochSeconds(4_040L)
+        val finalExpiry = Instant.fromEpochSeconds(4_120L)
+        val observed = mutableListOf<Instant>()
+        fun advanceClock(seconds: Int) {
+            fakeNow += seconds.seconds
+            compose.mainClock.advanceTimeBy(seconds * 1_000L)
+            compose.waitForIdle()
+        }
+        fun setLifecycle(state: Lifecycle.State) {
+            compose.runOnIdle { owner.registry.currentState = state }
+            compose.waitForIdle()
+        }
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                val current =
+                    rememberExpiryClock(
+                        listOf(finalExpiry, pausedBoundary, firstBoundary, secondBoundary),
+                        now = { fakeNow },
+                    )
+                if (observed.lastOrNull() != current) observed += current
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(Instant.fromEpochSeconds(4_000L)), observed)
+
+        // Wakes at the earliest boundary even when deadlines are passed unsorted.
+        advanceClock(4)
+        assertEquals(1, observed.size)
+        advanceClock(1)
+        assertEquals(firstBoundary, observed.last())
+
+        // Continues ticking after the earlier boundary passes to reach the next deadline.
+        advanceClock(14)
+        assertEquals(firstBoundary, observed.last())
+        advanceClock(1)
+        assertEquals(secondBoundary, observed.last())
+
+        // Resuming across an intermediate boundary refreshes immediately and keeps ticking.
+        setLifecycle(Lifecycle.State.STARTED)
+        advanceClock(25)
+        assertEquals(secondBoundary, observed.last())
+        setLifecycle(Lifecycle.State.RESUMED)
+        assertEquals(Instant.fromEpochSeconds(4_045L), observed.last())
+
+        advanceClock(60)
+        assertEquals(Instant.fromEpochSeconds(4_105L), observed.last())
+
+        // Resuming past the final expiry refreshes once and stops scheduling further ticks.
+        setLifecycle(Lifecycle.State.STARTED)
+        advanceClock(20)
+        assertEquals(Instant.fromEpochSeconds(4_105L), observed.last())
+        setLifecycle(Lifecycle.State.RESUMED)
+        assertEquals(Instant.fromEpochSeconds(4_125L), observed.last())
+
+        val countAfterFinal = observed.size
+        advanceClock(120)
+        assertEquals(countAfterFinal, observed.size)
+    }
+
+    @Test
     fun rememberExpiryClockMemoizesEmptyExpiriesAndResetsOnChangeWithoutRedundantTick() {
         var fakeNow = Instant.fromEpochSeconds(3_000L)
         var reads = 0
@@ -367,10 +424,8 @@ class ContentReadFreshnessTest {
 
         assertTrue(first.isFresh())
         assertEquals(first, first.forEntry())
-        assertEquals(
-            second.confirmedAt,
-            freshestMemorySnapshotMark(first.confirmedAt, second.confirmedAt),
-        )
+        val expected = second.confirmedAt
+        assertEquals(expected, freshestMemorySnapshotMark(first.confirmedAt, second.confirmedAt))
 
         clock += 5.minutes
         assertFalse(first.isFresh())
@@ -421,14 +476,19 @@ class ContentReadFreshnessTest {
     @Test
     fun aReadOnlyRefreshUpdatesTheBaselineWithoutReplacingInput() {
         val draft = RenameDraft("Original")
+        assertTrue(draft.canAdopt())
+        assertFalse(draft.canAdopt(readOnly = true))
         assertFalse(draft.receive("Remote", readOnly = true))
         assertEquals("Original", draft.input.text.toString())
+        assertFalse(draft.canAdopt())
         assertTrue(draft.form("Remote", true, null).canSave)
 
         draft.receive("Original")
+        assertTrue(draft.canAdopt())
         assertFalse(draft.form("Original", true, null).canSave)
         assertTrue(draft.receive("Newest"))
         assertEquals("Newest", draft.input.text.toString())
+        assertTrue(draft.canAdopt())
     }
 
     @Test
@@ -446,14 +506,17 @@ class ContentReadFreshnessTest {
     @Test
     fun confirmedReadsFillPristineNamesAndCompareEditsWithoutChangingTheirSelection() {
         val draft = RenameDraft("Original")
+        assertTrue(draft.canAdopt())
         assertFalse(draft.form("Remote", true, null).canSave)
         draft.receive("Remote")
         assertEquals("Remote", draft.input.text.toString())
+        assertTrue(draft.canAdopt())
 
         draft.input.edit {
             replace(0, length, "  Original  ")
             selection = TextRange(3, 7)
         }
+        assertFalse(draft.canAdopt())
         draft.receive("Different")
         assertEquals("  Original  ", draft.input.text.toString())
         assertEquals(TextRange(3, 7), draft.input.selection)
@@ -463,12 +526,14 @@ class ContentReadFreshnessTest {
         assertEquals(TextRange(3, 7), draft.input.selection)
         assertFalse(draft.form("Original", true, null).canSave)
         // Whitespace edits remain dirty against raw readbacks while Save compares trimmed values.
+        assertFalse(draft.canAdopt())
         assertFalse(draft.receive("Newest"))
         assertEquals("  Original  ", draft.input.text.toString())
         assertEquals(TextRange(3, 7), draft.input.selection)
         assertTrue(draft.form("Newest", true, null).canSave)
 
         draft.input.edit { replace(0, length, "Newest") }
+        assertTrue(draft.canAdopt())
         assertTrue(draft.receive("Fresh"))
         assertEquals("Fresh", draft.input.text.toString())
     }

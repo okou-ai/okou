@@ -122,3 +122,28 @@ test("a direct visit waits for verification in the mounted auth shell before sho
   expect(consent).toHaveAttribute("data-client-id", "oauth-client-7f3a");
   expect(window.location.href).toBe(`https://app.vm7.ai${CONSENT_PATH}`);
 });
+
+test("leaving the consent request aborts the verification and never opens hosted consent", async () => {
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(orgContract.verifyConsent, async ({ request, respond }) => {
+    started.resolve(request.signal);
+    await release.promise;
+    return respond(200, { ok: true });
+  });
+  await startPage({ context, path: CONSENT_PATH, host: "app.vm7.ai" });
+  const signal = await started.promise;
+  try {
+    expect(signal.aborted).toBeFalsy();
+    expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
+    window.history.pushState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() => {
+      expect(signal.aborted).toBeTruthy();
+      expect(screen.queryByTestId("app-oauth-consent")).toBeNull();
+    });
+  } finally {
+    release.resolve();
+  }
+  expect(screen.queryByTestId("clerk-oauth-consent")).not.toBeInTheDocument();
+});

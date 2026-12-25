@@ -1,15 +1,11 @@
 package ai.okou.android.widget
 
-import ai.okou.android.MainActivity
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.entry.*
 import ai.okou.android.widget.WidgetChatState as ChatState
-import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProviderInfo
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
+import android.appwidget.*
+import android.content.*
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Typeface
@@ -17,19 +13,15 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.Spanned
 import android.text.style.StyleSpan
-import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.ListView
-import android.widget.TextView
+import android.view.*
+import android.widget.*
 import androidx.test.core.app.ApplicationProvider
 import java.time.Instant
 import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.runBlocking
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -215,12 +207,7 @@ class StatusChatsWidgetProviderTest {
     @Test
     fun listSizeAndRemoteViewsFactoryBindCompactRowsAndFillInIntents() {
         val snapshot = sampleSnapshot()
-        val factory =
-            StatusChatsRemoteViewsFactory(
-                context = app,
-                snapshotProvider = { snapshot },
-                clock = { NOW_MILLIS },
-            )
+        val factory = StatusChatsRemoteViewsFactory(app, { snapshot }, { NOW_MILLIS })
         factory.onCreate()
         factory.onDataSetChanged()
         assertEquals(3, factory.count)
@@ -289,20 +276,17 @@ class StatusChatsWidgetProviderTest {
                     headerTitle.height > 0 &&
                     headerTitle.bottom <= header.height,
             )
-            if (widthDp >= 328) {
+            if (widthDp >= 328)
                 assertTrue(
                     "Expected inline header time right after title at ${widthDp}dp",
                     headerTime.width > 0 &&
                         headerTime.left == headerTitle.right + dp(6) &&
                         headerTime.right <= header.width - header.paddingEnd,
                 )
-            }
 
             val list = view.findViewById<ListView>(R.id.widget_sc_list)
-            assertTrue(
-                "Expected list height >= ${minListHeightDp}dp at ${widthDp}x${heightDp}dp",
-                list.height >= dp(minListHeightDp),
-            )
+            val message = "Expected list height >= ${minListHeightDp}dp at ${widthDp}x${heightDp}dp"
+            assertTrue(message, list.height >= dp(minListHeightDp))
         }
 
         fun measureRow(ctx: Context): View =
@@ -338,10 +322,9 @@ class StatusChatsWidgetProviderTest {
                 "Expected 200% header title to stay unclipped vertically at ${widthDp}dp",
                 scaledHeaderTitle.height > 0 && scaledHeaderTitle.bottom <= scaledHeader.height,
             )
-            assertTrue(
-                "Expected non-zero list height at 200% font scale (${widthDp}x${heightDp}dp)",
-                scaledView.findViewById<ListView>(R.id.widget_sc_list).height > 0,
-            )
+            val reason =
+                "Expected non-zero list height at 200% font scale (${widthDp}x${heightDp}dp)"
+            assertTrue(reason, scaledView.findViewById<ListView>(R.id.widget_sc_list).height > 0)
         }
         val scaledRow = measureRow(scaledContext)
         val scaledTitle = scaledRow.findViewById<TextView>(R.id.widget_sc_item_title)
@@ -504,13 +487,10 @@ class StatusChatsWidgetProviderTest {
     fun launchUncachedUpdateReadsOnApplicationScopeUpdatesWidgetAndFinishes() = runBlocking {
         val snapshot = sampleSnapshot()
         var reads = 0
-        val store =
-            fakeStore(
-                onRead = {
-                    reads++
-                    snapshot
-                },
-            )
+        val store = fakeStore {
+            reads++
+            snapshot
+        }
         val manager = AppWidgetManager.getInstance(app)
         val shadowManager = shadowOf(manager)
         val widgetId =
@@ -562,10 +542,8 @@ class StatusChatsWidgetProviderTest {
             val diagnostic = "Did not expect current year in $sameYearLabel"
             assertFalse(diagnostic, sameYearLabel.contains("2025"))
             val priorYearLabel = formatWidgetRowTime(app, priorYear, now)
-            assertTrue(
-                "Expected month/day and year in $priorYearLabel",
-                priorYearLabel.contains("Dec") && priorYearLabel.contains("2024"),
-            )
+            val message = "Expected month/day and year in $priorYearLabel"
+            assertTrue(message, priorYearLabel.contains("Dec") && priorYearLabel.contains("2024"))
         } finally {
             Settings.System.putString(app.contentResolver, setting, previousHourCycle)
             TimeZone.setDefault(previousZone)
@@ -578,11 +556,8 @@ class StatusChatsWidgetProviderTest {
             var event = parser.eventType
             while (event != XmlPullParser.END_DOCUMENT) {
                 if (event == XmlPullParser.START_TAG && parser.name == "appwidget-provider") {
-                    return parser.getAttributeIntValue(
-                        "http://schemas.android.com/apk/res/android",
-                        "widgetCategory",
-                        0,
-                    )
+                    val url = "http://schemas.android.com/apk/res/android"
+                    return parser.getAttributeIntValue(url, "widgetCategory", 0)
                 }
                 event = parser.next()
             }

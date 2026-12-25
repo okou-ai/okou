@@ -10,17 +10,13 @@ import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
+import androidx.test.core.app.*
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.runBlocking
-import org.junit.After
+import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(
     sdk = [35],
@@ -51,11 +47,8 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
         app.contextGate.countDown()
         if (releaseSendGate) app.sendGate.countDown()
         val scenario =
-            if (intent != null) {
-                ActivityScenario.launch<MainActivity>(intent)
-            } else {
-                ActivityScenario.launch(MainActivity::class.java)
-            }
+            if (intent != null) ActivityScenario.launch<MainActivity>(intent)
+            else ActivityScenario.launch(MainActivity::class.java)
         try {
             block(scenario)
         } finally {
@@ -75,12 +68,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
         share: IncomingShare,
         onFinally: () -> Unit = {},
         block: (ActivityScenario<MainActivity>) -> Unit,
-    ) =
-        withActivity(
-            intent = buildMainShareForwardIntent(app, share),
-            onFinally = onFinally,
-            block = block,
-        )
+    ) = withActivity(buildMainShareForwardIntent(app, share), onFinally = onFinally, block = block)
 
     private fun registerSharedUri(uriString: String, bytes: ByteArray): Uri {
         val uri = Uri.parse(uriString)
@@ -90,18 +78,15 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
 
     private fun configureChooseWorkspace() {
         val auth = app.authentication as TestAuthentication
-        auth.state.value =
-            AuthenticationState(
-                initialized = true,
-                session =
-                    NativeSession(
-                        userId = "user-a",
-                        sessionId = "session-a",
-                        workspaceId = null,
-                        active = false,
-                        choosingWorkspace = true,
-                    ),
+        val nativeSession =
+            NativeSession(
+                userId = "user-a",
+                sessionId = "session-a",
+                workspaceId = null,
+                active = false,
+                choosingWorkspace = true,
             )
+        auth.state.value = AuthenticationState(initialized = true, session = nativeSession)
         auth.available =
             listOf(
                 WorkspaceMembership("org-a", "Workspace A", "org:member"),
@@ -235,8 +220,7 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
     fun largeSharedTextStaysWithinActivitySavedStatePolicyBudget() {
         val largeText = "Shared paragraph content. ".repeat(3_000)
         assertTrue(largeText.toByteArray().size > SavedStatePolicy.ACTIVITY_BYTES)
-        val share = submitShare(largeText)
-        forwardShare(share) { scenario ->
+        forwardShare(submitShare(largeText)) { scenario ->
             waitMainIdle(5_000) {
                 scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.text == largeText
             }
@@ -265,20 +249,18 @@ internal class MainActivityShareTest : EmptyComposeFixture() {
             val composer = checkNotNull(scenario.readyComposer())
             scenario.onActivity {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
-                composer.showDraftPreview(
+                val chatDraftPreviewVisit =
                     ChatDraftPreviewVisit(
                         targetKey = "new:",
                         draftKey = "new:",
                         target = ChatDraftPreviewTarget.Images(listOf(key), 0),
                         restoreKeyboard = false,
-                    ),
-                )
+                    )
+                composer.showDraftPreview(chatDraftPreviewVisit)
             }
             submitShare("Second wide share")
-            waitMainNode(
-                hasSetTextAction() and hasText("Second wide share", substring = true),
-                5_000,
-            )
+            val matcher = hasSetTextAction() and hasText("Second wide share", substring = true)
+            waitMainNode(matcher, 5_000)
             tag("workspace_popup").assertDoesNotExist()
             assertComposerSelectionEnd("First\n\nSecond wide share".length)
             assertNull(checkNotNull(scenario.readyComposer()).draftPreviewVisit)

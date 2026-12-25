@@ -8,17 +8,14 @@ import coil3.BitmapImage
 import coil3.ImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
-import java.io.ByteArrayOutputStream
-import java.io.File
+import java.io.*
 import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.*
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -28,11 +25,10 @@ internal class CustomConnectorIconNormalizerTest {
         width: Int,
         height: Int,
         format: Bitmap.CompressFormat = Bitmap.CompressFormat.PNG,
-        fillColor: Int = Color.rgb(32, 128, 224),
     ): ByteArray {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         return try {
-            Canvas(bitmap).drawColor(fillColor)
+            Canvas(bitmap).drawColor(Color.rgb(32, 128, 224))
             val output = ByteArrayOutputStream()
             assertTrue(bitmap.compress(format, 95, output))
             output.toByteArray()
@@ -82,8 +78,7 @@ internal class CustomConnectorIconNormalizerTest {
                 ExifInterface.ORIENTATION_ROTATE_90.toString(),
             )
             exif.saveAttributes()
-            val rotatedBytes = tempFile.readBytes()
-            val result = normalizeCustomConnectorIconBytes(rotatedBytes, "image/jpeg")
+            val result = normalizeCustomConnectorIconBytes(tempFile.readBytes(), "image/jpeg")
             assertTrue(result is CustomConnectorIconResult.Success)
 
             // Verify matrix maps a horizontal source into a vertical centered strip when rotated
@@ -123,11 +118,9 @@ internal class CustomConnectorIconNormalizerTest {
         val tooLarge = ByteArray(CUSTOM_CONNECTOR_ICON_INPUT_MAX_BYTES + 1)
         assertRejected(CustomConnectorIconError.Size, tooLarge)
 
-        val tooSmall = encodeBitmap(width = 16, height = 16)
-        assertRejected(CustomConnectorIconError.Dimensions, tooSmall)
+        assertRejected(CustomConnectorIconError.Dimensions, encodeBitmap(width = 16, height = 16))
 
-        val tooWide = encodeBitmap(width = 4097, height = 64)
-        assertRejected(CustomConnectorIconError.Dimensions, tooWide)
+        assertRejected(CustomConnectorIconError.Dimensions, encodeBitmap(width = 4097, height = 64))
 
         val truncatedPng =
             byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2)

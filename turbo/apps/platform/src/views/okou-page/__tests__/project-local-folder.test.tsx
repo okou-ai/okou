@@ -377,9 +377,27 @@ test("a missing folder can be opened by retrying the same path after it becomes 
   ).resolves.toBeInTheDocument();
 });
 
-test("suggests the local folder's files for an @ mention through the node tunnel", async () => {
+test("IME preedit preserves the in-flight file search for an unchanged @ mention", async () => {
   installDesktopDevice();
-  mockTunnelNode(context, { nodeId: CONNECTION_ID, fs: homeFolderFs });
+  const searching = context.mocks.deferred<void>();
+  const results = context.mocks.deferred<void>();
+  let filesMoved = false;
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs: async (request) => {
+      if (
+        request.path === "/v1/fs/search" &&
+        request.query.get("q") === "read"
+      ) {
+        if (filesMoved) {
+          return { status: 200, body: { items: [], truncated: false } };
+        }
+        searching.resolve();
+        await results.promise;
+      }
+      return homeFolderFs(request);
+    },
+  });
   const localProject = {
     ...project("Okou"),
     connectionId: CONNECTION_ID,
@@ -401,7 +419,20 @@ test("suggests the local folder's files for an @ mention through the node tunnel
     path: `/chats/${thread.id}`,
   });
 
-  await fill(await findComposerEditor(), "@read");
+  const editor = await findComposerEditor();
+  await fill(editor, "@read");
+  await searching.promise;
+  // Only the search already in flight has a snapshot of the original files.
+  filesMoved = true;
+  fireEvent.compositionStart(editor);
+  fireEvent(
+    editor,
+    Object.assign(new Event("compositionupdate", { bubbles: true }), {
+      data: "w",
+    }),
+  );
+  fireEvent.compositionEnd(editor, { data: "" });
+  results.resolve();
 
   const menu = await screen.findByTestId("chat-thread-suggestion-menu");
   await expect(
@@ -960,7 +991,7 @@ test("with Git shortcuts off an expanded local project still shows its chats wit
   });
   await findFastControl("link", "Change the page");
   expect(
-    queryFastControl("link", "Open local workspace for Website"),
+    queryFastControl("button", "Open local workspace for Website"),
   ).toBeNull();
   expect(queryFastControl("button", "Website local")).toBeNull();
   expect(node.fsSessionTickets()).toHaveLength(0);
@@ -1021,12 +1052,11 @@ test("opens an independent Git panel connection and reuses it for the patch and 
     },
   });
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
   });
   const summary = await findFastControl(
-    "link",
+    "button",
     "Open local workspace for Website",
   );
   await within(summary).findByText("fix/search");
@@ -1058,9 +1088,9 @@ test("opens an independent Git panel connection and reuses it for the patch and 
   expect(divider).toHaveAttribute("aria-valuenow", "43");
   click(summary);
   await waitFor(() => {
-    expect(location.pathname).toBe("/projects/" + local.id);
+    expect(location.search).toBe("?pnl_type=local&pnl_projectId=" + local.id);
   });
-  expect(location.search).toBe("?pnl_type=local&pnl_projectId=" + local.id);
+  expect(location.pathname).toBe("/chats/" + thread.id);
   const file = await findFastControl("button", /find\.ts/);
   expect(document.querySelector("diffs-container")).toBeNull();
   click(file);
@@ -1114,11 +1144,11 @@ test("limits sidebar Git reads to visible folders and releases the computer afte
     );
     expect(header).toHaveAttribute("aria-expanded", "false");
     click(header);
-    await findFastControl("link", "Open local workspace for Folder " + index);
+    await findFastControl("button", "Open local workspace for Folder " + index);
   }
   await screen.findByText("branch-0");
   await expect(
-    findFastControl("link", "Open local workspace for Folder 0"),
+    findFastControl("button", "Open local workspace for Folder 0"),
   ).resolves.toHaveAccessibleDescription("branch-0");
   await screen.findByText("branch-1");
   expect(node.fsSessionTickets()).toStrictEqual([
@@ -1162,12 +1192,14 @@ test("a run finishing in an unopened chat refreshes the project panel and summar
   });
   click(await findFastControl("button", "Show or hide chats in Docs"));
   const summary = await findFastControl(
-    "link",
+    "button",
     "Open local workspace for Docs",
   );
   await within(summary).findByText("1");
   click(summary);
   await findFastControl("button", /intro\.md/);
+  expect(location.pathname).toBe("/");
+  expect(location.search).toBe("?pnl_type=local&pnl_projectId=" + local.id);
 
   files.push({ path: "install.md", xy: "??" });
   context.mocks.ably.trigger("chatRunFinished", { threadId: thread.id });
@@ -1247,7 +1279,7 @@ test("message sync keeps the selected diff visible until the refreshed patch arr
     chat: { threadId: thread.id, chatEvents },
   });
   const summary = within(
-    await findFastControl("link", "Open local workspace for Search"),
+    await findFastControl("button", "Open local workspace for Search"),
   );
   await screen.findByText("Original request");
   await summary.findByText("+1");
@@ -1504,14 +1536,14 @@ test("shows sidebar agent badges, pins approvals across tabs, and preserves sele
   });
 
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
   });
 
   // Waiting badge overrides running count on the single-line sidebar row.
   const summary = await findFastControl(
-    "link",
+    "button",
     "Open local workspace for Website",
   );
   await expect(
@@ -1606,6 +1638,7 @@ test("defaults to Agents tab when repository is clean and agents are active, or 
   });
 
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
   });
 
@@ -1716,6 +1749,7 @@ test("shows standalone CLI hook setup and update guidance for standalone nodes",
   });
 
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     path:
       "/projects/" +
       local.id +
@@ -1764,7 +1798,7 @@ test("recovers local agent sidebar badge after an initial 409 HOST_OFFLINE respo
   });
 
   await projectEditor(context, [local], {
-    featureSwitches: { [FeatureSwitchKey.ProjectGitStatus]: true },
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     threads: [thread],
     path: "/chats/" + thread.id,
   });
@@ -1803,7 +1837,7 @@ test("recovers local agent sidebar badge after an initial 409 HOST_OFFLINE respo
   hiddenSpy.mockRestore();
 
   const summary = await findFastControl(
-    "link",
+    "button",
     "Open local workspace for Website",
   );
   await expect(
@@ -1892,6 +1926,7 @@ test("preserves deny reason draft and shows an error alert when an approval requ
   });
 
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
   });
 
@@ -1944,6 +1979,7 @@ test("renders failure state instead of hanging when Git status payload fails sch
   });
 
   await projectEditor(context, [local], {
+    featureSwitches: { [FeatureSwitchKey.LocalCodingAgents]: true },
     path: "/projects/" + local.id + "?pnl_type=local&pnl_projectId=" + local.id,
   });
 
@@ -1954,4 +1990,71 @@ test("renders failure state instead of hanging when Git status payload fails sch
     "aria-checked",
     "true",
   );
+});
+
+test("shows Git panel by default while hiding local coding agent entry points when localCodingAgents is off", async () => {
+  showProjectRows();
+  installDesktopDevice();
+  const local = {
+    ...project("Website"),
+    connectionId: CONNECTION_ID,
+    path: HOME + "/dev/site",
+  };
+  const thread = chatListThread(940, "Check git panel defaults", {
+    projectId: local.id,
+  });
+  mockChatLifecycle(context, { threadId: thread.id });
+  mockTunnelNode(context, {
+    nodeId: CONNECTION_ID,
+    fs({ path, query }) {
+      if (query.get("path") === local.path) {
+        if (path === "/v1/fs/git/summary") {
+          return {
+            status: 200,
+            body: { branch: "main", oid: "12345678", count: 1 },
+          };
+        }
+        if (path === "/v1/fs/git/status") {
+          return {
+            status: 200,
+            body: {
+              branch: "main",
+              oid: "12345678",
+              files: [{ path: "src/app.ts", xy: ".M" }],
+            },
+          };
+        }
+      }
+      return { status: 404, body: { error: { code: "not_found" } } };
+    },
+    localAgent: {
+      summary() {
+        throw new Error("Unexpected local-agent summary stream");
+      },
+      sessions() {
+        throw new Error("Unexpected local-agent sessions stream");
+      },
+    },
+  });
+
+  await projectEditor(context, [local], {
+    threads: [thread],
+    path:
+      "/chats/" +
+      thread.id +
+      "?pnl_type=local&pnl_projectId=" +
+      local.id +
+      "&pnl_localTab=agents",
+  });
+
+  const summary = await findFastControl(
+    "button",
+    "Open local workspace for Website",
+  );
+  await within(summary).findByText("main");
+  await findFastControl("button", "Website local");
+  await findFastControl("button", /app\.ts/);
+  expect(queryFastControl("radio", /Changes/)).toBeNull();
+  expect(queryFastControl("radio", /Agents/)).toBeNull();
+  expect(screen.queryByTestId("local-agent-approval-slot")).toBeNull();
 });

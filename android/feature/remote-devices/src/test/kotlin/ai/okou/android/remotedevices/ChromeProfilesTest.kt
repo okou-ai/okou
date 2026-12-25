@@ -1,26 +1,17 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
-import ai.okou.android.chat.RemoteDevicePolicyAction
-import ai.okou.android.chat.RemoteDevicePolicyService
-import ai.okou.android.chat.RemoteDeviceResourcePolicy
-import ai.okou.android.chat.RemoteDeviceServicePolicy
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
+import ai.okou.android.chat.*
 import java.nio.ByteBuffer
 import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
+import org.robolectric.*
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -41,10 +32,8 @@ internal class ChromeProfilesTest {
                 .use { api ->
                     val access = ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
                     server.enqueue(
-                        jsonResponse(
-                                """{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Denied"}}""",
-                            )
-                            .setResponseCode(403),
+                        """{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Denied"}}"""
+                            .toJsonResponse(403),
                     )
                     val failure = runCatching {
                         access.chromeProfiles(RuntimeEnvironment.getApplication(), id) {}
@@ -53,10 +42,9 @@ internal class ChromeProfilesTest {
                     assertTrue(failure is ApiFailure.Http && failure.status == 403)
                     val request = server.requireRequest()
                     assertEquals("/api/node-tunnel/v3/connect?service=control", request.path)
-                    assertEquals(
-                        json("""{"connectionId":"$id","services":["svc:chrome-profiles"]}"""),
-                        json(request.body.readUtf8()),
-                    )
+                    val expected =
+                        json("""{"connectionId":"$id","services":["svc:chrome-profiles"]}""")
+                    assertEquals(expected, json(request.body.readUtf8()))
                     assertEquals(1, server.requestCount)
                 }
         }
@@ -73,20 +61,35 @@ internal class ChromeProfilesTest {
         return WireFixture(frames.sent)
     }
 
-    private fun summary(profileId: String, compatible: Boolean = true) =
-        """{"profileId":"$profileId","name":"工作","version":"2","active":0,"compatible":$compatible}"""
+    private fun summary(profileId: String, compatible: Boolean = true, name: String = "工作") =
+        """{"profileId":"$profileId","name":"$name","version":"2","active":0,"compatible":$compatible}"""
 
     @Test
     fun readsOneArraySkippingIncompatibleProfilesWithoutCombiningSameNames() = runTest {
-        val stream =
-            reply(
-                """[${summary(id)},${summary(second)},${summary("33333333-3333-4333-8333-333333333333", false)}]""",
-            )
+        val jsonText =
+            """[${summary(id)},${summary(second)},${summary("33333333-3333-4333-8333-333333333333", false)}]"""
+        val stream = reply(jsonText)
         val expected = listOf(ChromeProfile(id, "工作"), ChromeProfile(second, "工作"))
         assertEquals(expected, stream.readChromeProfiles())
         val header = WireFixture()
         header.writeFrame(json("""{"target":"svc:control","operation":"chrome-profiles"}"""))
         assertTrue(header.sent.contentEquals(stream.sent))
+    }
+
+    @Test
+    fun deduplicatesMixedCaseProfileUuidsWhileKeepingDistinctSameNameProfiles() = runTest {
+        val upper = "AABBCCDD-1111-4444-A888-000000000001"
+        val lower = "aabbccdd-1111-4444-a888-000000000001"
+        val distinct = "ddeeff00-2222-4444-b888-000000000002"
+        val items =
+            listOf(
+                summary(upper, name = "Work"),
+                summary(lower, name = "Duplicate"),
+                summary(distinct, name = "Work"),
+            )
+        val stream = reply(items.joinToString(prefix = "[", postfix = "]"))
+        val expected = listOf(ChromeProfile(upper, "Work"), ChromeProfile(distinct, "Work"))
+        assertEquals(expected, stream.readChromeProfiles())
     }
 
     @Test
@@ -110,7 +113,6 @@ internal class ChromeProfilesTest {
     fun chromeProfileGrantRequiresEligibleHostAndTracksEarliestControlExpiry() {
         val now = Instant.parse("2026-12-24T12:00:00Z")
         val early = "2026-12-24T12:05:00Z"
-        val late = "2026-12-24T12:30:00Z"
         val forwardEarlier = "2026-12-24T12:01:00Z"
         val desktopConnection =
             RemoteDeviceConnectionInfo(
@@ -138,7 +140,7 @@ internal class ChromeProfilesTest {
                         RemoteDeviceServicePolicy(
                             RemoteDevicePolicyService.DESKTOP,
                             RemoteDevicePolicyAction.ALLOW,
-                            late,
+                            "2026-12-24T12:30:00Z",
                         ),
                         RemoteDeviceServicePolicy(
                             RemoteDevicePolicyService.EXEC,
@@ -155,10 +157,8 @@ internal class ChromeProfilesTest {
                 supportsTunnelV3 = true,
             )
 
-        assertEquals(
-            ChromeProfileGrant(second, Instant.parse(early)),
-            allowed.chromeProfileGrant(now),
-        )
+        val expected = ChromeProfileGrant(second, Instant.parse(early))
+        assertEquals(expected, allowed.chromeProfileGrant(now))
         assertNull(allowed.chromeProfileGrant(Instant.parse(early)))
         assertNull(allowed.copy(sharedWithMe = true).chromeProfileGrant(now))
         assertNull(allowed.copy(supportsTunnelV3 = false).chromeProfileGrant(now))

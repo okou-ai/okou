@@ -1,10 +1,8 @@
 package ai.okou.android.artifacts
 
 import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.graphics.Bitmap
-import android.graphics.Rect
+import android.content.*
+import android.graphics.*
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.util.Size
@@ -12,13 +10,11 @@ import android.util.SparseArray
 import android.view.Display
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
-import androidx.pdf.PdfDocument
-import androidx.pdf.RenderParams
+import androidx.pdf.*
 import androidx.pdf.content.PageMatchBounds
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 
 class FakePdfDocumentHandle(
     uri: Uri = "file:///tmp/sample.pdf".toUri(),
@@ -26,10 +22,15 @@ class FakePdfDocumentHandle(
     private val searchHandler: (String, IntRange) -> SparseArray<List<PageMatchBounds>> = { _, _ ->
         SparseArray()
     },
+    private val pageInfoHandler: (Int) -> PdfDocument.PageInfo = { page ->
+        PdfDocument.PageInfo(pageNum = page, height = 800, width = 600)
+    },
 ) {
     val closed = AtomicBoolean(false)
     val closeCount = AtomicInteger(0)
     val searchedRanges = CopyOnWriteArrayList<Pair<String, IntRange>>()
+    val pageInfoRequests = CopyOnWriteArrayList<Int>()
+    val layoutPageInfoRequests = CopyOnWriteArrayList<Int>()
 
     val document: PdfDocument =
         Proxy.newProxyInstance(
@@ -42,12 +43,16 @@ class FakePdfDocumentHandle(
                 "getLinearizationStatus" -> PdfDocument.LINEARIZATION_STATUS_NOT_LINEARIZED
                 "getRenderParams" -> RenderParams(RenderParams.RENDER_MODE_FOR_DISPLAY)
                 "getFormType" -> PdfDocument.PDF_FORM_TYPE_NONE
-                "getPageInfo" ->
-                    PdfDocument.PageInfo(pageNum = args!![0] as Int, height = 800, width = 600)
-                "getPageInfos" ->
-                    (args!![0] as IntRange).map { page ->
-                        PdfDocument.PageInfo(pageNum = page, height = 800, width = 600)
+                "getPageInfo" -> {
+                    val page = args!![0] as Int
+                    if (args.size == 2) {
+                        pageInfoRequests.add(page)
+                    } else {
+                        layoutPageInfoRequests.add(page)
                     }
+                    pageInfoHandler(page)
+                }
+                "getPageInfos" -> (args!![0] as IntRange).map(pageInfoHandler)
                 "getPageLinks" -> PdfDocument.PdfPageLinks(emptyList(), emptyList())
                 "getPageContent",
                 "getSelectionBounds",
@@ -107,9 +112,7 @@ fun attachRobolectricDisplay(activity: Activity) {
         checkNotNull(activity.getSystemService(DisplayManager::class.java))
             .getDisplay(Display.DEFAULT_DISPLAY)
     var current: Context? = activity
-    while (current is ContextWrapper) {
-        current = current.baseContext
-    }
+    while (current is ContextWrapper) current = current.baseContext
     val contextImpl = current ?: return
     val displayField = contextImpl.javaClass.getDeclaredField("mDisplay")
     displayField.isAccessible = true

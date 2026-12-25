@@ -8,9 +8,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.settings.DefaultModelStore
-import android.content.ComponentName
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.content.pm.ActivityInfo
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -29,15 +27,12 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.*
+import org.robolectric.annotation.*
 
 class AuthenticatedWebTestApplication : TestOkouApplication() {
     private val testWebScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -128,7 +123,7 @@ class AuthenticatedWebActivityTest {
         expectedLaunchToken: String = app.authenticatedWebLaunchToken,
     ): AuthenticatedWebLaunchRequest? =
         AuthenticatedWebActivity.extractLaunchRequest(
-            intent = intent,
+            intent,
             policy = app.authenticatedWebPolicy,
             expectedLaunchToken = expectedLaunchToken,
             expectedApiOrigin = BuildConfig.API_ORIGIN,
@@ -164,16 +159,15 @@ class AuthenticatedWebActivityTest {
                 colorPalette = OkouColorPalette.GOLDEN_HOUR,
             )
 
-        assertEquals(
+        val expected =
             AuthenticatedWebLaunchRequest(
                 url = destination,
                 title = "Cloud Browser",
                 sessionScope = scope,
                 themeMode = OkouThemeMode.DARK,
                 colorPalette = OkouColorPalette.GOLDEN_HOUR,
-            ),
-            extract(app, validIntent),
-        )
+            )
+        assertEquals(expected, extract(app, validIntent))
         assertNull(extract(app, validIntent, expectedLaunchToken = "stale-previous-process-token"))
         val signIn = "${BuildConfig.WEB_ORIGIN}/sign-in".toHttpUrl()
         assertNull(extract(app, launchIntent(app, signIn, "Sign in")))
@@ -308,8 +302,7 @@ class AuthenticatedWebActivityTest {
                             cleared.add(profileName to deleteIfUnused)
                         }
                     }
-                val profileStore =
-                    AuthenticatedWebProfileStore(backend = backend, scope = backgroundScope)
+                val profileStore = AuthenticatedWebProfileStore(backend, scope = backgroundScope)
 
                 val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
                 auth.signOutAction = { auth.state.value = AuthenticationState(initialized = true) }

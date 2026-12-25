@@ -155,7 +155,6 @@ jobs:
               .github/workflows/crates.yml | \
               .github/scripts/checks/changed-base-ref.sh | \
               scripts/crate-changed.sh | \
-              .github/scripts/tests/runner-firewall-contract-workflow-test.sh | \
               docker/toolchain/Dockerfile)
                 guest_home_cleanup_needed=true
                 ;;
@@ -478,8 +477,8 @@ jobs:
           apt-get install -y --no-install-recommends clang
           rm -rf /var/lib/apt/lists/*
           rustup target add wasm32-unknown-unknown
-          WASM_BINDGEN_VERSION=0.2.130
-          WASM_BINDGEN_SHA256=9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f
+          WASM_BINDGEN_VERSION=0.2.131
+          WASM_BINDGEN_SHA256=98086fb6ceb07d67906c476c7d1ea86fa1a0c6b8ccf5d1023acdaf7088fec862
           BINARYEN_VERSION=123
           BINARYEN_SHA256=e959f2170af4c20c552e9de3a0253704d6a9d2766e8fdb88e4d6ac4bae9388fe
           tmp_dir="$(mktemp -d)"

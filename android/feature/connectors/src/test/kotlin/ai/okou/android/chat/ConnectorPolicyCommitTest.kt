@@ -3,14 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.SuspendGate
 import ai.okou.android.chat.ConnectorCardPhase as Phase
-import ai.okou.android.connectors.ConnectorAccountPolicyChoice
-import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.chat.ConnectorConversationAction as ConversationAction
+import ai.okou.android.chat.ConnectorPolicyApprovalStore as ApprovalStore
+import ai.okou.android.connectors.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -21,29 +21,24 @@ class ConnectorPolicyCommitTest {
     private val gmail = Permission("gmail", "读取邮件")
     private val calendar = Permission(CONNECTOR_CALENDAR, "读取日历与日程")
     private val batch =
-        ConnectorConversationAction.Permissions(
+        ConversationAction.Permissions(
             listOf(gmail, calendar),
             allow = true,
             duration = PermissionDuration.Hour,
             batch = true,
         )
     private val member =
-        ConnectorConversationAction.MemberApproval(
-            CONNECTOR_CALENDAR,
-            false,
-            CONNECTOR_CALENDAR_PRIMARY,
-            id,
-        )
+        ConversationAction.MemberApproval(CONNECTOR_CALENDAR, false, CONNECTOR_CALENDAR_PRIMARY, id)
 
     private fun withReview(
-        action: ConnectorConversationAction.Policy,
+        action: ConversationAction.Policy,
         clock: Clock = Clock.System,
         receipts: MutableStateFlow<FollowupDelivery?>? = null,
         verify:
-            suspend ConnectorPolicyApprovalStore.(
+            suspend ApprovalStore.(
                 ConnectorApiFixture,
                 ConnectorTestContinuation,
-                ConnectorPolicyApprovalStore.Entry,
+                ApprovalStore.Entry,
             ) -> Unit,
     ) =
         runTest(timeout = 10.seconds) {
@@ -52,7 +47,7 @@ class ConnectorPolicyCommitTest {
                 if (action == member) fixture.setMemberAccess(ConnectorAccountPolicyChoice.Deny)
                 val continuation = ConnectorTestContinuation(receipts)
                 val store =
-                    ConnectorPolicyApprovalStore(
+                    ApprovalStore(
                         fixture.service,
                         continuation,
                         {},
@@ -65,19 +60,19 @@ class ConnectorPolicyCommitTest {
             }
         }
 
-    private suspend fun ConnectorPolicyApprovalStore.awaitPhase(phase: Phase) =
+    private suspend fun ApprovalStore.awaitPhase(phase: Phase) =
         entries.first { it[id]?.phase == phase }.getValue(id)
 
-    private suspend fun ConnectorPolicyApprovalStore.failFollowup(
+    private suspend fun ApprovalStore.failFollowup(
         messages: ConnectorTestContinuation,
-        review: ConnectorPolicyApprovalStore.Entry,
-    ): ConnectorPolicyApprovalStore.Entry {
+        review: ApprovalStore.Entry,
+    ): ApprovalStore.Entry {
         messages.rejectSend = true
         confirmPolicy(id, review)
         return entries.first { it[id]?.followup == FollowupState.Failed }.getValue(id)
     }
 
-    private suspend fun ConnectorPolicyApprovalStore.awaitCheckedEntry() =
+    private suspend fun ApprovalStore.awaitCheckedEntry() =
         entries.first { it[id]?.phase != Phase.Reading }.getValue(id)
 
     private suspend fun ConnectorApiFixture.setMemberAccess(choice: ConnectorAccountPolicyChoice) =
@@ -191,7 +186,7 @@ class ConnectorPolicyCommitTest {
                 val receipts = MutableStateFlow<FollowupDelivery?>(null)
                 val messages = ConnectorTestContinuation(receipts)
                 val store =
-                    ConnectorPolicyApprovalStore(
+                    ApprovalStore(
                         fixture.service,
                         messages,
                         {},
@@ -225,9 +220,8 @@ class ConnectorPolicyCommitTest {
                 store.onChatChanges(ChatChanges(connectorPermissions = true))
                 assertEquals(Phase.Unavailable, afterRefresh().phase)
                 fixture.firewallGrantReadStatus = null
-                if (delivery == FollowupDelivery.Revoked) {
+                if (delivery == FollowupDelivery.Revoked)
                     fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
-                }
                 messages.rejectSend = false
                 store.onChatChanges(ChatChanges(connectorPermissions = true))
                 val restored = afterRefresh()
@@ -271,11 +265,7 @@ class ConnectorPolicyCommitTest {
         withReview(batch) { fixture, messages, review ->
             val requestGate = SuspendGate()
             fixture.onReverify = {
-                if (fixture.firewallWrites.size == 1) {
-                    fixture.onToken = {
-                        requestGate.hold()
-                    }
-                }
+                if (fixture.firewallWrites.size == 1) fixture.onToken = { requestGate.hold() }
             }
             completeOnExit(requestGate.release) {
                 confirmPolicy(id, review)
@@ -326,8 +316,7 @@ class ConnectorPolicyCommitTest {
                 override fun now() = now
             }
         withReview(member, clock) { fixture, messages, review ->
-            val failed = failFollowup(messages, review)
-            now = checkNotNull(failed.member?.expiresAt)
+            now = checkNotNull(failFollowup(messages, review).member?.expiresAt)
             messages.rejectSend = false
             retryFollowup(id)
             val expired = entries.value.getValue(id)

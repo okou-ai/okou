@@ -1,15 +1,10 @@
 package ai.okou.android.api
 
-import ai.okou.android.chat.isChatId
-import ai.okou.android.chat.isStrictUuid
-import ai.okou.android.updates.compareAndroidVersions
-import ai.okou.android.updates.isAndroidVersion
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import ai.okou.android.chat.*
+import ai.okou.android.updates.*
+import java.net.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import okhttp3.HttpUrl
@@ -284,6 +279,9 @@ class CoalescedWriteTest {
                 "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
                 "11111111-1111-4111-8111-11111111111",
                 "11111111-1111-4111-8111-1111111111110",
+                "11111111-1111-4111-8111-111111111111\n",
+                "111111111-111-4111-8111-111111111111",
+                "11111111-1111-4111-8111-11111111111g",
             )
         for (id in invalid) assertFalse(id.toString(), isStrictUuid(id))
     }

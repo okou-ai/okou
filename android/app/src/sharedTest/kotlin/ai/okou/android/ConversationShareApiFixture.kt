@@ -1,10 +1,8 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.CreateConversationShareRequest
-import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
+import ai.okou.android.api.generated.*
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
 
 internal const val SHARE_QUESTION = "Which milestones are ready for review?"
 internal const val SHARE_ANSWER = "The roadmap and release checklist are ready."
@@ -30,13 +28,7 @@ internal class ConversationShareApiFixture(
                 val id =
                     if (index == prompts.lastIndex) SHARE_QUESTION_ID
                     else "61385000-0000-4000-8000-${(index + 1).toString().padStart(12, '0')}"
-                historyEventWire(
-                    id,
-                    index.toLong() + 1,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(text)}}]}}""",
-                )
+                promptEventWire(id, index.toLong() + 1, text)
             } +
                 listOf(
                     replyEventWire(SHARE_ANSWER_ID, prompts.size.toLong() + 1, SHARE_ANSWER),
@@ -55,7 +47,7 @@ internal class ConversationShareApiFixture(
                             request.body.readUtf8(),
                         )
                     creates += body
-                    jsonResponse("""{"id":"${body.id}"}""").setResponseCode(createStatus)
+                    """{"id":"${body.id}"}""".toJsonResponse(createStatus)
                 }
                 id != null && path == "/api/shared-threads/$id/visibility" && !linkAvailable ->
                     errorResponse("NOT_FOUND", "Shared conversation not found", 404)
@@ -69,9 +61,8 @@ internal class ConversationShareApiFixture(
                     val scope =
                         (edits.lastOrNull()?.audience?.name ?: creates.last().audience.name)
                             .lowercase()
-                    jsonResponse(
-                        """{"id":"$id","audience":"$scope","revision":"51385000-0000-4000-8000-000000000099","organization":{"id":"org-a","name":"Workspace A"}}""",
-                    )
+                    """{"id":"$id","audience":"$scope","revision":"51385000-0000-4000-8000-000000000099","organization":{"id":"org-a","name":"Workspace A"}}"""
+                        .toJsonResponse()
                 }
                 else -> null
             }

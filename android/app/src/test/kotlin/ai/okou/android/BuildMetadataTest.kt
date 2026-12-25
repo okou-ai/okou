@@ -1,15 +1,12 @@
 package ai.okou.android
 
 import ai.okou.android.chat.composerHorizontalInset
-import ai.okou.android.state.SavedStateBudgetExceeded
-import ai.okou.android.state.SavedStatePolicy
+import ai.okou.android.state.*
 import android.app.Application
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
+import android.content.pm.*
 import android.content.res.Resources
 import android.os.Bundle
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.FileNotFoundException

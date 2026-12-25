@@ -3,39 +3,29 @@ package ai.okou.android
 import ai.okou.android.WorkspacePageDirection as Direction
 import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.*
-import ai.okou.android.state.ChatSearchState
-import ai.okou.android.state.rememberWorkspacePageState
+import ai.okou.android.state.*
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private const val TITLE_TEST_DATE = "2026-12-14T00:00:00.000Z"
 private const val TITLE_TEST_DATE_NEWER = "2026-12-14T01:00:00.000Z"
@@ -61,9 +51,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     modifier = Modifier.size(320.dp, 240.dp),
                     contentKey = { it.depth },
                     transition = { from, to, _ ->
-                        WorkspacePageTransition(
-                            if (from.depth < to.depth) Direction.Push else Direction.Pop,
-                        )
+                        val direction = if (from.depth < to.depth) Direction.Push else Direction.Pop
+                        WorkspacePageTransition(direction)
                     },
                 ) { current ->
                     Box(Modifier.fillMaxSize()) { Text(current.title) }
@@ -101,8 +90,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                         childDetail.value,
                         modifier = Modifier.fillMaxSize(),
                         onTransition = { innerTransitions++ },
-                    ) { entryInner ->
-                        Text(if (entryInner) "Child B" else "Child A")
+                    ) {
+                        Text(if (it) "Child B" else "Child A")
                     }
                 } else {
                     Text("Outer Detail")
@@ -139,12 +128,11 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     page.value = !showing
                 }
                 BooleanNavDisplay(showing, modifier = Modifier.fillMaxSize()) { entryShowing ->
-                    if (entryShowing) {
+                    if (entryShowing)
                         saved.Content("detail", retain = { keepSaved.value || page.value }) {
                             var value by rememberSaveable { mutableIntStateOf(0) }
                             Text("Count $value", Modifier.clickable { value++ })
                         }
-                    }
                 }
             }
         }
@@ -230,10 +218,9 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 }
             }
             val moving = checkNotNull(sample) { "No intermediate frame for pop exiting detail" }
-            assertTrue(
-                "Expected pop opaque exiting detail right of ${settled.center}, saw $moving",
-                moving.center > settled.center && moving.strength > 0.98f,
-            )
+            val message =
+                "Expected pop opaque exiting detail right of ${settled.center}, saw $moving"
+            assertTrue(message, moving.center > settled.center && moving.strength > 0.98f)
             advance(480)
             assertSettled(isDetail = false)
         }
@@ -330,9 +317,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                                 ->
                                 measurements++
                                 val placeable = child.measure(constraints)
-                                layout(placeable.width, placeable.height) {
-                                    placeable.place(0, 0)
-                                }
+                                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                             },
                         ) {}
                     },
@@ -414,10 +399,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advanceAndSettle(600)
             nextFrameAndSettle()
             val reversed = bitmap("bar")
-            assertTrue(
-                "Expected reversed top bar pixels to match settled",
-                settled.sameAs(reversed),
-            )
+            val message = "Expected reversed top bar pixels to match settled"
+            assertTrue(message, settled.sameAs(reversed))
             compose.runOnIdle {
                 motion.scaleFactor = 0f
                 title.value = "Final title"
@@ -497,7 +480,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val diagnostic = "rowsShown flip on frame 2 should not recompose ChatListScreen"
             assertEquals(diagnostic, beforeConfirm + 1, headerCompositions)
 
-            val initialTop = tag(rowTagA).getUnclippedBoundsInRoot().top
+            val initialTop = tag(rowTagA).bounds().top
             val chatA =
                 testConfirmedChat(TITLE_CHAT_A, title = "First chat", sortAt = TITLE_TEST_DATE)
             val chatB =
@@ -513,19 +496,16 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val sampledTops = buildList {
                 repeat(12) {
                     advanceFrame()
-                    add(tag(rowTagA).getUnclippedBoundsInRoot().top)
+                    add(tag(rowTagA).bounds().top)
                 }
             }
             advance(300)
-            val settledTop = tag(rowTagA).getUnclippedBoundsInRoot().top
-            assertTrue(
-                "Expected row A to shift down: $initialTop -> $settledTop",
-                settledTop > initialTop,
-            )
-            assertTrue(
-                "Expected animated placement between $initialTop and $settledTop: $sampledTops",
-                sampledTops.any { it > initialTop && it < settledTop },
-            )
+            val settledTop = tag(rowTagA).bounds().top
+            val message = "Expected row A to shift down: $initialTop -> $settledTop"
+            assertTrue(message, settledTop > initialTop)
+            val reason =
+                "Expected animated placement between $initialTop and $settledTop: $sampledTops"
+            assertTrue(reason, sampledTops.any { it > initialTop && it < settledTop })
         }
     }
 
@@ -595,10 +575,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     private fun PageToggle(tag: String, onClick: () -> Unit) =
         Box(Modifier.size(48.dp).testTag(tag).clickable(onClick = onClick))
 
-    private fun pumpFrames(count: Int) =
-        repeat(count) {
-            nextFrameAndSettle()
-        }
+    private fun pumpFrames(count: Int) = repeat(count) { nextFrameAndSettle() }
 
     private data class Marker(val center: Float, val strength: Float)
 

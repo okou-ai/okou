@@ -19,8 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = MailTestApplication::class)
@@ -80,13 +79,12 @@ class MailDraftBodyTest {
                 rendered.text.text.substring(link.start, link.end) to
                     (link.item as LinkAnnotation.Url).url
             }
-        assertEquals(
+        val expected =
             listOf(
                 "Email" to "mailto:team%2Bwork@example.org?subject=Release%20notes",
                 "Phone" to "tel:+1-202-555-0123;ext=4",
-            ),
-            links,
-        )
+            )
+        assertEquals(expected, links)
         for (label in
             listOf("Email credentials", "Phone authority", "Service code", "Unsafe scheme")) {
             assertTrue(rendered.text.text.contains(label))
@@ -252,11 +250,8 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
         val openedInApp = mutableListOf<Pair<HttpUrl, String>>()
         val opener = recordingWebOpener(openedInApp)
         withMailFixture(draft = draft, mount = false) { fixture ->
-            content(
-                fixture,
-                standalone = true,
-                extraProviders = listOf(LocalAuthenticatedWebOpener provides opener),
-            )
+            val extraProviders = listOf(LocalAuthenticatedWebOpener provides opener)
+            content(fixture, standalone = true, extraProviders = extraProviders)
             waitText(draft.subject)
             openDraft()
             val expected = "Open Okou and Read docs"
@@ -303,12 +298,9 @@ class MailDraftBodyReviewTest : MailReviewPanelFixture() {
             image.assertIsDisplayed()
             onIdle {
                 assertEquals(listOf("figure"), fixture.partReads)
-                fixture.replaceFirstDraft(
-                    draft.copy(
-                        inlineImages =
-                            listOf(MailDraftImage("diagram", "new-figure", "Updated diagram")),
-                    ),
-                )
+                val mailDraftImages =
+                    listOf(MailDraftImage("diagram", "new-figure", "Updated diagram"))
+                fixture.replaceFirstDraft(draft.copy(inlineImages = mailDraftImages))
             }
             waitNode(hasContentDescription("Updated diagram"))
             onIdle { assertEquals(listOf("figure", "new-figure"), fixture.partReads) }

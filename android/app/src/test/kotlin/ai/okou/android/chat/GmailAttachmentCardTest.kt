@@ -2,8 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,7 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 internal class GmailAttachmentCardTest : ActivityComposeFixture() {
     // Fixed gmailAttachmentInputId values for the Web mail card fixtures, events 712 and 711.
     private val thread = "b0000000-0000-4000-a000-000000000801"
@@ -48,7 +47,7 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                 }
                 CompositionLocalProvider(LocalConversationActionCards provides cards) {
                     OkouTheme(dark = false) {
-                        if (visible.value) {
+                        if (visible.value)
                             ActionCardMarkdown(
                                 source = "[Review attachments]($url)",
                                 actionContext =
@@ -58,7 +57,6 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                                     ),
                                 messageId = event,
                             )
-                        }
                     }
                 }
             }
@@ -86,9 +84,7 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
             compose.reenterForeground()
             assertDisplayedWithout(text(submitted), text(approve))
 
-            onIdle {
-                history.value = historyWithInput(thread, input, FollowupDelivery.Revoked)
-            }
+            onIdle { history.value = historyWithInput(thread, input, FollowupDelivery.Revoked) }
             compose.waitForCardText("This request is closed.")
             text(approve).assertDoesNotExist()
             assertEquals(1, server.requestCount)

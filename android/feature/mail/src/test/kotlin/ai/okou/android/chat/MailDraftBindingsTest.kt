@@ -1,22 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.expectFailure
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
-import ai.okou.android.withMockApiTransport
+import ai.okou.android.*
+import ai.okou.android.api.*
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -75,29 +69,18 @@ class MailDraftBindingsTest {
             val request = server.requireRequest("POST", "/api/mail/drafts/$id/send-reviewed")
             assertEquals("""{"messageId":"revision"}""", request.body.readUtf8())
             server.enqueue(MockResponse().setResponseCode(204))
-            assertEquals(
-                GmailSendResult.Declined,
-                service.reviewGmail(
-                    id,
-                    "revision",
-                    GmailAnswer(approval.requestId, approval.deny.value),
-                    GmailAction.Send,
-                ),
-            )
+            val gmailAnswer = GmailAnswer(approval.requestId, approval.deny.value)
+            val actual = service.reviewGmail(id, "revision", gmailAnswer, GmailAction.Send)
+            assertEquals(GmailSendResult.Declined, actual)
             assertEquals(
                 Json.parseToJsonElement(
                     """{"messageId":"revision","answer":{"requestId":"$requestId","choice":"DENY_ONCE"}}""",
                 ),
                 Json.parseToJsonElement(server.requireRequest().body.readUtf8()),
             )
+            val extra = """"provider":"gmail","gmailMessageId":"revision""""
             val draft =
-                mailDraftJson(
-                    "a@example.com",
-                    "Subject",
-                    "Body",
-                    status = "sent",
-                    extra = """"provider":"gmail","gmailMessageId":"revision"""",
-                )
+                mailDraftJson("a@example.com", "Subject", "Body", status = "sent", extra = extra)
             server.enqueueBody("""{"mailDraftId":"$id","mailDraft":$draft}""")
             assertEquals(
                 MailDraftStatus.SENT,
@@ -106,11 +89,11 @@ class MailDraftBindingsTest {
                     .draft
                     .status,
             )
-            server.enqueue(
+            val response =
                 MockResponse()
                     .setResponseCode(202)
-                    .setBody(prompt.replace("ALLOW_OWNER_ALWAYS", "ALLOW_ALL")),
-            )
+                    .setBody(prompt.replace("ALLOW_OWNER_ALWAYS", "ALLOW_ALL"))
+            server.enqueue(response)
             expectFailure<ApiFailure.IncompatibleResponse> {
                 service.reviewGmail(id, "revision", null, GmailAction.Send)
             }
@@ -122,12 +105,9 @@ class MailDraftBindingsTest {
             val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
             val timestamp = "2026-12-10T12:00:00.000Z"
             val recipient = "recipient@example.com"
+            val mailboxFull = MailDraftBounceReason.MAILBOX_FULL
             val bounce =
-                MailDraftBounce(
-                    bouncedAt = timestamp,
-                    reason = MailDraftBounceReason.MAILBOX_FULL,
-                    recipient = recipient,
-                )
+                MailDraftBounce(bouncedAt = timestamp, reason = mailboxFull, recipient = recipient)
             val providerFields =
                 mapOf(
                     MailDraftProvider.GMAIL to
@@ -226,7 +206,7 @@ class MailDraftBindingsTest {
                     .map { it.jsonPrimitive.content }
             assertEquals(ids, sentIds)
 
-            assertEquals(
+            val expected =
                 listOf(
                     MailDraftBatchSendOutcome.SENT,
                     MailDraftBatchSendOutcome.QUEUED,
@@ -236,9 +216,8 @@ class MailDraftBindingsTest {
                     MailDraftBatchSendOutcome.RATE_LIMITED,
                     MailDraftBatchSendOutcome.NOT_STARTED,
                     MailDraftBatchSendOutcome.SKIPPED,
-                ),
-                response.results.map { it.outcome },
-            )
+                )
+            assertEquals(expected, response.results.map { it.outcome })
             assertEquals(MailDraftProvider.GMAIL, response.results[0].mailDraft?.provider)
             assertEquals(MailDraftStatus.SENT, response.results[0].mailDraft?.status)
             assertNull(response.results[1].mailDraft)
@@ -274,11 +253,11 @@ class MailDraftBindingsTest {
             server.enqueue(
                 MockResponse().setHeader("Content-Type", "application/x-ndjson").setBody(validBody),
             )
-            server.enqueue(
+            val response =
                 MockResponse()
                     .setHeader("Content-Type", "application/x-ndjson")
-                    .setBody(partialMalformedBody),
-            )
+                    .setBody(partialMalformedBody)
+            server.enqueue(response)
             val items = service.reviewBatch(batchId).toList()
             val request = server.requireRequest("GET", "/api/mail/batches/$batchId/review")
             assertEquals("application/x-ndjson", request.getHeader("Accept"))
@@ -427,9 +406,8 @@ class MailDraftBindingsTest {
             val directory = Files.createTempDirectory("okou-mail-preview")
             val target = Files.createFile(directory.resolve("draft.part"))
             try {
-                server.enqueue(
-                    MockResponse().setBody("partial").setHeader("Content-Length", "1024"),
-                )
+                val response = MockResponse().setBody("partial").setHeader("Content-Length", "1024")
+                server.enqueue(response)
                 target.fileSystem.newWatchService().use { writes ->
                     directory.register(writes, ENTRY_MODIFY)
                     val download = async {

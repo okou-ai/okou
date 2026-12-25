@@ -154,4 +154,61 @@ final class StartingAChatTests: XCTestCase {
     XCTAssertEqual(pending.openedID, current)
     XCTAssertFalse(pending.open(in: app))
   }
+
+  func testGreetingSegmentationHandlesMultilingualScriptsHyphensAndPunctuationLosslessly() {
+    let exactCases: [(String, [String])] = [
+      (
+        "What are we working on, Mia?",
+        ["What ", "are ", "we ", "working ", "on, ", "Mia?"]
+      ),
+      (
+        "Sur quoi travaillons-nous, Mia\u{00A0}?",
+        ["Sur ", "quoi ", "travaillons-nous, ", "Mia\u{00A0}?"]
+      ),
+      (
+        "¿Cuál es el plan, Mia?",
+        ["¿Cuál ", "es ", "el ", "plan, ", "Mia?"]
+      ),
+      (
+        "वापसी पर स्वागत है।",
+        ["वापसी ", "पर ", "स्वागत ", "है।"]
+      ),
+      (
+        "Welcome back, محمد.",
+        ["Welcome ", "back, ", "محمد."]
+      )
+    ]
+    for (input, expected) in exactCases {
+      let pieces = NewChatGreetingSegments.ranges(in: input).map { String(input[$0]) }
+      XCTAssertEqual(pieces, expected)
+      XCTAssertEqual(pieces.joined(), input)
+    }
+
+    let zh = "今天有什么新想法，Mia？"
+    let zhPieces = NewChatGreetingSegments.ranges(in: zh).map { String(zh[$0]) }
+    XCTAssertGreaterThanOrEqual(zhPieces.count, 3)
+    XCTAssertEqual(zhPieces.joined(), zh)
+    XCTAssertFalse(zhPieces.contains("？"))
+
+    let ja = "Miaさん、今日を実りある一日にしましょう。"
+    let jaPieces = NewChatGreetingSegments.ranges(in: ja).map { String(ja[$0]) }
+    XCTAssertGreaterThanOrEqual(jaPieces.count, 4)
+    XCTAssertEqual(jaPieces.joined(), ja)
+    XCTAssertFalse(jaPieces.contains("。"))
+
+    let emojiOnly = "👋"
+    let emojiPieces = NewChatGreetingSegments.ranges(in: emojiOnly).map { String(emojiOnly[$0]) }
+    XCTAssertEqual(emojiPieces, [emojiOnly])
+    XCTAssertTrue(NewChatGreetingSegments.ranges(in: "").isEmpty)
+  }
+
+  func testGreetingStaggerStepCapsTotalSpanForLongTaglines() {
+    XCTAssertEqual(
+      NewChatGreetingSegments.stepDuration(segmentCount: 1), OkouMotion.greetingWordStep)
+    XCTAssertEqual(
+      NewChatGreetingSegments.stepDuration(segmentCount: 8), OkouMotion.greetingWordStep)
+    let tenStep = NewChatGreetingSegments.stepDuration(segmentCount: 10)
+    XCTAssertLessThan(tenStep, OkouMotion.greetingWordStep)
+    XCTAssertLessThanOrEqual(tenStep * 10, NewChatGreetingSegments.maxStaggerSpan + 0.0001)
+  }
 }

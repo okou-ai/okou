@@ -1,21 +1,18 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.*
 import ai.okou.android.feature.settings.R as SettingsR
 import android.view.KeyEvent
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
@@ -32,9 +29,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
         compose.runOnIdle {
             val window = testPopupWindows().single()
-            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-                assertTrue(window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
-            }
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) assertTrue(
+                window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)),
+            )
         }
         assertEquals(bounds, conversation.bounds())
         popup.assertDoesNotExist()
@@ -106,12 +103,8 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val actual = unmergedTag("chat_$CHAT_PERSONAL").fetchSemanticsNode().boundsInRoot
         assertEquals(titleBounds, actual)
         val preview = compose.onRoot().pixels()
-        assertEquals(
-            "Home chat title during the drag",
-            titleInk,
-            preview[inkX, inkY].luminance(),
-            0.12f,
-        )
+        val message = "Home chat title during the drag"
+        assertEquals(message, titleInk, preview[inkX, inkY].luminance(), 0.12f)
         // Rows pass behind the header on the page's own ground, whichever that is by now.
         val betweenControls = 230
         val page = preview[betweenControls, titleYs.last]
@@ -150,7 +143,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     fun recreatedSettingsDetailPopsToLicensesThenSettingsAndWorkspace() {
         startOnList()
         compose.openChatListSettings()
-        text("Open source licenses").performScrollTo().performClick()
+        text("Open source licenses").scrollAndClick()
         val searchLabel = str(SettingsR.string.settings_licenses_search)
         val search = desc(searchLabel)
         waitMainIdle(10_000) { hasAny(hasContentDescription(searchLabel)) }
@@ -164,7 +157,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         back.dragCommit()
         search.assertTextContains("com.google.accompanist:accompanist-drawablepainter")
         back.dragCommit()
-        text("Open source licenses").performScrollTo().assertIsDisplayed()
+        text("Open source licenses").scrollAndAssertDisplayed()
         back.dragCommit()
         tag("chat_list").assertIsDisplayed()
     }
@@ -178,16 +171,14 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val matchBounds = conversation.bounds()
         back.drag()
         val draggedMatch = conversation.bounds()
-        assertTrue(
-            "Expected Find match conversation to slide right from $matchBounds, saw $draggedMatch",
-            draggedMatch.left > matchBounds.left + 5.dp,
-        )
+        val message =
+            "Expected Find match conversation to slide right from $matchBounds, saw $draggedMatch"
+        assertTrue(message, draggedMatch.left > matchBounds.left + 5.dp)
         assertEquals(matchBounds.width.value, draggedMatch.width.value, 0.5f)
         val revealedFind = unmergedTag("conversation_find").bounds()
-        assertTrue(
-            "Expected Find results underlay to parallax left of $matchBounds, saw $revealedFind",
-            revealedFind.left < matchBounds.left,
-        )
+        val reason =
+            "Expected Find results underlay to parallax left of $matchBounds, saw $revealedFind"
+        assertTrue(reason, revealedFind.left < matchBounds.left)
         back.cancel()
         assertEquals(matchBounds, conversation.bounds())
         unmergedTag("conversation_find").assertDoesNotExist()
@@ -201,10 +192,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         assertTrue(diagnostic, dragged.left > before.left + 5.dp)
         assertEquals(before.width.value, dragged.width.value, 0.5f)
         val revealedUnderlay = unmergedTag("conversation").bounds()
-        assertTrue(
-            "Expected conversation underlay to parallax left of $before, saw $revealedUnderlay",
-            revealedUnderlay.left < before.left,
-        )
+        val failureMessage =
+            "Expected conversation underlay to parallax left of $before, saw $revealedUnderlay"
+        assertTrue(failureMessage, revealedUnderlay.left < before.left)
         conversation.assertDoesNotExist()
         back.cancel()
         query.assertTextContains("checklist")
@@ -287,14 +277,10 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     fun resourcesDocumentToLinkedChatPreviewsReadOnlyResourcesAndCommits() {
         val sourceReads = CopyOnWriteArrayList<String>()
-        val fixture =
-            installArtifactToPeerFixture(
-                recordPath = { path ->
-                    if (path == "/artifact-bytes/summary" || path.startsWith("/api/artifacts")) {
-                        sourceReads.add(path)
-                    }
-                },
-            )
+        val fixture = installArtifactToPeerFixture { path ->
+            if (path == "/artifact-bytes/summary" || path.startsWith("/api/artifacts"))
+                sourceReads.add(path)
+        }
         app.fixture.beforeHistoryResponse = { request ->
             val path = checkNotNull(request.requestUrl).encodedPath
             if (path.startsWith("/api/chat-threads/$CHAT_PERSONAL")) sourceReads.add(path)
@@ -374,10 +360,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     fun revokedSourceThreadFailsClosedWithoutPreviewingHiddenUnderlay() {
         val readbackGate = LatchGate()
-        val events =
-            app.fixture.rowEventTail {
-                readbackGate.hold(10)
-            }
+        val events = app.fixture.rowEventTail { readbackGate.hold(10) }
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             if (
@@ -391,9 +374,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         openLinkedPeerChat()
         val conversation = tag("conversation")
         releaseLatches(readbackGate.release) {
-            onIdle {
-                assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
-            }
+            onIdle { assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete)) }
             // The row is hidden optimistically. Commit Back during the confirmation read.
             waitMainIdle("Delete readback started", 10_000) { readbackGate.started.count == 0L }
 
@@ -562,9 +543,8 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val fallback = app.fixture.events
         app.fixture.events = { request ->
             if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
-                jsonResponse(
-                    """{"events":[${chatEventWire(title = sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, extra = ",\"projectId\":\"$CHAT_PROJECT\"", title = "Project chat")}],"hasMore":false}""",
-                )
+                """{"events":[${chatEventWire(title = sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, extra = ",\"projectId\":\"$CHAT_PROJECT\"", title = "Project chat")}],"hasMore":false}"""
+                    .toJsonResponse()
             } else fallback(request)
         }
     }

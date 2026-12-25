@@ -7,6 +7,7 @@ struct ComputerSessionView: View {
   let resources: RemoteDeviceResources
   let selection: ComputerSelection
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.verticalSizeClass) private var verticalSizeClass
   @State private var mode: ChatComputer.Mode
   @State private var stream: ComputerStream
   private var input: ComputerInput { stream.input }
@@ -21,6 +22,7 @@ struct ComputerSessionView: View {
   @State private var shortcuts: ComputerKeyInput?
   @State private var end: String?
   @State private var orientationFailed = false
+  @State private var hasDisplayFold = false
 
   init(
     resources: RemoteDeviceResources, selection: ComputerSelection,
@@ -40,12 +42,20 @@ struct ComputerSessionView: View {
   }
 
   private var computer: ChatComputer { selection.computer }
+  private var canRotate: Bool { !hasDisplayFold && !ComputerOrientation.followsSystemRotation }
 
   var body: some View {
     @Bindable var pip = stream.pip
     viewer
       // Each native surface follows its keyboard layout guide. Keep the outer stack still.
       .ignoresSafeArea(.keyboard, edges: .bottom)
+      // The inner display can rotate independently of the app's requested orientation.
+      .onGeometryChange(for: Bool.self) { proxy in
+        guard #available(iOS 27.1, *) else { return false }
+        return !proxy.reservedRegions(kind: .division, options: .includeInactive).isEmpty
+      } action: {
+        hasDisplayFold = $0
+      }
       .background {
         if showsKeyboard, let desktop = stream.desktop {
           ComputerKeyboard(stream: stream, desktop: desktop, close: hideKeyboard)
@@ -107,10 +117,14 @@ struct ComputerSessionView: View {
 
   private var viewer: some View {
     GeometryReader { proxy in
-      let wide = proxy.size.width > proxy.size.height && mode == .desktop
+      // Keep the connection picker available in regular-height tablet windows.
+      let wide =
+        mode == .desktop && proxy.size.width > proxy.size.height
+        && (verticalSizeClass == .compact || hasDisplayFold)
       VStack(spacing: OkouSpace.sm) {
         if !wide {
           header
+            .containerCornerOffset(.horizontal, sizeToFit: true)
           if computer.canOpenDesktop && computer.canOpenTerminal {
             Picker(computerText("Connection"), selection: $mode) {
               Text(computerText("Desktop")).tag(ChatComputer.Mode.desktop)
@@ -134,7 +148,10 @@ struct ComputerSessionView: View {
           }
           if !wide {
             if controls {
-              panel.frame(height: min(proxy.size.height * 0.52, 378))
+              // Reserve room for both lines of the privacy warning on a portrait phone.
+              let height = min(proxy.size.height * 0.52, 378)
+              let extra = stream.desktop?.privacy == nil ? 0 : OkouSpace.xxl
+              panel.frame(height: height + extra)
                 .padding(.horizontal, OkouSpace.sm)
             } else {
               desktopTools
@@ -185,7 +202,9 @@ struct ComputerSessionView: View {
         }
         centerButton
         pictureButton
-        icon("maximize-2", computerText("Portrait")) { rotate(false) }
+        if canRotate {
+          icon("maximize-2", computerText("Portrait")) { rotate(false) }
+        }
         icon("x", computerText("Close")) { dismiss() }
       }
     }
@@ -229,8 +248,13 @@ struct ComputerSessionView: View {
 
   @ViewBuilder private var centerButton: some View {
     if mode == .desktop, sessionState.failure == nil, stream.hasVideo || stream.displays != nil {
-      icon("sliders-horizontal", computerText("Control Center"), action: toggleControls)
-        .accessibilityIdentifier("computer-controls")
+      let covered = stream.desktop?.privacy.map { $0.current != .off } ?? false
+      icon(
+        covered ? "shield-check" : "sliders-horizontal", computerText("Control Center"),
+        action: toggleControls
+      )
+      .accessibilityValue(covered ? computerText("Privacy screen on") : "")
+      .accessibilityIdentifier("computer-controls")
     }
   }
 
@@ -332,7 +356,9 @@ struct ComputerSessionView: View {
         input.send("zoom")
       }
       keyboardButton(wide: false)
-      tool("maximize-2", computerText("Landscape")) { rotate(true) }
+      if canRotate {
+        tool("maximize-2", computerText("Landscape")) { rotate(true) }
+      }
       tool(controlSymbol, controlTitle, action: toggleControl)
     }
     .disabled(sessionState.phase == "connecting" || !stream.hasVideo)

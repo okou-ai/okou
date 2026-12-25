@@ -1,8 +1,7 @@
 package ai.okou.android.updates
 
 import ai.okou.android.api.ApiFailure
-import java.io.File
-import java.io.IOException
+import java.io.*
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.CompletableDeferred
 
@@ -20,6 +19,8 @@ class MemoryUpdateStore(var record: UpdateRecord? = null) : UpdateStore {
     var fail = false
     var heldLoad: CompletableDeferred<Unit>? = null
     var heldSave: CompletableDeferred<Unit>? = null
+    var saveAttempts = 0
+    var saves = 0
 
     override suspend fun load(): UpdateRecord? {
         heldLoad?.await()
@@ -27,9 +28,11 @@ class MemoryUpdateStore(var record: UpdateRecord? = null) : UpdateStore {
     }
 
     override suspend fun save(record: UpdateRecord) {
+        saveAttempts++
         heldSave?.await()
         if (fail) throw IOException("disk")
         this.record = record
+        saves++
     }
 }
 

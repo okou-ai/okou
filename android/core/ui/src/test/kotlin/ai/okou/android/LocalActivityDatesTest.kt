@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -62,12 +61,8 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
         val yesterday = millis("2024-06-03T03:40:00Z")
         val yesterdayMorning = millis("2024-06-02T14:20:00Z")
         val old = millis("2023-12-28T15:00:00Z")
-        val groups =
-            dates.groupByDay(
-                listOf(futureYear, tomorrow, today, yesterday, yesterdayMorning, old, null),
-            ) {
-                it
-            }
+        val items = listOf(futureYear, tomorrow, today, yesterday, yesterdayMorning, old, null)
+        val groups = dates.groupByDay(items) { it }
 
         val expected = listOf("Jan 1, 2025", "Jun 4", "Today", "Yesterday", "Dec 28, 2023", null)
         assertEquals(expected, groups.keys.map { it?.let(dates::dayLabel) })
@@ -96,18 +91,14 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
 
             Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "12")
             val utc12 = formatClockTime(context, Locale.US, instant, utc)
-            assertTrue(
-                "Expected 12h UTC time in $utc12",
-                utc12.contains("6:30") && utc12.contains("PM"),
-            )
+            val message = "Expected 12h UTC time in $utc12"
+            assertTrue(message, utc12.contains("6:30") && utc12.contains("PM"))
             val japan12 = formatClockTime(context, Locale.JAPAN, instant, utc)
             val diagnostic = "Expected Japanese 12h UTC time in $japan12"
             assertTrue(diagnostic, japan12.contains("6:30") && !japan12.contains("PM"))
             val pacific12 = formatShortDateTime(context, Locale.US, instant, pacific)
-            assertTrue(
-                "Expected 12h Pacific time in $pacific12",
-                pacific12.contains("10:30") && pacific12.contains("AM"),
-            )
+            val failureMessage = "Expected 12h Pacific time in $pacific12"
+            assertTrue(failureMessage, pacific12.contains("10:30") && pacific12.contains("AM"))
         }
 
     @Test
@@ -134,12 +125,10 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             val overrideRevision = mutableIntStateOf(0)
             val useOverride = mutableStateOf(false)
             @Composable
-            fun Timestamps() {
-                ProvideSystemTimeFormatRevision {
-                    Column {
-                        Text(rememberShortDateTime(firstInstant))
-                        Text(rememberShortDateTime(secondInstant))
-                    }
+            fun Timestamps() = ProvideSystemTimeFormatRevision {
+                Column {
+                    Text(rememberShortDateTime(firstInstant))
+                    Text(rememberShortDateTime(secondInstant))
                 }
             }
             compose.setContent {
@@ -152,9 +141,9 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
                 } else Timestamps()
             }
             fun assertUtcTimes() {
-                for (time in listOf("18:30", "19:45")) {
-                    compose.onNodeWithText(time, substring = true).assertIsDisplayed()
-                }
+                for (time in listOf("18:30", "19:45")) compose
+                    .onNodeWithText(time, substring = true)
+                    .assertIsDisplayed()
             }
             assertUtcTimes()
 
@@ -177,14 +166,11 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             }
             compose.waitUntil(3_000) {
                 runCatching {
-                        for (time in listOf("10:30", "11:45")) {
-                            compose
-                                .onNode(
-                                    hasText(time, substring = true) and
-                                        hasText("AM", substring = true),
-                                )
-                                .assertExists()
-                        }
+                        for (time in listOf("10:30", "11:45")) compose
+                            .onNode(
+                                hasText(time, substring = true) and hasText("AM", substring = true),
+                            )
+                            .assertExists()
                         true
                     }
                     .getOrDefault(false)
@@ -221,9 +207,8 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
         val previousZone = if (zoneId != null) TimeZone.getDefault() else null
         try {
             if (zoneId != null) TimeZone.setDefault(TimeZone.getTimeZone(zoneId))
-            if (hourCycle != null) {
+            if (hourCycle != null)
                 Settings.System.putString(context.contentResolver, setting, hourCycle)
-            }
             block(context)
         } finally {
             try {

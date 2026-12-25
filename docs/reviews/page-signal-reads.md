@@ -7,8 +7,11 @@ keywords:
 ---
 
 A command that reads `pageSignal$` or `rootSignal$` chooses its own lifetime. Its
-caller can no longer cancel it, and a test has to set up a page to end it. Lint
-recognizes only signals declared in the same file, so it does not report these.
+caller can no longer cancel it, and a test has to set up a page to end it.
+
+`ccstate/no-get-signal` checks local declarations and direct imports, including
+renamed imports and namespace members. Check the caller's ownership and any
+indirection through helpers or re-exports during review.
 
 For each match, check:
 

@@ -1,20 +1,16 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.DraftInput
-import ai.okou.android.chat.encodeVoiceWav
+import ai.okou.android.chat.*
+import ai.okou.android.feature.composer.R as ComposerR
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.junit.*
+import org.junit.Assert.*
+import org.robolectric.annotation.*
 
 class ReplyForkTestApplication : TestOkouApplication() {
     internal val fixture = ComposerApiFixture(simulateHistory = false)
@@ -78,7 +74,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         back.assertSlides(settings)
         back.commit()
         node(actions).assertIsDisplayed()
-        node(fork).assertIsDisplayed().performClick()
+        node(fork).assertDisplayedAndClick()
         text("Fork from here").performClick()
         assertDisplayed("Forked from Personal chat")
     }
@@ -93,9 +89,9 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         chats.commandResponse = { request ->
             when (request.path) {
                 "/api/uploads/prepare" ->
-                    jsonResponse("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""")
-                "/put/voice" -> jsonResponse("")
-                "/api/uploads/complete" -> jsonResponse("{$meta}")
+                    """{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""".toJsonResponse()
+                "/put/voice" -> "".toJsonResponse()
+                "/api/uploads/complete" -> "{$meta}".toJsonResponse()
                 else -> respond(request)
             }
         }
@@ -140,7 +136,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         assertEquals(sourceBounds.left, forkBounds.left)
         assertEquals(sourceBounds.right, forkBounds.right)
         assertTrue(app.fixture.created.isEmpty())
-        node(hasContentDescription(str(R.string.voice_record)) and sheet and isEnabled())
+        node(hasContentDescription(str(ComposerR.string.voice_record)) and sheet and isEnabled())
             .assertIsDisplayed()
         node(editor and sheet).performTextInput("Try another approach")
         val model = hasTestTag("composer-model") and sheet and isEnabled()
@@ -148,11 +144,10 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         val picker = hasTestTag("model-picker")
         awaitMatch(hasTestTag("chat-model-list") and isEnabled()).performClick()
         awaitMatch(hasText("Claude Sonnet 5") and hasAnyAncestor(picker)).performClick()
-        node(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
-                    hasAnyAncestor(hasAnyDescendant(picker)),
-            )
-            .performSemanticsAction(SemanticsActions.Dismiss)
+        val matcher =
+            SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                hasAnyAncestor(hasAnyDescendant(picker))
+        node(matcher).performSemanticsAction(SemanticsActions.Dismiss)
         waitGone(picker)
         recreate()
         waitExists(editor and sheet and hasText("Try another approach"))
@@ -171,7 +166,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
             assertDisplayed("Native history reply")
             text("Open").performClick()
             waitExists(hasText("Try another approach"))
-            val mic = hasContentDescription(str(R.string.voice_record)) and isEnabled()
+            val mic = hasContentDescription(str(ComposerR.string.voice_record)) and isEnabled()
             node(mic).assertIsDisplayed()
             node(editor).performTextInput("Follow up")
             node(send).assertIsNotEnabled()

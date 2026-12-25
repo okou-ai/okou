@@ -31,6 +31,7 @@ import {
   unfoldSuggestionDirection$,
 } from "../../signals/okou-page/agent-suggestions.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { captureSuggestionCard } from "../../lib/posthog.ts";
@@ -202,6 +203,7 @@ function SuggestionSaveError({
 }) {
   const { t } = useTranslation();
   const result = useLoadable(entry.result$);
+  const rootSignal = useGet(rootSignal$);
   const retry = useSet(retryAgentSuggestion$);
   const signal = useViewSignal();
   if (result.state !== "hasError") {
@@ -225,7 +227,7 @@ function SuggestionSaveError({
         variant="quiet"
         size="sm"
         onClick={() => {
-          detach(retry(entry, signal), Reason.DomCallback);
+          detach(retry(entry, rootSignal, signal), Reason.DomCallback);
         }}
       >
         {t(($) => {
@@ -480,6 +482,7 @@ export function AgentSuggestionCard({
 }) {
   const { t } = useTranslation();
   const { item } = entry;
+  const rootSignal = useGet(rootSignal$);
   const start = useSet(startAgentSuggestion$);
   const signal = useViewSignal();
   return (
@@ -525,7 +528,12 @@ export function AgentSuggestionCard({
                     return;
                   }
                   detach(
-                    start(entry, option, index + 1, signal),
+                    start(
+                      entry,
+                      { option, position: index + 1 },
+                      rootSignal,
+                      signal,
+                    ),
                     Reason.DomCallback,
                   );
                 }}
@@ -561,6 +569,7 @@ function SuggestionFeedback({
 }) {
   const { t } = useTranslation();
   const signal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const submitFeedback = useSet(submitSuggestionFeedbackWithUndo$);
   const feedbackActions = [
     {
@@ -606,7 +615,10 @@ function SuggestionFeedback({
             key={kind}
             icon={Icon}
             onClick={() => {
-              detach(submitFeedback(entry, kind, signal), Reason.DomCallback);
+              detach(
+                submitFeedback(entry, kind, rootSignal, signal),
+                Reason.DomCallback,
+              );
             }}
           >
             {label}

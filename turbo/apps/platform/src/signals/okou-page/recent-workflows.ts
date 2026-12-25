@@ -15,6 +15,7 @@ import { localStorageSignals } from "../external/local-storage.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { jsonParseOr } from "../utils.ts";
 import {
+  hasWorkflowTokenCandidate,
   workflowTokenPattern,
   type SlashWorkflowRange,
 } from "./workflow-composer-domain.ts";
@@ -283,15 +284,15 @@ export const prepareRecentWorkflowUse$ = command(
   async (
     { get, set },
     prompt: string,
-    workflows$: Computed<Promise<readonly ComposerWorkflow[]> | null>,
+    workflows$: Computed<Promise<readonly ComposerWorkflow[]>>,
     signal: AbortSignal,
   ): Promise<RecentWorkflowUse | null> => {
-    if (!prompt.includes("/")) {
+    if (!hasWorkflowTokenCandidate(prompt)) {
       return null;
     }
     const workflows = await get(workflows$);
     signal.throwIfAborted();
-    const workflowIds = (workflows ?? [])
+    const workflowIds = workflows
       .filter((workflow) => {
         return workflowTokenPattern([workflow.name])?.test(prompt);
       })

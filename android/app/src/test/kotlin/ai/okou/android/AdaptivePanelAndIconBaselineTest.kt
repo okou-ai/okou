@@ -2,57 +2,44 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactRowPlaceholder
 import ai.okou.android.auth.*
-import ai.okou.android.chat.MessageArtifactCard
-import ai.okou.android.chat.ReplyArtifact
-import ai.okou.android.chat.testArtifactActions
-import ai.okou.android.connectors.ConnectorAccountPolicyRow
-import ai.okou.android.connectors.ConnectorMemberPolicy
+import ai.okou.android.chat.*
+import ai.okou.android.connectors.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.components.listsandrows.OkouActionRow
-import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
-import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
+import ai.okou.android.designsystem.components.listsandrows.*
 import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.preferences.MemberColorTheme
-import ai.okou.android.preferences.PaletteSelectionSheet
+import ai.okou.android.preferences.*
 import ai.okou.android.updates.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
-import coil3.EventListener
-import coil3.SingletonImageLoader
+import coil3.*
 import coil3.annotation.DelicateCoilApi
-import coil3.request.ErrorResult
-import coil3.request.ImageRequest
+import coil3.request.*
 import java.util.concurrent.atomic.AtomicInteger
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
@@ -203,12 +190,9 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     .toArgb()
             body = MaterialTheme.typography.bodyLarge
             if (!showChooser.value) {
-                SessionEntryScreen(
-                    SessionUiState(1L, SessionStage.ChooseWorkspace, memberships = workspaces),
-                    retry = {},
-                    chooseWorkspace = {},
-                    signOut = {},
-                )
+                val sessionUiState =
+                    SessionUiState(1L, SessionStage.ChooseWorkspace, memberships = workspaces)
+                SessionEntryScreen(sessionUiState, retry = {}, chooseWorkspace = {}, signOut = {})
             } else {
                 WorkspaceChooser(
                     "org-a",
@@ -231,10 +215,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val betaRow = text("Beta Workspace").displayedBounds()
         assertEquals(12f, (betaRow.top - entryRow.bounds().bottom).value, 1f)
         val entryPixels = entryRow.pixels()
-        assertEquals(
-            providerFillColor,
-            entryPixels[entryPixels.width / 2, entryPixels.height - 4].toArgb(),
-        )
+        val actual = entryPixels[entryPixels.width / 2, entryPixels.height - 4].toArgb()
+        assertEquals(providerFillColor, actual)
 
         // The switcher is a menu, as on iOS: 48 dp rows with the 28 dp logo, the name in the menus'
         // label style 12 dp after it, and the check at the end.
@@ -276,8 +258,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
     @OptIn(DelicateCoilApi::class)
     @Test
     fun workspaceLogoFailureFallsBackToTheWorkspacesOwnMark() {
-        val app = compose.activity.application
-        val originalLoader = SingletonImageLoader.get(app)
+        val originalLoader = SingletonImageLoader.get(compose.activity.application)
         val errors = AtomicInteger(0)
         SingletonImageLoader.setUnsafe(
             originalLoader
@@ -348,9 +329,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     listOf(
                         "logo-list-named" to "logo-list-blank",
                         "logo-toolbar-named" to "logo-toolbar-blank",
-                    )) {
-                    assertTrue(pixelDiffCount(tag(named).pixels(), tag(blank).pixels()) > 10)
-                }
+                    )) assertTrue(pixelDiffCount(tag(named).pixels(), tag(blank).pixels()) > 10)
                 val scaledNamed = tag("logo-scaled-named").pixels()
                 val scaledBlank = tag("logo-scaled-blank").pixels()
                 assertTrue(pixelDiffCount(scaledNamed, scaledBlank) > 10)
@@ -419,10 +398,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
                     modifier = Modifier.testTag("directory-row"),
                     leading = { Box(Modifier.size(20.dp)) },
                 )
-                WorkspaceToolDirectoryRowSkeleton(
-                    Modifier.testTag("directory-skeleton"),
-                    supportingContent = {},
-                ) {
+                val modifier = Modifier.testTag("directory-skeleton")
+                WorkspaceToolDirectoryRowSkeleton(modifier, supportingContent = {}) {
                     Box(Modifier.fillMaxWidth().height(14.dp).testTag("directory-skeleton-line"))
                 }
                 OkouOutlinedSelectionField(
@@ -530,10 +507,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         val shortFrame = viewport.bounds()
         assertEquals(16.dp, fallback.left - shortFrame.left)
         assertEquals(24.dp, fallback.top - shortFrame.top)
-        assertEquals(
-            illustratedStyle.copy(textAlign = TextAlign.Start),
-            label.textLayoutResult().layoutInput.style,
-        )
+        val expected = illustratedStyle.copy(textAlign = TextAlign.Start)
+        assertEquals(expected, label.textLayoutResult().layoutInput.style)
     }
 
     @Test
@@ -725,7 +700,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h440dp")
-    fun conversationResourcesKeepLeadingAndInterGroupHeadingSpacing() {
+    fun conversationResourcesKeepLeadingAndInterGroupHeadingSpacing(): Unit =
         compose.withForwardedChatArtifactResources(
             wide = false,
             configureApi = { api, artifacts ->
@@ -762,7 +737,6 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
             val failureBounds = text(failureLabel).displayedBounds()
             assertEquals(12.dp, failureBounds.top - forwardedBounds.bottom)
         }
-    }
 
     private fun SemanticsNodeInteraction.assertRole(role: Role) =
         assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, role))
@@ -776,7 +750,7 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         enabled: Boolean = true,
         segmented: SegmentedRowPosition? = null,
         topOffset: Dp = 0.dp,
-    ) {
+    ) =
         WorkspaceToolDirectoryRow(
             title = title,
             selected = selected,
@@ -789,7 +763,6 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
         ) {
             Text(description)
         }
-    }
 
     private fun setUpdateSheetContent() {
         val state =
@@ -845,11 +818,8 @@ internal class AdaptivePanelAndIconBaselineTest : ActivityComposeFixture() {
 
     private fun assertTextColors(expected: Color, vararg labels: String) {
         for (label in labels) {
-            assertEquals(
-                label,
-                expected,
-                unmergedText(label).textLayoutResult().layoutInput.style.color,
-            )
+            val actual = unmergedText(label).textLayoutResult().layoutInput.style.color
+            assertEquals(label, expected, actual)
         }
     }
 

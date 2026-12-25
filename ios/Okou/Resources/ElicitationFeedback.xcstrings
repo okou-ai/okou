@@ -1333,6 +1333,413 @@
         }
       }
     },
+    "Allow Okou to search your email?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "允许 Okou 搜索邮件吗？" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "允許 Okou 搜尋郵件嗎？" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Darf Okou deine E-Mails durchsuchen?" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "¿Permitir que Okou busque en tu correo?" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autoriser Okou à rechercher dans vos e-mails ?" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Okou को आपके ईमेल खोजने दें?" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izinkan Okou menelusuri email Anda?" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consentire a Okou di cercare nelle tue email?" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Okou にメールの検索を許可しますか？" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Okou가 이메일을 검색하도록 허용할까요?" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Permitir que o Okou pesquise seus e-mails?" }
+        }
+      }
+    },
+    "Allow Okou to read this thread?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "允许 Okou 读取这个邮件会话吗？" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "允許 Okou 讀取這個郵件討論串嗎？" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Darf Okou diese Unterhaltung lesen?" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "¿Permitir que Okou lea esta conversación?" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autoriser Okou à lire cette conversation ?" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Okou को यह बातचीत पढ़ने दें?" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izinkan Okou membaca percakapan ini?" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consentire a Okou di leggere questa conversazione?" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Okou にこのスレッドの読み取りを許可しますか？" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Okou가 이 대화를 읽도록 허용할까요?" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Permitir que o Okou leia esta conversa?" }
+        }
+      }
+    },
+    "Allow Okou to read this email?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "允许 Okou 读取这封邮件吗？" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "允許 Okou 讀取這封郵件嗎？" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Darf Okou diese E-Mail lesen?" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "¿Permitir que Okou lea este correo?" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Autoriser Okou à lire cet e-mail ?" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "Okou को यह ईमेल पढ़ने दें?" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Izinkan Okou membaca email ini?" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consentire a Okou di leggere questa email?" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "Okou にこのメールの読み取りを許可しますか？" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "Okou가 이 이메일을 읽도록 허용할까요?" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Permitir que o Okou leia este e-mail?" }
+        }
+      }
+    },
+    "External sender · %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "外部发件人 · %@" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "外部寄件者 · %@" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Externer Absender · %@" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Remitente externo · %@" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Expéditeur externe · %@" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "बाहरी प्रेषक · %@" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Pengirim eksternal · %@" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Mittente esterno · %@" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "外部の送信者 · %@" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "외부 발신자 · %@" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Remetente externo · %@" }
+        }
+      }
+    },
+    "External results (%lld)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "外部邮件（%lld）" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "外部郵件（%lld）" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Externe Ergebnisse (%lld)" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Resultados externos (%lld)" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Résultats externes (%lld)" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "बाहरी नतीजे (%lld)" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Hasil eksternal (%lld)" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Risultati esterni (%lld)" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "外部の検索結果（%lld 件）" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "외부 검색 결과(%lld개)" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Resultados externos (%lld)" }
+        }
+      }
+    },
+    "Create an email draft": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "创建邮件草稿" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "建立郵件草稿" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "E-Mail-Entwurf erstellen" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Crear un borrador de correo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Créer un brouillon d’e-mail" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ईमेल का ड्राफ़्ट बनाएँ" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Buat draf email" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Crea una bozza di email" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "メールの下書きを作成" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이메일 초안 작성" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Criar um rascunho de e-mail" }
+        }
+      }
+    },
+    "Forward an email": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "转发邮件" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "轉寄郵件" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "E-Mail weiterleiten" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Reenviar un correo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Transférer un e-mail" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ईमेल फ़ॉरवर्ड करें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Teruskan email" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Inoltra un’email" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "メールを転送" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이메일 전달" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Encaminhar um e-mail" }
+        }
+      }
+    },
+    "Send an email": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "发送邮件" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "傳送郵件" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "E-Mail senden" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Enviar un correo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Envoyer un e-mail" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "ईमेल भेजें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Kirim email" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Invia un’email" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "メールを送信" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이메일 보내기" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Enviar um e-mail" }
+        }
+      }
+    },
+    "Always": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "始终允许" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "一律允許" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Immer" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Siempre" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Toujours" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "हमेशा" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Selalu" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Sempre" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "常に許可" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "항상 허용" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Sempre" }
+        }
+      }
+    },
+    "Always allow for this email": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "始终允许访问这封邮件" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "一律允許存取這封郵件" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Für diese E-Mail immer erlauben" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Permitir siempre para este correo" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Toujours autoriser pour cet e-mail" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "इस ईमेल के लिए हमेशा अनुमति दें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Selalu izinkan untuk email ini" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consenti sempre per questa email" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "このメールでは常に許可" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이 이메일에 항상 허용" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Sempre permitir para este e-mail" }
+        }
+      }
+    },
+    "Always allow for this conversation": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "始终允许访问此会话" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "一律允許存取此對話" }
+        },
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Für diese Unterhaltung immer erlauben" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Permitir siempre para esta conversación" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Toujours autoriser pour cette conversation" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "इस बातचीत के लिए हमेशा अनुमति दें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Selalu izinkan untuk percakapan ini" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consenti sempre per questa conversazione" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "この会話では常に許可" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "이 대화에 항상 허용" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Sempre permitir para esta conversa" }
+        }
+      }
+    },
     "Your organization requires approval before Okou can read these emails.": {
       "localizations": {
         "de": {

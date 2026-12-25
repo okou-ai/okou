@@ -9,27 +9,20 @@ import ai.okou.android.feature.settings.R as SettingsR
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.junit.After
+import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 class InstructionsApplication : TestOkouApplication() {
     lateinit var fixture: InstructionsApiFixture
@@ -137,13 +130,12 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
             awaitState(editor) { !it.busy }
             assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
             tag("instructions_editor")
-                .performScrollTo()
-                .assertIsDisplayed()
+                .scrollAndAssertDisplayed()
                 .assertWidthIsEqualTo(editorWidth)
                 .performTextReplacement("Short window draft")
             val save = text("Save")
             if (!save.isDisplayed()) save.performScrollTo()
-            save.assertIsDisplayed().performClick()
+            save.assertDisplayedAndClick()
             awaitState(editor) { it.draft == null }
             assertEquals("Short window draft", app.fixture.saved.content)
         }
@@ -159,7 +151,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val save = text("Save")
         val saved = checkNotNull(model.uiState.value.saved).content
         save.assertIsNotEnabled()
-        input.performScrollTo().performClick()
+        input.scrollAndClick()
         input.performTextReplacement(saved + " ")
         save.assertIsEnabled()
         input.performTextReplacement(saved)
@@ -195,7 +187,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         assertEquals(0, requestCount("PUT"))
         val discard = node(hasText("Discard changes") and hasClickAction())
         text("Cancel").performClick()
-        discard.assertIsDisplayed().performClick()
+        discard.assertDisplayedAndClick()
         assertMissing(input)
         compose.runOnIdle { assertEquals("Changed on Web", model.uiState.value.content) }
         openInstructionsRow()
@@ -256,7 +248,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         input.assertTextEquals(savedElsewhere)
         save.assertIsNotEnabled()
         val large = "Personal instructions 👋 ".repeat(5_000)
-        input.performScrollTo().performClick().performTextReplacement(large)
+        input.scrollAndClick().performTextReplacement(large)
         input.performTextInputSelection(TextRange(13))
         save.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         val rejected = stringNode(UiR.string.chat_rename_save_failed, unmerged = true)

@@ -159,8 +159,14 @@ async fn confirmed_execution_timeout_parks_and_successor_reuses_sandbox() {
     .with_cli_termination(CliTerminationDiagnostic::new(
         CliTerminationReason::ExecutionTimeout,
     ));
-    overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
-    overrides.push_read_file_result(Ok(Some(b"Agent execution timed out".to_vec())));
+    let timed_out_run_id = RunId::new_v4();
+    let report = guest_contracts::failure_report::GuestFailureReport::new(
+        timed_out_run_id.to_string(),
+        Some("Agent execution timed out"),
+        Some(diagnostic),
+    )
+    .unwrap();
+    overrides.push_read_file_result(Ok(Some(report.encode().unwrap())));
     let (config, env) =
         mock_run_config_with_overrides(test_profiles(), 5, 8192, 4, Arc::clone(&overrides));
     let budget = Arc::clone(&config.capacity.budget);
@@ -168,7 +174,6 @@ async fn confirmed_execution_timeout_parks_and_successor_reuses_sandbox() {
     let run_handle = tokio::spawn(run(config));
     let reuse_key = "sess-execution-timeout";
 
-    let timed_out_run_id = RunId::new_v4();
     push_job(
         &env,
         timed_out_run_id,
