@@ -108,6 +108,23 @@ test("onboarding-sources-first-flow-001 the industry choice survives visiting th
     screen.findByRole("radio", { name: /Marketing & content/ }),
   ).resolves.toBeChecked();
 });
+test("a pending work-tool catalog cannot redirect a member who left the industry page", async () => {
+  newcomer();
+  const release = context.mocks.deferred<void>();
+  unconnectedGmail(release.promise);
+  await setupPage({ context, path: "/onboarding" });
+  click(await screen.findByText("Marketing & content"));
+  click(getAction("button", "Continue"));
+  window.history.pushState(null, "", "/onboarding?prompt=Review+my+brief");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await screen.findByLabelText("Onboarding prompt");
+  release.resolve();
+  await expect(findAction("button", "Connect Gmail")).resolves.toBeEnabled();
+  expect(screen.getByLabelText("Onboarding prompt")).toHaveValue(
+    "Review my brief",
+  );
+  expect(location.pathname).toBe("/onboarding");
+});
 test("onboarding-sources-first-flow-006 a member can cancel Skip, confirm it, and return to sources", async () => {
   newcomer();
   unconnectedGmail();

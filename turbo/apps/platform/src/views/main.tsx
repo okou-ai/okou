@@ -13,6 +13,11 @@ import { FeatureGuideDialog } from "./components/feature-guide-dialog.tsx";
 import type { BootstrapView } from "../signals/bootstrap.ts";
 import { AuthV1LoadError } from "./auth-v1/auth-v1-load-error.tsx";
 import { rootSignal$ } from "../signals/root-signal.ts";
+import { pageSignal$ } from "../signals/page-signal.ts";
+import {
+  installVoiceQuotaPlans$,
+  openVoiceQuotaPlans$,
+} from "../signals/voice-io/voice-io-stt.ts";
 import { theme$ } from "../signals/theme.ts";
 import { handleAppToasterReady$ } from "../signals/bootstrap/toaster-redirects.ts";
 import { detach, Reason } from "../signals/utils.ts";
@@ -61,6 +66,11 @@ export const setupRouter = (
 
   const signal = store.get(rootSignal$);
   setupViewportPinchPrevention(signal);
+  // A side chat can survive a route change. The recording owns the quota
+  // check, but the page visible when it completes owns the plans dialog.
+  store.set(installVoiceQuotaPlans$, () => {
+    return store.set(openVoiceQuotaPlans$, store.get(pageSignal$));
+  });
   if (isStandalonePwa()) {
     const cleanupKeyboardDismissGesture = setupKeyboardDismissGesture();
     signal.addEventListener("abort", cleanupKeyboardDismissGesture, {

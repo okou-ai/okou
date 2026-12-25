@@ -305,7 +305,7 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.prompt,
-    setup: setupAuthPageWrapper(setupPromptPage$),
+    authenticatedSetupWithHandoff: setupPromptPage$,
   },
   {
     path: ROUTES.ideas,
@@ -547,11 +547,11 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.onboarding,
-    setup: setupAuthPageWrapper(setupOnboardingEntryPage$),
+    authenticatedSetupWithHandoff: setupOnboardingEntryPage$,
   },
   {
     path: ROUTES.onboardingSources,
-    setup: setupAuthPageWrapper(setupOnboardingSourcesPage$),
+    authenticatedSetupWithHandoff: setupOnboardingSourcesPage$,
   },
   {
     path: ROUTES.onboardingTeam,
@@ -559,23 +559,23 @@ const ROUTE_CONFIG = [
   },
   {
     path: ROUTES.onboardingExperience,
-    setup: setupAuthPageWrapper(setupOnboardingExperiencePage$),
+    authenticatedSetupWithHandoff: setupOnboardingExperiencePage$,
   },
   {
     path: ROUTES.onboardingSkills,
-    setup: setupAuthPageWrapper(setupOnboardingSkillsPage$),
+    authenticatedSetupWithHandoff: setupOnboardingSkillsPage$,
   },
   {
     path: ROUTES.onboardingSlack,
-    setup: setupAuthPageWrapper(setupOnboardingSlackPage$),
+    authenticatedSetupWithHandoff: setupOnboardingSlackPage$,
   },
   {
     path: ROUTES.onboardingCapabilities,
-    setup: setupAuthPageWrapper(setupOnboardingCapabilitiesPage$),
+    authenticatedSetupWithHandoff: setupOnboardingCapabilitiesPage$,
   },
   {
     path: ROUTES.onboardingReady,
-    setup: setupAuthPageWrapper(setupOnboardingReadyPage$),
+    authenticatedSetupWithHandoff: setupOnboardingReadyPage$,
   },
   {
     path: ROUTES.signInToken,
@@ -639,16 +639,34 @@ function prepareRouteSetup(
   });
 }
 
-const PAGE_ROUTES = ROUTE_CONFIG.map((route) => {
-  return {
-    ...route,
-    setup: prepareRouteSetup(route.path, "syncPanel$" in route, route.setup),
-  };
-});
+// Build the routes once per application, before running bootstrap.
+// Authentication and preparation use the page. Only an accepted handoff
+// (for example the first message in a new thread) can outlive that page.
+export function createPageRoutes(rootSignal: AbortSignal) {
+  return ROUTE_CONFIG.map((route) => {
+    if ("authenticatedSetupWithHandoff" in route) {
+      const setup = setupAuthPageWrapper(
+        command(({ set }, pageSignal: AbortSignal) => {
+          return set(
+            route.authenticatedSetupWithHandoff,
+            pageSignal,
+            rootSignal,
+          );
+        }),
+      );
+      return {
+        path: route.path,
+        setup: prepareRouteSetup(route.path, false, setup),
+      };
+    }
+    return {
+      ...route,
+      setup: prepareRouteSetup(route.path, "syncPanel$" in route, route.setup),
+    };
+  });
+}
 
-const setupRoutes$ = command(async ({ set }, signal: AbortSignal) => {
-  await set(initRoutes$, PAGE_ROUTES, signal);
-});
+type PageRoutes = ReturnType<typeof createPageRoutes>;
 
 function notificationChatThreadId(data: unknown): string | null {
   if (
@@ -693,6 +711,7 @@ export type BootstrapView = "app" | "error";
 const completeBootstrap$ = command(
   async (
     { set },
+    routes: PageRoutes,
     render: (view: BootstrapView) => void,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -720,7 +739,7 @@ const completeBootstrap$ = command(
 
     await Promise.all([
       set(setupAuthenticatedBootstrapData$, signal),
-      set(setupRoutes$, signal),
+      set(initRoutes$, routes, signal),
       set(bootstrapOnboardingGuard$, signal),
       set(setupGlobalMethod$, signal),
       set(registerServiceWorker$, signal),
@@ -747,6 +766,7 @@ const resetViewportSettleSignal$ = resetSignal();
 export const bootstrap$ = command(
   async (
     { set },
+    routes: PageRoutes,
     render: (view: BootstrapView) => void,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -782,7 +802,7 @@ export const bootstrap$ = command(
 
     const workspaceSwitch = set(watchOrgSwitch$, signal);
     const chatDatabaseSetup = set(setupChatDatabase$, signal);
-    const ready = set(completeBootstrap$, render, signal);
+    const ready = set(completeBootstrap$, routes, render, signal);
 
     await Promise.all([
       clerkIdentitySetup,
