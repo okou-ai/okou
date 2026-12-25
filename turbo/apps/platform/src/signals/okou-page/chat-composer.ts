@@ -1,4 +1,5 @@
 import { createAmbientPreview } from "./ambient-preview.ts";
+import { stopAllAmbientClips$ } from "./website-motion-preview.ts";
 import type {
   BuiltinDocumentTemplateItem,
   BuiltinWebsiteTemplateItem,
@@ -184,6 +185,7 @@ function createTemplatePreviewSignals(
   const openTemplatePreview$ = command(({ set }, kind: TemplatePreviewKind) => {
     // Capture before a detail's mounted ref moves focus away from its Eye.
     set(focus.capture$);
+    set(stopAllAmbientClips$);
     set(clearContent$);
     set(kind$, kind);
     set(open$, true);
@@ -295,7 +297,9 @@ type TemplateRecommendationPreview =
   | { readonly type: "image"; readonly item: ComposerImagePreview }
   | {
       readonly type: "presentation";
-      readonly selection: SelectTemplatePreview;
+      readonly select: (
+        themeIdBySlug: Readonly<Record<string, string>>,
+      ) => SelectTemplatePreview;
     }
   | {
       readonly type: "document";
@@ -314,7 +318,7 @@ type TemplateRecommendationPreview =
 export function createTemplateRecommendationPreviewCommand(
   template: ComposerUiSignalGroups["template"],
 ) {
-  return command(({ set }, preview: TemplateRecommendationPreview) => {
+  return command(({ get, set }, preview: TemplateRecommendationPreview) => {
     set(template.openTemplatePreview$, preview.type);
     switch (preview.type) {
       case "image": {
@@ -322,7 +326,10 @@ export function createTemplateRecommendationPreviewCommand(
         break;
       }
       case "presentation": {
-        set(template.openPresentationTemplate$, preview.selection);
+        set(
+          template.openPresentationTemplate$,
+          preview.select(get(template.presentationTemplateThemeIdBySlug$)),
+        );
         break;
       }
       case "document": {

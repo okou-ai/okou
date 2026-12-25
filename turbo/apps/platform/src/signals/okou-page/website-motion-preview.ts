@@ -201,22 +201,27 @@ export const stopAmbientClip$ = command(
   },
 );
 
+function pauseActiveAmbientClips() {
+  for (const video of document.querySelectorAll<HTMLVideoElement>(
+    `${AMBIENT_CLIP}[data-active]`,
+  )) {
+    pause(video);
+  }
+}
+
+export const stopAllAmbientClips$ = command(({ set }) => {
+  set(resetHover$);
+  set(resetFocus$);
+  pauseActiveAmbientClips();
+});
+
 export const setupAmbientClips$ = command(({ set }, signal: AbortSignal) => {
-  const pauseClips = () => {
-    for (const video of document.querySelectorAll<HTMLVideoElement>(
-      `${AMBIENT_CLIP}[data-active]`,
-    )) {
-      pause(video);
-    }
-  };
   const stop = () => {
-    set(resetHover$);
-    set(resetFocus$);
-    pauseClips();
+    set(stopAllAmbientClips$);
   };
   document.addEventListener("visibilitychange", stop, { signal });
   window
     .matchMedia(REDUCED_MOTION)
     .addEventListener("change", stop, { signal });
-  signal.addEventListener("abort", pauseClips, { once: true });
+  signal.addEventListener("abort", pauseActiveAmbientClips, { once: true });
 });
