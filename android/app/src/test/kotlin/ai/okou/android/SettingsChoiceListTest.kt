@@ -8,6 +8,8 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.instructions.PersonalInstructionsSettings
+import ai.okou.android.preferences.LocalTimezoneOptionStore
+import ai.okou.android.preferences.TimezoneOptionStore
 import ai.okou.android.preferences.TimezonePicker
 import ai.okou.android.settings.*
 import android.graphics.Insets
@@ -27,6 +29,13 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.lifecycleScope
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Test
@@ -178,7 +187,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             val trigger = node(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
             trigger.focus(assertSuccess = false).press(Key.Enter)
             val bar = tag("compact-panel-top-app-bar").assertIsDisplayed()
-            val saved = node(hasText("Shanghai (UTC+8)") and isSelectable())
+            val saved = awaitMainMatch(hasText("Shanghai (UTC+8)") and isSelectable())
             saved.assertIsDisplayed().assertIsSelected().assertIsFocused()
             val divider = tag("compact-panel-divider").bounds()
             assertEquals(8.dp, saved.bounds().top - divider.bottom)
@@ -194,6 +203,77 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             bar.assertDoesNotExist()
             trigger.assertIsFocused()
             compose.runOnIdle { assertTrue(selections.isEmpty()) }
+        }
+
+    @Test
+    fun timezonePickerDismissWhilePendingRestoresFocusAndReopenReusesCache() =
+        withTouchMode(false) {
+            val dispatches = AtomicInteger(0)
+            val completions = AtomicInteger(0)
+            val gateLock = Any()
+            var gate = CountDownLatch(1)
+            val executor = Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "settings-timezone-picker-test").apply { isDaemon = true }
+            }
+            val dispatcher =
+                object : CoroutineDispatcher() {
+                    override fun dispatch(context: CoroutineContext, block: Runnable) {
+                        dispatches.incrementAndGet()
+                        val activeGate = synchronized(gateLock) { gate }
+                        executor.execute {
+                            try {
+                                activeGate.await(10, TimeUnit.SECONDS)
+                                block.run()
+                            } finally {
+                                completions.incrementAndGet()
+                            }
+                        }
+                    }
+                }
+            val store = TimezoneOptionStore(dispatcher)
+            try {
+                setAdaptiveContent {
+                    CompositionLocalProvider(LocalTimezoneOptionStore provides store) {
+                        TimezonePicker("Asia/Shanghai", {})
+                    }
+                }
+                val trigger = node(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
+                trigger.focus(assertSuccess = false).press(Key.Enter)
+                val heading =
+                    node(
+                        hasText("Time zone") and
+                            SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
+                    )
+                heading.assertIsDisplayed()
+                compose.waitUntil(5_000) { dispatches.get() == 1 }
+                pressDialogBack()
+                heading.assertDoesNotExist()
+                trigger.assertIsFocused()
+
+                synchronized(gateLock) { gate.countDown() }
+                compose.waitUntil(5_000) { completions.get() >= 1 }
+
+                // Reopen to load once, then hold the gate and verify a second reopen hits cache.
+                trigger.press(Key.Enter)
+                awaitMainMatch(hasText("Shanghai (UTC+8)") and isSelectable())
+                    .assertIsSelected()
+                    .assertIsFocused()
+                assertEquals(2, dispatches.get())
+                synchronized(gateLock) { gate = CountDownLatch(1) }
+                pressDialogBack()
+                trigger.assertIsFocused()
+
+                trigger.press(Key.Enter)
+                node(hasText("Shanghai (UTC+8)") and isSelectable())
+                    .assertIsDisplayed()
+                    .assertIsSelected()
+                    .assertIsFocused()
+                assertEquals(2, dispatches.get())
+            } finally {
+                synchronized(gateLock) { gate.countDown() }
+                executor.shutdownNow()
+                executor.awaitTermination(5, TimeUnit.SECONDS)
+            }
         }
 
     @Test

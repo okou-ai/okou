@@ -1222,7 +1222,8 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
 internal class WorkflowAutomationEditorRootTest : WorkflowRootTestFixture() {
     private fun chooseZone(key: String, label: String) {
         tag("workflow_timezone").scrollAndClick()
-        node(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToKey(key)
+        awaitMainMatch(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
+            .performScrollToKey(key)
         node(hasText(label) and isSelectable()).performClick()
     }
 
@@ -1316,7 +1317,7 @@ internal class WorkflowAutomationEditorRootTest : WorkflowRootTestFixture() {
         ruleNode("first", "Edit").performClick()
         val zone = tag("workflow_timezone")
         zone.performScrollTo().assertTextContains(first).performClick()
-        node(hasText(first) and isSelectable()).assertIsSelected().performClick()
+        awaitMainMatch(hasText(first) and isSelectable()).assertIsSelected().performClick()
         text("UTC+1").assertIsSelected()
         desc("Date").scrollAndClick()
         text(compose.activity.getString(android.R.string.ok)).performClick()
@@ -1374,6 +1375,39 @@ internal class WorkflowAutomationEditorRootTest : WorkflowRootTestFixture() {
         ruleNode("second", "Edit").assertIsEnabled()
         assertEquals(1, requestCount("/api/workflow-automations/second", "DELETE"))
     }
+
+    @Test
+    fun reopeningWorkflowTimezonePickerAcrossRepeatedHoursUpdatesOffsetAndRestoresFocus() =
+        compose.withKeyboardInput {
+            app.fixture.useRepeatedHourRules()
+            openAutomations()
+            ruleNode("first", "Edit").performClick()
+            val zone = tag("workflow_timezone").performScrollTo()
+            zone.assertTextContains("London (UTC+1)").pressEnter()
+            awaitMainMatch(hasText("London (UTC+1)") and isSelectable())
+                .assertIsSelected()
+                .assertIsFocused()
+            pressDialogBack()
+            zone.assertIsFocused()
+
+            // Reopen in the same offset period: selection and focus restore synchronously.
+            zone.pressEnter()
+            node(hasText("London (UTC+1)") and isSelectable())
+                .assertIsDisplayed()
+                .assertIsSelected()
+                .assertIsFocused()
+            pressDialogBack()
+            zone.assertIsFocused()
+
+            // Switching the repeated-hour schedule offset refreshes picker choices to UTC+0.
+            text("UTC+0").scrollAndClick()
+            zone.performScrollTo().assertTextContains("London (UTC+0)").pressEnter()
+            awaitMainMatch(hasText("London (UTC+0)") and isSelectable())
+                .assertIsSelected()
+                .assertIsFocused()
+            pressDialogBack()
+            zone.assertIsFocused()
+        }
 }
 
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
@@ -1845,7 +1879,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         confirmWorkflowTime(9, 30)
         val timezone = tag("workflow_timezone")
         timezone.pressEnter()
-        node(hasText("Coordinated Universal Time (UTC+0)") and isSelectable())
+        awaitMainMatch(hasText("Coordinated Universal Time (UTC+0)") and isSelectable())
             .assertIsSelected()
             .assertIsFocused()
         val kathmandu = android.icu.util.TimeZone.getCanonicalID("Asia/Kathmandu")
