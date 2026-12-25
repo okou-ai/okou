@@ -653,7 +653,9 @@ test("chat-mentions-003 revised Home draft retains the selected conversation aft
   expect(location.pathname).toBe("/");
 });
 
-test("The greeting shows its complete sentence, one box per word", async () => {
+test(
+  "The greeting shows its complete sentence, one box per word, and collapses to plain text after settling",
+  async () => {
   // A desktop window whose user asks for reduced motion.
   context.mocks.browser.matchMedia((query) => {
     return [
@@ -669,11 +671,66 @@ test("The greeting shows its complete sentence, one box per word", async () => {
   const heading = within(greeting).getByRole("heading");
   const sentence = heading.getAttribute("aria-label") ?? "";
   expect(sentence.trim()).not.toBe("");
-  const boxes = [
+  const boxElements = [
     ...heading.querySelectorAll<HTMLElement>('[data-slot="chat-tagline-word"]'),
-  ].map((box) => {
+  ];
+  const boxes = boxElements.map((box) => {
     return box.textContent ?? "";
   });
   expect(boxes).toStrictEqual(sentence.split(" "));
+  expect(heading.textContent).toBe(sentence);
   expect(heading).toHaveAccessibleName(sentence);
+
+  const lastBox = boxElements.at(-1);
+  if (!lastBox) {
+    throw new Error("Expected at least one greeting word box");
+  }
+  fireEvent.animationEnd(lastBox);
+  expect(
+    heading.querySelectorAll('[data-slot="chat-tagline-word"]'),
+  ).toHaveLength(0);
+  expect(heading.textContent).toBe(sentence);
 });
+
+test.each(["zh-Hans", "ja-JP", "fr-FR"] as const)(
+  "Multilingual greeting in %s segments without orphan punctuation or synthetic spaces",
+  async (locale) => {
+    context.mocks.browser.cookie(`__Secure-okou-locale=v1.${locale}`);
+    await setupPage({ context, path: "/" });
+    await waitFor(() => {
+      expect(document.documentElement).toHaveAttribute("lang", locale);
+    });
+
+    const greeting = await screen.findByTestId("chat-greeting");
+    const heading = within(greeting).getByRole("heading");
+    const sentence = heading.getAttribute("aria-label") ?? "";
+    expect(sentence.trim()).not.toBe("");
+    expect(heading.textContent).toBe(sentence);
+    expect(heading).toHaveAccessibleName(sentence);
+
+    const boxes = [
+      ...heading.querySelectorAll<HTMLElement>(
+        '[data-slot="chat-tagline-word"]',
+      ),
+    ].map((box) => {
+      return box.textContent ?? "";
+    });
+    expect(boxes.length).toBeGreaterThanOrEqual(2);
+    if (locale === "zh-Hans") {
+      expect(boxes).not.toContain("？");
+      expect(boxes).not.toContain("。");
+    } else if (locale === "ja-JP") {
+      expect(sentence).not.toContain("?");
+      expect(sentence).not.toContain(" さん");
+      expect(sentence).not.toContain(" が");
+      expect(boxes).not.toContain("？");
+      expect(boxes).not.toContain("。");
+    } else {
+      expect(boxes).not.toContain("?");
+      expect(sentence).not.toContain(" ?");
+      if (sentence.includes("?")) {
+        expect(sentence).toContain("\u00A0?");
+      }
+    }
+  },
+);

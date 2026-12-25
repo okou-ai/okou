@@ -38,8 +38,14 @@ owns the viewport. Share selection mode switches to opaque chrome.
 - **New Chat welcome:** Center the `56`-unit Okou avatar over one of the
   rotating shared mobile new-chat greeting taglines (7 without a first name, 16
   with a first name when the account has one), drawn anew for each new chat with
-  no supporting text, animating tagline words in over `720ms` (`70ms` per-word
-  stagger, settling immediately under reduced motion). Show the
+  no supporting text. Lay the entire tagline out as a single native centered
+  heading paragraph (preserving native word spacing, balanced/heading line
+  breaks, UAX #14 punctuation rules including `\u00A0` before French `?`,
+  mixed-script baseline alignment, Dynamic Type / `200%` font scaling, and
+  RTL/BiDi), and animate locale-segmented word units in over `720ms` (`70ms`
+  stagger, capping total stagger span at `560ms` for taglines over 8 segments,
+  settling to direct native rendering with zero active layers or filters at rest
+  and immediately under reduced motion). Show the
   [composer](composer.md#input-layout) independently of transcript load state.
 
 ### Platform differences (Transcript and app bar)

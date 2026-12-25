@@ -1,10 +1,14 @@
 import SwiftUI
 
-/// The new-chat greeting as the web draws it: the Okou avatar and a rotating tagline that arrive
-/// word by word (opacity, an 8 pt blur and a 14 pt rise over 720 ms, 70 ms apart).
+/// The new-chat greeting as the web draws it: the Okou avatar and a rotating tagline laid out as
+/// one native text paragraph whose locale-segmented words arrive one by one (opacity, an 8 pt blur
+/// and a 14 pt rise over 720 ms, 70 ms apart with total stagger capped at 560 ms).
 struct NewChatGreeting: View {
   let text: String
   @State private var revealed = false
+  @State private var elapsed: Double = 0
+  @State private var finished = false
+  @State private var animationGeneration = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.workspaceChatPresentation) private var presentation
 
@@ -12,99 +16,246 @@ struct NewChatGreeting: View {
     presentation.map { $0.allowsFocus && !$0.isTransitioning } ?? true
   }
 
+  private var settled: Bool {
+    finished && revealed
+  }
+
   var body: some View {
-    let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+    let shouldAnimate = !reduceMotion && !settled
+    let segments = shouldAnimate ? NewChatGreetingSegments.ranges(in: text) : []
+    let step = NewChatGreetingSegments.stepDuration(segmentCount: segments.count)
     // Stacked on one centre line: it stays tidy at every width and greeting length.
     VStack(spacing: OkouSpace.md) {
       OkouAvatar(size: OkouAvatarSize.greeting, label: "Okou")
-        .modifier(GreetingEntrance(revealed: revealed, delay: 0))
-      GreetingWordFlow {
-        ForEach(Array(words.enumerated()), id: \.offset) { index, word in
-          Text(word)
-            .font(.okou(.title2).weight(.semibold))
-            .foregroundStyle(OkouColor.foreground)
-            .modifier(
-              GreetingEntrance(
-                revealed: revealed, delay: Double(index + 1) * OkouMotion.greetingWordStep))
-        }
-      }
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(text)
+        .modifier(
+          GreetingAvatarEntrance(
+            revealed: revealed, settled: settled, reduceMotion: reduceMotion))
+      greetingText(shouldAnimate: shouldAnimate, segments: segments, stepDuration: step)
     }
     .onChange(of: canReveal, initial: true) { _, ready in
-      guard ready else { return }
-      if reduceMotion {
-        revealed = true
-      } else {
-        withAnimation { revealed = true }
+      guard ready, !revealed else { return }
+      startEntrance()
+    }
+    .onChange(of: text) { _, _ in
+      guard revealed, !finished, !reduceMotion else { return }
+      advanceEntrance()
+    }
+    .onChange(of: reduceMotion) { _, reduced in
+      guard reduced, revealed else { return }
+      finished = true
+    }
+  }
+
+  @ViewBuilder
+  private func greetingText(
+    shouldAnimate: Bool, segments: [Range<String.Index>], stepDuration: Double
+  ) -> some View {
+    let content = shouldAnimate ? attributedText(segments: segments) : Text(verbatim: text)
+    let base =
+      content
+      .font(.okou(.title2).weight(.semibold))
+      .foregroundStyle(OkouColor.foreground)
+      .multilineTextAlignment(.center)
+      .fixedSize(horizontal: false, vertical: true)
+    if shouldAnimate {
+      base
+        .textRenderer(GreetingTextRenderer(elapsed: elapsed, stepDuration: stepDuration))
+        .accessibilityLabel(Text(verbatim: text))
+    } else {
+      base.opacity(revealed ? 1 : 0)
+    }
+  }
+
+  private func attributedText(segments: [Range<String.Index>]) -> Text {
+    guard let first = segments.first else { return Text(verbatim: text) }
+    var combined = Text(verbatim: String(text[first]))
+      .customAttribute(GreetingSegmentIndex(index: 0))
+    for offset in 1..<segments.count {
+      let piece = Text(verbatim: String(text[segments[offset]]))
+        .customAttribute(GreetingSegmentIndex(index: offset))
+      combined = Text("\(combined)\(piece)")
+    }
+    return combined
+  }
+
+  private func startEntrance() {
+    revealed = true
+    if reduceMotion {
+      finished = true
+      return
+    }
+    advanceEntrance()
+  }
+
+  private func advanceEntrance() {
+    let segments = NewChatGreetingSegments.ranges(in: text)
+    let step = NewChatGreetingSegments.stepDuration(segmentCount: segments.count)
+    let totalDuration = OkouMotion.greetingWordDuration + Double(segments.count) * step
+    let remaining = max(0, totalDuration - elapsed)
+    guard remaining > 0 else {
+      elapsed = totalDuration
+      finished = true
+      return
+    }
+    animationGeneration += 1
+    let generation = animationGeneration
+    withAnimation(.linear(duration: remaining)) {
+      elapsed = totalDuration
+    } completion: {
+      if animationGeneration == generation {
+        finished = true
       }
     }
   }
 }
 
-private struct GreetingEntrance: ViewModifier {
+/// Lossless word-level segmentation for greeting entrance timing using Foundation word boundaries
+/// (no extra framework dependency). Trailing punctuation and whitespace bind to the preceding word,
+/// opening punctuation binds to the next word, and hyphenated compounds stay intact.
+enum NewChatGreetingSegments {
+  static let maxStaggerSpan: Double = 0.56
+
+  static func stepDuration(segmentCount: Int) -> Double {
+    guard segmentCount > 0 else { return OkouMotion.greetingWordStep }
+    let defaultSpan = Double(segmentCount) * OkouMotion.greetingWordStep
+    return defaultSpan <= maxStaggerSpan
+      ? OkouMotion.greetingWordStep
+      : maxStaggerSpan / Double(segmentCount)
+  }
+
+  static func ranges(in text: String) -> [Range<String.Index>] {
+    guard !text.isEmpty else { return [] }
+    var wordRanges: [Range<String.Index>] = []
+    text.enumerateSubstrings(
+      in: text.startIndex..<text.endIndex,
+      options: [.byWords, .substringNotRequired]
+    ) { _, substringRange, _, _ in
+      wordRanges.append(substringRange)
+    }
+    guard !wordRanges.isEmpty else { return [text.startIndex..<text.endIndex] }
+
+    var segments: [Range<String.Index>] = []
+    segments.reserveCapacity(wordRanges.count)
+    var segmentStart = text.startIndex
+    for index in wordRanges.indices {
+      if index == wordRanges.count - 1 {
+        segments.append(segmentStart..<text.endIndex)
+      } else {
+        let gapStart = wordRanges[index].upperBound
+        let gapEnd = wordRanges[index + 1].lowerBound
+        if isCompoundHyphenGap(in: text, from: gapStart, to: gapEnd) {
+          continue
+        }
+        let split = splitIndex(in: text, from: gapStart, to: gapEnd)
+        segments.append(segmentStart..<split)
+        segmentStart = split
+      }
+    }
+    return segments
+  }
+
+  private static func isCompoundHyphenGap(
+    in text: String, from start: String.Index, to end: String.Index
+  ) -> Bool {
+    guard start < end, text.index(after: start) == end else { return false }
+    switch text[start] {
+    case "-", "\u{2010}", "\u{2011}":
+      return true
+    default:
+      return false
+    }
+  }
+
+  private static func splitIndex(
+    in text: String, from gapStart: String.Index, to gapEnd: String.Index
+  ) -> String.Index {
+    var split = gapEnd
+    while split > gapStart {
+      let previous = text.index(before: split)
+      if isOpeningPunctuation(text[previous]) {
+        split = previous
+      } else {
+        break
+      }
+    }
+    return split
+  }
+
+  private static func isOpeningPunctuation(_ character: Character) -> Bool {
+    if character == "¿" || character == "¡" { return true }
+    guard let scalar = character.unicodeScalars.first else { return false }
+    switch scalar.properties.generalCategory {
+    case .openPunctuation, .initialPunctuation:
+      return true
+    default:
+      return false
+    }
+  }
+}
+
+private struct GreetingSegmentIndex: TextAttribute {
+  let index: Int
+}
+
+private struct GreetingTextRenderer: TextRenderer {
+  var elapsed: Double
+  let stepDuration: Double
+
+  var animatableData: Double {
+    get { elapsed }
+    set { elapsed = newValue }
+  }
+
+  var displayPadding: EdgeInsets {
+    let halo = OkouMotion.greetingWordBlur * 2
+    return EdgeInsets(
+      top: halo,
+      leading: halo,
+      bottom: halo + OkouMotion.greetingWordRise,
+      trailing: halo)
+  }
+
+  func draw(layout: Text.Layout, in ctx: inout GraphicsContext) {
+    for line in layout {
+      for run in line {
+        let index = run[GreetingSegmentIndex.self]?.index ?? 0
+        let delay = Double(index + 1) * stepDuration
+        let raw = min(max((elapsed - delay) / OkouMotion.greetingWordDuration, 0), 1)
+        let entered = OkouMotion.greetingWordCurve.value(at: raw)
+        guard entered > 0 else { continue }
+        var copy = ctx
+        copy.opacity *= entered
+        let remaining = 1 - entered
+        let rise = remaining * OkouMotion.greetingWordRise
+        if rise > 0 {
+          copy.translateBy(x: 0, y: rise)
+        }
+        let blur = remaining * OkouMotion.greetingWordBlur
+        if blur >= OkouMotion.greetingWordBlurFloor {
+          copy.addFilter(.blur(radius: blur))
+        }
+        copy.draw(run)
+      }
+    }
+  }
+}
+
+private struct GreetingAvatarEntrance: ViewModifier {
   let revealed: Bool
-  let delay: Double
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  let settled: Bool
+  let reduceMotion: Bool
 
   func body(content: Content) -> some View {
-    content
-      .opacity(revealed ? 1 : 0)
-      .blur(radius: revealed || reduceMotion ? 0 : OkouMotion.greetingWordBlur)
-      .offset(y: revealed || reduceMotion ? 0 : OkouMotion.greetingWordRise)
-      .animation(
-        reduceMotion ? nil : OkouMotion.greetingWord.delay(delay),
-        value: revealed)
-  }
-}
-
-/// Lays words out in centred lines and wraps whole words, so each word can animate on its
-/// own while every line already has its final shape.
-private struct GreetingWordFlow: Layout {
-  var spacing: CGFloat = 6
-  var lineSpacing: CGFloat = 2
-
-  private struct Line {
-    var indices: [Int] = []
-    var width: CGFloat = 0
-    var height: CGFloat = 0
-  }
-
-  private func lines(for subviews: Subviews, width: CGFloat) -> [Line] {
-    var lines: [Line] = [Line()]
-    for (index, subview) in subviews.enumerated() {
-      let size = subview.sizeThatFits(.unspecified)
-      let needed = lines[lines.count - 1].indices.isEmpty ? size.width : size.width + spacing
-      if !lines[lines.count - 1].indices.isEmpty && lines[lines.count - 1].width + needed > width {
-        lines.append(Line())
-      }
-      var line = lines[lines.count - 1]
-      line.width += line.indices.isEmpty ? size.width : size.width + spacing
-      line.height = max(line.height, size.height)
-      line.indices.append(index)
-      lines[lines.count - 1] = line
-    }
-    return lines
-  }
-
-  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    let lines = lines(for: subviews, width: proposal.width ?? .infinity)
-    let height = lines.reduce(0) { $0 + $1.height } + lineSpacing * CGFloat(max(0, lines.count - 1))
-    return CGSize(width: lines.map(\.width).max() ?? 0, height: height)
-  }
-
-  func placeSubviews(
-    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-  ) {
-    var y = bounds.minY
-    for line in lines(for: subviews, width: bounds.width) {
-      var x = bounds.minX + (bounds.width - line.width) / 2
-      for index in line.indices {
-        let size = subviews[index].sizeThatFits(.unspecified)
-        subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
-        x += size.width + spacing
-      }
-      y += line.height + lineSpacing
+    if settled {
+      content
+    } else if reduceMotion {
+      content.opacity(revealed ? 1 : 0)
+    } else {
+      content
+        .opacity(revealed ? 1 : 0)
+        .blur(radius: revealed ? 0 : OkouMotion.greetingWordBlur)
+        .offset(y: revealed ? 0 : OkouMotion.greetingWordRise)
+        .animation(OkouMotion.greetingWord, value: revealed)
     }
   }
 }
