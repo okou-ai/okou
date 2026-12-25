@@ -606,8 +606,8 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             node(chromeRow).performScrollTo().performClick()
             waitMainIdle { chrome.observations.size == 1 }
 
-            // Stale read (isCurrent == false) cannot be applied.
-            var readCurrent = false
+            // Select profile while current, then reject Apply if read becomes stale.
+            var readCurrent = true
             compose.runOnIdle {
                 chrome.observations.single().value =
                     ComposerChromeProfileRead.Available(
@@ -617,12 +617,13 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             }
             waitExists(hasText("112233"))
             node(hasText("112233") and isToggleable()).assertIsOff().performClick()
+            node(hasText("112233") and isToggleable()).assertIsOn()
+            compose.runOnIdle { readCurrent = false }
             text(str(R.string.composer_chrome_apply)).performClick()
             compose.runOnIdle { assertTrue(model.savedChromeProfiles().isEmpty()) }
 
             // Current read applies selected profile cleanly.
             compose.runOnIdle { readCurrent = true }
-            node(hasText("112233") and isToggleable()).assertIsOn()
             text(str(R.string.composer_chrome_apply)).performClick()
             waitMainIdle { model.savedChromeProfiles() == listOf(workProfile) }
             assertNotNull(model.uiState.value.entry(target))
