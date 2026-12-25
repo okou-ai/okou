@@ -61,6 +61,7 @@ extension ComputerClient {
     try await interactive(computer, operation: .desktop, quality: quality, network: network) {
       screen, features, path, grantID, stop in
       let switching = features.contains("displaySwitch")
+      let privacy = switching && features.contains("privacyScreen")
       // Linux may wait for the owner to approve screen sharing.
       let format = try await ComputerMux.setup(seconds: 90, abort: stop) {
         try await screen.negotiate(
@@ -74,7 +75,8 @@ extension ComputerClient {
         features.contains("clipboard")
         ? await ViewerClipboard(path: path, desktop: grantID) : nil
       let input = await ComputerInput(
-        format: format, control: control, clipboard: clipboard, write: screen.write,
+        format: format, control: control, clipboard: clipboard, quality: quality,
+        privacyHost: privacy ? computer.id : nil, write: screen.write,
         disconnected: stop)
       try await connected(input)
       var needsCatalog = switching
@@ -82,7 +84,10 @@ extension ComputerClient {
       while true {
         let read: @Sendable () async throws -> ComputerDisplays? = { [first, needsCatalog] in
           try await screen.receivePicture(
-            first: first, displaySwitch: switching, quality: quality,
+            // A quality change can arrive during this read. configure checks the
+            // selected ceiling after it has discarded superseded catalogs.
+            first: first, displaySwitch: switching, quality: privacy ? .ultraHD : quality,
+            privacy: { try await input.receivePrivacy($0) },
             cursor: { await input.receiveCursor($0) },
             display: { data, key in
               guard !needsCatalog else { throw ComputerFailure.invalidVideo }

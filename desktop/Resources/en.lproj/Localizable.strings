@@ -65,3 +65,8 @@
 "Update %@ to sync status and approve requests from Okou." = "Update %@ to sync status and approve requests from Okou.";
 "Sync %@ status and approve permission requests from Okou." = "Sync %@ status and approve permission requests from Okou.";
 "Codex may ask you to approve Okou once next time it starts." = "Codex may ask you to approve Okou once next time it starts.";
+"Out of office.\nStill at work." = "Out of office.\nStill at work.";
+"In the cloud.\nSeat’s taken." = "In the cloud.\nSeat’s taken.";
+"Shh…\nNo peeking." = "Shh…\nNo peeking.";
+"Remote session in progress.\nPlease don’t use the keyboard or mouse." = "Remote session in progress.\nPlease don’t use the keyboard or mouse.";
+"Press ⌃ ⌥ P to lock and exit privacy mode" = "Press ⌃ ⌥ P to lock and exit privacy mode";
