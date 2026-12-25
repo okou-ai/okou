@@ -46,15 +46,3 @@ struct MessageFilePreview: View {
     }
   }
 }
-
-struct MessagePreviewUnavailable: View {
-  let symbol: String
-  let downloadAllowed: Bool
-
-  var body: some View {
-    OkouEmptyState(
-      "Preview unavailable", icon: symbol,
-      description: downloadAllowed
-        ? Text("Share this file or save it to Files to open it in another app.") : nil)
-  }
-}

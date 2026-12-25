@@ -50,6 +50,18 @@ struct MessagePreviewSheet<Content: View, Actions: View>: View {
   }
 }
 
+struct MessagePreviewUnavailable: View {
+  let symbol: String
+  let downloadAllowed: Bool
+
+  var body: some View {
+    OkouEmptyState(
+      "Preview unavailable", icon: symbol,
+      description: downloadAllowed
+        ? Text("Share this file or save it to Files to open it in another app.") : nil)
+  }
+}
+
 struct MessageImagePreview<File: QuickLookPreviewFile>: View {
   let file: File
   let thumbnail: UIImage?
