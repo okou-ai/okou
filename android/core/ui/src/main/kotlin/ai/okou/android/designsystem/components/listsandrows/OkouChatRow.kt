@@ -83,8 +83,9 @@ enum class OkouChatTrailing {
 /** Staggered swap timings inside [OkouMotion.pressMillis] (150 ms): 65 ms exit, 35 ms delay. */
 private const val TrailingSwapExitMillis = 65f
 private const val TrailingSwapEnterDelayMillis = 35f
-private val TrailingSwapExitFraction = TrailingSwapExitMillis / OkouMotion.pressMillis
-private val TrailingSwapEnterDelayFraction = TrailingSwapEnterDelayMillis / OkouMotion.pressMillis
+private const val TrailingSwapExitFraction = TrailingSwapExitMillis / OkouMotion.pressMillis
+private const val TrailingSwapEnterDelayFraction =
+    TrailingSwapEnterDelayMillis / OkouMotion.pressMillis
 
 private fun OkouChatTrailing.minScale(): Float =
     when (this) {
@@ -120,44 +121,38 @@ private class TrailingMarkTransition(
     val showDeparting by derivedStateOf { !settled && departingAlpha() > 0f }
     val showEntering by derivedStateOf { hasEntering && (settled || enteringAlpha() > 0f) }
 
-    fun departingAlpha(): Float {
-        if (!hasDeparting || settled) return 0f
-        val fraction = (progress.value / exitEndFraction).coerceIn(0f, 1f)
-        val eased = OkouMotion.pressEasing.transform(fraction)
-        return lerp(departingStartAlpha, 0f, eased)
+    private fun departingEase(): Float =
+        OkouMotion.pressEasing.transform((progress.value / exitEndFraction).coerceIn(0f, 1f))
+
+    private fun enteringEase(): Float {
+        val fraction =
+            ((progress.value - enterDelayFraction) / (1f - enterDelayFraction)).coerceIn(0f, 1f)
+        return OkouMotion.pressEasing.transform(fraction)
     }
 
-    fun departingScale(): Float {
-        if (!hasDeparting || settled) return departing.minScale()
-        val fraction = (progress.value / exitEndFraction).coerceIn(0f, 1f)
-        val eased = OkouMotion.pressEasing.transform(fraction)
-        return lerp(departingStartScale, departing.minScale(), eased)
-    }
+    fun departingAlpha(): Float =
+        if (!hasDeparting || settled) 0f else lerp(departingStartAlpha, 0f, departingEase())
 
-    fun enteringAlpha(): Float {
-        if (!hasEntering) return 0f
-        if (settled) return 1f
-        val span = 1f - enterDelayFraction
-        val fraction = ((progress.value - enterDelayFraction) / span).coerceIn(0f, 1f)
-        val eased = OkouMotion.pressEasing.transform(fraction)
-        return lerp(enteringStartAlpha, 1f, eased)
-    }
+    fun departingScale(): Float =
+        if (!hasDeparting || settled) departing.minScale()
+        else lerp(departingStartScale, departing.minScale(), departingEase())
 
-    fun enteringScale(): Float {
-        if (!hasEntering) return 1f
-        if (settled) return 1f
-        val span = 1f - enterDelayFraction
-        val fraction = ((progress.value - enterDelayFraction) / span).coerceIn(0f, 1f)
-        val eased = OkouMotion.pressEasing.transform(fraction)
-        return lerp(enteringStartScale, 1f, eased)
-    }
+    fun enteringAlpha(): Float =
+        when {
+            !hasEntering -> 0f
+            settled -> 1f
+            else -> lerp(enteringStartAlpha, 1f, enteringEase())
+        }
+
+    fun enteringScale(): Float =
+        if (!hasEntering || settled) 1f else lerp(enteringStartScale, 1f, enteringEase())
 
     companion object {
         fun create(
             previous: OkouChatTrailing,
             previousTransition: TrailingMarkTransition?,
             next: OkouChatTrailing,
-        ): TrailingMarkTransition {
+        ): TrailingMarkTransition? {
             val active = previousTransition?.takeUnless { it.settled }
             if (active == null) {
                 return TrailingMarkTransition(
@@ -175,21 +170,23 @@ private class TrailingMarkTransition(
             val liveDepartingScale = active.departingScale()
 
             val (nextEnterAlpha, nextEnterScale) =
-                when {
-                    next == active.departing && liveDepartingAlpha > 0f ->
-                        liveDepartingAlpha to liveDepartingScale
-                    next == active.entering && liveEnteringAlpha > 0f ->
-                        liveEnteringAlpha to liveEnteringScale
-                    else -> 0f to next.minScale()
+                if (next == active.departing && liveDepartingAlpha > 0f) {
+                    liveDepartingAlpha to liveDepartingScale
+                } else {
+                    0f to next.minScale()
                 }
             val (nextDepart, nextDepartAlpha, nextDepartScale) =
                 when {
-                    active.entering != next && liveEnteringAlpha > 0f ->
+                    liveEnteringAlpha > 0f ->
                         Triple(active.entering, liveEnteringAlpha, liveEnteringScale)
                     active.departing != next && liveDepartingAlpha > 0f ->
                         Triple(active.departing, liveDepartingAlpha, liveDepartingScale)
                     else -> Triple(OkouChatTrailing.None, 0f, 1f)
                 }
+            val hasDeparting = nextDepart != OkouChatTrailing.None && nextDepartAlpha > 0f
+            val settledEnter =
+                next == OkouChatTrailing.None || (nextEnterAlpha >= 1f && nextEnterScale >= 1f)
+            if (!hasDeparting && settledEnter) return null
 
             return TrailingMarkTransition(
                 departing = nextDepart,

@@ -247,12 +247,27 @@ class OkouChatRowTest : CoreUiActivityFixture() {
             clock.assertSubscribers(0)
             captureMarkHost().assertNoMark("Redirected exit settles blank")
 
-            // Settle back to Working, start Working -> Unread, then reverse mid-overlap back to
-            // Working and confirm it settles cleanly without leaving unread pixels behind.
+            // Reversing None -> Unread -> None before frame 1 advances settles immediately.
+            stepSnapshot { trailing = OkouChatTrailing.Unread }
+            stepSnapshot { trailing = OkouChatTrailing.None }
+            clock.assertSubscribers(0)
+            captureMarkHost().assertNoMark("Pre-frame-1 None -> Unread -> None settles blank")
+
+            // Settle back to Working, verify pre-frame-1 Working -> None -> Working keeps clock
+            // continuity without resetting, then start Working -> Unread and reverse mid-overlap
+            // back to Working, confirming no unread pixels remain.
             stepSnapshot { trailing = OkouChatTrailing.Working }
             compose.mainClock.advanceTimeBy(OkouMotion.pressMillis + 32L)
             compose.drawFrame()
             clock.assertSubscribers(1)
+            val frameBeforeBounce = clock.frameMillisState.longValue
+            stepSnapshot { trailing = OkouChatTrailing.None }
+            stepSnapshot { trailing = OkouChatTrailing.Working }
+            clock.assertSubscribers(1)
+            assertTrue(
+                "Pre-frame-1 Working -> None -> Working keeps spinner clock continuity",
+                clock.frameMillisState.longValue >= frameBeforeBounce,
+            )
 
             stepSnapshot { trailing = OkouChatTrailing.Unread }
             compose.mainClock.advanceTimeBy(48L)
