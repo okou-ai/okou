@@ -167,7 +167,7 @@ function AddressField({
         autoComplete="off"
         autoCapitalize="none"
         spellCheck={false}
-        className="ph-no-capture min-w-0 select-text hover:border-ring"
+        className="min-w-0 select-text hover:border-ring"
         onChange={(event) => {
           onAddressChange(event.target.value);
         }}
