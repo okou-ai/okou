@@ -151,7 +151,7 @@
       "signIn": "Accedi",
       "signInFailed": "Impossibile aprire l’accesso.",
       "switchAccount": "Cambia account",
-      "switchAccountFailed": "Impossibile aprire il selettore di account.",
+      "switchAccountFailed": "Impossibile cambiare account. Riprova.",
       "title": "Non puoi visualizzare questo artefatto",
       "websiteAuthenticationDescription": "Accedi con un account che può accedere a questo sito web.",
       "websiteAuthenticationSignedInDescription": "Continua per verificare l’accesso con il tuo account attuale.",
@@ -4117,6 +4117,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Richiesta non riuscita"
+    },
+    "sessionChanged": {
+      "description": "Aggiorna questa pagina per continuare con il tuo account attuale.",
+      "refresh": "Aggiorna",
+      "title": "Sessione cambiata"
     }
   },
   "ideation": {

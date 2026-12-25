@@ -150,7 +150,7 @@
       "signIn": "登录",
       "signInFailed": "无法打开登录页面。",
       "switchAccount": "切换账号",
-      "switchAccountFailed": "无法打开账号切换器。",
+      "switchAccountFailed": "切换账号失败，请重试。",
       "title": "你没有权限查看这个成果",
       "websiteAuthenticationDescription": "请使用有权访问此网站的账号登录。",
       "websiteAuthenticationSignedInDescription": "继续以当前账号验证访问权限。",
@@ -4048,6 +4048,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "请求失败"
+    },
+    "sessionChanged": {
+      "description": "请刷新页面，使用当前账号继续。",
+      "refresh": "刷新",
+      "title": "登录状态已变更"
     }
   },
   "ideation": {

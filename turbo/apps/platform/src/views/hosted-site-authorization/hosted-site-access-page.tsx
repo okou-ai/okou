@@ -1,8 +1,9 @@
 import { Button, buttonVariants } from "@okouai/ui";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactHomePath } from "@okouai/core/artifact-referral";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ArrowLeft, ArrowRightLeft, LogIn } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, LogIn, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { HostedSiteAccessReason } from "@okouai/api-contracts/contracts/hosted-site-access";
 import {
@@ -11,10 +12,16 @@ import {
 } from "../../lib/hosted-site-access.ts";
 import { currentUserInfo$ } from "../../signals/auth.ts";
 import { BRAND_NAME } from "../../signals/branding.ts";
-import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
+import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
+import { switchHostedSiteAccount$ } from "../../signals/hosted-site-account.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { shellDocumentAttributesRef$ } from "../../signals/theme.ts";
 import { detach, Reason } from "../../signals/utils.ts";
+import {
+  useAccountSessions,
+  type SessionAccount,
+} from "../components/account-sessions.ts";
+import { UserAvatar } from "../components/avatar.tsx";
 import { ProductBrandMark } from "../components/product-brand-mark.tsx";
 import { ResourceAccessCard } from "../components/resource-access-card.tsx";
 
@@ -48,19 +55,83 @@ function useHostedSiteAccessDescription(
             });
 }
 
+function SiteAccountChoice({
+  account,
+  disabled,
+  onClick,
+}: {
+  readonly account: SessionAccount;
+  readonly disabled: boolean;
+  readonly onClick: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      variant="outline"
+      className="h-auto w-full min-w-0 gap-3 px-3 py-2 text-left"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span className="sr-only">
+        {t(($) => {
+          return $.artifacts.access.switchAccount;
+        })}
+      </span>
+      <UserAvatar
+        name={account.name}
+        imageUrl={account.imageUrl}
+        initial={account.initial}
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{account.name}</span>
+        <span className="block truncate text-xs font-normal text-muted-foreground">
+          {account.email}
+        </span>
+      </span>
+      <ArrowRightLeft aria-hidden />
+    </Button>
+  );
+}
+
+function useSiteAccounts(
+  reason: HostedSiteAccessReason,
+  target: URL | null,
+  standalone: boolean,
+  signedIn: boolean,
+) {
+  const { accounts } = useAccountSessions();
+  const features = useLastResolved(featureSwitches$);
+  return standalone &&
+    target &&
+    signedIn &&
+    reason === "denied" &&
+    features?.[FeatureSwitchKey.HostedSiteAccountSwitch]
+    ? accounts.filter((account) => {
+        return !account.isActive;
+      })
+    : [];
+}
+
 export function HostedSiteAccessCard({
   target,
   reason,
-  showRetry = false,
+  standalone = false,
 }: {
   readonly target: URL | null;
   readonly reason: HostedSiteAccessReason;
-  readonly showRetry?: boolean;
+  readonly standalone?: boolean;
 }) {
   const { t } = useTranslation();
   const user = useLastResolved(currentUserInfo$);
   const pageSignal = useGet(pageSignal$);
-  const [switching, switchAccount] = useLoadableSet(openClerkAddAccount$);
+  const [switching, switchAccount] = useLoadableSet(switchHostedSiteAccount$);
+  const alternatives = useSiteAccounts(
+    reason,
+    target,
+    standalone,
+    Boolean(user),
+  );
+  const busy = switching.state === "loading";
   const title = hostedSiteAccessTitle(reason);
   const description = useHostedSiteAccessDescription(reason, Boolean(user));
   const showAuthorizationLink =
@@ -88,6 +159,21 @@ export function HostedSiteAccessCard({
             : undefined
         }
       >
+        {alternatives.map((account) => {
+          return (
+            <SiteAccountChoice
+              key={account.sessionId}
+              account={account}
+              disabled={busy}
+              onClick={() => {
+                detach(
+                  switchAccount(account.sessionId, pageSignal),
+                  Reason.DomCallback,
+                );
+              }}
+            />
+          );
+        })}
         {target && showAuthorizationLink && (
           <a
             href={hostedSiteSignInUrl(target)}
@@ -105,7 +191,7 @@ export function HostedSiteAccessCard({
                 })}
           </a>
         )}
-        {target && showRetry && !showAuthorizationLink && (
+        {target && standalone && !showAuthorizationLink && (
           <a
             href={target.href}
             className={buttonVariants({ variant: "neutral" })}
@@ -118,19 +204,27 @@ export function HostedSiteAccessCard({
         {user && reason !== "unavailable" && (
           <Button
             variant="outline"
-            disabled={switching.state === "loading"}
-            aria-busy={switching.state === "loading"}
+            disabled={busy}
+            aria-busy={busy}
             onClick={() => {
-              detach(
-                switchAccount(location.href, pageSignal),
-                Reason.DomCallback,
-              );
+              detach(switchAccount(null, pageSignal), Reason.DomCallback);
             }}
           >
-            <ArrowRightLeft aria-hidden />
-            {t(($) => {
-              return $.artifacts.access.switchAccount;
-            })}
+            {alternatives.length ? (
+              <>
+                <Plus aria-hidden />
+                {t(($) => {
+                  return $.settings.accountMenu.addAccount;
+                })}
+              </>
+            ) : (
+              <>
+                <ArrowRightLeft aria-hidden />
+                {t(($) => {
+                  return $.artifacts.access.switchAccount;
+                })}
+              </>
+            )}
           </Button>
         )}
       </ResourceAccessCard>
@@ -179,7 +273,7 @@ export function HostedSiteAccessPage({
         </a>
       </header>
       <main className="min-h-0 flex-1 overflow-y-auto bg-muted/30">
-        <HostedSiteAccessCard target={target} reason={reason} showRetry />
+        <HostedSiteAccessCard target={target} reason={reason} standalone />
       </main>
     </div>
   );

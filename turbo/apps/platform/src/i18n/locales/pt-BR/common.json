@@ -151,7 +151,7 @@
       "signIn": "Entrar",
       "signInFailed": "Não foi possível abrir o login.",
       "switchAccount": "Trocar de conta",
-      "switchAccountFailed": "Não foi possível abrir o seletor de contas.",
+      "switchAccountFailed": "Não foi possível trocar de conta. Tente novamente.",
       "title": "Você não pode visualizar este artefato",
       "websiteAuthenticationDescription": "Entre com uma conta que tenha acesso a este site.",
       "websiteAuthenticationSignedInDescription": "Continue para verificar o acesso com sua conta atual.",
@@ -4117,6 +4117,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Falha na solicitação"
+    },
+    "sessionChanged": {
+      "description": "Atualize a página para continuar com sua conta atual.",
+      "refresh": "Atualizar",
+      "title": "A sessão mudou"
     }
   },
   "ideation": {

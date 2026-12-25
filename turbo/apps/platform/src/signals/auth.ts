@@ -1,3 +1,4 @@
+import { match } from "path-to-regexp";
 import type { BrowserClerk, UserResource } from "@clerk/shared/types";
 import { command, computed, state, type Command } from "ccstate";
 import {
@@ -643,6 +644,27 @@ const consumeWorkspaceRetry$ = command(({ get, set }, clerk: BrowserClerk) => {
   );
 });
 
+function workspaceSwitchLocation(
+  orgId: string,
+  needsOnboarding: boolean,
+): string {
+  if (needsOnboarding) {
+    return createdOrgOnboardingLocation();
+  }
+  const automation = automationEventDestination(
+    location.pathname,
+    location.search,
+  );
+  return automation?.workspaceId === orgId
+    ? automationEventLocation(automation)
+    : "/";
+}
+
+const sharedResource = match(
+  [ROUTES.sharedArtifact, ROUTES.legacySharedArtifact, ROUTES.sharedThread],
+  { decode: false },
+);
+
 /**
  * Rebootstrap the page when the active workspace member changes.
  */
@@ -682,8 +704,16 @@ export const watchOrgSwitch$ = command(
       prevUserId = userId;
       setPostHogOrganization(newOrgId);
       const retry = set(consumeWorkspaceRetry$, clerk);
-      if ((!workspaceChanged || retry) && !needsOnboarding) {
-        // Keep the URL on sign-in, same-workspace changes and explicit retries.
+      // The access page owns both Clerk's modal return and setActive navigation.
+      // A reload here would race the return and lose the one-use resume marker.
+      if (!needsOnboarding && location.pathname === ROUTES.hostedSiteAccess) {
+        return;
+      }
+      if (
+        !needsOnboarding &&
+        (!workspaceChanged || retry || sharedResource(location.pathname))
+      ) {
+        // Keep shared links as well as same-workspace changes and explicit retries.
         // Reload so the replacement member starts with a clean in-memory state
         // and database connection.
         if (hadMember) {
@@ -693,17 +723,7 @@ export const watchOrgSwitch$ = command(
       }
 
       if (!signal.aborted) {
-        const automation = automationEventDestination(
-          location.pathname,
-          location.search,
-        );
-        // Preserve only a controlled automation deep link for the workspace
-        // just activated. Ordinary switches still return to the home page.
-        location.href = needsOnboarding
-          ? createdOrgOnboardingLocation()
-          : automation?.workspaceId === newOrgId
-            ? automationEventLocation(automation)
-            : "/";
+        location.href = workspaceSwitchLocation(newOrgId, needsOnboarding);
       }
     });
     signal.addEventListener("abort", unsubscribe);

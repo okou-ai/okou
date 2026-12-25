@@ -27,7 +27,7 @@ import {
   type RequestAuth,
 } from "./api-client-base.ts";
 import { authenticatedSessionKey, clerk$ } from "./auth.ts";
-import { createSessionTokenRefresh, readClerkToken } from "./clerk-token.ts";
+import { createSessionTokenReader } from "./clerk-token.ts";
 
 /**
  * Type alias for the factory function returned by `get(apiClient$)`.
@@ -69,7 +69,7 @@ const recoverableReads: readonly ClientRoute[] = Object.freeze([
 
 function createRequestAuth(
   clerkPromise: ReturnType<typeof clerk$.read>,
-  forceRefresh: ReturnType<typeof createSessionTokenRefresh>,
+  readToken: ReturnType<typeof createSessionTokenReader>,
   options?: ApiClientOptions,
 ) {
   return async (
@@ -85,7 +85,7 @@ function createRequestAuth(
     const read = () => {
       return options?.getToken
         ? options.getToken(signal)
-        : readClerkToken(clerk, signal);
+        : readToken(clerk, signal);
     };
     const token = await read();
     if (!owner || !token) {
@@ -115,8 +115,8 @@ function createRequestAuth(
           if (options?.refreshToken) {
             return await options.refreshToken(owner);
           }
-          return await forceRefresh(owner, () => {
-            return readClerkToken(clerk, undefined, { skipCache: true });
+          return await readToken(clerk, signal, {
+            refreshOwner: owner,
           });
         },
       },
@@ -143,12 +143,12 @@ function createRequestAuth(
  */
 export const apiClient$ = computed((get) => {
   const clerk = get(clerk$);
-  const forceRefresh = createSessionTokenRefresh();
+  const readToken = createSessionTokenReader();
   return <T extends ClientRouter>(contract: T, options?: ApiClientOptions) => {
     const apiBaseUrl = resolveApiBaseForTarget(options?.apiBase ?? "api");
     return createAuthedContractClient(contract, {
       recoverableReads,
-      getAuth: createRequestAuth(clerk, forceRefresh, options),
+      getAuth: createRequestAuth(clerk, readToken, options),
       getTokenGuard: options?.getTokenGuard,
       baseUrl: apiBaseUrl,
       clientVersion: __OKOU_APP_VERSION__,

@@ -5,10 +5,17 @@ import {
   type SharedMessage,
 } from "@okouai/api-contracts/contracts/shared-threads";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+import { mockedClerk } from "../../../__tests__/mock-auth.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import {
   okouMessageAvatarAnimated,
@@ -476,6 +483,31 @@ test("shared-thread-presentation-001 lets the signed-out reader return to a miss
   expect(getLinkByName("Sign in", recovery)).toHaveAttribute("href", back.href);
   back.pathname = "/sign-up";
   expect(getLinkByName("Sign up", header)).toHaveAttribute("href", back.href);
+});
+
+test("a signed-in reader keeps the shared conversation URL across workspaces", async () => {
+  await visitSharedThread(true, true);
+  const address = location.href;
+  click(await findFastControl("button", "Switch account"));
+  await waitFor(() => {
+    expect(mockedClerk.openSignIn).toHaveBeenCalledWith(
+      expect.objectContaining({ forceRedirectUrl: address }),
+    );
+  });
+  const reload = vi.spyOn(window.location, "reload");
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(
+      { id: "recipient", fullName: "Jamie Chen" },
+      { id: "new", token: "new-token" },
+    );
+    clerk.organization({
+      activeOrg: { id: "recipient-org", name: "Editorial" },
+    });
+    clerk.stateChanged();
+  });
+  expect(reload).toHaveBeenCalledOnce();
+  expect(location.href).toBe(address);
 });
 
 test("shared-thread-presentation-002 reads the published heading hierarchy and emphasis in dark mode", async () => {

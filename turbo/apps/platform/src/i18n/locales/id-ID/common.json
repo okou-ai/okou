@@ -150,7 +150,7 @@
       "signIn": "Masuk",
       "signInFailed": "Tidak dapat membuka halaman masuk.",
       "switchAccount": "Ganti akun",
-      "switchAccountFailed": "Tidak dapat membuka pemilih akun.",
+      "switchAccountFailed": "Tidak dapat beralih akun. Coba lagi.",
       "title": "Anda tidak dapat melihat artefak ini",
       "websiteAuthenticationDescription": "Masuk dengan akun yang memiliki akses ke situs web ini.",
       "websiteAuthenticationSignedInDescription": "Lanjutkan untuk memverifikasi akses dengan akun Anda saat ini.",
@@ -4048,6 +4048,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Permintaan gagal"
+    },
+    "sessionChanged": {
+      "description": "Muat ulang halaman ini untuk melanjutkan dengan akun saat ini.",
+      "refresh": "Muat ulang",
+      "title": "Sesi berubah"
     }
   },
   "ideation": {
