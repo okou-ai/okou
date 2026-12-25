@@ -42,6 +42,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,7 +103,9 @@ import com.github.panpf.zoomimage.compose.zoom.ZoomableState
 import com.github.panpf.zoomimage.compose.zoom.keyZoom
 import com.github.panpf.zoomimage.subsampling.ImageSource
 import com.github.panpf.zoomimage.subsampling.fromFile
+import com.github.panpf.zoomimage.zoom.Edge
 import com.github.panpf.zoomimage.zoom.GestureType
+import com.github.panpf.zoomimage.zoom.ScrollEdge
 import java.io.File
 import java.text.NumberFormat
 import kotlin.math.roundToInt
@@ -742,6 +745,16 @@ fun ZoomableState.viewpoint(): ArtifactImageViewpoint? {
 val ZoomableState.isZoomed: Boolean
     get() = transform.scaleX > minScale * 1.001f
 
+@Composable
+internal fun rememberIsZoomedState(zoomable: ZoomableState): State<Boolean> =
+    remember(zoomable) { derivedStateOf(structuralEqualityPolicy()) { zoomable.isZoomed } }
+
+private fun ScrollEdge.canScroll(horizontal: Boolean, direction: Int): Boolean {
+    val edge = if (horizontal) this.horizontal else this.vertical
+    return if (direction > 0) edge != Edge.END && edge != Edge.BOTH
+    else edge != Edge.START && edge != Edge.BOTH
+}
+
 private suspend fun ZoomableState.restoreViewpoint(point: ArtifactImageViewpoint) {
     locate(
         Offset(point.centerX * contentSize.width, point.centerY * contentSize.height),
@@ -964,12 +977,28 @@ private fun BoxScope.ZoomableArtifactImage(
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val zoomable = zoom.zoomable
-    val zoomed = zoomable.isZoomed
+    val zoomed by rememberIsZoomedState(zoomable)
     val locale = LocalConfiguration.current.locales[0]
     val percentFormat = remember(locale) { NumberFormat.getPercentInstance(locale) }
+    val fitted = stringResource(R.string.artifact_image_fitted)
+    val scaleRatio =
+        remember(zoomable) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                if (zoomable.isZoomed) zoomable.transform.scaleX / zoomable.minScale else null
+            }
+        }
     val scaleDescription =
-        if (zoomed) percentFormat.format((zoomable.transform.scaleX / zoomable.minScale).toDouble())
-        else stringResource(R.string.artifact_image_fitted)
+        remember(scaleRatio, percentFormat, fitted) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                scaleRatio.value?.let { percentFormat.format(it.toDouble()) } ?: fitted
+            }
+        }
+    val canZoomIn =
+        remember(zoomable) {
+            derivedStateOf(structuralEqualityPolicy()) {
+                zoomable.transform.scaleX < zoomable.maxScale
+            }
+        }
     val imageDimensions =
         with(image.intrinsicSize) {
             if (isSpecified) IntSize(width.roundToInt(), height.roundToInt()) else IntSize.Zero
@@ -977,7 +1006,12 @@ private fun BoxScope.ZoomableArtifactImage(
     val transformSession = remember(zoomable) { ZoomableTransformSession() }
     val previousTarget =
         remember(zoomable, viewport, imageDimensions) {
-            transformSession.resolveTransitionTarget(viewer.pendingViewpoint, zoomable.viewpoint())
+            Snapshot.withoutReadObservation {
+                transformSession.resolveTransitionTarget(
+                    viewer.pendingViewpoint,
+                    zoomable.viewpoint(),
+                )
+            }
         }
     val previousPoint = (previousTarget as? ZoomTransitionTarget.Restore)?.viewpoint
     var transformReady by remember(zoomable, viewport, imageDimensions) { mutableStateOf(false) }
@@ -1070,11 +1104,11 @@ private fun BoxScope.ZoomableArtifactImage(
                 .semantics {
                     role = Role.Image
                     if (description != null) contentDescription = description
-                    stateDescription = scaleDescription
+                    stateDescription = scaleDescription.value
                     customActions = buildList {
                         addAll(pagingActions)
                         if (transformReady) {
-                            if (zoomable.transform.scaleX < zoomable.maxScale) {
+                            if (canZoomIn.value) {
                                 add(
                                     CustomAccessibilityAction(zoomIn) {
                                         increase()
@@ -1095,13 +1129,14 @@ private fun BoxScope.ZoomableArtifactImage(
                                         true
                                     },
                                 )
-                                if (zoomable.canScroll(true, -1))
+                                val scrollEdge = zoomable.scrollEdge
+                                if (scrollEdge.canScroll(true, -1))
                                     add(CustomAccessibilityAction(panLeft) { pan(true, -1) })
-                                if (zoomable.canScroll(true, 1))
+                                if (scrollEdge.canScroll(true, 1))
                                     add(CustomAccessibilityAction(panRight) { pan(true, 1) })
-                                if (zoomable.canScroll(false, -1))
+                                if (scrollEdge.canScroll(false, -1))
                                     add(CustomAccessibilityAction(panUp) { pan(false, -1) })
-                                if (zoomable.canScroll(false, 1))
+                                if (scrollEdge.canScroll(false, 1))
                                     add(CustomAccessibilityAction(panDown) { pan(false, 1) })
                             }
                         }
