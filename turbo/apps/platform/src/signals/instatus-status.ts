@@ -161,9 +161,9 @@ const refreshServiceStatus$ = throttleCommand(readServiceStatus$, 250);
 
 const subscribeServiceStatus$ = command(
   async ({ set }, initialization: Promise<boolean>, signal: AbortSignal) => {
-    const [auth] = await Promise.allSettled([initialization]);
+    const authenticated = await initialization;
     signal.throwIfAborted();
-    if (auth.status === "rejected" || !auth.value) {
+    if (!authenticated) {
       return;
     }
     set(

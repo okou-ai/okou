@@ -246,3 +246,33 @@ test("command-scheduling-010 Debouncing a reprint leaves other labels pending", 
   ]);
   expect(issued.sort()).toStrictEqual(["aa", "b"]);
 });
+
+test.each([
+  new Error("Printer offline"),
+  new DOMException("Cancelled", "AbortError"),
+])(
+  "A failed leading print rejects its issuer and releases the next label (%s)",
+  async (error) => {
+    const finish = context.mocks.deferred<void>();
+    const starts: string[] = [];
+    const print$ = command(async (_ctx, label: string, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      starts.push(label);
+      if (label === "first") {
+        await finish.promise;
+        signal.throwIfAborted();
+        throw error;
+      }
+      return label;
+    });
+    const scheduled = throttleCommand(print$, 0);
+    const caller = createStore();
+    const first = caller.set(scheduled, "first", context.signal);
+    const next = caller.set(scheduled, "next", context.signal);
+    expect(starts).toStrictEqual(["first"]);
+    finish.resolve();
+    await expect(first).rejects.toBe(error);
+    await expect(next).resolves.toBe("next");
+    expect(starts).toStrictEqual(["first", "next"]);
+  },
+);

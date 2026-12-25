@@ -1,7 +1,3 @@
-import {
-  isClerkRuntimeError,
-  isReverificationCancelledError,
-} from "@clerk/shared/error";
 import type { PasskeyResource } from "@clerk/shared/types";
 import {
   isWebAuthnPlatformAuthenticatorSupported,
@@ -176,31 +172,17 @@ function createPasskeyStep() {
         }
         await set(ensureClerkUiLoaded$, signal);
         // Clerk can call this twice when it needs fresh proof of identity.
-        const [result] = await Promise.allSettled([
-          create(() => {
-            signal.throwIfAborted();
-            assertCurrent();
-            const user = clerk.user;
-            if (!user) {
-              throw new DOMException("Session changed", "AbortError");
-            }
-            return user.createPasskey();
-          }),
-        ]);
+        await create(() => {
+          signal.throwIfAborted();
+          assertCurrent();
+          const user = clerk.user;
+          if (!user) {
+            throw new DOMException("Session changed", "AbortError");
+          }
+          return user.createPasskey();
+        });
         signal.throwIfAborted();
         assertCurrent();
-        if (result.status === "rejected") {
-          const error: unknown = result.reason;
-          if (
-            isClerkRuntimeError(error) &&
-            (isReverificationCancelledError(error) ||
-              error.code === "passkey_registration_cancelled" ||
-              error.code === "passkey_operation_aborted")
-          ) {
-            return;
-          }
-          throw error;
-        }
 
         set(stage$, "added");
         await delay(IN_VITEST ? 0 : 1500, { signal });

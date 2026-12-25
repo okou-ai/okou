@@ -50,6 +50,18 @@ export function detach<T>(
   reason: Reason,
   description?: string,
 ): void {
+  trackPromise(promise, reason, description, "report");
+}
+
+// A deferred receipt can reject before its owner starts awaiting it. Track
+// it through teardown without reporting the same error twice. The owner
+// receives the original promise, including its rejection.
+function trackPromise(
+  promise: unknown,
+  reason: Reason,
+  description: string | undefined,
+  rejection: "report" | "owner",
+): void {
   L.debug("Detach promise", reason, description);
 
   const isPromise = promise instanceof Promise;
@@ -61,7 +73,9 @@ export function detach<T>(
     silencePromise = Promise.resolve(promise).then(
       () => {},
       (error: unknown) => {
-        reportUnawaitedRejection(error, reason);
+        if (rejection === "report") {
+          reportUnawaitedRejection(error, reason);
+        }
       },
     );
   }
@@ -401,11 +415,12 @@ export function createDeferredPromise<T>(
     settlePromise();
   };
 
-  if (args.length === 1) {
-    detach(promise, Reason.Deferred);
-  } else {
-    detach(Promise.allSettled([promise]), Reason.Deferred);
-  }
+  trackPromise(
+    promise,
+    Reason.Deferred,
+    undefined,
+    args.length === 1 ? "report" : args[0].rejection,
+  );
 
   const guardedResolve = (value: T) => {
     settleOnce(() => {
@@ -485,17 +500,21 @@ class ReadDemand<Input, Result> implements Demand<Input, Result> {
  * only for demand, never for a previous request: independent reads can overlap.
  * Memoization and invalidation remain with the consuming computed. */
 export function createDemandReader<Input, Result>(
-  load: (input: Input, signal: AbortSignal) => Promise<Result>,
+  load:
+    | ((input: Input, signal: AbortSignal) => Promise<Result>)
+    | Command<Promise<Result>, [Input, AbortSignal]>,
 ) {
   // Convert synchronous throws to one failed read without stranding peers.
-  async function run(input: Input, signal: AbortSignal) {
+  const run$ = command(async ({ set }, input: Input, signal: AbortSignal) => {
     signal.throwIfAborted();
-    const value = await load(input, signal);
+    const value = await (typeof load === "function"
+      ? load(input, signal)
+      : set(load, input, signal));
     signal.throwIfAborted();
     return value;
-  }
+  });
   const serve$ = command(
-    async (_, reads: ReadDemand<Input, Result>, signal: AbortSignal) => {
+    async ({ set }, reads: ReadDemand<Input, Result>, signal: AbortSignal) => {
       signal.addEventListener(
         "abort",
         () => {
@@ -510,7 +529,7 @@ export function createDemandReader<Input, Result>(
         }
         reads.ready = Promise.withResolvers<void>();
         for (const { input, result } of reads.pending.splice(0)) {
-          result.resolve(run(input, signal));
+          result.resolve(set(run$, input, signal));
         }
       }
     },
@@ -624,12 +643,13 @@ const DEFAULT_COMMAND_BUCKET = Symbol("default");
 
 interface ThrottleRun<T, Args extends unknown[]> {
   readonly promise: Promise<T>;
+  readonly finished: Promise<void>;
   args: [...Args, AbortSignal];
 }
 
 interface ThrottleBucket<T, Args extends unknown[]> {
   lastStartedAt: number | null;
-  active: Promise<T> | null;
+  active: Promise<void> | null;
   trailing: ThrottleRun<T, Args> | null;
 }
 
@@ -718,7 +738,7 @@ export function throttleCommand<T, Args extends unknown[]>(
       signal: AbortSignal,
     ): Promise<Awaited<T>> => {
       if (bucket.active) {
-        await Promise.allSettled([bucket.active]);
+        await bucket.active;
         signal.throwIfAborted();
       }
       const { lastStartedAt } = bucket;
@@ -731,7 +751,7 @@ export function throttleCommand<T, Args extends unknown[]>(
       }
       signal.throwIfAborted();
       bucket.trailing = null;
-      bucket.active = run.promise;
+      bucket.active = run.finished;
       bucket.lastStartedAt = now();
       const result = await set(command$, ...run.args);
       signal.throwIfAborted();
@@ -758,11 +778,15 @@ export function throttleCommand<T, Args extends unknown[]>(
 
       // Publish the shared result before a synchronous command can re-enter.
       const { promise, resolve } = Promise.withResolvers<Awaited<T>>();
-      const run = { args, promise };
+      // The trailing invocation only waits for the slot. The result and
+      // any failure belong to callers of this invocation alone.
+      const finished = Promise.withResolvers<void>();
+      const run = { args, promise, finished: finished.promise };
       bucket.trailing = run;
       resolve(set(executeScheduled$, bucket, run, signal));
       return await promise.finally(() => {
-        if (bucket.active === promise) {
+        finished.resolve();
+        if (bucket.active === run.finished) {
           bucket.active = null;
         }
         if (bucket.trailing === run) {

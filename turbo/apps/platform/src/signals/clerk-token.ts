@@ -24,12 +24,11 @@ export function createSessionTokenRefresh() {
   return async (owner: string, refresh: () => Promise<string | null>) => {
     const request = pending.get(owner) ?? refresh();
     pending.set(owner, request);
-    const [result] = await Promise.allSettled([request]);
-    if (pending.get(owner) === request) {
-      pending.delete(owner);
-    }
-    // If Clerk is unavailable, every caller keeps its original 401.
-    return result.status === "fulfilled" ? result.value : null;
+    return await request.finally(() => {
+      if (pending.get(owner) === request) {
+        pending.delete(owner);
+      }
+    });
   };
 }
 
