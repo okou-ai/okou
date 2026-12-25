@@ -217,6 +217,70 @@ class OkouDynamicShortcutPublisherTest {
     }
 
     @Test
+    fun publisherRetriesRejectedUpdateOnSameEntriesThenDeduplicatesAndPreservesScoping() = runTest {
+        val store = RecordingDynamicShortcutStore()
+        val publisher = publisher(store)
+        val chatA = confirmedThread("t1", "Alpha")
+        val chatB = confirmedThread("t2", "Beta")
+        val expectedA = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
+        val expectedB = listOf(DynamicChatShortcut("user-a", "org-a", "t2", "Beta"))
+
+        publisher.publish(identity, chatA)
+        assertEquals(1, store.publishCalls.size)
+        assertEquals(expectedA, store.persisted)
+
+        store.acceptSet = false
+        publisher.publish(identity, chatB)
+        assertEquals(2, store.publishCalls.size)
+        assertEquals(expectedA, store.persisted)
+
+        // Matching workspace still matches the last successful entries and does not clear.
+        publisher.clearIfMismatch(identity)
+        assertEquals(0, store.clearCount)
+        assertEquals(expectedA, store.persisted)
+
+        store.acceptSet = true
+        publisher.publish(identity, chatB)
+        assertEquals(3, store.publishCalls.size)
+        assertEquals(expectedB, store.persisted)
+
+        // Subsequent identical publish after success is deduplicated.
+        publisher.publish(identity, chatB)
+        assertEquals(3, store.publishCalls.size)
+        assertEquals(expectedB, store.persisted)
+
+        publisher.clearIfMismatch(identity.copy(workspaceId = "org-b"))
+        assertEquals(1, store.clearCount)
+        assertEquals(emptyList<DynamicChatShortcut>(), store.persisted)
+    }
+
+    @Test
+    fun publisherRetriesFailedClearAcrossEmptyPublishClearAndWorkspaceMismatch() = runTest {
+        val store = RecordingDynamicShortcutStore()
+        val publisher = publisher(store)
+        val chatA = confirmedThread("t1", "Alpha")
+        val expectedA = listOf(DynamicChatShortcut("user-a", "org-a", "t1", "Alpha"))
+
+        publisher.publish(identity, chatA)
+        assertEquals(expectedA, store.persisted)
+
+        store.acceptClear = false
+        publisher.publish(identity, ChatListUiState(confirmedAt = 2_000L))
+        publisher.clear()
+        publisher.clearIfMismatch(identity.copy(workspaceId = "org-b"))
+        assertEquals(3, store.clearCount)
+        assertEquals(expectedA, store.persisted)
+
+        store.acceptClear = true
+        publisher.clearIfMismatch(identity.copy(workspaceId = "org-b"))
+        assertEquals(4, store.clearCount)
+        assertEquals(emptyList<DynamicChatShortcut>(), store.persisted)
+
+        publisher.clear()
+        assertEquals(4, store.clearCount)
+    }
+
+    @Test
     fun publisherClearRemovesShortcutsOnceAndAllowsRepublishingSameEntries() = runTest {
         val store = RecordingDynamicShortcutStore()
         val publisher = publisher(store)
@@ -400,6 +464,8 @@ class OkouDynamicShortcutPublisherTest {
 
     private class RecordingDynamicShortcutStore(
         persisted: List<DynamicChatShortcut> = emptyList(),
+        @Volatile var acceptSet: Boolean = true,
+        @Volatile var acceptClear: Boolean = true,
         private val beforeSet: () -> Unit = {},
         private val beforeClear: () -> Unit = {},
         private val afterClear: () -> Unit = {},
@@ -408,25 +474,30 @@ class OkouDynamicShortcutPublisherTest {
         @Volatile var persisted: List<DynamicChatShortcut> = persisted
         @Volatile var clearCount: Int = 0
 
-        override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
+        override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>): Boolean {
             beforeSet()
             publishCalls += entries
+            if (!acceptSet) return false
             persisted = entries
+            return true
         }
 
-        override fun clear() {
+        override fun clear(): Boolean {
             beforeClear()
-            persisted = emptyList()
             clearCount++
+            val succeeded = acceptClear
+            if (succeeded) {
+                persisted = emptyList()
+            }
             afterClear()
+            return succeeded
         }
 
         override fun clearIfMismatch(userId: String, workspaceId: String): Boolean {
             if (persisted.isEmpty()) return false
             val mismatched = persisted.any { it.userId != userId || it.workspaceId != workspaceId }
             if (!mismatched) return false
-            clear()
-            return true
+            return clear()
         }
     }
 }
