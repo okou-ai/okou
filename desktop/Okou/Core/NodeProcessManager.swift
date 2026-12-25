@@ -136,6 +136,11 @@ private struct ChromeProfileEnvelope: Decodable {
   let profiles: [ChromeProfile]
 }
 
+public struct ChromeStatus: Sendable, Equatable {
+  public var profiles: [ChromeProfile] = []
+  public var notice: String?
+}
+
 public struct ChromeRegistration: Sendable {
   public let extensionID: String
   private let allowedOrigins: [String]
@@ -344,21 +349,80 @@ public actor NodeProcessManager {
   private var v3Requests: AsyncStream<JSONValue>.Continuation?
   public private(set) var irohTransport: JSONValue?
   private var hostId: String?
+  private var chromeRegistration: ChromeRegistration?
+  private var chromeUpdates: AsyncStream<ChromeStatus>.Continuation?
+  private var chromeRetry: Task<Void, Never>?
+  private var chromeAttempt = 0
   private var chromeExtensionID: String?
-  private var chromeReady = false
-  public private(set) var chromeProfiles: [ChromeProfile] = []
+  private var chromeReady = false {
+    didSet {
+      if isReady, chromeReady != oldValue { notifyReadinessObserver() }
+    }
+  }
+  private var chromeStatus = ChromeStatus() {
+    didSet {
+      if chromeStatus != oldValue { chromeUpdates?.yield(chromeStatus) }
+    }
+  }
 
-  public func configureChrome(_ id: String?) {
-    let next = nativeScreenEnabled ? id : nil
-    guard isReady, chromeExtensionID != next, send(.chrome(next)) else { return }
-    chromeExtensionID = next
+  /// Each online session owns its own stream. Never replay profiles across a host change.
+  public func configureChrome(_ registration: ChromeRegistration?) -> AsyncStream<ChromeStatus>? {
+    guard !Task.isCancelled else { return nil }
+    stopChrome()
+    guard let registration else { return nil }
+    let updates = AsyncStream<ChromeStatus>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    chromeRegistration = registration
+    chromeUpdates = updates.continuation
+    startChromeIfNeeded()
+    return updates.stream
+  }
+
+  private func startChromeIfNeeded() {
+    guard let registration = chromeRegistration, isReady, nativeScreenEnabled,
+      chromeExtensionID == nil, chromeRetry == nil
+    else { return }
+    do {
+      try registration.install()
+      guard send(.chrome(registration.extensionID)) else {
+        throw DesktopFailure("node_unavailable", "Could not connect Chrome to Okou Desktop.")
+      }
+      chromeExtensionID = registration.extensionID
+    } catch {
+      retryChrome(error.localizedDescription)
+    }
+  }
+
+  private func retryChrome(_ notice: String) {
+    chromeStatus = ChromeStatus(notice: notice)
+    chromeAttempt += 1
+    let delay = restartPolicy.delay(attempt: chromeAttempt)
+    chromeRetry = Task {
+      do { try await Task.sleep(for: delay) } catch { return }
+      guard !Task.isCancelled else { return }
+      chromeRetry = nil
+      startChromeIfNeeded()
+    }
+  }
+
+  private func suspendChrome() {
+    chromeRetry?.cancel()
+    chromeRetry = nil
+    chromeAttempt = 0
+    chromeStatus = ChromeStatus()
+    if isReady, chromeExtensionID != nil { _ = send(.chrome(nil)) }
+    chromeExtensionID = nil
     chromeReady = false
-    chromeProfiles = []
-    notifyReadinessObserver()
+  }
+
+  private func stopChrome() {
+    suspendChrome()
+    chromeRegistration = nil
+    chromeUpdates?.finish()
+    chromeUpdates = nil
   }
 
   public func manageChrome(profile: String, name: String?) {
-    guard chromeProfiles.contains(where: { $0.profileId == profile }) else { return }
+    guard chromeStatus.profiles.contains(where: { $0.profileId == profile }) else { return }
     _ = send(.chromeManage(profile: profile, name: name))
   }
 
@@ -468,6 +532,7 @@ public actor NodeProcessManager {
   public func waitForUpdateWindow() async -> Bool {
     guard wanted, process != nil else { return true }
     guard updateWaiter == nil, send(.prepareUpdate) else { return false }
+    stopChrome()
     return await withCheckedContinuation { updateWaiter = $0 }
   }
 
@@ -530,9 +595,7 @@ public actor NodeProcessManager {
     restartTask?.cancel()
     restartTask = nil
     isReady = false
-    chromeProfiles = []
-    chromeExtensionID = nil
-    chromeReady = false
+    stopChrome()
     irohTransport = nil
     irohRelays = []
     irohRelayToken = nil
@@ -573,9 +636,10 @@ public actor NodeProcessManager {
 
   public func setHostId(_ id: String?) {
     guard hostId != id else { return }
-    configureChrome(nil)
+    if hostId != nil { stopChrome() }
     hostId = id
     sendConfiguration()
+    startChromeIfNeeded()
   }
 
   public func setInstallationId(_ id: String?) {
@@ -599,9 +663,11 @@ public actor NodeProcessManager {
 
   public func updatePermissions(_ value: JSONValue) {
     guard permissions != value else { return }
+    let wasEnabled = nativeScreenEnabled
     permissions = value
-    if !nativeScreenEnabled { configureChrome(nil) }
+    if wasEnabled && !nativeScreenEnabled { suspendChrome() }
     sendConfiguration()
+    startChromeIfNeeded()
   }
 
   func startPresence(_ channel: String) -> AsyncStream<JSONValue> {
@@ -650,16 +716,13 @@ public actor NodeProcessManager {
       if value["extension"].string == chromeExtensionID,
         let envelope = try? JSONDecoder().decode(ChromeProfileEnvelope.self, from: line)
       {
-        chromeProfiles = envelope.profiles
-        if !chromeReady {
-          chromeReady = true
-          notifyReadinessObserver()
-        }
+        chromeAttempt = 0
+        chromeStatus = ChromeStatus(profiles: envelope.profiles)
+        chromeReady = true
       } else if value["extension"].string == nil {
         self.chromeExtensionID = nil
-        chromeProfiles = []
         chromeReady = false
-        notifyReadinessObserver()
+        retryChrome("Could not start Chrome messaging. Retrying…")
       }
       return
     }
@@ -690,6 +753,7 @@ public actor NodeProcessManager {
     }
     guard !isReady, NodeControlMessage.isReady(line) else { return }
     isReady = true
+    startChromeIfNeeded()
     if let v3Channel { _ = send(.v3Presence(v3Channel)) }
     finishStarts(ready: true)
     notifyReadinessObserver()
@@ -707,9 +771,7 @@ public actor NodeProcessManager {
     ]))
     let wasReady = isReady
     isReady = false
-    chromeProfiles = []
-    chromeExtensionID = nil
-    chromeReady = false
+    stopChrome()
     irohTransport = nil
     irohRelayToken = nil
     if wasReady { notifyReadinessObserver() }
