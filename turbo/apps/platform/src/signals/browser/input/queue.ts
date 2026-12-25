@@ -14,7 +14,7 @@ import {
   type DeferredPromise,
 } from "../../utils.ts";
 import type { CdpClient } from "../cdp/client.ts";
-import { isRecord } from "../cdp/errors.ts";
+import { CdpFault, isRecord } from "../cdp/errors.ts";
 import { releaseRuntimeObjects } from "../cdp/runtime-objects.ts";
 import {
   isNeutralHover,
@@ -195,12 +195,12 @@ function createQueueProtocol(
       job: InputJob,
       operation: InputOperation<WriteMethod>,
       signal: AbortSignal,
-    ): Promise<unknown> => {
+    ): Promise<CdpFault | undefined> => {
       set(check$, job);
       const result = await set(effects.request$, operation);
       signal.throwIfAborted();
       set(check$, job);
-      return result;
+      return result instanceof CdpFault ? result : undefined;
     },
   );
   const write$ = command(
@@ -208,13 +208,13 @@ function createQueueProtocol(
       { set },
       job: InputJob,
       operation: InputOperation<WriteMethod>,
-    ): Promise<unknown> => {
+    ): Promise<CdpFault | undefined> => {
       return set(awaitWrite$, job, operation, graph.client.signal);
     },
   );
   function requestFor<M extends PreparationMethod>(
     method: M,
-    phase?: "caret" | "selection",
+    phase?: "selection",
   ) {
     const request$ = command(
       async (
@@ -268,7 +268,32 @@ function createQueueProtocol(
     return set(layoutRequest$, job, undefined);
   });
   const createWorld$ = requestFor("Page.createIsolatedWorld");
-  const caret$ = requestFor("Runtime.evaluate", "caret");
+  const caret$ = command(
+    async (
+      { set },
+      job: InputJob,
+      params: Protocol.Runtime.EvaluateRequest,
+      signal: AbortSignal,
+    ) => {
+      set(check$, job);
+      const release = (reply: unknown) => {
+        return releaseRuntimeObjects(client, job.owner.sessionId, reply);
+      };
+      const reply = await client.exchange(
+        "Runtime.evaluate",
+        params,
+        job.owner.sessionId,
+        { late: release, phase: "caret" },
+        signal,
+      );
+      if (!(reply instanceof CdpFault)) {
+        release(reply);
+      }
+      signal.throwIfAborted();
+      set(check$, job);
+      return reply;
+    },
+  );
   const selection$ = requestFor("Runtime.evaluate", "selection");
   const callFunction$ = requestFor("Runtime.callFunctionOn");
 
@@ -321,14 +346,16 @@ function createQueueReceipts(graph: QueueGraph) {
           set(wake$);
         },
       };
-      const [result] = await Promise.allSettled([set(write$, job, operation)]);
+      const fault = await set(write$, job, operation);
       signal.throwIfAborted();
-      if (result.status === "fulfilled") {
-        if (receipt) {
-          set(acknowledge$, job, receipt);
+      if (fault) {
+        if (set(owns$, job.owner)) {
+          set(failed$, fault);
         }
-      } else if (set(owns$, job.owner)) {
-        set(failed$, result.reason);
+        return;
+      }
+      if (receipt && set(owns$, job.owner)) {
+        set(acknowledge$, job, receipt);
       }
     },
   );
@@ -438,15 +465,27 @@ function createQueueRunner(graph: QueueGraph) {
         return;
       }
       set(active$, { entry, started: true, cancelled: false });
-      const value = await set(entry.run, entry.input, signal);
-      signal.throwIfAborted();
-      if (entry.result && !entry.result.settled()) {
-        if (set(canRun$, entry)) {
-          entry.result.resolve(value);
-        } else {
-          set(cancel$, entry);
-        }
+      if (!entry.result) {
+        await set(entry.run, entry.input, signal);
+        signal.throwIfAborted();
+        return;
       }
+      // Forward the actual read to its caller. The lane still waits for it
+      // before admitting the next write, even when the caller leaves.
+      const read = async () => {
+        const value = await set(entry.run, entry.input, signal);
+        signal.throwIfAborted();
+        if (!set(canRun$, entry)) {
+          throw new DOMException("Input cancelled", "AbortError");
+        }
+        return value;
+      };
+      const reply = read();
+      if (!entry.result.settled()) {
+        entry.result.resolve(reply);
+      }
+      await reply;
+      signal.throwIfAborted();
     },
   );
   return { canRun$, runJob$ };
@@ -457,24 +496,18 @@ function createQueueLane(
   runner: ReturnType<typeof createQueueRunner>,
 ) {
   const lane$ = state<object | null>(null);
-  const {
-    jobs$,
-    active$,
-    idleWaiters$,
-    wake$,
-    pending$,
-    owns$,
-    cancel$,
-    cancelPreparation$,
-    failed$,
-  } = graph;
-  const { canRun$, runJob$ } = runner;
+  const { jobs$, active$, wake$, pending$, owns$, cancel$, failed$ } = graph;
   const drain$ = command(
     async ({ get, set }, token: object, signal: AbortSignal): Promise<void> => {
       using _lane = {
         [Symbol.dispose]: () => {
           if (get(lane$) === token) {
             set(lane$, null);
+            // An aborted document job can have a live successor on this wire.
+            // Never replay the failed job or leave that successor stranded.
+            if (!signal.aborted && get(jobs$).length) {
+              set(startLane$);
+            }
             set(wake$);
           }
         },
@@ -485,33 +518,25 @@ function createQueueLane(
           break;
         }
         set(jobs$, rest);
-        if (!set(canRun$, entry)) {
+        if (!set(runner.canRun$, entry)) {
           set(cancel$, entry);
           continue;
         }
         set(active$, { entry, started: false, cancelled: false });
         using _active = {
           [Symbol.dispose]: () => {
-            set(cancelPreparation$);
+            set(graph.cancelPreparation$);
+            set(cancel$, entry);
             set(active$, null);
           },
         };
-        const [result] = await Promise.allSettled([
-          set(runJob$, entry, signal),
-        ]);
+        await set(runner.runJob$, entry, signal);
         signal.throwIfAborted();
-        if (result.status === "rejected") {
-          if (entry.result && !entry.result.settled()) {
-            entry.result.reject(result.reason);
-          } else if (!entry.result && set(owns$, entry.input.owner)) {
-            set(failed$, result.reason);
-          }
-        }
       }
     },
   );
   const add$ = command(({ get, set }, entry: QueuedJob) => {
-    if (!set(canRun$, entry)) {
+    if (!set(runner.canRun$, entry)) {
       set(cancel$, entry);
       return;
     }
@@ -532,6 +557,9 @@ function createQueueLane(
       return;
     }
     set(jobs$, [...next, entry]);
+    set(startLane$);
+  });
+  const startLane$ = command(({ get, set }): void => {
     if (!get(lane$)) {
       const token = Object.freeze({});
       set(lane$, token);
@@ -554,12 +582,12 @@ function createQueueLane(
         hasPendingReceipts(get(pending$), includeNeutralHover)
       ) {
         const waiter = createDeferredPromise<void>(signal);
-        set(idleWaiters$, new Set([...get(idleWaiters$), waiter]));
+        set(graph.idleWaiters$, new Set([...get(graph.idleWaiters$), waiter]));
         using _waiter = {
           [Symbol.dispose]: () => {
-            const remaining = new Set(get(idleWaiters$));
+            const remaining = new Set(get(graph.idleWaiters$));
             remaining.delete(waiter);
-            set(idleWaiters$, remaining);
+            set(graph.idleWaiters$, remaining);
           },
         };
         await waiter.promise;

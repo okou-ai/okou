@@ -910,6 +910,61 @@ test("A date group continued by a whole later page stays one section until the n
   }
 });
 
+test("a category switch cancels paging and leaves the cursor usable on return", async () => {
+  const pending = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const cursors: string[] = [];
+  context.mocks.api(
+    artifactCatalogContract.list,
+    async ({ query, request, respond }) => {
+      if (query.category === "image") {
+        return respond(200, {
+          artifacts: [
+            artifact({ id: THIRD_ID, kind: "image", title: "Cover.png" }),
+          ],
+          nextCursor: null,
+        });
+      }
+      if (!query.cursor) {
+        return respond(200, {
+          artifacts: [artifact({ id: FIRST_ID, title: "Current.txt" })],
+          nextCursor: "older",
+        });
+      }
+      cursors.push(query.cursor);
+      if (!pending.settled()) {
+        pending.resolve(request.signal);
+        await release.promise;
+        return respond(200, {
+          artifacts: [artifact({ id: FOURTH_ID, title: "Stale.txt" })],
+          nextCursor: null,
+        });
+      }
+      return respond(200, {
+        artifacts: [artifact({ id: SECOND_ID, title: "Retried.txt" })],
+        nextCursor: null,
+      });
+    },
+  );
+  await setupLibraryPage("/artifacts?category=document");
+  await findArtifactAction("Current.txt");
+  click(getButtonByName("Load more", getCatalogViewport()));
+  const signal = await pending.promise;
+  try {
+    click(categoryTab("Images"));
+    await findArtifactAction("Cover.png");
+    expect(signal.aborted).toBeTruthy();
+    click(categoryTab("Documents & PDF"));
+    await findArtifactAction("Current.txt");
+    click(getButtonByName("Load more", getCatalogViewport()));
+    await findArtifactAction("Retried.txt");
+    expect(cursors).toStrictEqual(["older", "older"]);
+  } finally {
+    release.resolve();
+  }
+  expect(screen.queryByText("Stale.txt")).toBeNull();
+});
+
 test("Scrolling within two viewport heights of the end loads the next Library page", async () => {
   context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
     return respond(

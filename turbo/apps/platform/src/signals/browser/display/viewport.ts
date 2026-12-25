@@ -534,20 +534,16 @@ function createViewportWaits(context: ViewportState & ViewportNotifications) {
       const waiter: FrameWaiter = { request, completion };
       set(waiters$, new Set([...get(waiters$), waiter]));
       set(notifyWaiters$);
-      const [result] = await Promise.allSettled([completion.promise]);
-      if (signal.aborted) {
-        const remaining = new Set(get(waiters$));
-        remaining.delete(waiter);
-        set(waiters$, remaining);
-        signal.throwIfAborted();
-      }
-      const remaining = new Set(get(waiters$));
-      remaining.delete(waiter);
-      set(waiters$, remaining);
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-      return result.value;
+      using _waiter = {
+        [Symbol.dispose]: () => {
+          const remaining = new Set(get(waiters$));
+          remaining.delete(waiter);
+          set(waiters$, remaining);
+        },
+      };
+      const presentation = await completion.promise;
+      signal.throwIfAborted();
+      return presentation;
     },
   );
 

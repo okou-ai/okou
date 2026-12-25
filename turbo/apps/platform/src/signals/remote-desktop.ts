@@ -91,77 +91,84 @@ function desktopMount(
         if (!connectionId) {
           return;
         }
-        const [verification] = await Promise.allSettled([
-          set(reverify$, signal),
-        ]);
-        signal.throwIfAborted();
-        if (verification.status === "rejected" || !verification.value) {
-          update("denied");
-          return;
-        }
-        const [opened] = await Promise.allSettled([
-          set(openBrowserStream$, connectionId, "desktop", signal),
-        ]);
-        signal.throwIfAborted();
-        if (opened.status === "rejected") {
-          update("connectionFailed");
-          return;
-        }
-        const issued = opened.value;
-        if (issued.status !== 200) {
-          if (issued.body.error.code === "HOST_UNSUPPORTED") {
-            update("unsupported");
-          } else if (issued.body.error.code === "HOST_OFFLINE") {
-            update("offline");
-          } else {
-            update(issued.status === 403 ? "denied" : "connectionFailed");
+        let failure: DesktopPhase = "denied";
+        const connect = async () => {
+          const verified = await set(reverify$, signal);
+          signal.throwIfAborted();
+          if (!verified) {
+            return;
           }
-          return;
-        }
-        const lifetime = set(resetSession$, signal);
-        const preference = get(preference$);
-        await runDesktopClient(
-          {
-            ...issued.body,
-            resetSurface() {
-              return set(resetSurface$, lifetime);
+          failure = "connectionFailed";
+          const issued = await set(
+            openBrowserStream$,
+            connectionId,
+            "desktop",
+            signal,
+          );
+          signal.throwIfAborted();
+          if (issued.status !== 200) {
+            if (issued.body.error.code === "HOST_UNSUPPORTED") {
+              update("unsupported");
+            } else if (issued.body.error.code === "HOST_OFFLINE") {
+              update("offline");
+            } else {
+              update(issued.status === 403 ? "denied" : "connectionFailed");
+            }
+            return;
+          }
+          const lifetime = set(resetSession$, signal);
+          const preference = get(preference$);
+          await runDesktopClient(
+            {
+              ...issued.body,
+              resetSurface() {
+                return set(resetSurface$, lifetime);
+              },
+              savedPrivacy: get(privacyByComputer$).get(connectionId),
+              rememberPrivacy(style) {
+                if (lifetime.aborted) {
+                  return;
+                }
+                const choices = new Map(get(privacyByComputer$));
+                if (style === "off") {
+                  choices.delete(connectionId);
+                } else {
+                  choices.set(connectionId, style);
+                }
+                set(privacyByComputer$, choices);
+              },
+              displays(catalog) {
+                if (!lifetime.aborted) {
+                  set(displays$, catalog);
+                }
+              },
+              watching:
+                preference?.connectionId === connectionId &&
+                preference.watching,
+              resolution:
+                preference?.connectionId === connectionId
+                  ? preference.resolution
+                  : 1080,
             },
-            savedPrivacy: get(privacyByComputer$).get(connectionId),
-            rememberPrivacy(style) {
-              if (lifetime.aborted) {
-                return;
-              }
-              const choices = new Map(get(privacyByComputer$));
-              if (style === "off") {
-                choices.delete(connectionId);
-              } else {
-                choices.set(connectionId, style);
-              }
-              set(privacyByComputer$, choices);
+            element,
+            {
+              lifetime,
+              stop() {
+                if (!lifetime.aborted) {
+                  set(resetSession$, signal);
+                }
+              },
             },
-            displays(catalog) {
-              if (!lifetime.aborted) {
-                set(displays$, catalog);
-              }
-            },
-            watching:
-              preference?.connectionId === connectionId && preference.watching,
-            resolution:
-              preference?.connectionId === connectionId
-                ? preference.resolution
-                : 1080,
-          },
-          element,
-          {
-            lifetime,
-            stop() {
-              if (!lifetime.aborted) {
-                set(resetSession$, signal);
-              }
-            },
-          },
-          update,
-        );
+            update,
+          );
+        };
+        await connect().finally(() => {
+          // Once admitted, the desktop client owns the terminal phase.
+          signal.throwIfAborted();
+          if (get(status$) === "connecting") {
+            update(failure);
+          }
+        });
       },
     ),
   );

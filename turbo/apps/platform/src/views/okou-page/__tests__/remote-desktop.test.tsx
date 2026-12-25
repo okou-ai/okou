@@ -1001,6 +1001,47 @@ test("Linux receives discrete wheel press and release", async () => {
   });
 });
 
+test("a failed HEVC probe still negotiates an H.264 desktop", async () => {
+  context.mocks.browser.secureContext();
+  const { ready } = arrangeDesktop();
+  vi.spyOn(VideoDecoder, "isConfigSupported")
+    .mockResolvedValueOnce({ supported: true })
+    .mockRejectedValueOnce(new TypeError("Unsupported HEVC profile"));
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  await (
+    await ready
+  )();
+  expect(screen.getByRole("application")).toBeInTheDocument();
+});
+
+test("a cancelled codec probe closes the session without sending an offer", async () => {
+  context.mocks.browser.secureContext();
+  const offer = vi.fn<(flags: Buffer) => void>();
+  const { disconnected } = arrangeDesktop(undefined, async (stream) => {
+    const { send, receive } = await quicPeer(stream);
+    await send(Buffer.from("OKS2"));
+    const flags = await receive();
+    if (flags) {
+      offer(flags);
+      stream.reset();
+    }
+    return undefined;
+  });
+  vi.spyOn(VideoDecoder, "isConfigSupported")
+    .mockResolvedValueOnce({ supported: true })
+    .mockRejectedValueOnce(new DOMException("Cancelled", "AbortError"));
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
+  });
+  await findFastControl("button", "Reconnect");
+  expect(disconnected.size).toBe(1);
+  expect(offer).not.toHaveBeenCalled();
+});
+
 test("a host selecting an unoffered codec leaves the desktop disconnected", async () => {
   context.mocks.browser.secureContext();
   arrangeDesktop(undefined, async (stream) => {
@@ -1731,6 +1772,23 @@ async function desktopWithClipboard(
   const peer = await side.promise;
   return { display, inputs, renewals, ...peer };
 }
+
+test("a denied clipboard write can be retried with a user gesture on the same desktop", async () => {
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(
+    new DOMException("Gesture required", "NotAllowedError"),
+  );
+  const { display, send } = await desktopWithClipboard();
+  await send(clipPacket(1, Buffer.from("from the Mac")));
+  const retry = await screen.findByText("Copy from remote");
+  expect(clipboard.writes).toStrictEqual([]);
+  click(retry);
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual(["from the Mac"]);
+    expect(retry).not.toBeInTheDocument();
+  });
+  expect(screen.getByRole("application")).toBe(display);
+});
 
 test("desktop paste sends UTF-8 on the active desktop clipboard stream and presses V only after the host commits", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();

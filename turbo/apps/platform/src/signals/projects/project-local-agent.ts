@@ -20,7 +20,7 @@ import {
   postNodeLocalAgentJson,
 } from "../node-tunnel-transport.ts";
 import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
-import { onDomEventFn, resetSignal, setLoop } from "../utils.ts";
+import { onDomEventFn, resetSignal, setLoop, throwIfAbort } from "../utils.ts";
 
 export interface PanelTunnel {
   readonly session: NodeTunnelSession;
@@ -356,6 +356,7 @@ async function openLocalAgentSse(
   ]);
   signal.throwIfAborted();
   if (fetched.status === "rejected") {
+    throwIfAbort(fetched.reason);
     return {
       kind: isUnsupportedServiceError(fetched.reason) ? "unsupported" : "error",
     };

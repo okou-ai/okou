@@ -95,21 +95,14 @@ export const reverifyWithPrompt$ = command(
       if (!presenter) {
         throw new Error("Clerk verification is unavailable");
       }
-      const show = async () => {
-        const [outcome] = await Promise.allSettled([presenter.prompt()]);
-        if (get(pending$)?.sessionId === session.id) {
-          set(pending$, null);
-        }
-        if (outcome.status === "rejected") {
-          throw outcome.reason;
-        }
-        return outcome.value;
-      };
-      const result = show();
-      pending = { sessionId: session.id, result };
+      pending = { sessionId: session.id, result: presenter.prompt() };
       set(pending$, pending);
     }
-    const verified = await pending.result;
+    const verified = await pending.result.finally(() => {
+      if (get(pending$) === pending) {
+        set(pending$, null);
+      }
+    });
     signal.throwIfAborted();
     assertSameSession();
     if (!verified) {

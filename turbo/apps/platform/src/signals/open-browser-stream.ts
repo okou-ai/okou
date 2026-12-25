@@ -4,7 +4,7 @@ import { accept } from "../lib/accept.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { recordComputerAccess$ } from "./remote-device-directory.ts";
 import { apiClient$ } from "./api-client.ts";
-import { acquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
+import { tryAcquireControl$, ControlRefused } from "./node-tunnel-transport.ts";
 
 export const openBrowserStream$ = command(
   async (
@@ -14,20 +14,19 @@ export const openBrowserStream$ = command(
     signal: AbortSignal,
   ) => {
     const identity = get(authenticatedSessionKey$);
-    const [control] = await Promise.allSettled([
-      set(acquireControl$, connectionId, signal),
-    ]);
+    const control = await set(tryAcquireControl$, connectionId, signal);
     signal.throwIfAborted();
-    if (control.status === "rejected") {
-      if (control.reason instanceof ControlRefused) {
-        return control.reason.response;
+    if (control.kind === "error") {
+      if (control.error instanceof ControlRefused) {
+        return control.error.response;
       }
-      throw control.reason;
+      throw control.error;
     }
-    const lease = control.value;
+    const { lease } = control;
     const { session, release } = lease;
-    const api = get(apiClient$)(nodeTunnelContract);
+    let handedOff = false;
     async function open() {
+      const api = get(apiClient$)(nodeTunnelContract);
       const body = {
         connectionId,
         operation,
@@ -54,6 +53,11 @@ export const openBrowserStream$ = command(
         signal,
         authorization: { ticket: grant.ticket },
       });
+      if (signal.aborted) {
+        stream.reset("cancelled", "Interactive stream cancelled");
+        signal.throwIfAborted();
+      }
+      handedOff = true;
       return {
         status: 200 as const,
         body: {
@@ -62,21 +66,47 @@ export const openBrowserStream$ = command(
           stream,
           ensureFresh: lease.ensureFresh,
           close() {
+            if (!handedOff) {
+              return;
+            }
+            handedOff = false;
             stream.reset("cancelled", "Interactive stream closed");
             release();
           },
         },
       };
     }
-    const [result] = await Promise.allSettled([open()]);
-    signal.throwIfAborted();
-    if (result.status === "rejected") {
-      release();
-      throw result.reason;
-    }
-    if (result.value.status !== 200) {
-      release();
-    }
-    return result.value;
+    // Only an admitted stream takes over the lease, until its caller closes it.
+    return open().finally(() => {
+      if (!handedOff) {
+        release();
+      }
+      signal.throwIfAborted();
+    });
   },
 );
+
+// DOM events enqueue packets synchronously. The session awaits the write side
+// alongside the reader so a failed write also ends an otherwise idle reader.
+export function createStreamWriter<Packet>(
+  write: (packet: Packet) => Promise<void>,
+  signal: AbortSignal,
+) {
+  let queued: ReadableStreamDefaultController<Packet> | undefined;
+  const packets = new ReadableStream<Packet>({
+    start(controller) {
+      queued = controller;
+    },
+    cancel() {
+      queued = undefined;
+    },
+  });
+  return {
+    enqueue(packet: Packet) {
+      if (!signal.aborted) {
+        queued?.enqueue(packet);
+      }
+    },
+    done: packets.pipeTo(new WritableStream<Packet>({ write }), { signal }),
+  };
+}

@@ -1328,8 +1328,8 @@ function collectPendingRichEmbeds(
   const pendingEmbeds: Promise<void>[] = [];
   for (const { plan, tree } of prepared) {
     const mermaidEmbed = mermaidRuntime
-      ? embedMermaidSignals(tree, async (code, index) => {
-          const diagram = await mermaidDiagrams.prepare(code, mermaidRuntime);
+      ? embedMermaidSignals(tree, (code, index) => {
+          const diagram = mermaidDiagrams.prepare(code, mermaidRuntime);
           return plan.body.streaming
             ? diagram
             : {

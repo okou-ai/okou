@@ -283,6 +283,9 @@ export function createAttachmentPreviewSignals(
         return Promise.resolve(resolvedToken);
       })
     : createAttachmentPresignedToken$(url, refreshVersion$, showErrorToast);
+  // Failed reads stay visible for this visit. The next deliberate open can
+  // invalidate just this version without discarding a newer or usable preview.
+  const retryVersion$ = state<number | null>(null);
   const refreshOnOpen$ = command(
     async (
       { get, set },
@@ -293,27 +296,36 @@ export function createAttachmentPreviewSignals(
       if (refreshOnArtifactChange) {
         return;
       }
-      const [resolution] = await Promise.allSettled([get(presignedToken$)]);
-      signal.throwIfAborted();
-      const expiresAt =
-        resolution.status === "fulfilled" ? resolution.value?.expiresAt : null;
-      // Preserve successful previews; deliberate reopening can retry failures.
-      if (
-        resolution.status === "rejected" ||
-        (expiresAt !== null &&
-          expiresAt !== undefined &&
-          Date.parse(expiresAt) <= now())
-      ) {
+      if (get(retryVersion$) === get(refreshVersion$)) {
         set(refresh$);
+      }
+      let version = get(refreshVersion$);
+      let reusable = false;
+      using _preview = {
+        [Symbol.dispose]() {
+          if (
+            !reusable &&
+            !signal.aborted &&
+            version === get(refreshVersion$)
+          ) {
+            set(retryVersion$, version);
+          }
+        },
+      };
+      const token = await get(presignedToken$);
+      signal.throwIfAborted();
+      if (version !== get(refreshVersion$)) {
         return;
       }
-      if (content$) {
-        const [content] = await Promise.allSettled([get(content$)]);
-        signal.throwIfAborted();
-        if (content.status === "rejected") {
-          set(refresh$);
-        }
+      if (token?.expiresAt && Date.parse(token.expiresAt) <= now()) {
+        set(refresh$);
+        version = get(refreshVersion$);
       }
+      if (content$) {
+        await get(content$);
+        signal.throwIfAborted();
+      }
+      reusable = true;
     },
   );
   const resourceUrl$ = computed(async (get) => {

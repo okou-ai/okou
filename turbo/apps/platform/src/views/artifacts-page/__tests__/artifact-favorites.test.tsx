@@ -1000,6 +1000,48 @@ test.each([
   },
 );
 
+test("a failed Favorites prefetch leaves Library usable and retries once on entry", async () => {
+  const first = artifact({ title: "Latest list.txt" });
+  const second = artifact({ id: crypto.randomUUID(), title: "Older list.txt" });
+  const prefetched = context.mocks.deferred<void>();
+  let attempts = 0;
+  context.mocks.api(artifactCatalogContract.list, ({ query, respond }) => {
+    return respond(200, {
+      artifacts: [query.cursor ? second : first],
+      nextCursor: query.cursor ? null : "older",
+    });
+  });
+  context.mocks.api(artifactFavoritesContract.list, ({ respond }) => {
+    attempts++;
+    if (attempts === 1) {
+      prefetched.resolve();
+      return respond(503, {
+        error: {
+          code: "INTERNAL_SERVER_ERROR",
+          message: "Favorites unavailable",
+        },
+      });
+    }
+    return respond(200, {
+      favorites: [
+        favorite(SHARED_ID, "Recovered favorite.txt", "2026-11-27T10:00:00Z"),
+      ],
+      nextCursor: null,
+    });
+  });
+  await setupPage({ context, path: "/artifacts" });
+  await findArtifactAction(first.title);
+  await prefetched.promise;
+  click(getButtonByName("Load more", getCatalogViewport()));
+  await findArtifactAction(second.title);
+  expect(screen.queryByText("Favorites unavailable")).toBeNull();
+  expect(screen.queryByText("Couldn't load artifacts.")).toBeNull();
+  click(favoritesToggle());
+  await expect(
+    findArtifactAction("Recovered favorite.txt"),
+  ).resolves.toBeEnabled();
+});
+
 test("Returning to an interrupted Favorites category reloads its first page", async () => {
   const pending = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();

@@ -322,3 +322,65 @@ test.each(EXPORTS)(
     expect(new Uint8Array(await blob.arrayBuffer())).toStrictEqual(bytes);
   },
 );
+
+test("a rejected Markdown worker shows the error on the closed menu and permits retry", async () => {
+  const browser = context.mocks.browser.blobDownload();
+  let attempts = 0;
+  context.mocks.browser.dedicatedWorker(() => {
+    attempts++;
+    if (attempts === 1) {
+      return Promise.resolve({ ok: false, failure: "render_rejection" });
+    }
+    return Promise.resolve({
+      ok: true,
+      blob: new Blob([EXPORTS[1].bytes], { type: EXPORTS[1].contentType }),
+    });
+  });
+  const menu = await openExportMenu("pro");
+  click(await findNamedMenuItem("Download as DOCX", menu));
+  const failure = await screen.findByText(
+    "Export failed. Select an export option to try again.",
+  );
+  expect(failure).toBeInTheDocument();
+  expect(browser.downloads).toHaveLength(0);
+
+  const sidebar = screen.getByTestId("artifact-sidebar");
+  click(await findNamedButton("Download artifact", sidebar));
+  click(
+    await findNamedMenuItem(
+      "Download as DOCX",
+      await screen.findByRole("menu"),
+    ),
+  );
+  await waitFor(() => {
+    expect(browser.downloads).toHaveLength(1);
+    expect(failure).not.toBeInTheDocument();
+  });
+});
+
+test("closing the Markdown preview cancels a pending document export without an error", async () => {
+  const browser = context.mocks.browser.blobDownload();
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.browser.dedicatedWorker(async () => {
+    started.resolve();
+    await release.promise;
+    return { ok: false, failure: "render_rejection" };
+  });
+  const menu = await openExportMenu("pro");
+  click(await findNamedMenuItem("Download as DOCX", menu));
+  await started.promise;
+  try {
+    const sidebar = screen.getByTestId("artifact-sidebar");
+    click(await findNamedButton("Close artifact", sidebar));
+    await waitFor(() => {
+      expect(sidebar).not.toBeInTheDocument();
+    });
+  } finally {
+    release.resolve();
+  }
+  expect(browser.downloads).toHaveLength(0);
+  expect(
+    screen.queryByText("Export failed. Select an export option to try again."),
+  ).toBeNull();
+});

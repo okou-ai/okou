@@ -353,11 +353,10 @@ export async function htmlPreviewImageData(
       chunks.push(value);
     }
   };
-  const [reading] = await Promise.allSettled([read()]);
-  reader.releaseLock();
-  if (reading.status === "rejected") {
-    throw reading.reason;
-  }
+  await read().finally(() => {
+    reader.releaseLock();
+  });
+  signal.throwIfAborted();
   const blob = new Blob(chunks, {
     type: response.headers.get("content-type") ?? "",
   });
@@ -386,12 +385,11 @@ export async function htmlPreviewImageData(
     { once: true, signal },
   );
   fileReader.readAsDataURL(blob);
-  const [readingFile] = await Promise.allSettled([loaded.promise]);
-  signal.removeEventListener("abort", abort);
-  if (readingFile.status === "rejected") {
-    throw readingFile.reason;
-  }
-  return readingFile.value;
+  const data = await loaded.promise.finally(() => {
+    signal.removeEventListener("abort", abort);
+  });
+  signal.throwIfAborted();
+  return data;
 }
 
 /** Native load events and the caller's cancellation own this finite operation. */
