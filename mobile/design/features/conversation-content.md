@@ -23,7 +23,8 @@ Android) without an underline; and Geist Mono inline code at `85%` on a
   single `~` literal and striking through links like other text) and
   emphasized-autolink repair adjacent to non-ASCII/CJK characters while keeping
   pure-ASCII literals, escapes, code, URLs, and incomplete streaming tokens
-  literal.
+  literal (except iOS's streaming hold on unfinished trailing `**` bold spans
+  and leading-`|` table paragraphs below).
 - **Task lists:** Render read-only GFM task lists (unordered, ordered, nested)
   aligned to the first text line (`20dp` `square-check` in `Primary` ink and
   `square` in `OnSurfaceVariant` on Android, shifting to `OnSecondaryContainer`
@@ -74,6 +75,11 @@ Android) without an underline; and Geist Mono inline code at `85%` on a
     chips up to `40` characters in prose and `17` characters inside table cells
     so long tokens never widen columns or break wrapping; longer spans and
     VoiceOver sessions fall back to plain styled monospace text.
+  - **Streaming token hold:** While a reply is streaming, holds back an
+    unfinished trailing `**` bold span or an unfinished leading-`|` table
+    paragraph (outside links, images, and inline code) until closed or
+    finalized, leaving completed blocks and code untouched (Android renders
+    unfinished bold and pipe markers literally while streaming).
   - **Current scope:** General CJK punctuation delimiter flanking repair (beyond
     emphasized autolinks), safe inline HTML beyond `<time>`, hex color swatches,
     footnotes, and native LaTeX math typesetting are not currently shipped on
@@ -140,8 +146,10 @@ SemiBold header row on `state-selected`, alternating body rows on
   13+; `Couldn’t copy table.` on failure). Keep tables read-only in share
   selection and preview.
 - **iOS:** Uses the same card styling and width-fit algorithm without a
-  separate `Copy table` accessibility action; caps inline code attachment chips
-  inside cells at `17` characters so columns do not over-expand.
+  separate `Copy table` accessibility action; holds back an unfinished
+  leading-`|` table paragraph while streaming until the table forms or streaming
+  finishes, and caps inline code attachment chips inside cells at `17`
+  characters so columns do not over-expand.
 
 ## Inline images and video
 

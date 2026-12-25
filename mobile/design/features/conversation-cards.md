@@ -368,16 +368,18 @@ progress tracking, foreground/policy refresh, and explicit continuation.
     temporarily unavailable.
 - **iOS specifics:**
   - Uses the shared summary card (`Permissions requested`, `shield-check`,
-    `N services · M permissions` for batches; `shield-check` with title
-    `<connector> permissions` and subtitle `Allow <permission>` /
-    `Deny <permission>` for single firewall permission cards; `link` icon with
-    connector title for single connect/reconnect cards) opening the approval
-    sheet with status banners (`Checking
-    permissions…`, `Saving permissions…`, `Permissions allowed · Continue
-    chat`, `Permissions allowed · Chat continued`, `Permission request
-    unavailable`, `Check permission status`) and browser OAuth in the user's
-    default external browser (or supported native provider apps) for connector
-    authorization flows.
+    `N services · M permissions` for batches with card status lines such as
+    `Checking permissions…`, `Saving permissions…`, `Continuing chat…`,
+    `Permissions allowed · Continue chat`, `Permissions allowed · Chat
+    continued`, `Permission request unavailable`, and `Check permission status`;
+    `shield-check` with title `<connector> permissions` and subtitle `Allow
+    <permission>` / `Deny <permission>` for single firewall permission cards;
+    `link` icon with connector title for single connect/reconnect cards) opening
+    the approval sheet (showing batch status banners `Permissions allowed · Your
+    chat has continued.`, `Permissions allowed · Chat not continued`, and
+    destructive error rows) and browser OAuth in the user's default external
+    browser (or supported native provider apps) for connector authorization
+    flows.
 
 ## Personal banking access
 
