@@ -981,7 +981,9 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                     }
                     onDispose {}
                 }
-                OkouTheme { ConversationRoute(model, CHAT_PERSONAL) }
+                OkouTheme {
+                    ConversationRoute(model, CHAT_PERSONAL, EmptyConversationThreadState)
+                }
             }
             compose.waitForIdle()
             onIdle { assertEquals(listOf(37L), markedSequences) }
@@ -1041,6 +1043,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 ConversationRoute(
                     model,
                     activeThreadId.value,
+                    EmptyConversationThreadState,
                     visible = visible.value,
                 )
             }

@@ -34,6 +34,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,11 +98,17 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     fun cachedReadEligibilityRespectsManualMarkUnreadAndLiveReadConfirmation() {
         val cachedPrompt = promptEvent(1, "Cached prompt")
         val cachedReply = replyEvent(2, "Cached reply")
-        val liveReply = replyEvent(3, "Live reply")
+        val cachedDone = completedEvent(3)
+        val liveRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val liveAt = "2026-04-06T12:05:00.000Z"
+        val livePrompt = promptEvent(4, "Live prompt", run = liveRun, createdAt = liveAt)
+        val liveReply = replyEvent(5, "Live reply", run = liveRun, createdAt = liveAt)
+        val liveDone = completedEvent(6, run = liveRun, createdAt = liveAt)
         val liveGate = CompletableDeferred<Unit>()
         val service =
             IsolatedConversationService(
-                initialEvents = listOf(cachedPrompt, cachedReply, liveReply),
+                initialEvents =
+                    listOf(cachedPrompt, cachedReply, cachedDone, livePrompt, liveReply, liveDone),
                 liveGate = liveGate,
             )
         val markReads = CopyOnWriteArrayList<String>()
@@ -125,8 +132,8 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             activeLease.saveHistory(
                 HistoryCheckpoint(
                     CHAT_PERSONAL,
-                    listOf(cachedPrompt, cachedReply),
-                    HistoryCursor(cachedReply.id, 2L),
+                    listOf(cachedPrompt, cachedReply, cachedDone),
+                    HistoryCursor(cachedDone.id, 3L),
                 ),
                 confirmedAt = 1L,
                 baseline = null,
@@ -139,12 +146,12 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
 
         compose.runOnIdle { allowCachedRead.value = true }
         waitIdle("cached read boundary confirmed", 5_000) {
-            markReads.toList() == listOf(cachedReply.id)
+            markReads.toList() == listOf(cachedDone.id)
         }
 
         compose.runOnIdle { liveGate.complete(Unit) }
         awaitLabel("Live reply").assertIsDisplayed()
-        waitIdle("live read boundary confirmed", 5_000) { markReads.lastOrNull() == liveReply.id }
+        waitIdle("live read boundary confirmed", 5_000) { markReads.lastOrNull() == liveDone.id }
     }
 
     @Test
@@ -212,13 +219,19 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                 ),
             )
         val retried = CopyOnWriteArrayList<String>()
-        lateinit var interaction: ConversationInteraction
+        var isCurrentDestination by mutableStateOf(true)
         compose.setOkouContent {
-            val routeInteraction = rememberConversationInteraction(CHAT_PERSONAL, 0, null)
-            SideEffect { interaction = routeInteraction }
+            val routeInteraction =
+                rememberConversationInteraction(
+                    CHAT_PERSONAL,
+                    0,
+                    null,
+                    isCurrentDestination = { isCurrentDestination },
+                )
             ConversationRoute(
                 model = model,
                 threadId = CHAT_PERSONAL,
+                threadState = EmptyConversationThreadState,
                 localMessages = localMessages.value,
                 onRetryRejectedSend = { retried += it },
                 interaction = routeInteraction,
@@ -242,11 +255,11 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         val retry = awaitLabel(str(R.string.conversation_delivery_retry))
         retry.assertIsDisplayed()
 
-        compose.runOnIdle { interaction.usageRunId = HISTORY_RUN }
+        compose.runOnIdle { isCurrentDestination = false }
         retry.performClick()
         compose.runOnIdle { assertTrue(retried.isEmpty()) }
 
-        compose.runOnIdle { interaction.usageRunId = null }
+        compose.runOnIdle { isCurrentDestination = true }
         retry.performClick()
         compose.runOnIdle { assertEquals(listOf(localId), retried.toList()) }
 
@@ -298,6 +311,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             ConversationRoute(
                 model = model,
                 threadId = CHAT_PERSONAL,
+                threadState = EmptyConversationThreadState,
                 onForkReply = { message, _ ->
                     forked += message.id
                     true
@@ -396,27 +410,13 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
             }
         }
         val bridge = ConversationRunControlBridge()
-        var readerCompositions = 0
+        val readerCompositions = AtomicInteger()
         var mounted by mutableStateOf(true)
         compose.setOkouContent {
             Column {
-                BridgeStateReader(bridge) { readerCompositions++ }
+                BridgeStateReader(bridge, readerCompositions)
                 if (mounted) {
-                    val controls =
-                        conversationRunControls(
-                            controlsModel,
-                            model,
-                            CHAT_PERSONAL,
-                            emptyList(),
-                            recoveryInProgress = false,
-                        )
-                    ConversationRoute(
-                        model = model,
-                        threadId = CHAT_PERSONAL,
-                        controls = controls,
-                        runControlHost = bridge,
-                        onFollowup = {},
-                    )
+                    IsolatedStreamingRouteHost(controlsModel, model, bridge)
                 }
             }
         }
@@ -424,7 +424,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         waitIdle("active run published to bridge", 5_000) {
             bridge.canStop && !bridge.stopping && model.output.target.value?.runId == HISTORY_RUN
         }
-        val compositionsBeforeStreaming = compose.runOnIdle { readerCompositions }
+        val compositionsBeforeStreaming = compose.runOnIdle { readerCompositions.get() }
 
         val outputEventId = eventId(2)
         listOf("Hello ", "streamed ", "world!").forEachIndexed { index, delta ->
@@ -447,7 +447,7 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         }
         awaitLabel("Hello streamed world!").assertIsDisplayed()
         compose.runOnIdle {
-            assertEquals(compositionsBeforeStreaming, readerCompositions)
+            assertEquals(compositionsBeforeStreaming, readerCompositions.get())
             assertTrue(bridge.canStop)
             assertFalse(bridge.stopping)
             bridge.stop()
@@ -472,10 +472,37 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     }
 
     @Composable
-    private fun BridgeStateReader(bridge: ConversationRunControlBridge, onCompose: () -> Unit) {
+    private fun IsolatedStreamingRouteHost(
+        controlsModel: RunControlsModel,
+        model: ConversationHistoryModel,
+        bridge: ConversationRunControlBridge,
+    ) {
+        val controls =
+            conversationRunControls(
+                controlsModel,
+                model,
+                CHAT_PERSONAL,
+                emptyList(),
+                recoveryInProgress = false,
+            )
+        ConversationRoute(
+            model = model,
+            threadId = CHAT_PERSONAL,
+            threadState = EmptyConversationThreadState,
+            controls = controls,
+            runControlHost = bridge,
+            onFollowup = {},
+        )
+    }
+
+    @Composable
+    private fun BridgeStateReader(
+        bridge: ConversationRunControlBridge,
+        compositions: AtomicInteger,
+    ) {
         val status = "${bridge.canStop}:${bridge.stopping}:${bridge.followup.orEmpty()}"
         Text(status)
-        SideEffect { onCompose() }
+        SideEffect { compositions.incrementAndGet() }
     }
 
     private fun createIsolatedModel(
@@ -512,31 +539,48 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
     private fun promptPayload(text: String) =
         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}"""
 
-    private fun promptEvent(seq: Int, text: String) =
+    private fun promptEvent(
+        seq: Int,
+        text: String,
+        run: String = HISTORY_RUN,
+        createdAt: String = CHAT_DATE,
+    ) =
         testHistoryEvent(
             id = eventId(seq),
             seq = seq.toLong(),
             type = "input.prompt",
             payload = promptPayload(text),
-            run = HISTORY_RUN,
+            run = run,
+            createdAt = createdAt,
         )
 
-    private fun replyEvent(seq: Int, text: String) =
+    private fun replyEvent(
+        seq: Int,
+        text: String,
+        run: String = HISTORY_RUN,
+        createdAt: String = CHAT_DATE,
+    ) =
         testHistoryEvent(
             id = eventId(seq),
             seq = seq.toLong(),
             type = "output.message",
             payload = """{"content":"$text"}""",
-            run = HISTORY_RUN,
+            run = run,
+            createdAt = createdAt,
         )
 
-    private fun completedEvent(seq: Int) =
+    private fun completedEvent(
+        seq: Int,
+        run: String = HISTORY_RUN,
+        createdAt: String = CHAT_DATE,
+    ) =
         testHistoryEvent(
             id = eventId(seq),
             seq = seq.toLong(),
             type = "run.completed",
             payload = "null",
-            run = HISTORY_RUN,
+            run = run,
+            createdAt = createdAt,
         )
 
     private class IsolatedConversationService(

@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ComposerFeedbackRange
 import ai.okou.android.chat.ComposerFeedbackSelection
@@ -184,6 +185,8 @@ internal class WorkspaceConversationHostBindingsTest : ComposeRuleFixture {
                 ChatListUiState(
                     threads = listOf(personal, other),
                     confirmedThreads = listOf(personal, other),
+                    source = ChatListSource.Network,
+                    indicators = Indicators(emptyMap(), emptyMap()),
                 ),
             )
         var toolbarCompositions = 0
@@ -204,6 +207,7 @@ internal class WorkspaceConversationHostBindingsTest : ComposeRuleFixture {
                 ChatListUiState(
                     threads = listOf(personal, other),
                     confirmedThreads = listOf(personal, other),
+                    source = ChatListSource.Network,
                     indicators =
                         Indicators(
                             mapOf(CHAT_IN_PROJECT to IndicatorValue.UNREAD),

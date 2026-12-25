@@ -179,7 +179,7 @@ internal data class ConversationActivityRow(
 internal fun ConversationRoute(
     model: ConversationHistoryModel,
     threadId: String,
-    threadState: ConversationThreadState = EmptyConversationThreadState,
+    threadState: ConversationThreadState,
     modifier: Modifier = Modifier,
     visible: Boolean = true,
     localMessages: List<ConversationLocalMessage> = emptyList(),

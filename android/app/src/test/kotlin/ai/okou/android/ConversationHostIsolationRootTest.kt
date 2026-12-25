@@ -54,6 +54,11 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
             }
         }
         try {
+            app.fixture.chats.setChatHistory(
+                promptEventWire("input", 17, "Hello history"),
+                replyEventWire("output", 23, "History reply"),
+                historyEventWire(HISTORY_LAST_EVENT, 37, CHAT_PERSONAL, "run.completed", "null"),
+            )
             app.contextGate.countDown()
             app.sendGate.countDown()
             openChat("Personal chat", waitJournal = true)

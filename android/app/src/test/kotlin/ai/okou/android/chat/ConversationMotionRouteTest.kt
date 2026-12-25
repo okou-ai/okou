@@ -945,6 +945,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 ConversationRoute(
                     model,
                     CHAT_PERSONAL,
+                    EmptyConversationThreadState,
                     controls = heldControls.value ?: controls,
                 )
             }

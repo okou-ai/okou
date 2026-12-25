@@ -351,6 +351,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         ConversationRoute(
                             history,
                             CHAT_PERSONAL,
+                            EmptyConversationThreadState,
                             visible = LocalDestinationInteractive.current,
                             readVisit = readVisit,
                             findTarget = findTarget,

@@ -625,6 +625,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     ConversationRoute(
                         model,
                         threadId = CHAT_PERSONAL,
+                        threadState = EmptyConversationThreadState,
                         codeReading = codeReading,
                         onLink = { _, _ -> },
                         onShareReply = { true },
@@ -704,6 +705,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                             ConversationRoute(
                                 model,
                                 threadId = CHAT_PERSONAL,
+                                threadState = EmptyConversationThreadState,
                                 workflowOpen = workflowOpen.value,
                                 codeReading = codeReading,
                                 onLink = { _, _ -> },
@@ -1353,6 +1355,7 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                             ConversationRoute(
                                 model = model,
                                 threadId = CHAT_PERSONAL,
+                                threadState = EmptyConversationThreadState,
                                 codeReading = codeReading,
                                 onLink = { _, _ -> },
                                 onShareReply = { true },

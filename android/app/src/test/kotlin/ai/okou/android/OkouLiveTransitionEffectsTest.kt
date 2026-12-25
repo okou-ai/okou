@@ -419,6 +419,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     ConversationRoute(
                         model = history,
                         threadId = CHAT_PERSONAL,
+                        threadState = EmptyConversationThreadState,
                         visible = routeVisible,
                     ) {
                         LifecycleResumeEffect(Unit) {
