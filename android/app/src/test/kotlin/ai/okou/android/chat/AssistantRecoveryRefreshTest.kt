@@ -661,7 +661,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 f.recovery.uiState.first {
                     it.phase == ChatReadPhase.Ready &&
                         it.selection?.model == "replacement" &&
-                        it.selection?.priority == true
+                        it.selection.priority
                 }
             val modelGeneration = f.recovery.generation
             assertTrue(modelGeneration > standardGeneration)
