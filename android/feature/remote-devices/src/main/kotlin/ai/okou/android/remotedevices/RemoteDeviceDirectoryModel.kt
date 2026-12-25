@@ -25,11 +25,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -301,8 +303,17 @@ class RemoteDeviceDirectoryModel(
             isAccessDenied = Throwable::isAuthorizationLostFailure,
         )
 
+    private class ActiveInteractiveSession(
+        val viewer: ComputerViewerState,
+        val attempt: ComputerViewerState.Attempt,
+        val host: String,
+        val job: Job,
+        var verifying: Boolean = true,
+    )
+
     private val presenceJobs = mutableMapOf<String, Job>()
     private val probedHostsThisVisit = mutableSetOf<String>()
+    private val activeSessions = mutableListOf<ActiveInteractiveSession>()
 
     init {
         if (phone != null) {
@@ -328,6 +339,7 @@ class RemoteDeviceDirectoryModel(
                         }
                     }
                     previous = current
+                    recheckInteractiveSessions()
                 }
             }
         }
@@ -340,22 +352,54 @@ class RemoteDeviceDirectoryModel(
 
     private fun canLoad(): Boolean = authorized() && open && foreground
 
+    private fun ownsOrigin(origin: ComputerSessionOrigin, deviceId: String): Boolean =
+        when (origin) {
+            ComputerSessionOrigin.Catalog -> catalogOpen
+            ComputerSessionOrigin.Detail -> selectedDeviceId == deviceId
+        }
+
     internal suspend fun withSession(
-        deviceId: String,
-        mode: ComputerMode,
+        viewer: ComputerViewerState,
+        attempt: ComputerViewerState.Attempt,
         session: ComputerSession,
         onHost: suspend (String) -> Unit,
-    ) =
-        withComputer(deviceId, { sessionHost(it, mode) }) { access, host, checkOwner ->
-            onHost(host)
-            access.run(
-                host,
-                mode,
-                checkOwner,
-                onAuthorized = { mutableState.update { it.accessed(deviceId) } },
-                interact = session::run,
-            )
+        prepareTransport: suspend () -> Unit = {},
+    ) {
+        val deviceId = attempt.deviceId
+        val mode = attempt.mode
+        val job = coroutineContext.job
+        var active: ActiveInteractiveSession? = null
+        try {
+            withComputer(
+                deviceId = deviceId,
+                resolve = { sessionHost(it, mode) },
+                ownsContext = { ownsOrigin(viewer.origin, deviceId) && viewer.owns(attempt) },
+                checkActiveOwner = { host ->
+                    ownsOrigin(viewer.origin, deviceId) && viewer.owns(attempt, host)
+                },
+                beforeReverify = { host ->
+                    val entry = ActiveInteractiveSession(viewer, attempt, host, job)
+                    active = entry
+                    activeSessions += entry
+                },
+                afterReverify = { active?.verifying = false },
+            ) { access, host, checkOwner ->
+                onHost(host)
+                access.run(
+                    host = host,
+                    mode = mode,
+                    checkOwner = checkOwner,
+                    onAuthorized = { mutableState.update { it.accessed(deviceId) } },
+                    prepareTransport = prepareTransport,
+                    interact = session::run,
+                )
+            }
+        } finally {
+            active?.let { entry ->
+                withContext(NonCancellable + Dispatchers.Main.immediate) { activeSessions -= entry }
+            }
         }
+    }
 
     internal suspend fun observeResources(deviceId: String, sample: (ComputerUsage) -> Unit) =
         withComputer(deviceId, { resourceHost(it) }, interactive = false) { access, host, checkOwner
@@ -372,26 +416,40 @@ class RemoteDeviceDirectoryModel(
         deviceId: String,
         resolve: RemoteDeviceDirectoryUiState.(RemoteDeviceItem) -> String?,
         interactive: Boolean = true,
+        ownsContext: () -> Boolean = { selectedDeviceId == deviceId },
+        checkActiveOwner: (String) -> Boolean = { ownsContext() },
+        beforeReverify: (String) -> Unit = {},
+        afterReverify: () -> Unit = {},
         use: suspend (ComputerSessionAccess, String, suspend () -> Unit) -> Unit,
     ) {
-        fun currentHost(): String {
+        fun resolveCurrentHost(owns: () -> Boolean): String {
             val state = uiState.value
             val device = state.deviceById(deviceId)
-            if (!canLoad() || selectedDeviceId != deviceId || device == null) {
+            if (!canLoad() || !owns() || device == null) {
                 throw SessionException(ViewerFailure.Access)
             }
             return state.resolve(device) ?: throw SessionException(ViewerFailure.Offline)
         }
         val access = service.sessions ?: throw SessionException(ViewerFailure.Unsupported)
         try {
-            val host = currentHost()
+            val host =
+                withContext(Dispatchers.Main.immediate) {
+                    resolveCurrentHost(ownsContext).also(beforeReverify)
+                }
             if (interactive) service.reverify()
             val checkOwner: suspend () -> Unit = {
                 withContext(Dispatchers.Main.immediate) {
-                    if (currentHost() != host) throw SessionException(ViewerFailure.Access)
+                    if (resolveCurrentHost { checkActiveOwner(host) } != host) {
+                        throw SessionException(ViewerFailure.Disconnected)
+                    }
                 }
             }
-            checkOwner()
+            withContext(Dispatchers.Main.immediate) {
+                afterReverify()
+                if (resolveCurrentHost { checkActiveOwner(host) } != host) {
+                    throw SessionException(ViewerFailure.Disconnected)
+                }
+            }
             use(access, host, checkOwner)
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -411,6 +469,50 @@ class RemoteDeviceDirectoryModel(
                 }
             throw SessionException(failure)
         }
+    }
+
+    private fun recheckInteractiveSessions() {
+        if (activeSessions.isEmpty()) return
+        val state = uiState.value
+        for (entry in activeSessions.toList()) {
+            val attempt = entry.attempt
+            val device = state.deviceById(attempt.deviceId)
+            val pageOwned = open && ownsOrigin(entry.viewer.origin, attempt.deviceId)
+            val viewerOwned = entry.viewer.owns(attempt)
+            when {
+                !viewerOwned -> entry.job.cancel()
+                !authorized() ||
+                    !pageOwned ||
+                    device == null ||
+                    !attempt.mode.supportedBy(device) -> {
+                    entry.viewer.retire(attempt)
+                    entry.job.cancel()
+                }
+                !entry.verifying && !foreground -> {
+                    entry.viewer.fail(attempt, ViewerFailure.Disconnected)
+                    entry.job.cancel()
+                }
+                else -> {
+                    val resolvedHost = state.sessionHost(device, attempt.mode)
+                    if (resolvedHost != entry.host) {
+                        val reason =
+                            if (resolvedHost == null) ViewerFailure.Offline
+                            else ViewerFailure.Disconnected
+                        entry.viewer.fail(attempt, reason)
+                        entry.job.cancel()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onCleared() {
+        for (entry in activeSessions.toList()) {
+            entry.viewer.retire(entry.attempt)
+            entry.job.cancel()
+        }
+        activeSessions.clear()
+        super.onCleared()
     }
 
     internal fun openEditor(next: ComputerEditor) {
@@ -465,6 +567,7 @@ class RemoteDeviceDirectoryModel(
             cancelOrgMembersRead()
             cancelActiveReads()
             mutableState.update { it.copy(detailFeedback = emptyList()) }
+            recheckInteractiveSessions()
             return
         }
         if (!wasOpen) {
@@ -472,6 +575,7 @@ class RemoteDeviceDirectoryModel(
         } else if (this.catalogOpen && !wasCatalogOpen) {
             expireStaleCloudSnapshotOnEntry()
         }
+        recheckInteractiveSessions()
         val nowActive = this.open && foreground
         val nowCatalogActive = nowActive && this.catalogOpen
         if (!nowActive) {
@@ -500,6 +604,7 @@ class RemoteDeviceDirectoryModel(
         val nowActive = open && foreground
         if (!nowActive) {
             cancelActiveReads()
+            recheckInteractiveSessions()
             return
         }
         if (!wasActive) {
@@ -520,6 +625,7 @@ class RemoteDeviceDirectoryModel(
                 if (state.detailFeedback.isEmpty()) state
                 else state.copy(detailFeedback = emptyList())
             }
+            recheckInteractiveSessions()
         }
         if (deviceId != null && canLoad()) {
             val device = mutableState.value.deviceById(selectedDeviceId)
@@ -782,6 +888,7 @@ class RemoteDeviceDirectoryModel(
         if (replaceRead) {
             directoryRead.replace()
         }
+        recheckInteractiveSessions()
         onDirectoryMutated()
     }
 
@@ -1004,6 +1111,7 @@ class RemoteDeviceDirectoryModel(
                 updatingDeviceVersions = if (denied) emptyMap() else current.updatingDeviceVersions,
             )
         }
+        if (denied) recheckInteractiveSessions()
     }
 
     private fun applyConfirmedDevices(devices: List<RemoteDeviceItem>, fresh: Boolean) {
@@ -1044,6 +1152,7 @@ class RemoteDeviceDirectoryModel(
                 updatingDeviceVersions = retainedUpdating,
             )
         }
+        recheckInteractiveSessions()
         reconcileSharingEditor()
     }
 
@@ -1117,6 +1226,7 @@ class RemoteDeviceDirectoryModel(
                                 current.presenceByHostId + (connection.id to presence),
                         )
                     }
+                    recheckInteractiveSessions()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -1156,6 +1266,7 @@ class RemoteDeviceDirectoryModel(
                                         )),
                         )
                     }
+                    recheckInteractiveSessions()
                 } finally {
                     if (presenceJobs[connection.id] === coroutineContext[Job]) {
                         presenceJobs.remove(connection.id)
@@ -1307,5 +1418,6 @@ class RemoteDeviceDirectoryModel(
                 detailFeedback = emptyList(),
             )
         }
+        recheckInteractiveSessions()
     }
 }
