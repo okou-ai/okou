@@ -166,6 +166,31 @@ final class ComputerInventoryTests: XCTestCase {
     XCTAssertEqual(checks, [first.id, second.id])
   }
 
+  func testDesktopQualityFollowsEachComputerUntilTheWorkspaceIsReset() async throws {
+    let first = device("Studio")
+    let second = device("Studio")
+    server.update { $0 = .init(devices: [first, second]) }
+    let list = ComputerInventory()
+    defer { list.stop() }
+    list.start(client(), excluding: nil)
+    try await waitFor { !list.loading }
+    let office = try XCTUnwrap(list.computers.first { $0.id == first.id })
+    let home = try XCTUnwrap(list.computers.first { $0.id == second.id })
+    list.rememberDesktopQuality(.ultraHD, for: office)
+    XCTAssertEqual(list.desktopQuality(for: home), .fullHD)
+    list.rememberDesktopQuality(.quadHD, for: home)
+
+    list.stop()
+    list.start(client(), excluding: nil)
+    try await waitFor { !list.loading }
+    let reopened = try XCTUnwrap(list.computers.first { $0.id == first.id })
+    XCTAssertEqual(list.desktopQuality(for: reopened), .ultraHD)
+    XCTAssertEqual(list.desktopQuality(for: home), .quadHD)
+    list.rememberDesktopQuality(.fullHD, for: reopened)
+    XCTAssertEqual(list.desktopQuality(for: office), .fullHD)
+    XCTAssertEqual(ComputerInventory().desktopQuality(for: home), .fullHD)
+  }
+
   func testSearchAndStatusFiltersReadOnlyNeededHostsAndReuseFreshResults() async throws {
     let local = device("This Mac")
     let selected = device("Studio", accessed: "2026-12-23T12:00:00.000Z")

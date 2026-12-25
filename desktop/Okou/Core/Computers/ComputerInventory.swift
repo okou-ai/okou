@@ -25,10 +25,19 @@ public final class ComputerInventory {
   private var nextCheck: [String: ContinuousClock.Instant] = [:]
   private var accessSequence = 0
   private var recent: [String: Int] = [:]
+  private var desktopQualities: [String: DesktopQuality] = [:]
   private var pending = false
   private var ready = false
 
   public init() {}
+
+  public func desktopQuality(for computer: RemoteComputer) -> DesktopQuality {
+    desktopQualities[computer.id] ?? .fullHD
+  }
+
+  public func rememberDesktopQuality(_ quality: DesktopQuality, for computer: RemoteComputer) {
+    desktopQualities[computer.id] = quality == .fullHD ? nil : quality
+  }
 
   public func start(_ client: ComputerClient, excluding host: String?) {
     stop()
