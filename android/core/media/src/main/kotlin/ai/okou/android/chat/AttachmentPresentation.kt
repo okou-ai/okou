@@ -43,7 +43,8 @@ fun attachmentSummary(type: String, size: Long?, filename: String = ""): String 
                 type.isAttachmentPdf -> MediaR.string.artifact_pdf
                 isAttachmentArchive(type, filename) -> MediaR.string.artifact_zip
                 isAttachmentSqlite(type, filename) -> MediaR.string.artifact_database
-                type.startsWith("text/", ignoreCase = true) -> MediaR.string.chat_attachment_type_text
+                type.startsWith("text/", ignoreCase = true) ->
+                    MediaR.string.chat_attachment_type_text
                 else -> MediaR.string.artifact_file
             },
         )

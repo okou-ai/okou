@@ -90,7 +90,7 @@ class ComposerJournalStore(
 ) {
     private val application = context.applicationContext
     internal val voicePrompt
-        get() = application.getString(ai.okou.android.UiR.string.voice_message)
+        get() = application.getString(UiR.string.voice_message)
 
     internal val contentResolver = context.applicationContext.contentResolver
     internal val cacheDir: File = context.cacheDir

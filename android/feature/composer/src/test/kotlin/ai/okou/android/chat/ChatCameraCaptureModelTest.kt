@@ -249,7 +249,9 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         check { service, store, create ->
             service.enableAttachments()
             val composer = openIdle(create, existing)
-            assertTrue(composer.startFork(ReplyForkOrigin(CHAT_PERSONAL, null, HISTORY_RUN, CHAT_EVENT)))
+            assertTrue(
+                composer.startFork(ReplyForkOrigin(CHAT_PERSONAL, null, HISTORY_RUN, CHAT_EVENT)),
+            )
             val fork = checkNotNull(composer.replyFork)
             runStep { composer.open(fork) }
             settleAfter { composer.closeFork(fork) }

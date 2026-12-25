@@ -334,8 +334,7 @@ class ChatComposerModel(
         requestBlockFocus(target.key, result.nextFocusBlockId)
     }
 
-    fun receiveShare(text: String, uris: List<Uri>) =
-        owner.receiveShare(connection, text, uris)
+    fun receiveShare(text: String, uris: List<Uri>) = owner.receiveShare(connection, text, uris)
 
     internal fun draftInput(key: String, source: String) = owner.draftInput(key, source)
 
@@ -345,8 +344,7 @@ class ChatComposerModel(
         replacing: String? = null,
     ) = owner.addAttachments(connection, selection, uris, replacing)
 
-    fun addVoice(input: DraftInput, wav: ByteArray) =
-        owner.addVoice(connection, input, wav)
+    fun addVoice(input: DraftInput, wav: ByteArray) = owner.addVoice(connection, input, wav)
 
     internal fun addCapturedPhoto(
         selection: DraftInput,

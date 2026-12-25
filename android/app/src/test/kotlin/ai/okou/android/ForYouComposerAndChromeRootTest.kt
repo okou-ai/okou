@@ -641,7 +641,8 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         waitExists(hasContentDescription(directionLabel))
         if (imeHeight > 0.dp) applyIme(imeHeight)
         val forYou =
-            if (opensOnFocus) openFrame(ComposerR.string.voice_record) else frame(ComposerR.string.voice_record)
+            if (opensOnFocus) openFrame(ComposerR.string.voice_record)
+            else frame(ComposerR.string.voice_record)
         desc(label(ComposerR.string.voice_record)).assertIsEnabled()
         desc(label(UiR.string.composer_send)).assertIsNotEnabled()
         assertEquals(existingChat.left, newChat.left)

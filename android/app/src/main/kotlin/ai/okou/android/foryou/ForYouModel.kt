@@ -544,7 +544,10 @@ internal constructor(
                         if (sendingDirection) {
                             if (!responses.attempt(card.id).submitted) {
                                 deckDirty = true
-                                announce(ComposerR.string.composer_first_send_rejected, cardId = card.id)
+                                announce(
+                                    ComposerR.string.composer_first_send_rejected,
+                                    cardId = card.id,
+                                )
                             }
                             return@launch
                         }

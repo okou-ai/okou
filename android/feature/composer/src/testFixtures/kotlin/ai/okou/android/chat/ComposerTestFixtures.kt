@@ -150,7 +150,8 @@ open class FakeDraftComposerService(
     override val templateService: ComposerTemplateService? = null,
     override val voiceService: VoiceService? =
         object : VoiceService {
-            override suspend fun resolve(fileId: String): HttpUrl = error("Unexpected voice playback")
+            override suspend fun resolve(fileId: String): HttpUrl =
+                error("Unexpected voice playback")
 
             override suspend fun readClip(file: File?, fileId: String?): ByteArray =
                 error("Unexpected voice read")
@@ -279,7 +280,8 @@ fun withDraftComposer(
         throw error
     } finally {
         var cleanupError: Throwable? = null
-        for (step in listOf({ viewModels.clear() }, { journal?.let { runBlocking { it.close() } } })) {
+        for (step in
+            listOf({ viewModels.clear() }, { journal?.let { runBlocking { it.close() } } })) {
             try {
                 step()
             } catch (error: Throwable) {
@@ -612,15 +614,18 @@ class FakeComposerVoicePlayback : ComposerVoicePlayback {
     ) {
         val interactive = LocalDestinationInteractive.current
         val label = if (onRetry != null) "Retry voice recording" else "Play voice recording"
+        val clipEnabled =
+            enabled &&
+                (onRetry != null || !isRecording && (fileIds.isNotEmpty() || localFile != null))
         Box(
             modifier
                 .widthIn(max = 136.dp)
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .clickable(
-                    enabled = enabled && interactive && !isRecording,
+                    enabled = clipEnabled,
                     role = Role.Button,
-                    onClick = { onRetry?.invoke() },
+                    onClick = { if (interactive) onRetry?.invoke() },
                 )
                 .testTag("voice-clip")
                 .semantics { contentDescription = label },

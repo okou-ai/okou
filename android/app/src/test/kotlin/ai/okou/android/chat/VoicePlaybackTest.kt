@@ -6,12 +6,17 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.runWithManualClock
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -399,6 +404,56 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             desc(R.string.voice_pause).performClick()
             play().assertIsEnabled()
             clip("0:06").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun composerVoiceDraftClipKeepsCompactWaveformAndRetryBoundsStable() {
+        var fileIds by mutableStateOf<List<String>>(emptyList())
+        var failed by mutableStateOf(false)
+        var narrow by mutableStateOf(false)
+        var retries = 0
+        ChatListApiFixture().use { api ->
+            val playback = VoicePlayback(api.service.voiceService, "test")
+            compose.setContent {
+                OkouTheme {
+                    CompositionLocalProvider(
+                        LocalDensity provides
+                            Density(LocalDensity.current.density, if (narrow) 1.6f else 1f),
+                        LocalVoicePlayback provides playback,
+                        LocalComposerVoicePlayback provides playback,
+                    ) {
+                        Box(Modifier.width(if (narrow) 320.dp else 360.dp).testTag("clips")) {
+                            checkNotNull(LocalComposerVoicePlayback.current)
+                                .DraftClip(
+                                    fileIds = fileIds,
+                                    localFile = null,
+                                    durationSeconds = 1,
+                                    modifier = Modifier.width(VoiceClipStyle.Compact.width),
+                                    enabled = true,
+                                    onRetry = if (failed) ({ retries++ }) else null,
+                                )
+                        }
+                    }
+                }
+            }
+            fun bounds() = tag("voice-clip").displayedBounds()
+            val uploading = bounds()
+            play().assertIsNotEnabled()
+            failed = true
+            desc(R.string.voice_retry).assertIsEnabled().assertHasClickAction().performClick()
+            assertEquals(1, retries)
+            assertEquals(uploading, bounds())
+            failed = false
+            fileIds = listOf(first)
+            play().assertIsEnabled()
+            tag("voice-clip-bars", useUnmergedTree = true).assertIsDisplayed()
+            assertEquals(uploading, bounds())
+            narrow = true
+            val ready = bounds()
+            failed = true
+            desc(R.string.voice_retry).assertIsDisplayed().assertHasClickAction()
+            assertEquals(ready, bounds())
         }
     }
 }

@@ -125,7 +125,8 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         afterDisplayed: (String) -> Unit = {},
     ) {
         withCheckedActivities(targetApp) {
-            val unavailable = targetApp.getString(ComposerR.string.chat_attachment_camera_unavailable)
+            val unavailable =
+                targetApp.getString(ComposerR.string.chat_attachment_camera_unavailable)
             tag("chat-options-camera").performClick()
             waitMainIdle { hasAny(hasText(unavailable)) && captureDirCount(targetApp) == 0 }
             text(unavailable).assertIsDisplayed()

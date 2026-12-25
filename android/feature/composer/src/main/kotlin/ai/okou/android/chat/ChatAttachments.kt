@@ -5,7 +5,10 @@ import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.ArtifactDocumentFormat
 import ai.okou.android.artifacts.archiveFormatForFilename
 import ai.okou.android.artifacts.artifactDocumentFormat
+import ai.okou.android.artifacts.artifactFileTypeForFilename
+import ai.okou.android.artifacts.detectArchiveFormat
 import ai.okou.android.artifacts.isPreviewableDocument
+import ai.okou.android.artifacts.isSqliteCandidate
 import ai.okou.android.artifacts.isSvgDocument
 import ai.okou.android.artifacts.probeImageHeader
 import ai.okou.android.artifacts.sqliteMimeTypeForFilename

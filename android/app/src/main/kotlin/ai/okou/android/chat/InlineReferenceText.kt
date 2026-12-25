@@ -271,7 +271,9 @@ internal fun rememberUserClipboard(selection: SelectionState): Clipboard {
         object : Clipboard by clipboard {
             override suspend fun setClipEntry(clipEntry: ClipEntry?) {
                 val selected = selection.selectedTexts
-                if (selected.none { it.hasStringAnnotations(ReferenceDecorationTag, 0, it.length) }) {
+                if (
+                    selected.none { it.hasStringAnnotations(ReferenceDecorationTag, 0, it.length) }
+                ) {
                     clipboard.setClipEntry(clipEntry)
                     return
                 }

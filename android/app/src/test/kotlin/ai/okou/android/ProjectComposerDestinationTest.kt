@@ -380,7 +380,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             checkNotNull(app.journalStore).registerAttachment("notes.txt", failingInputStream())
         onIdle { composer.addAttachments(DraftInput(target.key), listOf(file)) }
         val failed =
-            hasContentDescription("notes.txt") and stateDesc(str(ComposerR.string.chat_attachment_failed))
+            hasContentDescription("notes.txt") and
+                stateDesc(str(ComposerR.string.chat_attachment_failed))
         waitExists(failed)
         val confirmation = str(ComposerR.string.composer_skip_attachments_title)
         send.performClick()

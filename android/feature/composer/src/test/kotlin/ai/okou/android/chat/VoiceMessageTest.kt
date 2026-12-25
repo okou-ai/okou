@@ -346,7 +346,14 @@ class VoiceMessageTest {
                 )
                 .use { api ->
                     SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
-                        server.test(CanonicalVoiceService(api, transfers, canRead))
+                        server.test(
+                            CanonicalVoiceService(
+                                api,
+                                transfers,
+                                canRead,
+                                allowLoopbackCleartext = true,
+                            ),
+                        )
                     }
                 }
         }

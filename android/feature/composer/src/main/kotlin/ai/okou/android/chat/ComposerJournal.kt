@@ -369,6 +369,7 @@ internal constructor(
         attachmentProgress = attachmentProgress,
         readingAttachmentKeys = emptyMap(),
     )
+
     fun draftKey(target: ComposerTarget) = target.draftKey(journal)
 
     private fun openingEdit(target: ComposerTarget): OpeningComposerAction.Edit? =
@@ -466,7 +467,7 @@ internal constructor(
         }
     }
 
-    internal fun canRetryRejectedSend(threadId: String, eventId: String): Boolean {
+    fun canRetryRejectedSend(threadId: String, eventId: String): Boolean {
         val key = ComposerTarget(threadId).key
         return journal != null &&
             journal.entries[key]?.pending == null &&

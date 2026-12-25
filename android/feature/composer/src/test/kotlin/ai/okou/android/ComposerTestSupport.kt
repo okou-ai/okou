@@ -41,6 +41,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -302,6 +303,9 @@ internal interface ComposeRuleFixture {
     fun awaitLabel(label: String, timeoutMillis: Long = 10_000) =
         awaitMatch(hasText(label), timeoutMillis)
 
+    fun awaitDescription(label: String, timeoutMillis: Long = 10_000) =
+        awaitMatch(hasContentDescription(label), timeoutMillis)
+
     fun awaitMatch(
         matcher: SemanticsMatcher,
         timeoutMillis: Long = 10_000,
@@ -329,6 +333,12 @@ internal interface ComposeRuleFixture {
 
     fun clickBack() {
         desc("Back").performClick()
+    }
+
+    // Dispatch all taps before a modal window or a recomposition can intercept the next one.
+    fun clickBeforeNextFrame(vararg actions: SemanticsNodeInteraction) {
+        val clicks = actions.map { it.clickAction() }
+        compose.runOnIdle { clicks.forEach { click -> assertTrue(click()) } }
     }
 
     fun assertMissing(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
@@ -371,6 +381,12 @@ internal interface ComposeRuleFixture {
         timeoutMillis: Long = 10_000,
         useUnmergedTree: Boolean = false,
     ) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis, useUnmergedTree = useUnmergedTree)
+
+    fun waitTag(tag: String, timeoutMillis: Long = 10_000) =
+        waitExists(hasTestTag(tag), timeoutMillis)
+
+    fun waitDesc(label: String, timeoutMillis: Long = 10_000) =
+        waitExists(hasContentDescription(label), timeoutMillis)
 
     @OptIn(ExperimentalTestApi::class)
     fun waitGone(matcher: SemanticsMatcher, timeoutMillis: Long = 10_000) =
@@ -497,6 +513,14 @@ internal fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction 
 
 internal fun SemanticsNodeInteraction.selectionRange(): TextRange =
     fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+private fun SemanticsNodeInteraction.clickAction(): () -> Boolean =
+    checkNotNull(fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+
+internal fun ComposeContentTestRule.setSystemThemedContent(content: @Composable () -> Unit) =
+    setContent {
+        OkouTheme(content = content)
+    }
 
 internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()

@@ -14,8 +14,7 @@ fun ComposerInlineContent.atSelection(
 fun ComposerTextEdit.workflowToken() =
     activeWorkflowToken(content.text, selection, content.mentions)
 
-fun ComposerTextEdit.mentionToken() =
-    activeMentionToken(content.text, selection, content.mentions)
+fun ComposerTextEdit.mentionToken() = activeMentionToken(content.text, selection, content.mentions)
 
 internal fun ComposerTextEdit.replaceSelection(replacement: String) =
     ComposerTextEdit(

@@ -153,7 +153,8 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
     }
 
     protected fun awaitDestination(name: String) {
-        val label = str(ComposerR.string.composer_project_destination, str(R.string.for_you_note), name)
+        val label =
+            str(ComposerR.string.composer_project_destination, str(R.string.for_you_note), name)
         awaitDescription(label).assertIsDisplayed()
         tag("composer_destination")
             .assertIsDisplayed()

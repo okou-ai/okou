@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ChatPaneBottomInset
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
@@ -1131,7 +1132,7 @@ private fun rememberComposerSurfaceMetrics(
     val ownExpansion =
         OkouComposerSurfaceDefaults.expansion(
             surfaceOpen,
-            if (sendMotion?.flight?.departure != null) OkouMotion.send() else null,
+            if (sendMotion?.flight?.hasDeparture == true) OkouMotion.send() else null,
         )
     // A send folds the surface on the same progress that carries its text.
     val surfaceExpansion = {

@@ -175,7 +175,8 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
                     PendingComposerEntry("entry-no-camera", PendingComposerEntryKind.TakePhoto)
             }
             awaitIdle { "entry-no-camera" in handled }
-            val unavailable = compose.activity.getString(R.string.chat_attachment_camera_unavailable)
+            val unavailable =
+                compose.activity.getString(R.string.chat_attachment_camera_unavailable)
             awaitIdle { snackbar.currentSnackbarData?.visuals?.message == unavailable }
             text(unavailable).assertIsDisplayed()
         }

@@ -68,7 +68,14 @@ internal class ComposerMentionDocumentTest {
         val saved = plainDraftDocument(content.text, mentions = content.mentions)
         assertEquals(draft(device.messagePart()), saved)
         assertEquals(content, saved.editableContent())
-        val firstPart = saved.getValue("draftUserMessage").jsonObject.getValue("parts").jsonArray.first().jsonObject
+        val firstPart =
+            saved
+                .getValue("draftUserMessage")
+                .jsonObject
+                .getValue("parts")
+                .jsonArray
+                .first()
+                .jsonObject
         assertEquals("remote_device", firstPart.stringField("type"))
         assertEquals(device.deviceId, firstPart.stringField("deviceId"))
         assertTrue(content.mentions.afterTextEdit(1, 2, 0).isEmpty())

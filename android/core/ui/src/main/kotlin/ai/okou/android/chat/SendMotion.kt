@@ -272,6 +272,9 @@ internal constructor(
     val opensConversation: Boolean,
     val previousMessageId: String?,
 ) {
+    val hasDeparture: Boolean
+        get() = departure != null
+
     var messageId: String? by mutableStateOf(null)
     internal var bubble: LayoutCoordinates? = null
     internal var bubbleWidthPx by mutableIntStateOf(0)

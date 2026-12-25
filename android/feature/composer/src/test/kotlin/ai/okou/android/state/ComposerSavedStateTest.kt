@@ -227,7 +227,10 @@ internal class ComposerSavedStateTest : ActivityFileFixture() {
                 )
                 assertEquals(SavedStatePolicy.CONVERSATION_STATES, dismissed.value.size)
                 assertEquals("key-5", dismissed.value.first())
-                assertEquals("key-${SavedStatePolicy.CONVERSATION_STATES + 4}", dismissed.value.last())
+                assertEquals(
+                    "key-${SavedStatePolicy.CONVERSATION_STATES + 4}",
+                    dismissed.value.last(),
+                )
             }
         }
     }
@@ -236,7 +239,8 @@ internal class ComposerSavedStateTest : ActivityFileFixture() {
     fun uploadedAttachmentReturnRoundTripsThroughParcel() {
         withParcel({ rememberUploadedAttachmentReturn("new:") }) {
             mutate { state ->
-                state.value = UploadedAttachmentReturn(TextRange(2, 5), focused = true, keyboard = false)
+                state.value =
+                    UploadedAttachmentReturn(TextRange(2, 5), focused = true, keyboard = false)
                 verifySavedState(compose.activity)
             }
             restore { state ->

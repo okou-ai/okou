@@ -55,6 +55,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 
+data class FirstSendFeedback(
+    val targetKey: String? = null,
+    val failures: List<FeedbackReceipt<Int>> = emptyList(),
+)
+
 /** Main-thread transaction owner shared by attached workspace presentation controllers. */
 internal class ChatComposerOwner(
     private val store: ComposerJournalStore,
@@ -73,11 +78,6 @@ internal class ChatComposerOwner(
         val onMessageAccepted: () -> Unit = {},
     ) {
         var retired = false
-
-        data class FirstSendFeedback(
-            val targetKey: String? = null,
-            val failures: List<FeedbackReceipt<Int>> = emptyList(),
-        )
 
         private val mutableFirstSendFeedback = MutableStateFlow(FirstSendFeedback())
         val firstSendFeedback = mutableFirstSendFeedback.asStateFlow()
