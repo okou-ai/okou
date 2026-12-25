@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.flow
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -115,11 +116,48 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         val extraIds = (1..20).map { i -> "00000000-0000-4000-8000-%012d".format(i) }
         val extraDrafts =
             extraIds.mapIndexed { index, id -> id to mailDraft("Extra draft ${index + 1}") }.toMap()
-        withBatch(moreDrafts = extraDrafts, waitFor = hasText("Page 1 of 2")) { fixture ->
-            waitNode(checkboxTag(firstMailId))
+        val page2DraftId = extraIds[18]
+        lateinit var releasePage2: CompletableDeferred<Unit>
+        withBatch(
+            moreDrafts = extraDrafts,
+            waitFor = hasText("Page 1 of 2"),
+            configure = { fixture ->
+                releasePage2 = fixture.gate()
+                fixture.reviewStreamHandler = {
+                    flow {
+                        emit(MailReviewItem(firstMailId.uppercase(), mailDraft().toReviewDraft()))
+                        emit(
+                            MailReviewItem(
+                                secondMailId,
+                                mailDraft("Quarterly follow-up").toReviewDraft(),
+                            ),
+                        )
+                        for (id in extraIds.take(18)) {
+                            emit(MailReviewItem(id, extraDrafts.getValue(id).toReviewDraft()))
+                        }
+                        releasePage2.await()
+                        // Deliver page-2 rows out of order with mixed-case IDs and a duplicate.
+                        emit(
+                            MailReviewItem(
+                                extraIds[19].uppercase(),
+                                extraDrafts.getValue(extraIds[19]).toReviewDraft(),
+                            ),
+                        )
+                        emit(
+                            MailReviewItem(
+                                page2DraftId.uppercase(),
+                                extraDrafts.getValue(page2DraftId).toReviewDraft(),
+                            ),
+                        )
+                        emit(MailReviewItem(firstMailId, mailDraft().toReviewDraft()))
+                        emit(MailReviewItem(unavailableMailId, draft = null))
+                    }
+                }
+            },
+        ) { fixture ->
+            waitNode(checkboxTag(firstMailId) and isEnabled())
             assertTextNotShown("Extra draft 19")
-            // Streaming review populates headers across all pages without eager per-draft GETs.
-            val page2DraftId = extraIds[18]
+            // Streaming review populates page-1 headers progressively without eager per-draft GETs.
             onIdle {
                 assertEquals(listOf(mailBatchId), fixture.batchReviewStreams)
                 assertEquals(listOf(firstMailId), fixture.reads)
@@ -128,10 +166,13 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             selectAll().assertToggle(ToggleableState.Indeterminate)
             panelText("1 selected").assertIsDisplayed()
             panelText("Send 1").assertIsEnabled()
+
+            // Release page-2 items while page-1 selection is active.
+            releasePage2.complete(Unit)
             // Navigate to page 2: page 1 selection stays verified and selected without extra reads.
             panelText("Next").performClick()
             waitText("Page 2 of 2")
-            waitNode(checkboxTag(page2DraftId))
+            waitNode(checkboxTag(page2DraftId) and isEnabled())
             assertTextNotShown("Extra draft 18")
             onIdle { assertEquals(listOf(firstMailId), fixture.reads) }
             panelText("Send 1").assertIsEnabled()
@@ -154,6 +195,27 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             selectAll().performClick().assertToggle(ToggleableState.On)
             selectAll().performClick().assertToggle(ToggleableState.Off)
             panelText("Send").assertIsNotEnabled()
+
+            // Closing and reopening the panel keeps both pages' rows and actions available without
+            // eager per-draft GETs.
+            clickBack()
+            assertPanelClosed()
+            openBatch()
+            waitText("Page 1 of 2")
+            waitNode(checkboxTag(firstMailId) and isEnabled())
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").assertIsEnabled()
+            panelText("Next").performClick()
+            waitText("Page 2 of 2")
+            waitNode(checkboxTag(page2DraftId) and isEnabled())
+            node(batchRow("Extra draft 19")).performScrollTo().assertIsDisplayed()
+            checkbox(page2DraftId).performClick()
+            panelText("2 selected").assertIsDisplayed()
+            panelText("Send 2").assertIsEnabled()
+            onIdle {
+                assertEquals(listOf(mailBatchId, mailBatchId), fixture.batchReviewStreams)
+                assertEquals(listOf(firstMailId, page2DraftId), fixture.reads)
+            }
         }
     }
 

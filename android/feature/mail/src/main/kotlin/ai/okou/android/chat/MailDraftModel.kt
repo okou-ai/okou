@@ -7,6 +7,7 @@ import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -15,6 +16,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
@@ -121,11 +123,16 @@ internal fun MailDraftBatchMember?.canRetainBatchSelection(
 internal fun MailBatchConfirmation.isEligible(
     membersById: Map<String, MailDraftBatchMember>,
     memberReviews: Map<String, MailDraftModel.BatchMemberReview>,
+): Boolean = isEligible(membersById) { memberReviews[it] }
+
+internal fun MailBatchConfirmation.isEligible(
+    membersById: Map<String, MailDraftBatchMember>,
+    memberReview: (String) -> MailDraftModel.BatchMemberReview?,
 ): Boolean =
     drafts.isNotEmpty() &&
         drafts.all { (mailId, reviewed) ->
             membersById[mailId].canWriteBatchMember(
-                memberReviews[mailId],
+                memberReview(mailId),
                 action,
                 expected = reviewed,
             )
@@ -281,6 +288,48 @@ class MailDraftModel(
         var refreshPending = false
     }
 
+    private class BatchMemberIndex(
+        val drafts: List<MailDraftBatchMember>,
+        private val indexById: Map<String, Int>,
+        private val firstIndexByLowercaseId: Map<String, Int>,
+    ) {
+        fun resolveId(rawId: String): String? {
+            val index =
+                firstIndexByLowercaseId[rawId]
+                    ?: firstIndexByLowercaseId[rawId.lowercase(Locale.ROOT)]
+                    ?: return null
+            return drafts[index].mailDraftId
+        }
+
+        fun indexOf(id: String): Int? = indexById[id]
+
+        fun memberOf(id: String): MailDraftBatchMember? = indexById[id]?.let(drafts::get)
+
+        fun withUpdatedDrafts(nextDrafts: List<MailDraftBatchMember>): BatchMemberIndex =
+            BatchMemberIndex(nextDrafts, indexById, firstIndexByLowercaseId)
+
+        companion object {
+            fun build(drafts: List<MailDraftBatchMember>): BatchMemberIndex {
+                val capacity = (drafts.size * 4) / 3 + 1
+                val exact = HashMap<String, Int>(capacity)
+                var lower: HashMap<String, Int>? = null
+                for (i in drafts.indices) {
+                    val id = drafts[i].mailDraftId
+                    exact.putIfAbsent(id, i)
+                    val lowerId = id.lowercase(Locale.ROOT)
+                    if (lower == null && lowerId != id) {
+                        lower = HashMap(capacity)
+                        for (j in 0 until i) {
+                            lower.putIfAbsent(drafts[j].mailDraftId.lowercase(Locale.ROOT), j)
+                        }
+                    }
+                    lower?.putIfAbsent(lowerId, i)
+                }
+                return BatchMemberIndex(drafts, exact, lower ?: exact)
+            }
+        }
+    }
+
     data class Reconnect(
         val draftId: String,
         val slug: String,
@@ -299,8 +348,9 @@ class MailDraftModel(
     private val batchEntries = MutableStateFlow<Map<String, BatchEntry>>(emptyMap())
     val batches = batchEntries.asStateFlow()
     private val mutableBatchMemberReviews =
-        MutableStateFlow<Map<String, Map<String, BatchMemberReview>>>(emptyMap())
-    internal val batchMemberReviews = mutableBatchMemberReviews.asStateFlow()
+        MutableStateFlow<Map<String, BatchMemberReviewMap>>(emptyMap())
+    internal val batchMemberReviews: StateFlow<Map<String, Map<String, BatchMemberReview>>> =
+        mutableBatchMemberReviews.asStateFlow()
     private val mutableBatchReviewStreaming = MutableStateFlow<Set<String>>(emptySet())
     internal val batchReviewStreaming = mutableBatchReviewStreaming.asStateFlow()
     private val mutableBatchActions = MutableStateFlow<Map<String, BatchActionState>>(emptyMap())
@@ -323,6 +373,7 @@ class MailDraftModel(
     private val permits = Semaphore(4)
     private val partPermits = Semaphore(2)
     private val batchReads = mutableMapOf<String, BatchRead>()
+    private val batchIndexes = mutableMapOf<String, BatchMemberIndex>()
     private val batchReviewStreams = mutableMapOf<String, BatchReviewStream>()
     private val batchReviewStarted = mutableSetOf<String>()
     private val batchReviewNeedsRefresh = mutableSetOf<String>()
@@ -386,16 +437,24 @@ class MailDraftModel(
         )
             return
         visibleBatches.keys.toList().forEach { id ->
-            val members = batchEntries.value[id]?.batch?.drafts.orEmpty()
-            if (
-                changes.resync ||
-                    members.any {
-                        it.mailDraftId in changes.mailDraftIds ||
-                            it.provider?.connectorSlug?.let { slug ->
-                                slug in changes.mailConnectorSlugs
-                            } == true
+            val batch = batchEntries.value[id]?.batch
+            val members = batch?.drafts.orEmpty()
+            val matchesBatch =
+                when {
+                    changes.resync -> true
+                    batch != null && changes.mailConnectorSlugs.isEmpty() -> {
+                        val index = batchIndexFor(id, batch)
+                        changes.mailDraftIds.any { index.indexOf(it) != null }
                     }
-            ) {
+                    else ->
+                        members.any {
+                            it.mailDraftId in changes.mailDraftIds ||
+                                it.provider?.connectorSlug?.let { slug ->
+                                    slug in changes.mailConnectorSlugs
+                                } == true
+                        }
+                }
+            if (matchesBatch) {
                 if (id in reviewingBatches && id !in pausedBatches && !isBatchUnavailable(id)) {
                     batchReviewNeedsRefresh += id
                 }
@@ -488,15 +547,11 @@ class MailDraftModel(
     fun isBatchUnavailable(id: String): Boolean =
         id in batchMisses.value || batchEntries.value[id]?.unavailable == true
 
-    private fun currentBatchDrafts(batchId: String): List<MailDraftBatchMember> =
-        if (isBatchUnavailable(batchId)) emptyList()
-        else batchEntries.value[batchId]?.batch?.drafts.orEmpty()
-
-    private fun currentBatchMembers(batchId: String): Map<String, MailDraftBatchMember> =
-        currentBatchDrafts(batchId).associateBy { it.mailDraftId }
+    private fun currentBatchIndex(batchId: String): BatchMemberIndex? =
+        if (isBatchUnavailable(batchId)) null else batchIndex(batchId)
 
     private fun currentBatchMember(batchId: String, draftId: String): MailDraftBatchMember? =
-        currentBatchDrafts(batchId).firstOrNull { it.mailDraftId == draftId }
+        currentBatchIndex(batchId)?.memberOf(draftId)
 
     fun reviewLink(url: String, webOrigin: String, apiOrigin: String): MailReviewLink? =
         mailReviewLink(url, webOrigin, apiOrigin)?.takeUnless {
@@ -562,6 +617,7 @@ class MailDraftModel(
                 mutableBatchActions.value[id]?.busy != true
         ) {
             batchEntries.update { it - id }
+            batchIndexes.remove(id)
             if (id !in reviewingBatches) {
                 mutableBatchMemberReviews.update { if (id in it) it - id else it }
             }
@@ -639,15 +695,17 @@ class MailDraftModel(
         if (confirmation.action != Write.Send || current.checkingGmailReview) return
         val confirmationIds = confirmation.drafts.map { it.first }
         val reviewedSnapshot = confirmation.drafts.toMap()
-        val members = currentBatchMembers(batchId)
+        val index = currentBatchIndex(batchId)
         val hasEligibleGmail =
             confirmation.drafts.any { (id, reviewed) ->
                 reviewed.provider == MailDraftProvider.GMAIL &&
-                    members[id].canWriteBatchMember(
-                        batchRowReview(batchId, id),
-                        Write.Send,
-                        expected = reviewed,
-                    )
+                    index
+                        ?.memberOf(id)
+                        .canWriteBatchMember(
+                            batchRowReview(batchId, id),
+                            Write.Send,
+                            expected = reviewed,
+                        )
             }
         if (!hasEligibleGmail) {
             updateExistingBatchReview(batchId) { it.copy(confirmation = null) }
@@ -780,11 +838,10 @@ class MailDraftModel(
         val memberUnavailable =
             mutableBatchMemberReviews.value.values.any { it[id]?.unavailable == true }
         val memberMissingOrDeleted =
-            batchEntries.value.values.any { batchEntry ->
-                batchEntry.batch?.drafts?.any {
-                    it.mailDraftId == id &&
-                        (!it.isAvailable || it.effectiveStatus(draft) == MailDraftStatus.DELETED)
-                } == true
+            batchEntries.value.any { (batchId, batchEntry) ->
+                val batch = batchEntry.batch ?: return@any false
+                val member = batchIndexFor(batchId, batch).memberOf(id) ?: return@any false
+                !member.isAvailable || member.effectiveStatus(draft) == MailDraftStatus.DELETED
             }
         if (memberMissingOrDeleted || memberUnavailable || entry?.unavailable == true) {
             updateExistingDraftReview(id) { it.copy(attachmentPreview = null) }
@@ -842,6 +899,7 @@ class MailDraftModel(
                 mutableBatchActions.value[batchId]?.busy != true
         ) {
             batchEntries.update { it - batchId }
+            batchIndexes.remove(batchId)
             if (batchId !in reviewingBatches) {
                 mutableBatchMemberReviews.update { if (batchId in it) it - batchId else it }
             }
@@ -863,29 +921,128 @@ class MailDraftModel(
         }
     }
 
-    private fun pruneBatchReviewSelections() {
-        if (mutableBatchReviews.value.isEmpty()) return
+    private fun batchIndexSnapshot(batchId: String, batch: MailDraftBatch): BatchMemberIndex {
+        val cached = batchIndexes[batchId]
+        if (cached != null && cached.drafts === batch.drafts) return cached
+        return BatchMemberIndex.build(batch.drafts)
+    }
+
+    private fun batchIndexFor(batchId: String, batch: MailDraftBatch): BatchMemberIndex {
+        val cached = batchIndexes[batchId]
+        if (cached != null && cached.drafts === batch.drafts) return cached
+        return BatchMemberIndex.build(batch.drafts).also { batchIndexes[batchId] = it }
+    }
+
+    private fun batchIndex(batchId: String): BatchMemberIndex? {
+        val batch = batchEntries.value[batchId]?.batch
+        if (batch == null) {
+            batchIndexes.remove(batchId)
+            return null
+        }
+        return batchIndexFor(batchId, batch)
+    }
+
+    private fun isBatchSelectionEligible(
+        mailId: String,
+        row: MailDraftBatchMember?,
+        batchStreamed: BatchMemberReviewMap?,
+        draftMap: Map<String, Entry>,
+    ): Boolean {
+        val item = resolveBatchRowReview(batchStreamed?.get(mailId), draftMap[mailId])
+        return row.canRetainBatchSelection(item)
+    }
+
+    private fun pruneBatchReviewSelectionsForDraft(draftId: String) {
+        val currentReviews = mutableBatchReviews.value
+        if (currentReviews.isEmpty()) return
+        val batchMap = batchEntries.value
+        var hasCandidate = false
+        for ((batchId, review) in currentReviews) {
+            if (draftId in review.selectedIds) {
+                hasCandidate = true
+                batchMap[batchId]?.batch?.let { batchIndexFor(batchId, it) }
+            }
+        }
+        if (!hasCandidate) return
         val draftMap = mutable.value
         val memberReviewMap = mutableBatchMemberReviews.value
+        val missedBatches = batchMisses.value
+        mutableBatchReviews.update { reviews ->
+            var changed = false
+            var updated: LinkedHashMap<String, BatchReviewState>? = null
+            for ((batchId, review) in reviews) {
+                val selected = review.selectedIds
+                if (draftId !in selected) {
+                    updated?.put(batchId, review)
+                    continue
+                }
+                val batchEntry = batchMap[batchId]
+                val batchUnavailable =
+                    batchEntry?.unavailable == true || batchId in missedBatches
+                val batch = batchEntry?.batch
+                if (batchEntry == null || (batch == null && !batchUnavailable)) {
+                    updated?.put(batchId, review)
+                    continue
+                }
+                val row =
+                    if (batchUnavailable) null
+                    else batch?.let { batchIndexSnapshot(batchId, it).memberOf(draftId) }
+                val eligible =
+                    isBatchSelectionEligible(draftId, row, memberReviewMap[batchId], draftMap)
+                if (eligible) {
+                    updated?.put(batchId, review)
+                    continue
+                }
+                if (updated == null) {
+                    updated = LinkedHashMap(reviews.size)
+                    for ((prevId, prevReview) in reviews) {
+                        if (prevId == batchId) break
+                        updated[prevId] = prevReview
+                    }
+                }
+                updated[batchId] = review.copy(selectedIds = selected - draftId)
+                changed = true
+            }
+            if (changed) checkNotNull(updated) else reviews
+        }
+    }
+
+    private fun pruneBatchReviewSelections() {
+        val currentReviews = mutableBatchReviews.value
+        if (currentReviews.isEmpty()) return
         val batchMap = batchEntries.value
+        var hasSelected = false
+        for ((batchId, review) in currentReviews) {
+            if (review.selectedIds.isNotEmpty()) {
+                hasSelected = true
+                batchMap[batchId]?.batch?.let { batchIndexFor(batchId, it) }
+            }
+        }
+        if (!hasSelected) return
+        val draftMap = mutable.value
+        val memberReviewMap = mutableBatchMemberReviews.value
+        val missedBatches = batchMisses.value
         mutableBatchReviews.update { reviews ->
             var changed = false
             val updated = reviews.mapValues { (batchId, review) ->
                 val selected = review.selectedIds
                 if (selected.isEmpty()) return@mapValues review
                 val batchEntry = batchMap[batchId] ?: return@mapValues review
-                val batchUnavailable = batchEntry.unavailable || batchId in batchMisses.value
+                val batchUnavailable = batchEntry.unavailable || batchId in missedBatches
                 val batch = batchEntry.batch
                 if (batch == null && !batchUnavailable) return@mapValues review
-                val members =
-                    if (batchUnavailable) emptyMap()
-                    else batch?.drafts?.associateBy { it.mailDraftId }.orEmpty()
+                val index =
+                    if (batchUnavailable) null
+                    else batch?.let { batchIndexSnapshot(batchId, it) }
                 val batchStreamed = memberReviewMap[batchId]
                 val pruned =
                     selected.filterTo(linkedSetOf()) { mailId ->
-                        val item =
-                            resolveBatchRowReview(batchStreamed?.get(mailId), draftMap[mailId])
-                        members[mailId].canRetainBatchSelection(item)
+                        isBatchSelectionEligible(
+                            mailId,
+                            index?.memberOf(mailId),
+                            batchStreamed,
+                            draftMap,
+                        )
                     }
                 if (pruned == selected) review
                 else {
@@ -948,6 +1105,7 @@ class MailDraftModel(
                             unavailable = unavailable,
                         )
                     batchEntries.update { it + (id to entry) }
+                    if (entry.batch == null) batchIndexes.remove(id)
                     pruneBatchReviewSelections()
                     if (unavailable) {
                         reviewedSend.close(batchId = id)
@@ -1010,6 +1168,7 @@ class MailDraftModel(
                 member.mailDraftId.takeIf { member.isAvailable }
             }
         reviewedSend.closeBatchExcept(id, availableIds)
+        batchIndexes[id] = BatchMemberIndex.build(accepted.drafts)
         if (id in reviewingBatches) {
             updateBatchReview(id) { if (it.openedBatch) it else it.copy(openedBatch = true) }
         }
@@ -1089,11 +1248,7 @@ class MailDraftModel(
     }
 
     private fun resolveBatchMemberId(batchId: String, rawId: String): String? =
-        batchEntries.value[batchId]
-            ?.batch
-            ?.drafts
-            ?.firstOrNull { it.mailDraftId.equals(rawId, ignoreCase = true) }
-            ?.mailDraftId
+        batchIndex(batchId)?.resolveId(rawId)
 
     private fun acceptBatchReviewItem(batchId: String, memberId: String, item: MailReviewItem) {
         val existing = mutableBatchMemberReviews.value[batchId]?.get(memberId)
@@ -1111,7 +1266,7 @@ class MailDraftModel(
                     writing = null,
                 ),
             )
-            pruneBatchReviewSelections()
+            pruneBatchReviewSelectionsForDraft(memberId)
             return
         }
         val incoming = item.draft
@@ -1127,7 +1282,7 @@ class MailDraftModel(
                     writing = null,
                 ),
             )
-            pruneBatchReviewSelections()
+            pruneBatchReviewSelectionsForDraft(memberId)
             reconcileDraftReview(memberId)
             return
         }
@@ -1203,8 +1358,8 @@ class MailDraftModel(
         var changed = false
         mutableBatchMemberReviews.update { batches ->
             changed = false
-            val current = batches[batchId].orEmpty()
-            val updated = current.toMutableMap()
+            val current = batches[batchId] ?: BatchMemberReviewMap.empty()
+            var updated = current
             for (member in members) {
                 if (!member.isAvailable) continue
                 val memberId = member.mailDraftId
@@ -1229,7 +1384,7 @@ class MailDraftModel(
                         writing = null,
                     )
                 if (next != existing) {
-                    updated[memberId] = next
+                    updated = updated.put(memberId, next)
                     changed = true
                 }
             }
@@ -1249,6 +1404,7 @@ class MailDraftModel(
             batchEntries.update {
                 it + (batchId to BatchEntry(batch = null, failed = true, unavailable = true))
             }
+            batchIndexes.remove(batchId)
             mutableBatchMemberReviews.update { if (batchId in it) it - batchId else it }
             batchMisses.update { misses ->
                 val recent = (misses - batchId) + batchId
@@ -1277,9 +1433,9 @@ class MailDraftModel(
         review: BatchMemberReview,
     ) {
         mutableBatchMemberReviews.update { batches ->
-            val members = batches[batchId].orEmpty()
-            if (members[draftId] == review) batches
-            else batches + (batchId to (members + (draftId to review)))
+            val members = batches[batchId] ?: BatchMemberReviewMap.empty()
+            val updated = members.put(draftId, review)
+            if (updated === members) batches else batches + (batchId to updated)
         }
     }
 
@@ -1289,10 +1445,10 @@ class MailDraftModel(
         change: (BatchMemberReview) -> BatchMemberReview,
     ) {
         mutableBatchMemberReviews.update { batches ->
-            val members = batches[batchId]
-            val current = members?.get(draftId) ?: return@update batches
-            val next = change(current)
-            if (next == current) batches else batches + (batchId to (members + (draftId to next)))
+            val members = batches[batchId] ?: return@update batches
+            val current = members[draftId] ?: return@update batches
+            val updated = members.put(draftId, change(current))
+            if (updated === members) batches else batches + (batchId to updated)
         }
     }
 
@@ -1304,11 +1460,11 @@ class MailDraftModel(
             var changed = false
             val updated = batches.mapValues { (_, members) ->
                 val current = members[draftId] ?: return@mapValues members
-                val next = change(current)
-                if (next == current) members
+                val nextMembers = members.put(draftId, change(current))
+                if (nextMembers === members) members
                 else {
                     changed = true
-                    members + (draftId to next)
+                    nextMembers
                 }
             }
             if (changed) updated else batches
@@ -1324,7 +1480,7 @@ class MailDraftModel(
     private fun setMemberError(batchId: String, draftId: String, error: Error?) {
         mutable.value[draftId]?.let { put(draftId, it.copy(error = error)) }
         updateBatchMemberReview(batchId, draftId) { it.copy(error = error) }
-        pruneBatchReviewSelections()
+        pruneBatchReviewSelectionsForDraft(draftId)
     }
 
     fun activate(ids: List<String>, reviewing: Boolean = false) {
@@ -1503,7 +1659,7 @@ class MailDraftModel(
         if (drafts.isVisible(id) || id in mutable.value || isPinnedByBatchSendCheck(id)) {
             put(id, Entry(draft, error, writing = existing?.writing))
         } else {
-            pruneBatchReviewSelections()
+            pruneBatchReviewSelectionsForDraft(id)
             reconcileDraftReview(id)
         }
         readProviderMark(draft.provider)
@@ -1515,14 +1671,20 @@ class MailDraftModel(
         survivingOutlookDraft: Boolean,
         detailError: Error?,
     ) {
+        val batchSnapshot = batchEntries.value
+        val currentReviews = mutableBatchMemberReviews.value
+        for ((batchId, batchEntry) in batchSnapshot) {
+            if (batchId !in reviewingBatches && batchId !in currentReviews) continue
+            batchEntry.batch?.let { batchIndexFor(batchId, it) }
+        }
         mutableBatchMemberReviews.update { batches ->
             var changed = false
-            val updated = batches.toMutableMap()
+            var updated: MutableMap<String, BatchMemberReviewMap>? = null
             for ((batchId, batchEntry) in batchEntries.value) {
                 if (batchId !in reviewingBatches && batchId !in batches) continue
-                val members = batchEntry.batch?.drafts ?: continue
-                if (members.none { it.mailDraftId == id }) continue
-                val currentMembers = batches[batchId].orEmpty()
+                val batch = batchEntry.batch ?: continue
+                if (batchIndexSnapshot(batchId, batch).indexOf(id) == null) continue
+                val currentMembers = batches[batchId] ?: BatchMemberReviewMap.empty()
                 val existing = currentMembers[id]
                 val rowError =
                     if (survivingOutlookDraft && !summary.needsReconnect) Error.WriteRejected
@@ -1543,12 +1705,13 @@ class MailDraftModel(
                         error = rowError,
                         writing = existing?.writing,
                     )
-                if (next != existing) {
-                    updated[batchId] = currentMembers + (id to next)
+                val nextMembers = currentMembers.put(id, next)
+                if (nextMembers !== currentMembers) {
+                    (updated ?: batches.toMutableMap().also { updated = it })[batchId] = nextMembers
                     changed = true
                 }
             }
-            if (changed) updated else batches
+            if (changed) checkNotNull(updated) else batches
         }
         syncBatchMemberStatus(
             id,
@@ -1562,36 +1725,73 @@ class MailDraftModel(
         status: MailDraftStatus,
         hasBounce: Boolean = false,
     ) {
+        val currentEntries = batchEntries.value
         var missingBounce = false
-        batchEntries.update { entries ->
-            missingBounce = false
-            entries.mapValues { (_, entry) ->
-                val batch = entry.batch ?: return@mapValues entry
-                var changed = false
-                val drafts =
-                    batch.drafts.map { item ->
-                        val stored = item.status
-                        if (item.mailDraftId != id || stored == null) return@map item
-                        if (item.bounced == true && !hasBounce) missingBounce = true
-                        val resolved =
-                            if (!stored.isTerminal || status.isTerminal) status else stored
-                        val bounced =
-                            if (resolved == MailDraftStatus.SENT && hasBounce) true
-                            else item.bounced
-                        if (resolved != stored || bounced != item.bounced) {
-                            changed = true
-                            item.copy(status = resolved, bounced = bounced)
-                        } else {
-                            item
-                        }
+        var anyChange = false
+        for ((batchId, entry) in currentEntries) {
+            val batch = entry.batch ?: continue
+            val index = batchIndexFor(batchId, batch)
+            val pos = index.indexOf(id) ?: continue
+            val item = batch.drafts[pos]
+            val stored = item.status ?: continue
+            if (item.bounced == true && !hasBounce) missingBounce = true
+            val resolved = if (!stored.isTerminal || status.isTerminal) status else stored
+            val bounced = if (resolved == MailDraftStatus.SENT && hasBounce) true else item.bounced
+            if (resolved != stored || bounced != item.bounced) {
+                anyChange = true
+            }
+        }
+        if (anyChange) {
+            var updatedIndexes: MutableList<Pair<String, BatchMemberIndex>>? = null
+            batchEntries.update { entries ->
+                missingBounce = false
+                updatedIndexes = null
+                var mapChanged = false
+                val updated = LinkedHashMap<String, BatchEntry>(entries.size)
+                for ((batchId, entry) in entries) {
+                    val batch = entry.batch
+                    val index = if (batch != null) batchIndexSnapshot(batchId, batch) else null
+                    val pos = index?.indexOf(id)
+                    if (batch == null || index == null || pos == null) {
+                        updated[batchId] = entry
+                        continue
                     }
-                if (changed) entry.copy(batch = batch.copy(drafts = drafts)) else entry
+                    val item = batch.drafts[pos]
+                    val stored = item.status
+                    if (stored == null) {
+                        updated[batchId] = entry
+                        continue
+                    }
+                    if (item.bounced == true && !hasBounce) missingBounce = true
+                    val resolved = if (!stored.isTerminal || status.isTerminal) status else stored
+                    val bounced =
+                        if (resolved == MailDraftStatus.SENT && hasBounce) true else item.bounced
+                    if (resolved != stored || bounced != item.bounced) {
+                        val nextDrafts = batch.drafts.toMutableList()
+                        nextDrafts[pos] = item.copy(status = resolved, bounced = bounced)
+                        updated[batchId] = entry.copy(batch = batch.copy(drafts = nextDrafts))
+                        (updatedIndexes
+                                ?: mutableListOf<Pair<String, BatchMemberIndex>>().also {
+                                    updatedIndexes = it
+                                })
+                            .add(batchId to index.withUpdatedDrafts(nextDrafts))
+                        mapChanged = true
+                    } else {
+                        updated[batchId] = entry
+                    }
+                }
+                if (mapChanged) updated else entries
+            }
+            updatedIndexes?.forEach { (batchId, nextIndex) ->
+                if (batchEntries.value[batchId]?.batch?.drafts === nextIndex.drafts) {
+                    batchIndexes[batchId] = nextIndex
+                }
             }
         }
         // acceptBatch can refresh a loaded draft, but the first read may still be in flight
         // when the batch learns about a bounce. Recheck once if that read missed it.
         if (missingBounce && mutable.value[id]?.draft == null) drafts.requestPending(id)
-        pruneBatchReviewSelections()
+        pruneBatchReviewSelectionsForDraft(id)
         reconcileDraftReview(id)
     }
 
@@ -1679,7 +1879,7 @@ class MailDraftModel(
                 ),
             )
         } else {
-            pruneBatchReviewSelections()
+            pruneBatchReviewSelectionsForDraft(id)
             reconcileDraftReview(id)
         }
         report(error)
@@ -1722,12 +1922,12 @@ class MailDraftModel(
         reviewedGmail: Boolean = featureSwitches.snapshot.value[GoogleRemediation] == true,
     ) {
         if (ids.isEmpty() || mutableBatchActions.value[batchId]?.busy == true) return
-        val members = currentBatchMembers(batchId)
+        val index = currentBatchIndex(batchId)
         val activeIds = mutableListOf<String>()
         val clearedIds = linkedSetOf<String>()
         var skipped = 0
         for (id in ids.distinct()) {
-            val member = members[id]
+            val member = index?.memberOf(id)
             val current = batchRowReview(batchId, id)
             val expected = reviewed[id]
             if (
@@ -2120,12 +2320,12 @@ class MailDraftModel(
         reviewed: Map<String, MailReviewDraft> = emptyMap(),
     ) {
         if (ids.isEmpty() || mutableBatchActions.value[batchId]?.busy == true) return
-        val members = currentBatchMembers(batchId)
+        val index = currentBatchIndex(batchId)
         val activeIds = mutableListOf<String>()
         val clearedIds = linkedSetOf<String>()
         var skipped = 0
         for (id in ids.distinct()) {
-            val member = members[id]
+            val member = index?.memberOf(id)
             val current = batchRowReview(batchId, id)
             val expected = reviewed[id]
             if (
@@ -2415,6 +2615,7 @@ class MailDraftModel(
                 mutableBatchReviews.value[batchId]?.checkingGmailReview != true
         ) {
             batchEntries.update { it - batchId }
+            batchIndexes.remove(batchId)
             if (batchId !in reviewingBatches) {
                 mutableBatchMemberReviews.update { if (batchId in it) it - batchId else it }
             }
@@ -2445,7 +2646,7 @@ class MailDraftModel(
         updateAllBatchMemberReviews(id) {
             it.copy(writing = null, error = unconfirmed?.unconfirmedError ?: it.error)
         }
-        pruneBatchReviewSelections()
+        pruneBatchReviewSelectionsForDraft(id)
         if (drafts.takePending(id) && allowPendingRefresh) refresh(id)
     }
 
@@ -2606,7 +2807,7 @@ class MailDraftModel(
 
     private fun put(id: String, entry: Entry) {
         mutable.update { it + (id to entry) }
-        pruneBatchReviewSelections()
+        pruneBatchReviewSelectionsForDraft(id)
         reconcileDraftReview(id)
     }
 
