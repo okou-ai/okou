@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.214.14](https://github.com/okou-ai/okou/compare/android-v0.214.13...android-v0.214.14) (2026-12-25)
+
+
+### Bug Fixes
+
+* **android:** follow computer sharing updates after edits return to saved audience ([#59727](https://github.com/okou-ai/okou/issues/59727)) ([1344711](https://github.com/okou-ai/okou/commit/1344711da0a61eb96fb11133ea381d69215ba94f))
+
+
+### Refactoring
+
+* **android:** guard remote approval refresh failures against newer directory results ([#59688](https://github.com/okou-ai/okou/issues/59688)) ([975d384](https://github.com/okou-ai/okou/commit/975d384d3da875bad600cecfba776f361cc22ada))
+
+
+### Performance Improvements
+
+* **android:** reuse page widths across overlapping pdf scroll viewports ([#59691](https://github.com/okou-ai/okou/issues/59691)) ([b5e1b80](https://github.com/okou-ai/okou/commit/b5e1b8067d76c16d975827ebe8422752cf868c43))
+* **android:** split module-tests into core and feature ci jobs ([#59735](https://github.com/okou-ai/okou/issues/59735)) ([a818a62](https://github.com/okou-ai/okou/commit/a818a628e820f0bc2af520a549c48775b57fbb8e))
+
 ## [0.214.13](https://github.com/okou-ai/okou/compare/android-v0.214.12...android-v0.214.13) (2026-12-25)
 
 
