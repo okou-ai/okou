@@ -154,35 +154,31 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun closingSingleReplyShareReturnsKeyboardFocusToShareReply() {
         ConversationShareApiFixture(app.fixture)
-        withEnvironment(nonTouch = true) {
-            openConversation()
-            val reply = text(SHARE_ANSWER)
-            val bounds = reply.bounds()
-            val trigger = desc("Share reply")
-            trigger.focus(assertSuccess = false).assertIsFocused().performClick()
-            awaitText("Who can view")
-            text("Only me").assertIsFocused()
-            panelBack().performClick()
-            tag("conversation_share_panel").assertDoesNotExist()
-            assertEquals(bounds, reply.bounds())
-            trigger.assertIsFocused()
-        }
+        withEnvironment(nonTouch = true) { checkReplyFocus(keyboard = true) }
     }
 
     @Test
     fun closingSingleReplyShareInTouchModeLeavesShareReplyUnfocused() {
         ConversationShareApiFixture(app.fixture)
+        checkReplyFocus(keyboard = false)
+    }
+
+    private fun checkReplyFocus(keyboard: Boolean) {
+        fun SemanticsNodeInteraction.assertFocus() =
+            if (keyboard) assertIsFocused() else assertIsNotFocused()
+
         openConversation()
         val reply = text(SHARE_ANSWER)
         val bounds = reply.bounds()
-        val trigger = desc("Share reply").assertIsNotFocused()
-        trigger.performClick()
+        val trigger = desc("Share reply")
+        if (keyboard) trigger.focus(assertSuccess = false)
+        trigger.assertFocus().performClick()
         awaitText("Who can view")
-        text("Only me").assertIsNotFocused()
+        text("Only me").assertFocus()
         panelBack().performClick()
         tag("conversation_share_panel").assertDoesNotExist()
         assertEquals(bounds, reply.bounds())
-        trigger.assertIsNotFocused()
+        trigger.assertFocus()
     }
 
     @Test

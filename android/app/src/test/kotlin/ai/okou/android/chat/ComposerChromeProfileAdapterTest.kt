@@ -201,14 +201,12 @@ internal class ComposerChromeProfileAdapterTest {
                 assertTrue(available.isCurrent())
 
                 // First 1-minute wake-up still precedes expiry.
-                advanceTimeBy(60_000)
-                runCurrent()
+                advanceAndRun(60_000)
                 assertTrue(available.isCurrent())
                 assertEquals(available, states.last())
 
                 // Reaching the exact expiry invalidates both the flow and the synchronous guard.
-                advanceTimeBy(30_000)
-                runCurrent()
+                advanceAndRun(30_000)
                 assertFalse(available.isCurrent())
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
@@ -229,8 +227,7 @@ internal class ComposerChromeProfileAdapterTest {
                 assertTrue(discovery.started.isCompleted)
                 assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
 
-                advanceTimeBy(30_000)
-                runCurrent()
+                advanceAndRun(30_000)
                 assertTrue(discovery.cancelled.isCompleted)
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
@@ -253,8 +250,7 @@ internal class ComposerChromeProfileAdapterTest {
                 assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
 
                 // Turning off the feature switch cancels the active discovery immediately.
-                switches.markDisabled("okouChromeExtension")
-                runCurrent()
+                runStep { switches.markDisabled("okouChromeExtension") }
                 assertTrue(discovery.cancelled.isCompleted)
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
@@ -286,8 +282,7 @@ internal class ComposerChromeProfileAdapterTest {
             observeProfiles(adapter) { states, job ->
                 assertTrue(discovery.started.isCompleted)
 
-                job.cancel()
-                runCurrent()
+                runStep { job.cancel() }
                 assertTrue(discovery.cancelled.isCompleted)
                 assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
             }
@@ -355,8 +350,7 @@ internal class ComposerChromeProfileAdapterTest {
             try {
                 runCurrent()
                 authorized.set(false)
-                gate.complete(Unit)
-                runCurrent()
+                runStep { gate.complete(Unit) }
 
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertEquals(1, reportedFailures.size)
@@ -376,8 +370,7 @@ internal class ComposerChromeProfileAdapterTest {
             try {
                 runCurrent()
                 authorized.set(false)
-                gate.complete(Unit)
-                runCurrent()
+                runStep { gate.complete(Unit) }
 
                 assertEquals(ComposerChromeProfileRead.Unavailable, retired401States.last())
                 assertEquals(1, reportedFailures.size)
@@ -454,8 +447,7 @@ internal class ComposerChromeProfileAdapterTest {
                 runCurrent()
                 assertEquals(callsBeforeRetiredEntry + 1, directoryCalls.get())
                 requestCurrent.set(false)
-                directoryGate.complete(Unit)
-                runCurrent()
+                runStep { directoryGate.complete(Unit) }
 
                 assertEquals(listOf(ComposerChromeProfileRead.Loading), midDirectoryStates)
                 assertTrue(midDirectoryJob.isCompleted)
@@ -503,8 +495,7 @@ internal class ComposerChromeProfileAdapterTest {
                 assertEquals(listOf(upperWork, sameName), available.profiles)
                 assertTrue(available.isCurrent())
 
-                advanceTimeBy(30_000)
-                runCurrent()
+                advanceAndRun(30_000)
                 assertFalse(available.isCurrent())
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)

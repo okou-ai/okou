@@ -11,7 +11,6 @@ import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Private
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -35,17 +34,45 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
             isAdmin = false,
         )
 
+    private inner class SharingSession(val h: Harness, val device: RemoteDeviceItem) {
+        val editor = ComputerEditor.Sharing(device.id, currentUserId = me.userId)
+        private val confirmed
+            get() = checkNotNull(h.ui.deviceById(device.id)?.sharing)
+
+        val visible
+            get() = visibleSharingMemberIds(h.ui.orgMembers, editor.currentUserId)
+
+        val form
+            get() =
+                editor.form(
+                    confirmed,
+                    visible,
+                    enabled = device.id !in h.ui.pendingSharingDeviceIds,
+                )
+
+        fun select(mode: SharingAudienceMode) = editor.selectMode(mode, confirmed, visible)
+
+        fun toggle(userId: String, checked: Boolean) =
+            editor.toggleMember(userId, checked, confirmed, visible)
+
+        fun assertMode(mode: SharingAudienceMode, canSave: Boolean) {
+            val current = form
+            assertEquals(mode, current.mode)
+            assertEquals(canSave, current.canSave)
+        }
+    }
+
     private fun TestScope.openSharing(
         h: Harness,
         device: RemoteDeviceItem,
         members: suspend () -> List<WorkspaceMemberSummary> = { listOf(me, alice, bob) },
-    ): ComputerEditor.Sharing {
+    ): SharingSession {
         h.service.orgMembersHandler = members
         openWith(h, device)
         h.model.select(device.id)
-        val editor = ComputerEditor.Sharing(device.id, currentUserId = me.userId)
-        runStep { h.model.openEditor(editor) }
-        return editor
+        val session = SharingSession(h, device)
+        runStep { h.model.openEditor(session.editor) }
+        return session
     }
 
     private suspend fun TestScope.remoteUpdate(
@@ -57,65 +84,26 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         invalidateDevices(h)
     }
 
-    private fun currentSharing(h: Harness, deviceId: String): RemoteDeviceSharingAudience =
-        checkNotNull(h.ui.deviceById(deviceId)?.sharing)
-
-    private fun currentVisibleIds(h: Harness, editor: ComputerEditor.Sharing): Set<String>? =
-        visibleSharingMemberIds(h.ui.orgMembers, editor.currentUserId)
-
-    private fun currentForm(
-        h: Harness,
-        editor: ComputerEditor.Sharing,
-    ): SharingForm =
-        editor.form(
-            confirmed = currentSharing(h, editor.deviceId),
-            visibleMemberIds = currentVisibleIds(h, editor),
-            enabled = editor.deviceId !in h.ui.pendingSharingDeviceIds,
-        )
-
-    private fun selectMode(
-        h: Harness,
-        editor: ComputerEditor.Sharing,
-        mode: SharingAudienceMode,
-    ) {
-        editor.selectMode(mode, currentSharing(h, editor.deviceId), currentVisibleIds(h, editor))
-    }
-
-    private fun toggleMember(
-        h: Harness,
-        editor: ComputerEditor.Sharing,
-        userId: String,
-        checked: Boolean,
-    ) {
-        editor.toggleMember(
-            userId,
-            checked,
-            currentSharing(h, editor.deviceId),
-            currentVisibleIds(h, editor),
-        )
-    }
-
     @Test
     fun returningToSavedAudienceFollowsSubsequentRemoteDirectoryUpdate() = runHarness { h ->
         val device = ownedDevice(sharing = Private)
-        val editor = openSharing(h, device)
+        val session = openSharing(h, device)
 
-        selectMode(h, editor, SharingAudienceMode.Organization)
-        assertEquals(SharingAudienceMode.Organization, currentForm(h, editor).mode)
-        assertTrue(currentForm(h, editor).canSave)
+        session.select(SharingAudienceMode.Organization)
+        session.assertMode(SharingAudienceMode.Organization, canSave = true)
 
-        selectMode(h, editor, SharingAudienceMode.Private)
-        assertNull(editor.draft)
-        assertEquals(SharingAudienceMode.Private, currentForm(h, editor).mode)
-        assertFalse(currentForm(h, editor).changed)
-        assertFalse(currentForm(h, editor).canSave)
+        session.select(SharingAudienceMode.Private)
+        assertNull(session.editor.draft)
+        assertEquals(SharingAudienceMode.Private, session.form.mode)
+        assertFalse(session.form.changed)
+        assertFalse(session.form.canSave)
 
         remoteUpdate(h, device, Organization)
 
-        val afterUpdate = currentForm(h, editor)
+        val afterUpdate = session.form
         val fresh =
             ComputerEditor.Sharing(device.id, currentUserId = me.userId)
-                .form(Organization, currentVisibleIds(h, editor), enabled = true)
+                .form(Organization, session.visible, enabled = true)
         assertEquals(fresh, afterUpdate)
         assertEquals(SharingAudienceMode.Organization, afterUpdate.mode)
         assertEquals(Organization, afterUpdate.audience)
@@ -126,20 +114,19 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
     @Test
     fun remoteUpdateMatchingLocalEditBecomesCleanAndFollowsSubsequentChange() = runHarness { h ->
         val device = ownedDevice(sharing = Private)
-        val editor = openSharing(h, device)
+        val session = openSharing(h, device)
 
-        selectMode(h, editor, SharingAudienceMode.Organization)
-        assertTrue(currentForm(h, editor).canSave)
+        session.select(SharingAudienceMode.Organization)
+        assertTrue(session.form.canSave)
 
         // First remote update matches the local edit, then a second update moves away.
         remoteUpdate(h, device, Organization)
-        assertNull(editor.draft)
-        assertEquals(SharingAudienceMode.Organization, currentForm(h, editor).mode)
-        assertFalse(currentForm(h, editor).canSave)
+        assertNull(session.editor.draft)
+        session.assertMode(SharingAudienceMode.Organization, canSave = false)
 
         remoteUpdate(h, device, Members(listOf(alice.userId)))
 
-        val form = currentForm(h, editor)
+        val form = session.form
         assertEquals(SharingAudienceMode.Members, form.mode)
         assertEquals(setOf(alice.userId), form.selectedIds)
         assertEquals(Members(listOf(alice.userId)), form.audience)
@@ -151,24 +138,23 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
     fun differentDraftSurvivesReadbackInFlightUpdatesSaveFailureAndDuplicateSaveGuard() =
         runHarness { h ->
             val device = ownedDevice(sharing = Private)
-            val editor = openSharing(h, device)
+            val session = openSharing(h, device)
 
-            selectMode(h, editor, SharingAudienceMode.Organization)
+            session.select(SharingAudienceMode.Organization)
             // Unrelated remote update preserves the draft.
             remoteUpdate(h, device, Members(listOf(alice.userId)))
-            assertEquals(SharingAudienceMode.Organization, currentForm(h, editor).mode)
-            assertTrue(currentForm(h, editor).canSave)
+            session.assertMode(SharingAudienceMode.Organization, canSave = true)
 
             // Hold save in flight; intermediate matching update followed by divergence must not
             // discard the user's draft before the failure settles.
             val saveGate = CompletableDeferred<Unit>()
             h.service.setSharingHandler = { _, _ -> saveGate.await() }
             runStep {
-                h.model.saveSharing(device.id, currentForm(h, editor).audience) {
-                    editor.result = it
+                h.model.saveSharing(device.id, session.form.audience) {
+                    session.editor.result = it
                 }
             }
-            assertFalse(currentForm(h, editor).canSave)
+            assertFalse(session.form.canSave)
 
             // Duplicate save while in flight is cancelled without a second request or reverify.
             assertEquals(Cancelled, saveSharingAndRun(h, device.id, Organization))
@@ -179,9 +165,9 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
             remoteUpdate(h, device, Private)
 
             runStep { saveGate.completeExceptionally(httpError(500, message = "Failed")) }
-            assertEquals(Failed(SharingSaveFailed), editor.result)
-            assertEquals(SharingSaveFailed, editor.saveError)
-            val afterFailure = currentForm(h, editor)
+            assertEquals(Failed(SharingSaveFailed), session.editor.result)
+            assertEquals(SharingSaveFailed, session.editor.saveError)
+            val afterFailure = session.form
             assertEquals(SharingAudienceMode.Organization, afterFailure.mode)
             assertEquals(Organization, afterFailure.audience)
             assertTrue(afterFailure.changed)
@@ -192,98 +178,89 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
     @Test
     fun failedSaveReconcilesWhenConfirmedAlreadyMatchesDraftOnSettlement() = runHarness { h ->
         val device = ownedDevice(sharing = Private)
-        val editor = openSharing(h, device) { listOf(me, alice) }
+        val session = openSharing(h, device) { listOf(me, alice) }
 
-        selectMode(h, editor, SharingAudienceMode.Organization)
+        session.select(SharingAudienceMode.Organization)
         val saveGate = CompletableDeferred<Unit>()
         h.service.setSharingHandler = { _, _ -> saveGate.await() }
-        runStep { h.model.saveSharing(device.id, Organization) { editor.result = it } }
+        runStep { h.model.saveSharing(device.id, Organization) { session.editor.result = it } }
 
         remoteUpdate(h, device, Organization)
         runStep { saveGate.completeExceptionally(httpError(500, message = "Failed")) }
 
-        assertNull(editor.draft)
-        assertEquals(SharingSaveFailed, editor.saveError)
-        assertEquals(SharingAudienceMode.Organization, currentForm(h, editor).mode)
-        assertFalse(currentForm(h, editor).canSave)
+        assertNull(session.editor.draft)
+        assertEquals(SharingSaveFailed, session.editor.saveError)
+        session.assertMode(SharingAudienceMode.Organization, canSave = false)
 
         remoteUpdate(h, device, Private)
-        assertEquals(SharingAudienceMode.Private, currentForm(h, editor).mode)
-        assertFalse(currentForm(h, editor).canSave)
+        session.assertMode(SharingAudienceMode.Private, canSave = false)
     }
 
     @Test
     fun memberSetComparisonIgnoresOrderingAndInactiveSelectionsForOtherModes() = runHarness { h ->
         val device = ownedDevice(sharing = Members(listOf(bob.userId, alice.userId)))
-        val editor = openSharing(h, device) { listOf(me, alice, bob, carol) }
+        val session = openSharing(h, device) { listOf(me, alice, bob, carol) }
 
-        val initial = currentForm(h, editor)
+        val initial = session.form
         assertEquals(setOf(alice.userId, bob.userId), initial.selectedIds)
         assertEquals(Members(listOf(alice.userId, bob.userId)), initial.audience)
         assertFalse(initial.changed)
         assertFalse(initial.canSave)
 
         // Check Carol then uncheck Carol -> returns clean and follows remote update.
-        toggleMember(h, editor, carol.userId, true)
-        assertTrue(currentForm(h, editor).canSave)
-        toggleMember(h, editor, carol.userId, false)
-        assertNull(editor.draft)
+        session.toggle(carol.userId, true)
+        assertTrue(session.form.canSave)
+        session.toggle(carol.userId, false)
+        assertNull(session.editor.draft)
         remoteUpdate(h, device, Private)
-        assertEquals(SharingAudienceMode.Private, currentForm(h, editor).mode)
-        assertFalse(currentForm(h, editor).canSave)
+        session.assertMode(SharingAudienceMode.Private, canSave = false)
 
         // From Private, select Members + Alice, then switch to Organization (inactive selection).
-        selectMode(h, editor, SharingAudienceMode.Members)
-        toggleMember(h, editor, alice.userId, true)
-        selectMode(h, editor, SharingAudienceMode.Organization)
-        assertEquals(emptySet<String>(), currentForm(h, editor).selectedIds)
-        assertEquals(Organization, currentForm(h, editor).audience)
+        session.select(SharingAudienceMode.Members)
+        session.toggle(alice.userId, true)
+        session.select(SharingAudienceMode.Organization)
+        assertEquals(emptySet<String>(), session.form.selectedIds)
+        assertEquals(Organization, session.form.audience)
 
         // Remote Organization ignores inactive Alice selection, becomes clean, then follows Bob.
         remoteUpdate(h, device, Organization)
-        assertNull(editor.draft)
+        assertNull(session.editor.draft)
         remoteUpdate(h, device, Members(listOf(bob.userId)))
-        assertEquals(setOf(bob.userId), currentForm(h, editor).selectedIds)
-        assertFalse(currentForm(h, editor).canSave)
+        assertEquals(setOf(bob.userId), session.form.selectedIds)
+        assertFalse(session.form.canSave)
 
         // Reverse-ordered remote Members update reconciles a multi-member local draft to clean.
-        toggleMember(h, editor, alice.userId, true)
-        assertTrue(currentForm(h, editor).canSave)
+        session.toggle(alice.userId, true)
+        assertTrue(session.form.canSave)
         remoteUpdate(h, device, Members(listOf(bob.userId, alice.userId)))
-        assertNull(editor.draft)
+        assertNull(session.editor.draft)
         remoteUpdate(h, device, Private)
-        assertEquals(SharingAudienceMode.Private, currentForm(h, editor).mode)
-        assertFalse(currentForm(h, editor).canSave)
+        session.assertMode(SharingAudienceMode.Private, canSave = false)
     }
 
     @Test
     fun unknownMembersPreserveSelectionAndLoadedListAccountsForRemovedMembers() = runHarness { h ->
         val device = ownedDevice(sharing = Members(listOf(alice.userId, "u-removed", me.userId)))
         val membersGate = CompletableDeferred<List<WorkspaceMemberSummary>>()
-        h.service.orgMembersHandler = { membersGate.await() }
-        openWith(h, device)
-        h.model.select(device.id)
-        val editor = ComputerEditor.Sharing(device.id, currentUserId = me.userId)
-        h.model.openEditor(editor)
-        runCurrent()
+        val session = openSharing(h, device) { membersGate.await() }
 
         // While orgMembers is unknown (null), all member IDs are preserved across mode toggles.
         assertNull(h.ui.orgMembers)
-        val unknownForm = currentForm(h, editor)
+        val unknownForm = session.form
         val allConfirmedIds = setOf(alice.userId, "u-removed", me.userId)
         assertEquals(allConfirmedIds, unknownForm.selectedIds)
         assertFalse(unknownForm.changed)
         assertTrue(unknownForm.valid)
 
-        selectMode(h, editor, SharingAudienceMode.Organization)
-        assertTrue(currentForm(h, editor).canSave)
-        selectMode(h, editor, SharingAudienceMode.Members)
-        assertNull(editor.draft)
-        assertEquals(allConfirmedIds, currentForm(h, editor).selectedIds)
+        session.select(SharingAudienceMode.Organization)
+        assertTrue(session.form.canSave)
+        session.select(SharingAudienceMode.Members)
+        assertNull(session.editor.draft)
+        assertEquals(allConfirmedIds, session.form.selectedIds)
 
         // Load members without u-removed and excluding currentUserId: effective set is {alice}.
         runStep { membersGate.complete(listOf(me, alice, bob)) }
-        val loadedForm = currentForm(h, editor)
+        val loadedForm = session.form
         assertEquals(setOf(alice.userId), loadedForm.selectedIds)
         assertEquals(Members(listOf(alice.userId)), loadedForm.audience)
         assertFalse(loadedForm.changed)
@@ -291,8 +268,8 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
 
         // Unchecking Alice leaves 0 visible members (dirty, invalid) without resurrecting u-removed
         // even if orgMembers is later cleared by an access failure.
-        toggleMember(h, editor, alice.userId, false)
-        val emptyDraft = currentForm(h, editor)
+        session.toggle(alice.userId, false)
+        val emptyDraft = session.form
         assertEquals(emptySet<String>(), emptyDraft.selectedIds)
         assertEquals(Members(emptyList()), emptyDraft.audience)
         assertTrue(emptyDraft.changed)
@@ -302,7 +279,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         h.service.orgMembersHandler = { throw httpError(403, message = "Forbidden") }
         runStep { h.model.loadOrgMembers(force = true) }
         assertNull(h.ui.orgMembers)
-        val afterDenied = currentForm(h, editor)
+        val afterDenied = session.form
         assertEquals(emptySet<String>(), afterDenied.selectedIds)
         assertFalse(afterDenied.valid)
         assertFalse(afterDenied.canSave)
@@ -311,30 +288,29 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         // Bob reconciles a draft that had unchecked Bob.
         h.service.orgMembersHandler = { listOf(me, alice, bob) }
         runStep { h.model.loadOrgMembers(force = true) }
-        toggleMember(h, editor, alice.userId, true)
-        assertNull(editor.draft)
+        session.toggle(alice.userId, true)
+        assertNull(session.editor.draft)
 
         remoteUpdate(h, device, Members(listOf(alice.userId, bob.userId)))
-        toggleMember(h, editor, bob.userId, false)
-        assertTrue(currentForm(h, editor).canSave)
+        session.toggle(bob.userId, false)
+        assertTrue(session.form.canSave)
 
         h.service.orgMembersHandler = { listOf(me, alice) }
         runStep { h.model.loadOrgMembers(force = true) }
-        assertNull(editor.draft)
+        assertNull(session.editor.draft)
         remoteUpdate(h, device, Organization)
-        assertEquals(SharingAudienceMode.Organization, currentForm(h, editor).mode)
-        assertFalse(currentForm(h, editor).canSave)
+        session.assertMode(SharingAudienceMode.Organization, canSave = false)
 
         // Switching modes when only a removed member was confirmed does not keep that removed ID
         // in the draft if orgMembers later clears on access denial.
         remoteUpdate(h, device, Members(listOf("u-removed")))
-        selectMode(h, editor, SharingAudienceMode.Organization)
+        session.select(SharingAudienceMode.Organization)
         remoteUpdate(h, device, Private)
-        selectMode(h, editor, SharingAudienceMode.Members)
+        session.select(SharingAudienceMode.Members)
         h.service.orgMembersHandler = { throw httpError(403, message = "Forbidden") }
         runStep { h.model.loadOrgMembers(force = true) }
         assertNull(h.ui.orgMembers)
-        val afterModeSwitchAndDenied = currentForm(h, editor)
+        val afterModeSwitchAndDenied = session.form
         assertEquals(emptySet<String>(), afterModeSwitchAndDenied.selectedIds)
         assertFalse(afterModeSwitchAndDenied.valid)
         assertFalse(afterModeSwitchAndDenied.canSave)
@@ -343,7 +319,7 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
     @Test
     fun sharingFormBoundsAndSubmittedAudiencePreserveReverificationRules() = runHarness { h ->
         val device = ownedDevice(sharing = Private)
-        val editor = openSharing(h, device)
+        val session = openSharing(h, device)
 
         val overLimit = (1..(RemoteDeviceSharingMaxMembers + 1)).map { "u-$it" }.toSet()
         val draft = SharingDraft(SharingAudienceMode.Members, overLimit)
@@ -354,26 +330,22 @@ internal class ComputerSharingEditorTest : RemoteDeviceDirectoryFixture() {
         assertFalse(invalidOverLimit.canSave)
 
         // Private -> Members(Alice, Bob) expands audience (reverify = 1).
-        selectMode(h, editor, SharingAudienceMode.Members)
-        assertFalse(currentForm(h, editor).valid)
-        assertFalse(currentForm(h, editor).canSave)
-        toggleMember(h, editor, bob.userId, true)
-        toggleMember(h, editor, alice.userId, true)
-        val expanded = currentForm(h, editor)
-        assertEquals(Members(listOf(alice.userId, bob.userId)), expanded.audience)
-        assertTrue(expanded.canSave)
-
-        h.service.listDevicesHandler = { listOf(device.copy(sharing = expanded.audience)) }
-        assertEquals(Succeeded, saveSharingAndRun(h, device.id, expanded.audience))
-        assertEquals(1, h.service.reverifyCalls)
-
-        // Narrowing Members(Alice, Bob) -> Members(Alice) skips reverification (reverify stays 1).
-        toggleMember(h, editor, bob.userId, false)
-        val narrowed = currentForm(h, editor)
-        assertEquals(Members(listOf(alice.userId)), narrowed.audience)
-        assertTrue(narrowed.canSave)
-        h.service.listDevicesHandler = { listOf(device.copy(sharing = narrowed.audience)) }
-        assertEquals(Succeeded, saveSharingAndRun(h, device.id, narrowed.audience))
-        assertEquals(1, h.service.reverifyCalls)
+        session.select(SharingAudienceMode.Members)
+        assertFalse(session.form.valid)
+        assertFalse(session.form.canSave)
+        session.toggle(bob.userId, true)
+        session.toggle(alice.userId, true)
+        fun saveMembers(vararg selected: String) {
+            val next = session.form
+            assertEquals(Members(selected.toList()), next.audience)
+            assertTrue(next.canSave)
+            h.service.listDevicesHandler = { listOf(device.copy(sharing = next.audience)) }
+            assertEquals(Succeeded, saveSharingAndRun(h, device.id, next.audience))
+            assertEquals(1, h.service.reverifyCalls)
+        }
+        saveMembers(alice.userId, bob.userId)
+        // Narrowing the audience skips reverification.
+        session.toggle(bob.userId, false)
+        saveMembers(alice.userId)
     }
 }

@@ -587,8 +587,7 @@ class ConnectorConversationReceiptTest {
                 runStep { history.record(promptInput(id, "Check meetings")) }
                 assertEquals(Phase.Applying, policy.currentEntry(id)?.phase)
                 policy.deactivate(id)
-                history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL))
-                runCurrent()
+                runStep { history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL)) }
             }
             policy.entries.awaitConnectorFollowup(id, Followup.Sent)
             runStep { policy.retryFollowup(id) }
@@ -621,8 +620,7 @@ class ConnectorConversationReceiptTest {
             sendGate.started.await()
             runStep { history.record(promptInput(id, "Continue")) }
             model.deactivate(id)
-            history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL))
-            runCurrent()
+            runStep { history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL)) }
             runStep { sendGate.release.complete(Unit) }
             assertEquals(Followup.Sent, model.currentEntry(id)?.followup)
             runStep { model.retryFollowup(id) }
@@ -646,8 +644,7 @@ class ConnectorConversationReceiptTest {
                 model.retryFollowup(id)
                 requestGate.started.await()
                 runStep { history.record(promptInput(id, "Continue")) }
-                history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL))
-                runCurrent()
+                runStep { history.value = UiState(thread = testConfirmedChat(CHAT_PERSONAL)) }
                 model.deactivate(id)
             }
             model.activate(id, request)

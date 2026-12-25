@@ -1378,8 +1378,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             assertNotNull(model.entry().pending)
             assertEquals(other, model.markers(other, deletion))
 
-            delivery.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { delivery.complete(Unit) }
             assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
             assertEquals(other, model.markers(other, deletion))
             assertTrue(service.saves.isEmpty())
@@ -1430,8 +1429,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             assertEquals(marked, model.markers(other))
             assertEquals(marked, model.markers(readOrder = ChatDraftOrder.current()))
 
-            delivery.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { delivery.complete(Unit) }
             if (retry) {
                 val rejected = checkNotNull(model.entry().receipt)
                 assertEquals(Disposition.Rejected, rejected.disposition)
@@ -1460,8 +1458,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         runStep { model.send(existing) }
         model.edit(existing, "New draft")
         assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
-        delivery.complete(Unit)
-        advanceUntilIdle()
+        settleAfter { delivery.complete(Unit) }
         assertEquals("New draft", service.draftText())
         assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
     }
@@ -1619,8 +1616,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(ComposerSync.Loading, model.sync())
 
             model.edit(existing, "Still typing")
-            read.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { read.complete(Unit) }
             assertEquals("Still typing", model.entry().text)
             assertEquals("Still typing", service.draftText())
             assertFalse(store.journal().drafts.getValue(existing.key).dirty)

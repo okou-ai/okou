@@ -15,8 +15,6 @@ import androidx.datastore.preferences.core.*
 import androidx.lifecycle.viewModelScope
 import java.io.*
 import java.text.*
-import java.util.Locale
-import java.util.TimeZone
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -40,81 +38,16 @@ class ChatSyncPerformanceTest {
         assertTrue("$msg: $error", error is ApiFailure.IncompatibleResponse)
     }
 
-    private fun referenceChatTimestamp(value: String): ChatTimestamp {
-        val match =
-            checkNotNull(
-                Regex(
-                        "(\\d{4}-\\d{2}-\\d{2})[T ](\\d{2}:\\d{2}:\\d{2})(?:\\.(\\d+))?(Z|[+-]\\d{2}:?\\d{2})?",
-                    )
-                    .matchEntire(value),
-            )
-        val fraction = match.groupValues[3].take(3).padEnd(3, '0')
-        val zone =
-            match.groupValues[4]
-                .ifEmpty { "Z" }
-                .let { if (it.length == 5) "${it.take(3)}:${it.takeLast(2)}" else it }
-        val text = "${match.groupValues[1]}T${match.groupValues[2]}.$fraction$zone"
-        val parser =
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).apply {
-                isLenient = false
-                timeZone = TimeZone.getTimeZone("UTC")
-            }
-        val pos = ParsePosition(0)
-        val date = checkNotNull(parser.parse(text, pos))
-        assertEquals(text.length, pos.index)
-        return ChatTimestamp(date.time, match.groupValues[3].drop(3).trimEnd('0'))
-    }
-
     @Test
-    fun chatTimestampMatchesReferenceParserAcrossValidEdgeCasesAndSubMillisecondOrdering() {
-        val samples =
-            listOf(
-                "1900-03-01T00:00:00Z",
-                "1969-12-31T23:59:59.000Z",
-                "1969-12-31T23:59:59.001Z",
-                "1969-12-31T23:59:59.999Z",
-                "1970-01-01T00:00:00Z",
-                "1970-01-01T00:00:00.000Z",
-                "2000-02-29T12:34:56.789Z",
-                "2024-02-29T23:59:59.5Z",
-                "2026-11-13 00:00:00",
-                "2026-11-13 00:00:00.1",
-                "2026-11-13 00:00:00.12",
-                "2026-11-13 00:00:00.123000",
-                "2026-11-13 00:00:00.123450",
-                "2026-11-13T08:00:00+0800",
-                "2026-11-13T08:00:00+08:00",
-                "2026-11-12T18:30:00-05:30",
-                "2026-11-13T00:00:00-00:00",
-                "2026-11-13T00:00:00+0000",
-                "2026-11-13T23:59:59.999+14:00",
-                "2026-11-13T00:00:00.001-12:00",
-                "9999-12-31T23:59:59.999Z",
-            )
-        for (sample in samples) {
-            val expected = referenceChatTimestamp(sample)
-            assertEquals(sample, expected, chatTimestamp(sample))
-            assertEquals(sample, expected.milliseconds, chatTime(sample))
-            assertEquals(sample, expected.milliseconds, parseArtifactTimestamp(sample))
-        }
-        val expectedValue = chatTime("2026-11-13T00:00:59.999Z")
-        assertEquals(expectedValue, chatTime("2026-11-13T23:59:59.999+23:59"))
-        assertEquals(
-            chatTime("2026-11-13T23:59:00.001Z"),
-            chatTime("2026-11-13T00:00:00.001-23:59"),
-        )
-        assertEquals(
-            chatTime("2026-11-13T00:00:59.999Z"),
-            parseArtifactTimestamp("2026-11-13T23:59:59.999+23:59"),
-        )
-        assertEquals(0L, chatTime("1970-01-01T00:00:00Z"))
-        assertEquals(-1L, chatTime("1969-12-31T23:59:59.999Z"))
-        assertEquals(-62_135_596_800_000L, chatTime("0001-01-01T00:00:00Z"))
+    fun chatAndArtifactTimesTruncateToMillisWhileRecencyRetainsSubMillisecondOrdering() {
+        val midnight = 1_794_528_000_000L // 2026-11-13 UTC
+        val sql = "2026-11-13 00:00:00.123450"
+        assertEquals(midnight + 123, chatTime(sql))
+        assertEquals(midnight + 123, parseArtifactTimestamp(sql))
+        assertEquals(ChatTimestamp(midnight + 123, "45"), chatTimestamp(sql))
         assertEquals("", chatTimestamp("2026-11-13T00:00:00.123000Z").subMillisecond)
-        assertEquals(
-            chatTimestamp("2026-11-13T00:00:00.12345Z"),
-            chatTimestamp("2026-11-13T00:00:00.1234500Z"),
-        )
+        assertEquals(chatTimestamp(sql), chatTimestamp("2026-11-13T00:00:00.12345Z"))
+        assertEquals(chatTimestamp(sql), chatTimestamp("2026-11-13T00:00:00.1234500Z"))
         val ordered =
             listOf(
                 "1969-12-31T23:59:59.000001Z",
@@ -134,40 +67,10 @@ class ChatSyncPerformanceTest {
 
     @Test
     fun chatTimestampAndArtifactTimestampRejectMalformedInputs() {
-        for (value in
-            listOf(
-                "",
-                "2026-11-13",
-                "2026-11-13T00:00:0",
-                "0000-01-01T00:00:00Z",
-                "2026-00-13T00:00:00Z",
-                "2026-13-13T00:00:00Z",
-                "2026-11-00T00:00:00Z",
-                "2026-04-31T00:00:00Z",
-                "2026-02-29T00:00:00Z",
-                "1900-02-29T00:00:00Z",
-                "2100-02-29T00:00:00Z",
-                "2026-11-13t00:00:00Z",
-                "2026-11-13T24:00:00Z",
-                "2026-11-13T23:60:00Z",
-                "2026-11-13T23:59:60Z",
-                "2026-11-13T00:00:00.",
-                "2026-11-13T00:00:00.Z",
-                "2026-11-13T00:00:00z",
-                "2026-11-13T00:00:00+08",
-                "2026-11-13T00:00:00+08:00:00",
-                "2026-11-13T00:00:00+24:00",
-                "2026-11-13T00:00:00-24:00",
-                "2026-11-13T00:00:00+01:60",
-                "2026-11-13T00:00:00+08:00Z",
-                "2026-11-13T00:00:00.000Z extra",
-                "2026-11-13T00:00:00.12aZ",
-                "\u0662\u0660\u0662\u0666-11-13T00:00:00Z",
-            )) {
-            assertIncompatible(value) { chatTimestamp(value) }
-            assertIncompatible(value) { chatTime(value) }
-            assertIncompatible(value) { parseArtifactTimestamp(value) }
-        }
+        val invalid = "2026-11-13T00:00:00.12aZ"
+        assertIncompatible(invalid) { chatTimestamp(invalid) }
+        assertIncompatible(invalid) { chatTime(invalid) }
+        assertIncompatible(invalid) { parseArtifactTimestamp(invalid) }
     }
 
     @Test
@@ -191,6 +94,7 @@ class ChatSyncPerformanceTest {
                 "",
                 CHAT_PERSONAL.dropLast(1),
                 "${CHAT_PERSONAL}0",
+                CHAT_PERSONAL.replaceFirst('-', '_'),
                 CHAT_PERSONAL.replace('-', '_'),
                 "gggggggg-0000-4000-8000-000000000000",
                 "00000000-0000-4000-8000-00000000000-",

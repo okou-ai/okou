@@ -674,8 +674,7 @@ class ConversationActionCardsTest {
             val id = "30000000-0000-4000-8000-000000000023"
             val _ = model.openGmail(id)
             connector.startAndHoldGmailVerification(fixture) {
-                history.value = historyWithInput(threadId, id, Delivery.Revoked)
-                runCurrent()
+                runStep { history.value = historyWithInput(threadId, id, Delivery.Revoked) }
                 model.hideAuthorizationForNavigation()
                 assertEquals(false, model.authorizing.value?.presented)
                 model.deactivate(id)
@@ -755,8 +754,7 @@ class ConversationActionCardsTest {
             runCurrent()
             assertEquals(beforeUnrelated, emissions.size)
 
-            history.value = historyWithInput(otherThreadId, cardA, Delivery.Revoked)
-            runCurrent()
+            runStep { history.value = historyWithInput(otherThreadId, cardA, Delivery.Revoked) }
             assertEquals(beforeUnrelated, emissions.size)
             assertEquals(FollowupState.Idle, model.currentCard(cardA).entry?.followup)
 

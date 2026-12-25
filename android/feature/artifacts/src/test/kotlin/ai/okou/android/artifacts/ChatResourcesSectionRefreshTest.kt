@@ -26,6 +26,62 @@ class ChatResourcesSectionRefreshTest {
     private val communicationsPath =
         "/api/chat-threads/$TEST_CHAT_PERSONAL/relations/communications"
 
+    private fun TestScope.recordFailures(
+        catalog: StateFlow<ArtifactCatalogState>,
+        order: (ArtifactCatalogState) -> Long?,
+    ): List<Long> {
+        val failures = mutableListOf<Long>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            catalog
+                .map { order(it) }
+                .distinctUntilChanged()
+                .filterNotNull()
+                .collect { failures.add(it) }
+        }
+        return failures
+    }
+
+    private class RefreshRounds(val api: ArtifactsTestApi) {
+        val releaseFirst = CountDownLatch(1)
+        val releaseFollowUp = CountDownLatch(1)
+        private val first = mutableListOf<CompletableDeferred<Unit>>()
+        private val followUp = mutableListOf<CompletableDeferred<Unit>>()
+
+        fun track(
+            path: String,
+            nextRound: Int = 4,
+            response: (Int) -> MockResponse = { MockResponse().setResponseCode(503) },
+        ): AtomicInteger {
+            val started = CompletableDeferred<Unit>()
+            val following = CompletableDeferred<Unit>()
+            first += started
+            followUp += following
+            val attempts = AtomicInteger()
+            api.onPath(path) {
+                val attempt = attempts.incrementAndGet()
+                when (attempt) {
+                    1 -> {
+                        started.complete(Unit)
+                        check(releaseFirst.await(8, TimeUnit.SECONDS))
+                    }
+                    nextRound -> {
+                        following.complete(Unit)
+                        check(releaseFollowUp.await(8, TimeUnit.SECONDS))
+                    }
+                }
+                response(attempt)
+            }
+            return attempts
+        }
+
+        suspend fun awaitFirst() = first.forEach { it.await() }
+
+        suspend fun awaitFollowUp() {
+            releaseFirst.countDown()
+            followUp.forEach { it.await() }
+        }
+    }
+
     @Test fun relatedChatRecoveryAfterRetriesIsSilent() = checkRelatedChatRefresh(recover = true)
 
     @Test fun relatedChatReportsOnlyTheFinalFailure() = checkRelatedChatRefresh(recover = false)
@@ -33,61 +89,26 @@ class ChatResourcesSectionRefreshTest {
     private fun checkRelatedChatRefresh(recover: Boolean) =
         withConfirmedSections { api, model, changes, _, _ ->
             val catalog = model.observeCatalog(chat)
-            val failures = mutableListOf<Long>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                catalog
-                    .map { it.relatedChats.refreshFailure?.order }
-                    .distinctUntilChanged()
-                    .collect { order ->
-                        if (order != null) failures.add(order)
-                    }
-            }
-
-            val childrenAttempts = AtomicInteger()
-            val communicationsAttempts = AtomicInteger()
-            val firstChildren = CompletableDeferred<Unit>()
-            val firstCommunications = CompletableDeferred<Unit>()
-            val followUpChildren = CompletableDeferred<Unit>()
-            val followUpCommunications = CompletableDeferred<Unit>()
-            val releaseFirst = CountDownLatch(1)
-            val releaseFollowUp = CountDownLatch(1)
-            api.onPath(childrenPath) {
-                val attempt = childrenAttempts.incrementAndGet()
-                if (attempt == 1) {
-                    firstChildren.complete(Unit)
-                    check(releaseFirst.await(8, TimeUnit.SECONDS))
+            val failures = recordFailures(catalog) { it.relatedChats.refreshFailure?.order }
+            val rounds = RefreshRounds(api)
+            val childrenAttempts =
+                rounds.track(childrenPath) { attempt ->
+                    if (recover && attempt == 4) {
+                        createdResponse("Created v2", "2026-01-03T00:00:00Z")
+                    } else MockResponse().setResponseCode(503)
                 }
-                if (attempt == 4) {
-                    followUpChildren.complete(Unit)
-                    check(releaseFollowUp.await(8, TimeUnit.SECONDS))
+            val communicationsAttempts =
+                rounds.track(communicationsPath) { attempt ->
+                    if (recover && attempt == 4) {
+                        communicationsResponse("Communicating v2", "2026-01-04T00:00:00Z")
+                    } else MockResponse().setResponseCode(503)
                 }
-                if (recover && attempt == 4) {
-                    createdResponse("Created v2", "2026-01-03T00:00:00Z")
-                } else MockResponse().setResponseCode(503)
-            }
-            api.onPath(communicationsPath) {
-                val attempt = communicationsAttempts.incrementAndGet()
-                if (attempt == 1) {
-                    firstCommunications.complete(Unit)
-                    check(releaseFirst.await(8, TimeUnit.SECONDS))
-                }
-                if (attempt == 4) {
-                    followUpCommunications.complete(Unit)
-                    check(releaseFollowUp.await(8, TimeUnit.SECONDS))
-                }
-                if (recover && attempt == 4) {
-                    communicationsResponse("Communicating v2", "2026-01-04T00:00:00Z")
-                } else MockResponse().setResponseCode(503)
-            }
-            releaseLatches(releaseFirst, releaseFollowUp) {
+            releaseLatches(rounds.releaseFirst, rounds.releaseFollowUp) {
                 changes.emit(relatedChange)
-                firstChildren.await()
-                firstCommunications.await()
+                rounds.awaitFirst()
                 repeat(3) { changes.emit(relatedChange) }
                 runCurrent()
-                releaseFirst.countDown()
-                followUpChildren.await()
-                followUpCommunications.await()
+                rounds.awaitFollowUp()
 
                 val interim = catalog.value.relatedChats
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
@@ -100,7 +121,7 @@ class ChatResourcesSectionRefreshTest {
                 assertNull(interim.refreshFailure)
                 assertTrue(failures.isEmpty())
 
-                releaseFollowUp.countDown()
+                rounds.releaseFollowUp.countDown()
                 val settled = catalog.first { !it.relatedChats.checking }.relatedChats
                 if (recover) {
                     assertEquals(
@@ -129,61 +150,26 @@ class ChatResourcesSectionRefreshTest {
     fun relatedChatPartialSuccessPreservesUpdatedSourceAcrossFollowUpAndFinalFailure() =
         withConfirmedSections { api, model, changes, _, _ ->
             val catalog = model.observeCatalog(chat)
-            val failures = mutableListOf<Long>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                catalog
-                    .map { it.relatedChats.refreshFailure?.order }
-                    .distinctUntilChanged()
-                    .collect { order ->
-                        if (order != null) failures.add(order)
-                    }
-            }
-
-            val childrenAttempts = AtomicInteger()
-            val communicationsAttempts = AtomicInteger()
-            val firstChildren = CompletableDeferred<Unit>()
-            val firstCommunications = CompletableDeferred<Unit>()
-            val followUpChildren = CompletableDeferred<Unit>()
-            val followUpCommunications = CompletableDeferred<Unit>()
-            val releaseFirst = CountDownLatch(1)
-            val releaseFollowUp = CountDownLatch(1)
-            api.onPath(childrenPath) {
-                val attempt = childrenAttempts.incrementAndGet()
-                if (attempt == 1) {
-                    firstChildren.complete(Unit)
-                    check(releaseFirst.await(8, TimeUnit.SECONDS))
+            val failures = recordFailures(catalog) { it.relatedChats.refreshFailure?.order }
+            val rounds = RefreshRounds(api)
+            val childrenAttempts =
+                rounds.track(childrenPath, nextRound = 2) { attempt ->
+                    if (attempt == 1) {
+                        createdResponse("Created v2", "2026-01-03T00:00:00Z")
+                    } else MockResponse().setResponseCode(503)
                 }
-                if (attempt == 2) {
-                    followUpChildren.complete(Unit)
-                    check(releaseFollowUp.await(8, TimeUnit.SECONDS))
+            val communicationsAttempts =
+                rounds.track(communicationsPath) { attempt ->
+                    if (attempt == 4) {
+                        communicationsResponse("Communicating v2", "2026-01-04T00:00:00Z")
+                    } else MockResponse().setResponseCode(503)
                 }
-                if (attempt == 1) {
-                    createdResponse("Created v2", "2026-01-03T00:00:00Z")
-                } else MockResponse().setResponseCode(503)
-            }
-            api.onPath(communicationsPath) {
-                val attempt = communicationsAttempts.incrementAndGet()
-                if (attempt == 1) {
-                    firstCommunications.complete(Unit)
-                    check(releaseFirst.await(8, TimeUnit.SECONDS))
-                }
-                if (attempt == 4) {
-                    followUpCommunications.complete(Unit)
-                    check(releaseFollowUp.await(8, TimeUnit.SECONDS))
-                }
-                if (attempt == 4) {
-                    communicationsResponse("Communicating v2", "2026-01-04T00:00:00Z")
-                } else MockResponse().setResponseCode(503)
-            }
-            releaseLatches(releaseFirst, releaseFollowUp) {
+            releaseLatches(rounds.releaseFirst, rounds.releaseFollowUp) {
                 changes.emit(relatedChange)
-                firstChildren.await()
-                firstCommunications.await()
+                rounds.awaitFirst()
                 repeat(3) { changes.emit(relatedChange) }
                 runCurrent()
-                releaseFirst.countDown()
-                followUpChildren.await()
-                followUpCommunications.await()
+                rounds.awaitFollowUp()
 
                 val interim = catalog.value.relatedChats
                 assertTrue(interim.checking)
@@ -195,7 +181,7 @@ class ChatResourcesSectionRefreshTest {
                 assertNull(interim.refreshFailure)
                 assertTrue(failures.isEmpty())
 
-                releaseFollowUp.countDown()
+                rounds.releaseFollowUp.countDown()
                 val settled = catalog.first { !it.relatedChats.checking }.relatedChats
                 assertEquals(
                     listOf("Communicating v2", "Created v2"),
@@ -212,16 +198,7 @@ class ChatResourcesSectionRefreshTest {
     fun relatedChatPartialSuccessOnFinalRoundPreservesWorkingSourceAndSurfacesOneFailure() =
         withConfirmedSections { api, model, changes, _, _ ->
             val catalog = model.observeCatalog(chat)
-            val failures = mutableListOf<Long>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                catalog
-                    .map { it.relatedChats.refreshFailure?.order }
-                    .distinctUntilChanged()
-                    .collect { order ->
-                        if (order != null) failures.add(order)
-                    }
-            }
-
+            val failures = recordFailures(catalog) { it.relatedChats.refreshFailure?.order }
             val childrenAttempts = AtomicInteger()
             val communicationsAttempts = AtomicInteger()
             api.onPath(childrenPath) {
@@ -315,41 +292,19 @@ class ChatResourcesSectionRefreshTest {
     private fun checkWorkflowRefresh(recover: Boolean) =
         withConfirmedSections { api, model, changes, _, _ ->
             val catalog = model.observeCatalog(chat)
-            val failures = mutableListOf<Long>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                catalog
-                    .map { it.workflows.refreshFailure?.order }
-                    .distinctUntilChanged()
-                    .collect { order ->
-                        if (order != null) failures.add(order)
-                    }
-            }
-
-            val attempts = AtomicInteger()
-            val started = CompletableDeferred<Unit>()
-            val following = CompletableDeferred<Unit>()
-            val releaseFirst = CountDownLatch(1)
-            val releaseFollowUp = CountDownLatch(1)
-            api.onPath("/api/workflows") {
-                val attempt = attempts.incrementAndGet()
-                if (attempt == 1) {
-                    started.complete(Unit)
-                    check(releaseFirst.await(8, TimeUnit.SECONDS))
+            val failures = recordFailures(catalog) { it.workflows.refreshFailure?.order }
+            val rounds = RefreshRounds(api)
+            val attempts =
+                rounds.track("/api/workflows") { attempt ->
+                    if (recover && attempt == 4) workflowsResponse("Workflow v2")
+                    else MockResponse().setResponseCode(503)
                 }
-                if (attempt == 4) {
-                    following.complete(Unit)
-                    check(releaseFollowUp.await(8, TimeUnit.SECONDS))
-                }
-                if (recover && attempt == 4) workflowsResponse("Workflow v2")
-                else MockResponse().setResponseCode(503)
-            }
-            releaseLatches(releaseFirst, releaseFollowUp) {
+            releaseLatches(rounds.releaseFirst, rounds.releaseFollowUp) {
                 changes.emit(workflowChange)
-                started.await()
+                rounds.awaitFirst()
                 repeat(3) { changes.emit(workflowChange) }
                 runCurrent()
-                releaseFirst.countDown()
-                following.await()
+                rounds.awaitFollowUp()
 
                 val interim = catalog.value.workflows
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
@@ -360,7 +315,7 @@ class ChatResourcesSectionRefreshTest {
                 assertNull(interim.refreshFailure)
                 assertTrue(failures.isEmpty())
 
-                releaseFollowUp.countDown()
+                rounds.releaseFollowUp.countDown()
                 val settled = catalog.first { !it.workflows.checking }.workflows
                 if (recover) {
                     assertEquals(listOf("Workflow v2"), settled.confirmed?.items?.map { it.title })
@@ -433,84 +388,19 @@ class ChatResourcesSectionRefreshTest {
         val changes = MutableSharedFlow<ArtifactCatalogChanges>()
         withArtifactCatalogModel(catalogChanges = changes) { api, model, _ ->
             val catalog = model.observeCatalog(chat)
-            val relatedFailures = mutableListOf<Long>()
-            val workflowFailures = mutableListOf<Long>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                catalog
-                    .map { it.relatedChats.refreshFailure?.order }
-                    .distinctUntilChanged()
-                    .collect { order ->
-                        if (order != null) relatedFailures.add(order)
-                    }
-            }
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                catalog
-                    .map { it.workflows.refreshFailure?.order }
-                    .distinctUntilChanged()
-                    .collect { order ->
-                        if (order != null) workflowFailures.add(order)
-                    }
-            }
-
-            val childrenAttempts = AtomicInteger()
-            val communicationsAttempts = AtomicInteger()
-            val workflowAttempts = AtomicInteger()
-            val firstChildren = CompletableDeferred<Unit>()
-            val firstCommunications = CompletableDeferred<Unit>()
-            val firstWorkflows = CompletableDeferred<Unit>()
-            val followUpChildren = CompletableDeferred<Unit>()
-            val followUpCommunications = CompletableDeferred<Unit>()
-            val followUpWorkflows = CompletableDeferred<Unit>()
-            val releaseFirst = CountDownLatch(1)
-            val releaseFollowUp = CountDownLatch(1)
-            api.onPath(childrenPath) {
-                val attempt = childrenAttempts.incrementAndGet()
-                if (attempt == 1) {
-                    firstChildren.complete(Unit)
-                    check(releaseFirst.await(8, TimeUnit.SECONDS))
-                }
-                if (attempt == 4) {
-                    followUpChildren.complete(Unit)
-                    check(releaseFollowUp.await(8, TimeUnit.SECONDS))
-                }
-                MockResponse().setResponseCode(503)
-            }
-            api.onPath(communicationsPath) {
-                val attempt = communicationsAttempts.incrementAndGet()
-                if (attempt == 1) {
-                    firstCommunications.complete(Unit)
-                    check(releaseFirst.await(8, TimeUnit.SECONDS))
-                }
-                if (attempt == 4) {
-                    followUpCommunications.complete(Unit)
-                    check(releaseFollowUp.await(8, TimeUnit.SECONDS))
-                }
-                MockResponse().setResponseCode(503)
-            }
-            api.onPath("/api/workflows") {
-                val attempt = workflowAttempts.incrementAndGet()
-                if (attempt == 1) {
-                    firstWorkflows.complete(Unit)
-                    check(releaseFirst.await(8, TimeUnit.SECONDS))
-                }
-                if (attempt == 4) {
-                    followUpWorkflows.complete(Unit)
-                    check(releaseFollowUp.await(8, TimeUnit.SECONDS))
-                }
-                MockResponse().setResponseCode(503)
-            }
-            releaseLatches(releaseFirst, releaseFollowUp) {
+            val relatedFailures = recordFailures(catalog) { it.relatedChats.refreshFailure?.order }
+            val workflowFailures = recordFailures(catalog) { it.workflows.refreshFailure?.order }
+            val rounds = RefreshRounds(api)
+            val childrenAttempts = rounds.track(childrenPath)
+            val communicationsAttempts = rounds.track(communicationsPath)
+            val workflowAttempts = rounds.track("/api/workflows")
+            releaseLatches(rounds.releaseFirst, rounds.releaseFollowUp) {
                 model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf(WORKFLOW_ID))
                 model.setActive(true, chat)
-                firstChildren.await()
-                firstCommunications.await()
-                firstWorkflows.await()
+                rounds.awaitFirst()
                 changes.emit(ArtifactCatalogChange(resync = true))
                 runCurrent()
-                releaseFirst.countDown()
-                followUpChildren.await()
-                followUpCommunications.await()
-                followUpWorkflows.await()
+                rounds.awaitFollowUp()
 
                 val interim = catalog.value
                 assertTrue(interim.relatedChats.checking)
@@ -525,7 +415,7 @@ class ChatResourcesSectionRefreshTest {
                 assertTrue(relatedFailures.isEmpty())
                 assertTrue(workflowFailures.isEmpty())
 
-                releaseFollowUp.countDown()
+                rounds.releaseFollowUp.countDown()
                 val settled = catalog.first { !it.relatedChats.checking && !it.workflows.checking }
                 assertNull(settled.relatedChats.confirmed)
                 assertEquals(RelatedChatReadFailure.Temporary, settled.relatedChats.failure)

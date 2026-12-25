@@ -172,8 +172,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             onWorkflowsAccepted = { recordedUses += it },
             accepted = { acceptedThreads += it },
         ) { service, _, model, _ ->
-            model.open(homeTarget)
-            advanceUntilIdle()
+            settleAfter { model.open(homeTarget) }
             model.edit(homeTarget, "Please run /release-check now")
             model.editDraftModel(homeTarget, DraftModelSelection("alias:gpt-5", fast = true))
 
@@ -201,8 +200,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
     fun confirmedHistoryEvidenceReplacesPendingInputAndClearsSettledReceipt() {
         val history = MutableStateFlow(ComposerHistoryEvidence(threadId = CHAT_PERSONAL))
         withIsolatedComposer(history = history) { service, _, model, _ ->
-            model.open(existing)
-            advanceUntilIdle()
+            settleAfter { model.open(existing) }
 
             val gate = service.gate()
             service.write = { request ->
@@ -250,8 +248,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
         val recovery = FakeRecoveryAccess(selection, displayed = null, snapshot = snapshot)
         val history = MutableStateFlow(ComposerHistoryEvidence(threadId = CHAT_PERSONAL))
         withIsolatedComposer(recovery = recovery, history = history) { _, _, model, _ ->
-            model.open(existing)
-            advanceUntilIdle()
+            settleAfter { model.open(existing) }
             settleAfter { model.recover(existing, "fail-1", reset = false) }
 
             val submitted = checkNotNull(model.uiState.value.entry(existing).recovery)
@@ -288,10 +285,8 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
                 ResetOutcome.RESET
             }
         withIsolatedComposer(recovery = recovery) { service, store, model, _ ->
-            model.open(existing)
-            advanceUntilIdle()
-            model.edit(existing, "Keep my ordinary unsent draft")
-            advanceUntilIdle()
+            settleAfter { model.open(existing) }
+            settleAfter { model.edit(existing, "Keep my ordinary unsent draft") }
 
             settleAfter { model.recover(existing, "fail-reset", reset = true) }
 
@@ -343,8 +338,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
     @Test
     fun unavailableIntegrationsLeaveDraftsForkAndSendingWorking(): Unit =
         withIsolatedComposer { service, _, model, _ ->
-            model.open(existing)
-            advanceUntilIdle()
+            settleAfter { model.open(existing) }
             model.edit(existing, "Send without optional integrations")
             settleAfter { model.send(existing) }
 
@@ -419,8 +413,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             skillWorkspaces = skillWorkspaces,
         ) { service, _, model, owner ->
             model.open(existing)
-            model.open(recoveryTarget)
-            advanceUntilIdle()
+            settleAfter { model.open(recoveryTarget) }
             assertEquals(skillProject, model.currentSkillWorkspace(existing))
 
             val sendGate = service.gate()
@@ -442,23 +435,20 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             assertNotNull(model.uiState.value.entry(existing).pending)
 
             sendGate.complete(Unit)
-            validateGate.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { validateGate.complete(Unit) }
             assertTrue(recordedUses.isEmpty())
             assertFalse(recovery.resetStarted.get())
             assertEquals(1, service.requests.size)
 
             // Detaching the owner also retires the connection cleanly.
-            owner.clear()
-            advanceUntilIdle()
+            settleAfter { owner.clear() }
         }
     }
 
     @Test
     fun replyForkOriginStartsForkWithoutHistoryMessageAndRejectsBlankRunId(): Unit =
         withIsolatedComposer { service, _, model, _ ->
-            model.open(existing)
-            advanceUntilIdle()
+            settleAfter { model.open(existing) }
 
             assertFalse(model.startFork(ReplyForkOrigin(CHAT_PERSONAL, CHAT_PROJECT, "", "evt-1")))
             assertTrue(
@@ -497,8 +487,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             store,
             model,
             owner ->
-            model.open(existing)
-            advanceUntilIdle()
+            settleAfter { model.open(existing) }
 
             val mixedText = "/release-check /release-check /review-changes"
             val inlineMentions =
@@ -533,8 +522,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             assertEquals(listOf(setOf("review-changes"), setOf("release-check")), recordedUses)
 
             // Restoring the persisted journal in a replacement model must not replay usage writes.
-            owner.clear()
-            advanceUntilIdle()
+            settleAfter { owner.clear() }
             val replacementOwner = ViewModelStore()
             val replacement = replacementOwner.testModel {
                 ComposerModel(
@@ -549,8 +537,7 @@ internal class ComposerBoundaryIsolationTest : ChatComposerModelTestFixture() {
             }
             val replacementJob = replacement.viewModelScope.coroutineContext[Job]
             try {
-                replacement.open(existing)
-                advanceUntilIdle()
+                settleAfter { replacement.open(existing) }
                 assertEquals(listOf(setOf("review-changes"), setOf("release-check")), recordedUses)
             } finally {
                 replacementOwner.clear()

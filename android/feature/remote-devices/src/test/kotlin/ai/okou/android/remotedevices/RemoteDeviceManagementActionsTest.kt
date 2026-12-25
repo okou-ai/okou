@@ -157,6 +157,33 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             assertFalse(h.ui.directoryRefreshing)
         }
 
+    private suspend fun TestScope.invalidateWhileClosed(h: Harness, previousCalls: Int) {
+        h.model.setOpen(open = false)
+        invalidateDevices(h)
+        assertNull(h.ui.directoryConfirmedAt)
+        assertEquals(previousCalls, h.service.listCalls)
+    }
+
+    private fun TestScope.assertFreshOnReentry(
+        h: Harness,
+        previousCalls: Int,
+        vararg updated: RemoteDeviceItem,
+    ) {
+        val pending = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { pending.await() }
+        runStep { h.model.setOpen(open = true, catalogOpen = true) }
+        assertNull(h.ui.devices)
+        assertNull(h.ui.directoryConfirmedAt)
+        assertTrue(h.ui.directoryRefreshing)
+        assertEquals(previousCalls + 1, h.service.listCalls)
+
+        val devices = updated.toList()
+        runStep { pending.complete(devices) }
+        assertEquals(devices, h.ui.devices)
+        assertNotNull(h.ui.directoryConfirmedAt)
+        assertFalse(h.ui.directoryRefreshing)
+    }
+
     @Test
     fun closedDeleteAfterInvalidationPreservesInvalidationUntilReentryWithoutBackgroundRead() =
         runHarness { h ->
@@ -170,10 +197,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             var deleteResult: RemoteDeviceMutationResult? = null
             runStep { h.model.deleteDevice(owned.id) { deleteResult = it } }
 
-            h.model.setOpen(open = false)
-            invalidateDevices(h)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertEquals(callsBeforeMutation, h.service.listCalls)
+            invalidateWhileClosed(h, callsBeforeMutation)
 
             runStep { deleteGate.complete(Unit) }
             assertEquals(Succeeded, deleteResult)
@@ -182,17 +206,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             assertFalse(h.ui.directoryRefreshing)
             assertEquals(callsBeforeMutation, h.service.listCalls)
 
-            val reentryRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = { reentryRead.await() }
-            runStep { h.model.setOpen(open = true, catalogOpen = true) }
-            assertNull(h.ui.devices)
-            assertTrue(h.ui.directoryRefreshing)
-            assertEquals(callsBeforeMutation + 1, h.service.listCalls)
-
-            runStep { reentryRead.complete(emptyList()) }
-            assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
-            assertNotNull(h.ui.directoryConfirmedAt)
-            assertFalse(h.ui.directoryRefreshing)
+            assertFreshOnReentry(h, callsBeforeMutation)
         }
 
     @Test
@@ -323,10 +337,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             var renameResult: RemoteDeviceMutationResult? = null
             runStep { h.model.renameDevice(owned.id, "New Mac") { renameResult = it } }
 
-            h.model.setOpen(open = false)
-            invalidateDevices(h)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertEquals(callsBeforeMutation, h.service.listCalls)
+            invalidateWhileClosed(h, callsBeforeMutation)
 
             runStep { renameGate.complete("New Mac") }
             assertEquals(Succeeded, renameResult)
@@ -334,19 +345,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             assertNull(h.ui.directoryConfirmedAt)
             assertEquals(callsBeforeMutation, h.service.listCalls)
 
-            val reentryRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = { reentryRead.await() }
-            runStep { h.model.setOpen(open = true, catalogOpen = true) }
-            assertNull(h.ui.devices)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertTrue(h.ui.directoryRefreshing)
-            assertEquals(callsBeforeMutation + 1, h.service.listCalls)
-
-            val renamed = owned.copy(displayName = "New Mac")
-            runStep { reentryRead.complete(listOf(renamed)) }
-            assertEquals(listOf(renamed), h.ui.devices)
-            assertNotNull(h.ui.directoryConfirmedAt)
-            assertFalse(h.ui.directoryRefreshing)
+            assertFreshOnReentry(h, callsBeforeMutation, owned.copy(displayName = "New Mac"))
         }
 
     @Test
@@ -385,10 +384,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             h.service.setSharingHandler = { _, _ -> invalidatedGate.await() }
             var invalidatedResult: RemoteDeviceMutationResult? = null
             runStep { h.model.saveSharing(owned.id, Private) { invalidatedResult = it } }
-            h.model.setOpen(open = false)
-            invalidateDevices(h)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertEquals(callsBeforeInvalidated, h.service.listCalls)
+            invalidateWhileClosed(h, callsBeforeInvalidated)
 
             runStep { invalidatedGate.complete(Unit) }
             assertEquals(Succeeded, invalidatedResult)
@@ -396,19 +392,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             assertNull(h.ui.directoryConfirmedAt)
             assertEquals(callsBeforeInvalidated, h.service.listCalls)
 
-            val invalidatedReentryRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = { invalidatedReentryRead.await() }
-            runStep { h.model.setOpen(open = true, catalogOpen = true) }
-            assertNull(h.ui.devices)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertTrue(h.ui.directoryRefreshing)
-            assertEquals(callsBeforeInvalidated + 1, h.service.listCalls)
-
-            val privateOwned = owned.copy(sharing = Private)
-            runStep { invalidatedReentryRead.complete(listOf(privateOwned)) }
-            assertEquals(listOf(privateOwned), h.ui.devices)
-            assertNotNull(h.ui.directoryConfirmedAt)
-            assertFalse(h.ui.directoryRefreshing)
+            assertFreshOnReentry(h, callsBeforeInvalidated, owned.copy(sharing = Private))
         }
 
     @Test

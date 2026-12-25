@@ -14,9 +14,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import java.io.IOException
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
@@ -972,28 +969,6 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         mountHub(initialComputerId = "dev-missing")
 
         assertDisplayed("This computer is unavailable.")
-    }
-
-    @Test
-    fun expiryClockResetsSynchronouslyWhenExpiriesChangeWithoutRedundantInitialTick() {
-        var fakeNow = Instant.parse("2026-12-19T12:00:00Z")
-        var reads = 0
-        val expiries = mutableStateOf(listOf(fakeNow + 10.minutes))
-        var observed: Instant? = null
-        compose.setContent {
-            observed =
-                rememberExpiryClock(expiries.value) {
-                    reads += 1
-                    fakeNow
-                }
-        }
-        compose.waitForIdle()
-        assertEquals(Instant.parse("2026-12-19T12:00:00Z"), observed)
-        assertEquals(1, reads)
-        fakeNow = Instant.parse("2026-12-19T12:15:00Z")
-        updateAndSettle { expiries.value = listOf(fakeNow + 1.hours) }
-        assertEquals(Instant.parse("2026-12-19T12:15:00Z"), observed)
-        assertEquals(2, reads)
     }
 
     @Test

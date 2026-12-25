@@ -1,10 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import kotlinx.coroutines.test.runTest
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,32 +13,8 @@ import org.robolectric.annotation.Config
 internal class WorkspaceFileSearchTest {
     @Test
     fun aDeniedConnectionOnlyRequestsFilesystemAccessToTheProjectHost() = runTest {
-        val host = "11111111-1111-4111-8111-111111111111"
-        MockWebServer().use { server ->
-            server
-                .testApiTransport("1.0.0") { "test" }
-                .use { api ->
-                    val access = ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
-                    server.enqueue(
-                        """{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Denied"}}"""
-                            .toJsonResponse(403),
-                    )
-                    val failure = runCatching {
-                        access.searchWorkspaceFiles(
-                            RuntimeEnvironment.getApplication(),
-                            host,
-                            "/private",
-                            "secret",
-                        ) {}
-                    }
-                        .exceptionOrNull()
-                    assertTrue(failure is ApiFailure.Http && failure.status == 403)
-                    val request = server.requireRequest()
-                    assertEquals("/api/node-tunnel/v3/connect?service=control", request.path)
-                    val expected = json("""{"connectionId":"$host","services":["svc:fs"]}""")
-                    assertEquals(expected, json(request.body.readUtf8()))
-                    assertEquals(1, server.requestCount)
-                }
+        assertDeniedTicket("11111111-1111-4111-8111-111111111111", "svc:fs") { host ->
+            searchWorkspaceFiles(RuntimeEnvironment.getApplication(), host, "/private", "secret") {}
         }
     }
 

@@ -229,24 +229,14 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
 
     @Test
     fun loadingMarkSharesClockPausesBelowStartedAndAvoidsRecomposition() {
-        val scale = mutableFloatStateOf(1f)
         var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
-        var capturedClock: OkouAnimationClock? = null
         var markCompositions = 0
-        compose.setOkouContent {
-            capturedClock = LocalOkouAnimationClock.current
-            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                ScopedEntryLifecycleOwner(maxState = lifecycle) {
-                    SideEffect { markCompositions++ }
-                    OkouLoadingMark(Modifier.testTag("loading-mark"))
-                }
+        val clock = compose.setAnimationContent {
+            ScopedEntryLifecycleOwner(maxState = lifecycle) {
+                SideEffect { markCompositions++ }
+                OkouLoadingMark(Modifier.testTag("loading-mark"))
             }
         }
-
-        // Settling idle under autoAdvance proves CREATED does not subscribe to the shared clock.
-        compose.waitForIdle()
-        val clock = requireNotNull(capturedClock)
-        clock.assertSubscribers(0)
 
         compose.withManualClock {
             compose.runOnIdle {
@@ -272,20 +262,8 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
     }
 
     @Test
-    fun loadingMarkReducedMotionDoesNotSubscribeAndSettlesIdle() {
-        val scale = mutableFloatStateOf(0f)
-        var capturedClock: OkouAnimationClock? = null
-        compose.setOkouContent {
-            capturedClock = LocalOkouAnimationClock.current
-            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                OkouLoadingMark(Modifier.testTag("loading-mark"))
-            }
-        }
-
-        compose.waitForIdle()
-        val clock = requireNotNull(capturedClock)
-        clock.assertSubscribers(0)
-        assertEquals(0L, clock.frameMillisState.longValue)
+    fun loadingMarkReducedMotionDoesNotSubscribeAndSettlesIdle() = compose.checkReducedMotion {
+        OkouLoadingMark(Modifier.testTag("loading-mark"))
     }
 
     @Test

@@ -33,6 +33,25 @@ internal fun ComposeContentTestRule.setOkouContent(
     content: @Composable () -> Unit,
 ) = setContent { OkouTheme(dark = false, content = content) }
 
+internal fun ComposeContentTestRule.setAnimationContent(
+    scale: FloatState = mutableFloatStateOf(1f),
+    content: @Composable () -> Unit,
+): OkouAnimationClock {
+    var clock: OkouAnimationClock? = null
+    setOkouContent {
+        clock = LocalOkouAnimationClock.current
+        CompositionLocalProvider(LocalPlatformAnimationScale provides scale, content = content)
+    }
+    // Settling with auto-advance also checks that no frame loop survived the initial state.
+    waitForIdle()
+    return requireNotNull(clock).also { it.assertSubscribers(0) }
+}
+
+internal fun ComposeContentTestRule.checkReducedMotion(content: @Composable () -> Unit) {
+    val clock = setAnimationContent(mutableFloatStateOf(0f), content)
+    assertEquals(0L, clock.frameMillisState.longValue)
+}
+
 internal fun OkouAnimationClock.assertSubscribers(count: Int) {
     assertEquals("Clock subscribers", count, subscriberCount)
     assertEquals("Clock active", count > 0, active.value)

@@ -41,12 +41,20 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         )
 
     @Composable
-    private fun ComputersHub(model: RemoteDeviceDirectoryModel, selected: String? = null) =
-        OkouTheme(false) {
+    private fun ComputersHub(
+        model: RemoteDeviceDirectoryModel,
+        selected: String? = null,
+        dark: Boolean = false,
+        limit: Int? = null,
+        newChat: (suspend (String, String) -> Boolean)? = null,
+    ) =
+        OkouTheme(dark) {
             WorkspaceHubStandalone(
                 initialType = WorkspaceSearchType.Computers,
                 computers = model,
                 initialComputerId = selected,
+                computerLimit = limit,
+                onNewComputerChat = newChat,
                 currentUserId = "user-1",
             )
         }
@@ -58,14 +66,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             CompositionLocalProvider(
                 LocalDensity provides if (largeText) Density(density.density, 2f) else density,
             ) {
-                OkouTheme(largeText) {
-                    WorkspaceHubStandalone(
-                        initialType = WorkspaceSearchType.Computers,
-                        computers = model,
-                        currentUserId = "user-1",
-                        computerLimit = 1,
-                    )
-                }
+                ComputersHub(model, dark = largeText, limit = 1)
             }
         }
         tag("computers-directory").performScrollToNode(hasText(action))
@@ -158,17 +159,11 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
         val device = ownedDevice().copy(supportsResources = true, supportsTunnelV3 = true)
         val model = buildModel(DirectoryStub(listOf(device), HostState.Offline))
         var selected: Pair<String, String>? = null
-        compose.setOkouContent {
-            WorkspaceHubStandalone(
-                initialType = WorkspaceSearchType.Computers,
-                initialComputerId = device.id,
-                computers = model,
-                currentUserId = "user-1",
-                onNewComputerChat = { id, name ->
-                    selected = id to name
-                    false
-                },
-            )
+        compose.setContent {
+            ComputersHub(model, device.id) { id, name ->
+                selected = id to name
+                false
+            }
         }
         tag("computer-manage").performClick()
         text("System usage").assertDoesNotExist()
@@ -189,17 +184,11 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
             )
         val model = buildModel(DirectoryStub(listOf(phone)))
         var selected: Pair<String, String>? = null
-        compose.setOkouContent {
-            WorkspaceHubStandalone(
-                initialType = WorkspaceSearchType.Computers,
-                initialComputerId = phone.id,
-                computers = model,
-                currentUserId = "user-1",
-                onNewComputerChat = { id, name ->
-                    selected = id to name
-                    true
-                },
-            )
+        compose.setContent {
+            ComputersHub(model, phone.id) { id, name ->
+                selected = id to name
+                true
+            }
         }
         tag("computer-manage").performClick()
         assertDisplayed("New chat", "Rename computer", "Delete computer")
@@ -284,14 +273,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                     },
                 )
             val model = buildModel(directoryStub)
-            compose.setOkouContent {
-                WorkspaceHubStandalone(
-                    initialType = WorkspaceSearchType.Computers,
-                    computers = model,
-                    initialComputerId = "dev-owned",
-                    currentUserId = "user-1",
-                )
-            }
+            compose.setContent { ComputersHub(model, "dev-owned") }
             compose.waitForIdle()
             tag("computer-manage").performClick()
             text("Rename computer").clickAndSettle()

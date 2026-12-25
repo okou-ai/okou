@@ -515,13 +515,13 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             val cardB =
                 serviceRequest(DeviceService.EXEC, actionId = "card-b").copy(deviceId = deviceB)
 
-            fun Fixture.holdFailedRetry(
-                heldRetry: CompletableDeferred<Unit>,
-                retryHeld: CompletableDeferred<Unit>,
-                beforeNewerRead: suspend () -> Unit = {},
-            ) {
+            suspend fun verifyOrder(newerReadFirst: Boolean) = withFixture { fixture ->
+                val heldRetry = CompletableDeferred<Unit>()
+                val retryHeld = CompletableDeferred<Unit>()
+                val newerRead = CompletableDeferred<Unit>()
+                val newerStarted = CompletableDeferred<Unit>()
                 var readCall = 0
-                readDirectory = {
+                fixture.readDirectory = {
                     when (++readCall) {
                         1 -> pendingDirectory()
                         2,
@@ -532,107 +532,75 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                             throw httpError(503, retryAfter = 0)
                         }
                         5 -> {
-                            beforeNewerRead()
+                            if (!newerReadFirst) {
+                                newerStarted.complete(Unit)
+                                newerRead.await()
+                            }
                             afterFirstApproval(WireAction.ASK)
                         }
                         else -> afterFirstApproval(WireAction.ALLOW)
                     }
                 }
-            }
-            fun Fixture.approveSecondAndCheckSends() {
-                allow(cardB)
-                assertEquals(Status.Allowed, status(cardB))
-                assertEquals(FollowupState.Sent, followup(cardB))
-                assertEquals(2, serviceGrants.size)
-                assertEquals(listOf(cardA.actionId, cardB.actionId), sends.map { it.clientEventId })
-            }
 
-            // Order 1: newer directory read succeeds first, then older post-approval 503 fails.
-            withFixture { fixture ->
-                val heldRetry = CompletableDeferred<Unit>()
-                val retryHeld = CompletableDeferred<Unit>()
-                fixture.holdFailedRetry(heldRetry, retryHeld)
+                fun assertReadyDirectory() {
+                    assertEquals(5, fixture.directoryReads)
+                    assertEquals(3L, fixture.model.state.value.lastPublishedEpoch)
+                    assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+                    assertEquals("B2", fixture.state(cardB).deviceName)
+                    assertTrue(fixture.state(cardB).canAllow)
+                }
+
+                fun assertSentOnce() {
+                    assertEquals(FollowupState.Sent, fixture.followup(cardA))
+                    assertEquals(1, fixture.serviceGrants.size)
+                    assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
+                }
+
                 fixture.activate(cardA, cardB)
                 assertEquals(Status.Ready, fixture.status(cardA))
                 assertEquals(Status.Ready, fixture.status(cardB))
-
                 fixture.allow(cardA)
                 assertTrue(retryHeld.isCompleted)
                 assertEquals(Status.Approving, fixture.status(cardA))
                 assertEquals(4, fixture.directoryReads)
-
                 fixture.emitDirectoryChange()
-                assertEquals(5, fixture.directoryReads)
-                assertEquals(3L, fixture.model.state.value.lastPublishedEpoch)
-                assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-                assertEquals("B2", fixture.state(cardB).deviceName)
-                assertTrue(fixture.state(cardB).canAllow)
-
-                runStep { heldRetry.complete(Unit) }
-                assertEquals(5, fixture.directoryReads)
-                assertEquals(3L, fixture.model.state.value.lastPublishedEpoch)
-                assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
-                assertEquals(Status.Allowed, fixture.status(cardA))
-                assertEquals(FollowupState.Sent, fixture.followup(cardA))
-                assertEquals("B2", fixture.state(cardB).deviceName)
-                assertTrue(fixture.state(cardB).canAllow)
-                assertFalse(fixture.state(cardB).directoryFailed)
-                assertEquals(1, fixture.serviceGrants.size)
-                assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
-
-                fixture.allow(cardA)
-                fixture.continueAccess(cardA)
-                assertEquals(1, fixture.serviceGrants.size)
-                assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
-
-                fixture.approveSecondAndCheckSends()
-            }
-
-            // Order 2: older post-approval 503 fails while newer directory read is still in flight.
-            withFixture { fixture ->
-                val heldRetry = CompletableDeferred<Unit>()
-                val retryHeld = CompletableDeferred<Unit>()
-                val newerRead = CompletableDeferred<Unit>()
-                val newerStarted = CompletableDeferred<Unit>()
-                fixture.holdFailedRetry(heldRetry, retryHeld) {
-                    newerStarted.complete(Unit)
-                    newerRead.await()
+                if (newerReadFirst) assertReadyDirectory()
+                else {
+                    assertTrue(newerStarted.isCompleted)
+                    assertEquals(5, fixture.directoryReads)
+                    assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
                 }
-                fixture.activate(cardA, cardB)
-                fixture.allow(cardA)
-                assertTrue(retryHeld.isCompleted)
-                assertEquals(4, fixture.directoryReads)
-
-                fixture.emitDirectoryChange()
-                assertTrue(newerStarted.isCompleted)
-                assertEquals(5, fixture.directoryReads)
-                assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
 
                 runStep { heldRetry.complete(Unit) }
-                assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
-                assertEquals(1, fixture.serviceGrants.size)
-                assertTrue(fixture.sends.isEmpty())
-
-                runStep { newerRead.complete(Unit) }
-                assertEquals(5, fixture.directoryReads)
-                assertEquals(3L, fixture.model.state.value.lastPublishedEpoch)
-                assertEquals(DirectoryStatus.Ready, fixture.directoryStatus)
+                if (!newerReadFirst) {
+                    assertEquals(DirectoryStatus.Loading, fixture.directoryStatus)
+                    assertEquals(1, fixture.serviceGrants.size)
+                    assertTrue(fixture.sends.isEmpty())
+                    runStep { newerRead.complete(Unit) }
+                }
+                assertReadyDirectory()
                 assertEquals(Status.Allowed, fixture.status(cardA))
-                assertTrue(fixture.state(cardA).canContinue)
-                assertEquals("B2", fixture.state(cardB).deviceName)
-                assertTrue(fixture.state(cardB).canAllow)
                 assertFalse(fixture.state(cardB).directoryFailed)
-                assertEquals(1, fixture.serviceGrants.size)
-                assertTrue(fixture.sends.isEmpty())
-
+                if (newerReadFirst) assertSentOnce()
+                else {
+                    assertTrue(fixture.state(cardA).canContinue)
+                    assertEquals(1, fixture.serviceGrants.size)
+                    assertTrue(fixture.sends.isEmpty())
+                }
                 fixture.allow(cardA)
                 fixture.continueAccess(cardA)
-                assertEquals(FollowupState.Sent, fixture.followup(cardA))
-                assertEquals(1, fixture.serviceGrants.size)
-                assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
-
-                fixture.approveSecondAndCheckSends()
+                assertSentOnce()
+                fixture.allow(cardB)
+                assertEquals(Status.Allowed, fixture.status(cardB))
+                assertEquals(FollowupState.Sent, fixture.followup(cardB))
+                assertEquals(2, fixture.serviceGrants.size)
+                assertEquals(
+                    listOf(cardA.actionId, cardB.actionId),
+                    fixture.sends.map { it.clientEventId },
+                )
             }
+            verifyOrder(newerReadFirst = true)
+            verifyOrder(newerReadFirst = false)
         }
 
     @Test

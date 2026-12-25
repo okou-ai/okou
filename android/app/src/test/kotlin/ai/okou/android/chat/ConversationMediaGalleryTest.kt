@@ -25,11 +25,9 @@ import org.robolectric.annotation.Config
 )
 internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
     @Test
-    fun markedIllustrationsKeepDescriptionsAndGridTilesOpenIndependently(): Unit =
-        ChatListApiFixture().use { api ->
-            api.interceptCommand { MockResponse().setResponseCode(404) }
-            val source =
-                """
+    fun markedIllustrationsKeepDescriptionsAndGridTilesOpenIndependently() =
+        withMissingThumbnails(
+            """
                 ![Train](</artifacts/aaaaaaaaaa.png> "image_list 640x640") An express service.
 
                 ![Lake](</artifacts/bbbbbbbbbb.png> "image_grid")
@@ -37,16 +35,14 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 ![Letter](</artifacts/cccccccccc.png> "image_grid 900x1200")
 
                 ![Report](/artifacts/dddddddddd.png "image_list") See [details](https://example.org).
-                """
-                    .trimIndent()
-            withGallery(api, { source }) {
-                assertDisplayed("Train", "An express service.")
-                desc("Train").assertHeightIsEqualTo(108.dp)
-                desc("Lake").assertIsDisplayed()
-                desc("Letter").assertIsDisplayed()
-                text("Report See details.").assertIsDisplayed()
-                desc("Media thumbnails", substring = true).assertDoesNotExist()
-            }
+                """,
+        ) {
+            assertDisplayed("Train", "An express service.")
+            desc("Train").assertHeightIsEqualTo(108.dp)
+            desc("Lake").assertIsDisplayed()
+            desc("Letter").assertIsDisplayed()
+            text("Report See details.").assertIsDisplayed()
+            desc("Media thumbnails", substring = true).assertDoesNotExist()
         }
 
     @Test fun landscapeLoadsFirst() = verifyDelayedPreviews(landscapeFirst = true)
@@ -54,70 +50,60 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
     @Test fun squareLoadsFirst() = verifyDelayedPreviews(landscapeFirst = false)
 
     @Test
-    fun sizedPreviewsReserveSeparateRowsBeforeAnyBitmapArrives(): Unit =
-        ChatListApiFixture().use { api ->
-            api.interceptCommand { MockResponse().setResponseCode(404) }
-            val source =
-                """
+    fun sizedPreviewsReserveSeparateRowsBeforeAnyBitmapArrives() =
+        withMissingThumbnails(
+            """
                 ![Train](</artifacts/aaaaaaaaaa.png> "1600x900")
 
                 ![Lake](</artifacts/bbbbbbbbbb.png> "800x450")
 
                 ![Letter](</artifacts/cccccccccc.png> "900x1200")
-                """
-                    .trimIndent()
-            withGallery(api, { source }) {
-                waitDesc("Media thumbnails, 1 of 2")
-                val frame = Matcher.keyNotDefined(SemanticsProperties.Selected)
-                node(hasContentDescription("Train") and frame).assertHeightIsEqualTo(135.dp)
-                desc("Letter").assertHeightIsEqualTo(320.dp)
-                node(hasContentDescription("Lake") and isNotSelected()).performClick()
-                waitDesc("Media thumbnails, 2 of 2")
-                node(hasContentDescription("Lake") and frame).assertHeightIsEqualTo(135.dp)
-                desc("Letter").assertHeightIsEqualTo(320.dp)
-            }
+                """,
+        ) {
+            waitDesc("Media thumbnails, 1 of 2")
+            val frame = Matcher.keyNotDefined(SemanticsProperties.Selected)
+            node(hasContentDescription("Train") and frame).assertHeightIsEqualTo(135.dp)
+            desc("Letter").assertHeightIsEqualTo(320.dp)
+            node(hasContentDescription("Lake") and isNotSelected()).performClick()
+            waitDesc("Media thumbnails, 2 of 2")
+            node(hasContentDescription("Lake") and frame).assertHeightIsEqualTo(135.dp)
+            desc("Letter").assertHeightIsEqualTo(320.dp)
         }
 
     @Test
-    fun tallPhoneScreenshotsFitAndLongerPagesStopAtTheSameHeight(): Unit =
-        ChatListApiFixture().use { api ->
-            api.interceptCommand { MockResponse().setResponseCode(404) }
-            val source =
-                """
+    fun tallPhoneScreenshotsFitAndLongerPagesStopAtTheSameHeight() =
+        withMissingThumbnails(
+            """
                 ![Phone](/artifacts/aaaaaaaaaa.png "1080x2160")
                 ![Page](/artifacts/bbbbbbbbbb.png "1080x15040")
                 ![Screen](/artifacts/cccccccccc.png "1080x2400")
-                """
-                    .trimIndent()
-            withGallery(api, { source }, width = { 117.dp }) {
-                waitDesc("Media thumbnails, 1 of 2")
-                val frame = Matcher.keyNotDefined(SemanticsProperties.Selected)
-                desc("Phone").assertHeightIsEqualTo(234.dp)
-                node(hasContentDescription("Page") and frame).assertHeightIsEqualTo(260.dp)
-                node(hasContentDescription("Screen") and isNotSelected()).performClick()
-                waitDesc("Media thumbnails, 2 of 2")
-                node(hasContentDescription("Screen") and frame).assertHeightIsEqualTo(260.dp)
-            }
+                """,
+            width = 117.dp,
+        ) {
+            waitDesc("Media thumbnails, 1 of 2")
+            val frame = Matcher.keyNotDefined(SemanticsProperties.Selected)
+            desc("Phone").assertHeightIsEqualTo(234.dp)
+            node(hasContentDescription("Page") and frame).assertHeightIsEqualTo(260.dp)
+            node(hasContentDescription("Screen") and isNotSelected()).performClick()
+            waitDesc("Media thumbnails, 2 of 2")
+            node(hasContentDescription("Screen") and frame).assertHeightIsEqualTo(260.dp)
         }
 
     @Test
-    fun aTenPercentHeightDifferenceStaysTogetherButOneMorePixelSplitsTheRow(): Unit =
-        ChatListApiFixture().use { api ->
-            api.interceptCommand { MockResponse().setResponseCode(404) }
-            val source =
-                """
+    fun aTenPercentHeightDifferenceStaysTogetherButOneMorePixelSplitsTheRow() =
+        withMissingThumbnails(
+            """
                 ![First](/artifacts/aaaaaaaaaa.png "480x700")
                 ![Second](/artifacts/bbbbbbbbbb.png "480x770")
                 ![Third](/artifacts/cccccccccc.png "480x771")
-                """
-                    .trimIndent()
-            withGallery(api, { source }, width = { 144.dp }) {
-                waitDesc("Media thumbnails, 1 of 2")
-                node(hasContentDescription("First") and isSelected()).assertIsDisplayed()
-                node(hasContentDescription("Second") and isNotSelected()).performClick()
-                waitDesc("Media thumbnails, 2 of 2")
-                desc("Third").assertIsDisplayed()
-            }
+                """,
+            width = 144.dp,
+        ) {
+            waitDesc("Media thumbnails, 1 of 2")
+            node(hasContentDescription("First") and isSelected()).assertIsDisplayed()
+            node(hasContentDescription("Second") and isNotSelected()).performClick()
+            waitDesc("Media thumbnails, 2 of 2")
+            desc("Third").assertIsDisplayed()
         }
 
     @Test
@@ -205,6 +191,13 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                 waitDesc("Media thumbnails, 5 of 6")
                 assertFullyVisible("Photo e", 5)
             }
+        }
+
+    private fun withMissingThumbnails(source: String, width: Dp = 240.dp, verify: () -> Unit) =
+        ChatListApiFixture().use { api ->
+            api.interceptCommand { MockResponse().setResponseCode(404) }
+            val markdown = source.trimIndent()
+            withGallery(api, { markdown }, { width }, verify)
         }
 
     private fun withGallery(

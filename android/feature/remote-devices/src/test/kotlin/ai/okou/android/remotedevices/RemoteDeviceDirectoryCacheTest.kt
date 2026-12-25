@@ -88,8 +88,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertTrue(h.ui.cloudRefreshing)
 
         devicesGate.complete(listOf(device))
-        cloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4))
-        runCurrent()
+        runStep { cloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4)) }
         assertEquals(listOf(device), h.ui.devices)
         assertNotNull(h.ui.cloudUsage)
     }
@@ -140,8 +139,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         // refresh on reentry without background reads, while remoteDevices permission updates
         // invalidate directoryConfirmedAt.
         h.model.setOpen(open = false)
-        h.invalidations.emit(Invalidation(cloudUsage = true, resync = true))
-        runCurrent()
+        runStep { h.invalidations.emit(Invalidation(cloudUsage = true, resync = true)) }
         assertNotNull(h.ui.directoryConfirmedAt)
         assertNotNull(h.ui.cloudConfirmedAt)
         h.assertReads(3)
@@ -291,8 +289,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         }
         bounceForeground(h)
         var deleteResult: RemoteDeviceMutationResult? = null
-        h.model.deleteDevice(device.id) { deleteResult = it }
-        runCurrent()
+        runStep { h.model.deleteDevice(device.id) { deleteResult = it } }
         assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
         assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
         assertNotNull(h.ui.directoryConfirmedAt)
@@ -401,13 +398,11 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.service.listDevicesHandler = { directoryGate.await() }
         h.service.cloudUsageHandler = { cloudGate.await() }
 
-        h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true))
-        runCurrent()
+        runStep { h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true)) }
         h.assertReads(2)
 
         // Queue overlapping trailing refreshes while both reads are in flight.
-        h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true))
-        runCurrent()
+        runStep { h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true)) }
 
         val forbidden = httpError(403, "FORBIDDEN", message = "Denied")
         directoryGate.completeExceptionally(forbidden)
@@ -451,8 +446,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val siblingCloudGate = CompletableDeferred<CloudComputersUsage>()
         h.service.cloudUsageHandler = { siblingCloudGate.await() }
         h.service.listDevicesHandler = { throw httpError(401, message = "Unauthorized") }
-        h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true))
-        runCurrent()
+        runStep { h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true)) }
 
         siblingCloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4))
         runCurrent()

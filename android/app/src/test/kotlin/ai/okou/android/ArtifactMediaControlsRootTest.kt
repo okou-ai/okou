@@ -58,18 +58,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             )
 
         setMediaContent {
-            VideoViewerPage(
-                source = source,
-                description = item.title,
-                modifier = Modifier.size(360.dp, 640.dp),
-                active = true,
-                paging = false,
-                autoPlay = false,
-                playerOpened = mediaState.opened,
-                playbackPosition = mediaState.position,
-                playbackSpeed = mediaState.speed,
-                muted = mediaState.muted,
-            )
+            mediaState.Video(source, item.title, Modifier.size(360.dp, 640.dp))
         }
 
         // Before Play, player is unmounted yet speed and mute controls are actionable.
@@ -285,17 +274,11 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             val pager = rememberPagerState(initialPage = 0, pageCount = { 2 })
             HorizontalPager(state = pager, modifier = Modifier.size(360.dp, 640.dp)) { page ->
                 if (page == 0)
-                    VideoViewerPage(
-                        source = videoSource,
-                        description = "Clip",
-                        modifier = Modifier.fillMaxSize(),
+                    videoState.Video(
+                        videoSource,
+                        "Clip",
                         active = pager.currentPage == 0,
                         paging = pager.isScrollInProgress,
-                        autoPlay = false,
-                        playerOpened = videoState.opened,
-                        playbackPosition = videoState.position,
-                        playbackSpeed = videoState.speed,
-                        muted = videoState.muted,
                     )
                 else
                     Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
@@ -550,25 +533,34 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                                     onPlaybackFailure = {},
                                 )
                             }
-                        else
-                            VideoViewerPage(
-                                source = source,
-                                description = description,
-                                modifier = Modifier.fillMaxSize(),
-                                active = true,
-                                paging = false,
-                                autoPlay = false,
-                                playerOpened = mediaState.opened,
-                                playbackPosition = mediaState.position,
-                                playbackSpeed = mediaState.speed,
-                                muted = mediaState.muted,
-                            )
+                        else mediaState.Video(source, description)
                     }
                 }
             }
         }
         return players
     }
+
+    @Composable
+    private fun ArtifactPreviewMediaState.Video(
+        source: MediaVideoSource,
+        description: String?,
+        modifier: Modifier = Modifier.fillMaxSize(),
+        active: Boolean = true,
+        paging: Boolean = false,
+    ) =
+        VideoViewerPage(
+            source,
+            description,
+            modifier,
+            active,
+            paging,
+            autoPlay = false,
+            playerOpened = opened,
+            playbackPosition = position,
+            playbackSpeed = speed,
+            muted = muted,
+        )
 
     private fun setMediaContent(content: @Composable () -> Unit) = compose.setContent {
         val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }

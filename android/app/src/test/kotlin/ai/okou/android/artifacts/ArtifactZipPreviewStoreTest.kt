@@ -339,8 +339,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             assertTrue(store.overlays.zipEntryStack.isEmpty())
             assertExtractionDirectoryRemoved(evicted)
 
-            unavailable.value = emptySet()
-            runCurrent()
+            runStep { unavailable.value = emptySet() }
             model.select(null)
             val dismissed = openAndExtract()
             model.select(null)
@@ -712,8 +711,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             )
             assertNotNull(model.previewStore.overlays.sqliteTableOverlay)
 
-            unavailable.value = setOf(CHAT_PERSONAL)
-            runCurrent()
+            runStep { unavailable.value = setOf(CHAT_PERSONAL) }
             assertNull(model.previewStore.overlays.sqliteTableOverlay)
         }
     }

@@ -39,8 +39,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
         val controlDevice = ownedDevice(id = "dev-control")
         val macDevice = ownedDevice(id = "dev-mac", unifiedAccess = true)
         openWith(h, controlDevice, macDevice)
-        h.model.changePolicy(controlDevice.id, Allow(RemoteDeviceDuration.HOURS_24))
-        runCurrent()
+        runStep { h.model.changePolicy(controlDevice.id, Allow(RemoteDeviceDuration.HOURS_24)) }
         runStep { h.model.changePolicy(macDevice.id, StopNetwork) }
         val expected =
             listOf(
@@ -59,8 +58,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             throw httpError(403, "COMPUTER_ACCESS_LIMIT", message = "Too long")
         }
         openWith(h, device)
-        h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.ALWAYS))
-        runCurrent()
+        runStep { h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.ALWAYS)) }
         assertEquals(2, h.service.listCalls)
         val expectedList = listOf(DetailFeedback(device.id, FeedbackKind.AccessLimit))
         assertEquals(expectedList, h.ui.detailFeedback.map { it.value })
@@ -212,8 +210,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
     fun reverificationConnectionFailureDoesNotRetryPromptOrExecuteWrite() = runHarness { h ->
         h.service.reverifyHandler = { throw ApiFailure.Network(ConnectException("offline")) }
         openWith(h, device)
-        h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.HOUR_1))
-        runCurrent()
+        runStep { h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.HOUR_1)) }
         advanceTimeBy(10_000)
         runCurrent()
         assertEquals(1, h.service.reverifyCalls)
@@ -389,8 +386,7 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.openWith(h: DirectoryFixture.Harness, vararg devices: RemoteDeviceItem) {
     h.service.listDevicesHandler = { devices.toList() }
-    h.model.setOpen(open = true, catalogOpen = true)
-    runCurrent()
+    runStep { h.model.setOpen(open = true, catalogOpen = true) }
 }
 
 private fun TestScope.mutationResult(
@@ -419,8 +415,7 @@ internal fun TestScope.saveSharingAndRun(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun TestScope.assert429RetriesOnce(attempts: () -> Int, start: () -> Unit) {
-    start()
-    runCurrent()
+    runStep { start() }
     assertEquals(1, attempts())
     advanceTimeBy(1_000)
     runCurrent()

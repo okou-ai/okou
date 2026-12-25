@@ -148,8 +148,7 @@ class ChatActionContinuationTest {
         runStep { state.value = mapOf("second" to Followup.Sending) }
         assertEquals(listOf(Followup.Idle), emissions)
 
-        state.value = mapOf("first" to Followup.Sent, "second" to Followup.Failed)
-        runCurrent()
+        runStep { state.value = mapOf("first" to Followup.Sent, "second" to Followup.Failed) }
         assertEquals(listOf(Followup.Idle, Followup.Sent), emissions)
         plainJob.cancel()
 
@@ -165,8 +164,7 @@ class ChatActionContinuationTest {
         assertEquals(listOf(Followup.Sent), reconciled)
 
         state.value = state.value + ("second" to Followup.Sent)
-        history.value = historyWithInput(thread, "other-event", Delivery.Rejected)
-        runCurrent()
+        runStep { history.value = historyWithInput(thread, "other-event", Delivery.Rejected) }
         assertEquals(listOf(Followup.Sent), reconciled)
 
         runStep { history.value = historyWithInput(thread, actionId, Delivery.Revoked) }
@@ -310,8 +308,7 @@ class ChatActionContinuationTest {
             assertTrue(model.open(questionForm))
             model.edit(questionForm, "name", JsonPrimitive("Ada"))
             val labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
-            model.submit(questionForm, labels = labels)
-            runCurrent()
+            runStep { model.submit(questionForm, labels = labels) }
 
             val acceptWrite = api.writes.single()
             assertTrue(
@@ -330,8 +327,7 @@ class ChatActionContinuationTest {
             activateReady(declineForm)
             val chatQuestionAnswerLabels =
                 ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
-            model.decline(declineForm, labels = chatQuestionAnswerLabels)
-            runCurrent()
+            runStep { model.decline(declineForm, labels = chatQuestionAnswerLabels) }
             val declineWrite = api.writes.last()
             assertTrue(declineWrite.prompt.orEmpty().contains(""""action":"decline"}"""))
             val declineParts = checkNotNull(declineWrite.userMessage).parts

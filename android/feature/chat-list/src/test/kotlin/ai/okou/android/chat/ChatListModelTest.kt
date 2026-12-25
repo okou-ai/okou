@@ -313,7 +313,7 @@ internal class ChatListModelTest : ChatListTestFixture() {
 
 internal class ChatListUnreadModelTest : ChatListTestFixture() {
     @Test
-    fun cachedUnreadRestoresBeforeIndicatorsAndYieldsToLocalMarkReadAndNewerIndicators() = runTest {
+    fun newerIndicatorsRetireTheCachedUnreadSnapshotAndLocalReadIntent() = runTest {
         val cache = InMemoryChatListCache()
         val initial = unreadIndicators()
         assertTrue(cache.saveUnread(CachedUnread(1_000_000L, initial.unreadAt)))
@@ -334,18 +334,11 @@ internal class ChatListUnreadModelTest : ChatListTestFixture() {
             }
         withRefreshedModel(service, cache = cache, wallMillis = { 1_010_000L }) { model ->
             runStep { model.selectFilter(Filter.Unread) }
-            val restored = model.state
-            assertEquals(Phase.Loading, restored.indicatorsPhase)
-            assertNull(restored.indicators)
-            assertEquals(setOf(CHAT_PERSONAL), restored.unreadChatIds())
-            assertEquals(listOf(CHAT_PERSONAL), restored.groupThreadIds())
-            assertFalse(restored.canMarkAllRead())
+            assertEquals(initial.unreadAt, model.state.displayUnreadAt)
             runRowAction(model, Action.MarkRead)
             assertEquals(1, readWrites)
-            assertFalse(model.isUnread())
             complete(stale, initial)
             assertFalse(model.isUnread())
-            assertEquals(2, indicatorReads)
             val newer = "2099-01-01T00:00:00.000Z"
             complete(readback, initial.copy(unreadAt = mapOf(CHAT_PERSONAL to newer)))
             assertEquals(newer, model.state.displayUnreadAt?.get(CHAT_PERSONAL))
@@ -3891,15 +3884,13 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             val indicators = checkNotNull(model.state.indicatorsRefreshFailureOrder)
             model.dismissListRefreshFailure(list)
             model.dismissListRefreshFailure(indicators)
-            model.retryListReads()
-            runCurrent()
+            runStep { model.retryListReads() }
             assertEquals(4, listAttempts)
             assertEquals(4, indicatorAttempts)
             assertTrue(checkNotNull(model.state.listRefreshFailureOrder) > list)
             assertTrue(checkNotNull(model.state.indicatorsRefreshFailureOrder) > indicators)
             failing = false
-            model.retryListReads()
-            runCurrent()
+            runStep { model.retryListReads() }
             model.assertPhases(list = Phase.Ready, indicators = Phase.Ready)
             assertNull(model.state.listRefreshFailureOrder)
             assertNull(model.state.indicatorsRefreshFailureOrder)

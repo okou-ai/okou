@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.core.ui.R as UiR
@@ -1097,26 +1096,6 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             }
         }
     }
-
-    private fun directHistoryService(
-        onMarkRead: suspend (String, String?) -> ReadState = { _, _ -> ReadState(CHAT_DATE) },
-        rows: suspend (String, HistoryCursor) -> HistoryPage,
-    ) =
-        object : ConversationHistoryService {
-            override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
-
-            override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-            override suspend fun historyArchive(url: String): List<HistoryEvent> =
-                error("No archive for this fixture")
-
-            override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                rows(threadId, cursor)
-
-            override suspend fun markRead(threadId: String, throughEventId: String?) =
-                onMarkRead(threadId, throughEventId)
-        }
 }
 
 private fun ConversationRouteTest.desc(@StringRes resId: Int) =

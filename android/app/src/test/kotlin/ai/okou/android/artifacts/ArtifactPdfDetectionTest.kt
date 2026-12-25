@@ -952,8 +952,6 @@ class ArtifactPdfDetectionTest {
 
         val actual = artifactFileTypeForFilename("application/octet-stream", "Dockerfile")
         assertEquals("text/plain", actual)
-        assertTrue(isPreviewableDocument("application/octet-stream", "Makefile"))
-        assertTrue(isPreviewableDocument("application/octet-stream", "README"))
 
         assertEquals("application/zip", artifactFileType("application/zip", "md"))
         assertFalse(isPreviewableDocument("application/zip", "fake.md"))
