@@ -813,10 +813,11 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "Reuse draft and review URL",
         "# Restricted Explicit Content",
         "Never produce, transform or facilitate",
-        "Visual depictions of violence, illegal drugs or recreational drugs",
-        "Moderate or strong profanity, sexual expletives",
-        "labeled paraphrase even in translations and quotations",
-        "Allow non-graphic discussion of violence or drugs",
+        "Graphic or gratuitous violence, gore",
+        "Incitement to real-world violence",
+        "Visual depictions of illegal or recreational drugs",
+        "Never add or intensify moderate or strong profanity, sexual expletives",
+        "including when translating or quoting",
       ];
       let cursor = -1;
       for (const snippet of orderedSnippets) {

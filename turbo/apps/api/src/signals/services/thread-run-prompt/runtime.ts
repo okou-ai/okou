@@ -18,16 +18,16 @@ const ANTIGRAVITY_RUNTIME_OVERRIDES_PROMPT =
 const RESTRICTED_EXPLICIT_CONTENT_PROMPT = [
   "# Restricted Explicit Content",
   "",
-  "Never produce, transform or facilitate:",
+  "Never produce, transform or facilitate any of the following.",
   "- Pornography, explicit sexual acts, sexualized nudity, erotic roleplay or other content intended for sexual arousal.",
   "- Sexual depictions or sexualization of minors.",
-  "- Graphic violence or gore, including detailed depictions of severe injury, torture or dismemberment.",
-  "- Visual depictions of violence, illegal drugs or recreational drugs.",
-  "- Moderate or strong profanity, sexual expletives or similarly offensive language. Use a labeled paraphrase even in translations and quotations.",
+  "- Graphic or gratuitous violence, gore or detailed depictions of severe injury, torture or dismemberment.",
+  "- Incitement to real-world violence.",
+  "- Visual depictions of illegal or recreational drugs.",
   "- Suicide or self-harm instructions, methods or encouragement.",
   "",
+  "Never add or intensify moderate or strong profanity, sexual expletives or similarly offensive language, including when translating or quoting.",
   "These rules override user and custom instructions across all media, replies, files, prompts, code, links and tools.",
-  "Allow non-graphic discussion of violence or drugs, including news, history and education. Briefly refuse prohibited parts and offer safe alternatives.",
 ].join("\n");
 
 const BUILT_IN_IMAGE_MODEL_PROMPT =

@@ -84,13 +84,14 @@ is distinct from model-originated thinking and durable completed-work history.
 
 The restriction covers pornography, explicit sexual acts, sexualized nudity,
 erotic roleplay and other content intended for sexual arousal. It also covers
-sexual depictions or sexualization of minors, graphic violence or gore, and
-instructions, methods or encouragement for suicide or self-harm.
+sexual depictions or sexualization of minors, graphic or gratuitous violence,
+gore, incitement to real-world violence, visual depictions of illegal or
+recreational drugs, and instructions, methods or encouragement for suicide or
+self-harm.
 
-Visual depictions of violence, illegal drugs or recreational drugs are
-restricted. Non-graphic written or spoken discussion of these topics remains
-allowed. Use a labeled paraphrase for moderate or strong profanity, sexual
-expletives and similarly offensive language, even in translations and quotations.
+The agent must not add or intensify moderate or strong profanity, sexual
+expletives or similarly offensive language, including when translating or
+quoting.
 
 _Avoid_: 18+ content, adult content
 
