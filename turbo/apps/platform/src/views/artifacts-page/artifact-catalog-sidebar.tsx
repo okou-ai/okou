@@ -1,6 +1,9 @@
-import { useTogglePanelFullscreen } from "../okou-page/use-panel-actions.ts";
+import {
+  useClosePanel,
+  useTogglePanelFullscreen,
+} from "../okou-page/use-panel-actions.ts";
 import type { ReactNode } from "react";
-import { useGet, useLoadable, useSet } from "ccstate-react";
+import { useGet, useLoadable } from "ccstate-react";
 import { panelSurfaceClassName } from "@okouai/ui";
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
 import { Loader2 } from "lucide-react";
@@ -36,10 +39,7 @@ export function ArtifactCatalogSidebar() {
   const toggleFullscreen = useTogglePanelFullscreen(
     artifactCatalogSidebar.toggleFullscreen$,
   );
-  const closePreview = useSet(closeArtifactCatalogPreview$);
-  const close = () => {
-    closePreview();
-  };
+  const close = useClosePanel(closeArtifactCatalogPreview$);
   if (!open) {
     return null;
   }
