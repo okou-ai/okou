@@ -1,5 +1,5 @@
 {
-  "id": "d0cf7782-5a79-4536-a42a-6a5e3a4e5c83",
+  "id": "73ddbf3e-2e3f-4f36-acb9-b7df82a5d4e2",
   "prevId": "66ef3d8f-d2e6-4060-9c54-390012ace52b",
   "version": "7",
   "dialect": "postgresql",
@@ -9561,25 +9561,7 @@
           "notNull": true
         }
       },
-      "indexes": {
-        "connector_catalog_entries_env_names_idx": {
-          "name": "connector_catalog_entries_env_names_idx",
-          "columns": [
-            {
-              "expression": "jsonb_path_query_array(\"auth_methods\", '$[*].access.envBindings ? (@.type() == \"object\").keyvalue().key')",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": true,
-          "method": "gin",
-          "with": {
-            "fastupdate": false
-          }
-        }
-      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {
         "connector_catalog_entries_hash_slug_pk": {
@@ -35279,6 +35261,18 @@
         },
         "last_run_id": {
           "name": "last_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_loop_started_at": {
+          "name": "last_loop_started_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_loop_input_id": {
+          "name": "last_loop_input_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false

@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1359.6](https://github.com/okou-ai/okou/compare/app-v0.1359.5...app-v0.1359.6) (2026-12-25)
+
+
+### Bug Fixes
+
+* **platform:** open local panel in place from sidebar git summary ([#59585](https://github.com/okou-ai/okou/issues/59585)) ([3d099d6](https://github.com/okou-ai/okou/commit/3d099d6a81b05258785a7f0312e1edb54584ecf6))
+
 ## [0.1359.5](https://github.com/okou-ai/okou/compare/app-v0.1359.4...app-v0.1359.5) (2026-12-25)
 
 

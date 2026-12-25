@@ -6886,18 +6886,21 @@
         "onceOn": "Sekali pada {{date}} pukul {{time}}",
         "outcome": {
           "cancelled": "Dibatalkan",
+          "cancelledAfterStart": "Dibatalkan setelah dimulai",
           "completed": "Selesai",
           "failed": "Gagal dijalankan",
           "insufficientCredits": "Dilewati karena kredit tidak cukup",
           "queued": "Dalam antrean",
           "rejected": "Tidak dimulai",
-          "running": "Sedang berjalan"
+          "running": "Sedang berjalan",
+          "withdrawn": "Ditarik sebelum dimulai"
         },
         "repeatEvery": "Setiap {{interval}}",
         "repeats": "Berulang",
         "runAt": "Jalankan pada",
         "saveSchedule": "Simpan jadwal",
         "time": "Waktu ({{timezone}})",
+        "timeUnknown": "Waktu tidak diketahui",
         "updateScheduleAria": "Perbarui otomatisasi jadwal"
       },
       "types": {

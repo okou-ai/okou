@@ -6886,18 +6886,21 @@
         "onceOn": "僅在{{date}} {{time}}執行一次",
         "outcome": {
           "cancelled": "已取消",
+          "cancelledAfterStart": "啟動後已取消",
           "completed": "已完成",
           "failed": "執行失敗",
           "insufficientCredits": "額度不足，未啟動",
           "queued": "排隊中",
           "rejected": "未啟動",
-          "running": "執行中"
+          "running": "執行中",
+          "withdrawn": "已撤回，未啟動"
         },
         "repeatEvery": "每{{interval}}",
         "repeats": "重複",
         "runAt": "執行時間",
         "saveSchedule": "儲存定時任務",
         "time": "時間（{{timezone}}）",
+        "timeUnknown": "時間未知",
         "updateScheduleAria": "更新定時自動化"
       },
       "types": {

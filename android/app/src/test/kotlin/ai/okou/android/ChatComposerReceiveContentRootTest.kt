@@ -49,6 +49,8 @@ open class ComposerReceiveContentApplication : ComposerRootApplication() {
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = ComposerReceiveContentApplication::class)
 internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture() {
+    private val providers = mutableMapOf<Uri, AttachmentMetadataProvider>()
+
     @Test
     fun pastingMediaOnlyClipAttachesImageAndPreservesDraftTextAndSelection() {
         val uri = registerExternalFile("com.external.ui.paste", "pasted.png")
@@ -59,6 +61,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         assertEquals("pasted.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
         assertNotNull(attachment.reference)
+        assertProviderCalls(uri, typeCalls = 1, streamCalls = 0)
         input.assertTextContains("Keep this draft")
         assertEquals("Keep this draft", draftText())
         assertEquals(TextRange(5, 9), input.selectionRange())
@@ -86,6 +89,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         assertEquals("Please review", draftText())
         assertEquals("spec.pdf", pdfAttachment.filename)
         assertEquals("application/pdf", pdfAttachment.contentType)
+        assertProviderCalls(pdfUri, typeCalls = 1, streamCalls = 0)
         val singleItemMixed =
             ClipData(
                 ClipDescription("single-mixed", arrayOf("text/plain", "image/png")),
@@ -93,6 +97,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             )
         pasteClip(input, singleItemMixed)
         assertEquals("image/png", awaitUploadedAttachment("caption.png").contentType)
+        assertProviderCalls(captionUri, typeCalls = 1, streamCalls = 0)
         input.assertTextContains("Please review — Photo caption")
         assertEquals("Please review — Photo caption", draftText())
     }
@@ -117,6 +122,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         )
         assertFalse(compose.runOnIdle { connection.commitImage(unsafeUri, "unsafe") })
         awaitUploadedAttachment("sticker.png")
+        assertProviderCalls(validUri, typeCalls = 1, streamCalls = 0)
         assertEquals(1, checkNotNull(editor).uiState.value.attachments(ComposerTarget()).size)
     }
 
@@ -137,14 +143,15 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             )
         }
         awaitUploadedAttachment("dropped.pdf")
+        assertProviderCalls(pdfUri, typeCalls = 1, streamCalls = 0)
         input.assertTextContains("Notes: ")
         assertEquals("Notes: ", draftText())
     }
 
     @Test
     fun pastingRawUriClipWithoutProviderTypeSniffsPngInsteadOfUriListMime() {
-        val uri =
-            registerTestContentProvider(
+        val (uri, provider) =
+            registerCountingContentProvider(
                 context = compose.activity.application,
                 authority = "com.external.ui.rawuri",
                 path = "photo",
@@ -158,6 +165,26 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         val attachment = awaitUploadedAttachment("photo.png")
         assertEquals("photo.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
+        assertEquals(1, provider.getTypeCalls.get())
+        assertEquals(1, provider.getStreamTypesCalls.get())
+        assertEquals(1, provider.queryCalls.get())
+    }
+
+    @Test
+    fun pastingStreamableCursorClipReusesTypeAndStreamProbesThroughUpload() {
+        val uri =
+            registerExternalFile(
+                authority = "com.external.ui.cursor",
+                filename = "cursor-photo",
+                mimeType = "vnd.android.cursor.item/photo",
+                streamTypes = arrayOf("image/*", "image/png"),
+            )
+        val input = openFocusedInput()
+        pasteClip(input, ClipData(ClipDescription("cursor", arrayOf("*/*")), ClipData.Item(uri)))
+        val attachment = awaitUploadedAttachment("cursor-photo.png")
+        assertEquals("cursor-photo.png", attachment.filename)
+        assertEquals("image/png", attachment.contentType)
+        assertProviderCalls(uri, typeCalls = 1, streamCalls = 1)
     }
 
     @Test
@@ -194,6 +221,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         val attachment = awaitUploadedAttachment("shortcut.png")
         assertEquals("shortcut.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
+        assertProviderCalls(uri, typeCalls = 1, streamCalls = 0)
         assertEquals("Draft", draftText())
     }
 
@@ -231,21 +259,32 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
     private fun draftText(): String =
         checkNotNull(editor).uiState.value.entry(ComposerTarget()).text
 
+    private fun assertProviderCalls(uri: Uri, typeCalls: Int, streamCalls: Int) {
+        val provider = providers.getValue(uri)
+        assertEquals(typeCalls, provider.getTypeCalls.get())
+        assertEquals(streamCalls, provider.getStreamTypesCalls.get())
+        assertEquals(1, provider.queryCalls.get())
+    }
+
     private fun registerExternalFile(
         authority: String,
         filename: String,
         mimeType: String = "image/png",
         bytes: ByteArray = testPngBytes(),
+        streamTypes: Array<String>? = null,
     ): Uri =
-        registerTestContentProvider(
-            context = compose.activity.application,
-            authority = authority,
-            path = filename,
-            displayName = filename,
-            mimeType = mimeType,
-            bytes = bytes,
-            contentResolver = compose.activity.contentResolver,
-        )
+        registerCountingContentProvider(
+                context = compose.activity.application,
+                authority = authority,
+                path = filename,
+                displayName = filename,
+                mimeType = mimeType,
+                bytes = bytes,
+                streamTypes = streamTypes,
+                contentResolver = compose.activity.contentResolver,
+            )
+            .also { (uri, provider) -> providers[uri] = provider }
+            .first
 }
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -801,11 +840,33 @@ internal fun registerTestContentProvider(
     mimeType: String?,
     bytes: ByteArray,
     contentResolver: ContentResolver = context.contentResolver,
-): Uri {
+): Uri =
+    registerCountingContentProvider(
+            context = context,
+            authority = authority,
+            path = path,
+            displayName = displayName,
+            mimeType = mimeType,
+            bytes = bytes,
+            contentResolver = contentResolver,
+        )
+        .first
+
+internal fun registerCountingContentProvider(
+    context: Context,
+    authority: String,
+    path: String,
+    displayName: String?,
+    mimeType: String?,
+    bytes: ByteArray,
+    streamTypes: Array<String>? = null,
+    contentResolver: ContentResolver = context.contentResolver,
+): Pair<Uri, AttachmentMetadataProvider> {
     val uri = Uri.parse("content://$authority/$path")
-    val provider = AttachmentMetadataProvider(mimeType, displayName, bytes.size.toLong())
+    val provider =
+        AttachmentMetadataProvider(mimeType, displayName, bytes.size.toLong(), streamTypes)
     provider.attachInfo(context, ProviderInfo().apply { this.authority = authority })
     ShadowContentResolver.registerProviderInternal(authority, provider)
     shadowOf(contentResolver).registerInputStream(uri, bytes.inputStream())
-    return uri
+    return uri to provider
 }

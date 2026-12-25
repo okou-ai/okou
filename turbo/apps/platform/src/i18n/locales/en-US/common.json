@@ -6916,18 +6916,21 @@
         "onceOn": "Once on {{date}} at {{time}}",
         "outcome": {
           "cancelled": "Cancelled",
+          "cancelledAfterStart": "Cancelled after start",
           "completed": "Completed",
           "failed": "Run failed",
           "insufficientCredits": "Skipped due to insufficient credits",
           "queued": "Queued",
           "rejected": "Did not start",
-          "running": "Running"
+          "running": "Running",
+          "withdrawn": "Withdrawn before start"
         },
         "repeatEvery": "Every {{interval}}",
         "repeats": "Repeats",
         "runAt": "Run at",
         "saveSchedule": "Save schedule",
         "time": "Time ({{timezone}})",
+        "timeUnknown": "Time unknown",
         "updateScheduleAria": "Update schedule automation"
       },
       "types": {

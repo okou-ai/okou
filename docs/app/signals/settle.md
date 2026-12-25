@@ -1,9 +1,9 @@
 # `settle` and `bestEffort`: let failures stop the operation
 
-**Do not introduce new `settle` or `bestEffort` usages in Platform.**
-`ccstate/no-settle` and `ccstate/no-best-effort` are errors and point to this
-guide. Existing usages are frozen migration inventory, not an approved pattern
-for new code.
+**Do not introduce `settle`, `bestEffort`, or single-operation
+`Promise.allSettled` calls in Platform.** ESLint enforces this with
+`ccstate/no-settle`, `ccstate/no-best-effort`, and
+`ccstate/no-single-all-settled` at error severity.
 
 Read [Platform ccstate](../platform-ccstate.md),
 [request state versus business state](../../react.md#separate-loading-state-from-business-state),
@@ -23,9 +23,31 @@ Both turn a rejection into an ordinary value. Code after the call then decides,
 locally and without a shared boundary, what a failure means. That is where
 duplicate request state, rollback, and silent fallbacks accumulate.
 
-`Promise.allSettled([operation])` with a single operation is the same conversion
-under another name. Use `Promise.allSettled` only when several independent
-operations must all finish and each outcome matters.
+### Single-operation `Promise.allSettled`
+
+`Promise.allSettled([operation])` also converts rejection into data. It even
+fulfills when the operation rejects with `AbortError`. Code after the await
+can then publish a stale result or start more work after cancellation.
+
+```ts
+// Wrong. Returning here hides a failed or cancelled save from the caller.
+const [saved] = await Promise.allSettled([set(save$, signal)]);
+if (saved.status === "rejected") return;
+set(closeDialog$);
+```
+
+```ts
+// Let the caller observe failure and cancellation. Check ownership before closing.
+await set(save$, signal);
+signal.throwIfAborted();
+set(closeDialog$);
+```
+
+Keep `Promise.allSettled` when independent operations must all finish and each
+outcome matters, including a batch whose size varies at runtime. Adding a
+placeholder promise to a single operation does not create independent work.
+Keep necessary [resource cleanup](withCleanup.md#real-disposal-still-needs-a-home)
+with the owner on success, failure and cancellation.
 
 ## Anti-patterns and correct alternatives
 
@@ -79,8 +101,22 @@ review, not a copied waiver.
 
 ## ESLint: frozen legacy inventory, not an exception mechanism
 
-The rules reject new runtime use, including aliases, namespace access,
-re-exports, and value escapes. Existing references carry a next-line waiver:
+`ccstate/no-single-all-settled` checks single-element arrays, including
+TypeScript wrappers, single-use array aliases and conditionals such as
+`ready ? [save()] : []`. It follows local aliases of the global constructor
+and method, optional chains and statically known property names. A spread
+such as `[...jobs]` can contain many operations. Review dynamic iterables,
+computed keys and calls across module boundaries where syntax alone cannot
+establish the operation count or callee.
+
+The temporary [single-operation inventory](../../../turbo/packages/eslint-rules/src/ccstate/single-all-settled-inventory.ts)
+limits each exact call expression to its recorded count in its original file.
+Reduce or remove its entry when migrating a call. Never replenish the inventory
+or add a suppression.
+
+`ccstate/no-settle` and `ccstate/no-best-effort` reject new runtime helper
+references, including aliases, namespace access, re-exports and value escapes.
+Existing helper references carry a next-line waiver:
 
 ```ts
 // eslint-disable-next-line ccstate/no-settle -- Legacy 20261029: existing settle only; do not add new usages.

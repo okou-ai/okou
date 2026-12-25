@@ -497,18 +497,6 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         assertEquals("text/plain", hint("clip", plain))
     }
 
-    private fun clip(
-        label: String,
-        mimeTypes: Array<String>,
-        vararg items: ClipData.Item,
-    ): ClipData =
-        ClipData(ClipDescription(label, mimeTypes), items.first()).apply {
-            for (index in 1 until items.size) addItem(items[index])
-        }
-
-    private fun clip(mime: String, vararg items: ClipData.Item): ClipData =
-        clip("clip", arrayOf(mime), *items)
-
     private fun assertRejected(clip: ClipData) {
         val partition = partitionReceivedClipData(app, clip)
         assertTrue(partition.attachments.isEmpty())
@@ -526,3 +514,289 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             },
         )
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@Config(qualifiers = "en-rUS")
+internal class ChatComposerReceiveContentProbeReuseTest : ChatComposerModelTestFixture() {
+    @Test
+    fun singlePngClipReusesProviderTypeProbeThroughMetadata() = check { _, store, _ ->
+        val authority = "com.external.receive.reuse.single"
+        val uri = Uri.parse("content://$authority/photo.png")
+        val provider = AttachmentMetadataProvider("image/png", "photo.png", 64L)
+        registerStubProvider(authority, provider)
+        val retainer = Any()
+
+        val partition =
+            partitionReceivedClipData(app, clip("image/png", ClipData.Item(uri)), retainer)
+        assertEquals(1, provider.getTypeCalls.get())
+        assertEquals(0, provider.getStreamTypesCalls.get())
+        assertEquals(0, provider.queryCalls.get())
+        val source = partition.attachments.single()
+        assertSame(retainer, source.permissionRetainer)
+        assertEquals(ProviderMimeProbe("image/png"), source.providerMimeProbe)
+
+        val (returnedSource, resolved) =
+            store.readAttachmentMetadataSources(partition.attachments).single()
+        assertEquals(source, returnedSource)
+        assertEquals("image/png", resolved.attachment.contentType)
+        assertEquals("photo.png", resolved.attachment.filename)
+        assertEquals(64L, resolved.attachment.size)
+        assertFalse(resolved.sniffStagedImage)
+        assertEquals(1, provider.getTypeCalls.get())
+        assertEquals(0, provider.getStreamTypesCalls.get())
+        assertEquals(1, provider.queryCalls.get())
+    }
+
+    @Test
+    fun mixedMultiItemPngClipReusesProviderTypeProbesAndLeavesTextUnconsumed() =
+        check { _, store, _ ->
+            val authority = "com.external.receive.reuse.mixedpng"
+            val provider = AttachmentMetadataProvider("image/png", null, 64L)
+            registerStubProvider(authority, provider)
+            val uris = (0 until 8).map { Uri.parse("content://$authority/photo-$it.png") }
+            val items =
+                (listOf(ClipData.Item("Review these files")) + uris.map { ClipData.Item(it) })
+                    .toTypedArray()
+            val retainer = Any()
+
+            val partition =
+                partitionReceivedClipData(
+                    app,
+                    clip("mixed", arrayOf("text/plain", "image/png"), *items),
+                    retainer,
+                )
+            assertEquals(uris, partition.attachments.map { it.uri })
+            assertEquals((1..8).toSet(), partition.consumedItemIndices)
+            assertTrue(partition.attachments.all { it.clipMimeHint == null })
+            assertTrue(partition.attachments.all { it.permissionRetainer === retainer })
+            assertEquals(8, provider.getTypeCalls.get())
+            assertEquals(0, provider.getStreamTypesCalls.get())
+
+            val resolved = store.readAttachmentMetadataSources(partition.attachments)
+            assertEquals(8, resolved.size)
+            assertTrue(resolved.all { it.second.attachment.contentType == "image/png" })
+            assertEquals(
+                (0 until 8).map { "photo-$it.png" },
+                resolved.map { it.second.attachment.filename },
+            )
+            assertEquals(8, provider.getTypeCalls.get())
+            assertEquals(0, provider.getStreamTypesCalls.get())
+            assertEquals(8, provider.queryCalls.get())
+        }
+
+    @Test
+    fun singleAndMixedStreamableCursorClipsReuseTypeAndStreamProbes() = check { _, store, _ ->
+        val singleAuthority = "com.external.receive.reuse.cursor.single"
+        val singleUri = Uri.parse("content://$singleAuthority/photo")
+        val singleProvider =
+            AttachmentMetadataProvider(
+                type = "vnd.android.cursor.item/photo",
+                displayName = "42",
+                size = 128L,
+                streamTypes = arrayOf("image/*", "image/jpeg"),
+            )
+        registerStubProvider(singleAuthority, singleProvider)
+
+        val singlePartition =
+            partitionReceivedClipData(app, clip("image/png", ClipData.Item(singleUri)))
+        assertEquals(1, singleProvider.getTypeCalls.get())
+        assertEquals(1, singleProvider.getStreamTypesCalls.get())
+        val singleResolved =
+            store.readAttachmentMetadataSources(singlePartition.attachments).single().second
+        val singleMeta = singleResolved.attachment
+        assertEquals("image/jpeg", singleMeta.contentType)
+        assertTrue(singleMeta.filename == "42.jpg" || singleMeta.filename == "42.jpeg")
+        assertEquals(1, singleProvider.getTypeCalls.get())
+        assertEquals(1, singleProvider.getStreamTypesCalls.get())
+        assertEquals(1, singleProvider.queryCalls.get())
+
+        val mixedAuthority = "com.external.receive.reuse.cursor.mixed"
+        val mixedProvider =
+            AttachmentMetadataProvider(
+                type = "vnd.android.cursor.item/photo",
+                displayName = null,
+                size = 64L,
+                streamTypes = arrayOf("image/png"),
+            )
+        registerStubProvider(mixedAuthority, mixedProvider)
+        val uris = (0 until 8).map { Uri.parse("content://$mixedAuthority/item-$it") }
+        val items =
+            (listOf(ClipData.Item("Cursor notes")) + uris.map { ClipData.Item(it) }).toTypedArray()
+        val retainer = Any()
+
+        val mixedPartition =
+            partitionReceivedClipData(
+                app,
+                clip("mixed-cursor", arrayOf("text/plain", "*/*"), *items),
+                retainer,
+            )
+        assertEquals(uris, mixedPartition.attachments.map { it.uri })
+        assertEquals((1..8).toSet(), mixedPartition.consumedItemIndices)
+        assertTrue(mixedPartition.attachments.all { it.permissionRetainer === retainer })
+        assertEquals(8, mixedProvider.getTypeCalls.get())
+        assertEquals(8, mixedProvider.getStreamTypesCalls.get())
+
+        val mixedResolved = store.readAttachmentMetadataSources(mixedPartition.attachments)
+        assertTrue(mixedResolved.all { it.second.attachment.contentType == "image/png" })
+        assertEquals(8, mixedProvider.getTypeCalls.get())
+        assertEquals(8, mixedProvider.getStreamTypesCalls.get())
+        assertEquals(8, mixedProvider.queryCalls.get())
+
+        val binaryAuthority = "com.external.receive.reuse.cursor.binary"
+        val binaryUri = Uri.parse("content://$binaryAuthority/payload")
+        val binaryProvider =
+            AttachmentMetadataProvider(
+                type = "vnd.android.cursor.item/blob",
+                displayName = "payload",
+                size = 32L,
+                streamTypes = arrayOf("application/octet-stream"),
+            )
+        registerStubProvider(binaryAuthority, binaryProvider)
+
+        val binaryPartition = partitionReceivedClipData(app, clip("*/*", ClipData.Item(binaryUri)))
+        val binaryResolved =
+            store.readAttachmentMetadataSources(binaryPartition.attachments).single().second
+        assertEquals("application/octet-stream", binaryResolved.attachment.contentType)
+        assertTrue(binaryResolved.sniffStagedImage)
+        assertEquals(1, binaryProvider.getTypeCalls.get())
+        assertEquals(1, binaryProvider.getStreamTypesCalls.get())
+        assertEquals(1, binaryProvider.queryCalls.get())
+    }
+
+    @Test
+    fun wildcardAndNullProviderTypeReuseTypeProbeAndPreserveWildcardPrecedence() =
+        check { _, store, _ ->
+            val compatAuthority = "com.external.receive.reuse.wildcard.ok"
+            val compatUri = Uri.parse("content://$compatAuthority/sticker")
+            val compatProvider = AttachmentMetadataProvider("image/*", "sticker", 64L)
+            registerStubProvider(compatAuthority, compatProvider)
+            val compatPartition =
+                partitionReceivedClipData(app, clip("image/webp", ClipData.Item(compatUri)))
+            val compatResolved =
+                store.readAttachmentMetadataSources(compatPartition.attachments).single().second
+            assertEquals("image/webp", compatResolved.attachment.contentType)
+            assertEquals("sticker.webp", compatResolved.attachment.filename)
+            assertFalse(compatResolved.sniffStagedImage)
+            assertEquals(1, compatProvider.getTypeCalls.get())
+            assertEquals(1, compatProvider.getStreamTypesCalls.get())
+            assertEquals(1, compatProvider.queryCalls.get())
+
+            val mismatchAuthority = "com.external.receive.reuse.wildcard.mismatch"
+            val mismatchUri = Uri.parse("content://$mismatchAuthority/capture.pdf")
+            val mismatchProvider = AttachmentMetadataProvider("image/*", "capture.pdf", 64L)
+            registerStubProvider(mismatchAuthority, mismatchProvider)
+            val mismatchPartition =
+                partitionReceivedClipData(app, clip("text/plain", ClipData.Item(mismatchUri)))
+            val mismatchResolved =
+                store.readAttachmentMetadataSources(mismatchPartition.attachments).single().second
+            assertEquals("application/octet-stream", mismatchResolved.attachment.contentType)
+            assertEquals("capture.pdf", mismatchResolved.attachment.filename)
+            assertTrue(mismatchResolved.sniffStagedImage)
+            assertEquals(1, mismatchProvider.getTypeCalls.get())
+            assertEquals(1, mismatchProvider.getStreamTypesCalls.get())
+            assertEquals(1, mismatchProvider.queryCalls.get())
+
+            val nullAuthority = "com.external.receive.reuse.nulltype"
+            val nullUri = Uri.parse("content://$nullAuthority/raw")
+            val nullProvider = AttachmentMetadataProvider(null, "raw", 64L)
+            registerStubProvider(nullAuthority, nullProvider)
+            val nullPartition = partitionReceivedClipData(app, ClipData.newRawUri("raw", nullUri))
+            val nullResolved =
+                store.readAttachmentMetadataSources(nullPartition.attachments).single().second
+            assertEquals("application/octet-stream", nullResolved.attachment.contentType)
+            assertTrue(nullResolved.sniffStagedImage)
+            assertEquals(1, nullProvider.getTypeCalls.get())
+            assertEquals(1, nullProvider.getStreamTypesCalls.get())
+            assertEquals(1, nullProvider.queryCalls.get())
+        }
+
+    @Test
+    fun providerProbeTakesPrecedenceOverLowerPriorityClipMimeHint() = check { _, store, _ ->
+        val authority = "com.external.receive.reuse.precedence"
+        val uri = Uri.parse("content://$authority/item")
+        val provider = AttachmentMetadataProvider("image/png; charset=utf-8", "photo.jpg", 42L)
+        registerStubProvider(authority, provider)
+
+        val partition = partitionReceivedClipData(app, clip("image/webp", ClipData.Item(uri)))
+        val source = partition.attachments.single()
+        assertEquals("image/webp", source.clipMimeHint)
+        assertEquals(ProviderMimeProbe("image/png; charset=utf-8"), source.providerMimeProbe)
+
+        val resolved = store.readAttachmentMetadataSources(partition.attachments).single().second
+        assertEquals("image/png", resolved.attachment.contentType)
+        assertEquals("photo.jpg.png", resolved.attachment.filename)
+        assertEquals(1, provider.getTypeCalls.get())
+        assertEquals(0, provider.getStreamTypesCalls.get())
+        assertEquals(1, provider.queryCalls.get())
+    }
+
+    @Test
+    fun unprobedSourcesStillResolveProviderMetadataNormally() = check { _, store, _ ->
+        val pngAuthority = "com.external.receive.unprobed.png"
+        val pngUri = Uri.parse("content://$pngAuthority/photo.png")
+        val pngProvider = AttachmentMetadataProvider("image/png", "photo.png", 64L)
+        registerStubProvider(pngAuthority, pngProvider)
+
+        val cursorAuthority = "com.external.receive.unprobed.cursor"
+        val cursorUri = Uri.parse("content://$cursorAuthority/42")
+        val cursorProvider =
+            AttachmentMetadataProvider(
+                type = "vnd.android.cursor.item/photo",
+                displayName = "42",
+                size = 64L,
+                streamTypes = arrayOf("image/jpeg"),
+            )
+        registerStubProvider(cursorAuthority, cursorProvider)
+
+        val resolved =
+            store.readAttachmentMetadataSources(
+                listOf(IncomingAttachmentSource(pngUri), IncomingAttachmentSource(cursorUri)),
+            )
+        assertEquals("image/png", resolved[0].second.attachment.contentType)
+        assertEquals(1, pngProvider.getTypeCalls.get())
+        assertEquals(0, pngProvider.getStreamTypesCalls.get())
+        assertEquals(1, pngProvider.queryCalls.get())
+
+        assertEquals("image/jpeg", resolved[1].second.attachment.contentType)
+        assertEquals(1, cursorProvider.getTypeCalls.get())
+        assertEquals(1, cursorProvider.getStreamTypesCalls.get())
+        assertEquals(1, cursorProvider.queryCalls.get())
+    }
+
+    @Test
+    fun revokedGrantAfterPartitionStillMarksSourceUnavailableAndSkipsStaging() =
+        check { service, store, model ->
+            service.enableAttachments()
+            val authority = "com.external.receive.reuse.revoked"
+            val uri = Uri.parse("content://$authority/revoked.png")
+            val provider = AttachmentMetadataProvider("image/png", "revoked.png", 64L)
+            registerStubProvider(authority, provider)
+            shadowOf(store.contentResolver).registerInputStream(uri, "png".byteInputStream())
+
+            val partition = partitionReceivedClipData(app, clip("image/png", ClipData.Item(uri)))
+            assertEquals(1, provider.getTypeCalls.get())
+            assertEquals(0, provider.queryCalls.get())
+
+            provider.failure = SecurityException("Permission revoked")
+            val composer = openIdle(model, Target())
+            composer.addAttachmentSources("new:", "new:", partition.attachments)
+            composer.uiState.first { it.attachments(Target()).size == 1 }
+            advanceUntilIdle()
+
+            val attachment = composer.uiState.value.attachments(Target()).single()
+            assertEquals(AttachmentFailure.SourceUnavailable, attachment.failure)
+            assertFalse(attachment.staged)
+            assertNull(attachment.reference)
+            assertEquals(1, provider.getTypeCalls.get())
+            assertEquals(0, provider.getStreamTypesCalls.get())
+            assertEquals(1, provider.queryCalls.get())
+        }
+}
+
+private fun clip(label: String, mimeTypes: Array<String>, vararg items: ClipData.Item): ClipData =
+    ClipData(ClipDescription(label, mimeTypes), items.first()).apply {
+        for (index in 1 until items.size) addItem(items[index])
+    }
+
+private fun clip(mime: String, vararg items: ClipData.Item): ClipData =
+    clip("clip", arrayOf(mime), *items)

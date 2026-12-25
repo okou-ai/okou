@@ -79,7 +79,8 @@ final class ComputersModel: ObservableObject {
     disconnect()
     window?.makeFirstResponder(nil)
     let session = ViewerSession(
-      computer: computer, client: client, mode: mode, recent: recent[computer.connection.id] ?? [])
+      computer: computer, client: client, mode: mode, recent: recent[computer.connection.id] ?? [],
+      quality: inventory.desktopQuality(for: computer))
     viewer = session
     window?.acceptsMouseMovedEvents = true
     window?.isMovableByWindowBackground = false
@@ -94,7 +95,10 @@ final class ComputersModel: ObservableObject {
   func disconnect() {
     guard let viewer else { return }
     viewer.stop()
-    if viewer.mode == .terminal { recent[viewer.computer.connection.id] = viewer.recent }
+    switch viewer.mode {
+    case .terminal: recent[viewer.computer.connection.id] = viewer.recent
+    case .desktop: inventory.rememberDesktopQuality(viewer.quality, for: viewer.computer)
+    }
     self.viewer = nil
     window?.acceptsMouseMovedEvents = false
     window?.isMovableByWindowBackground = true

@@ -14,6 +14,7 @@ internal data class IncomingAttachmentSource(
     val uri: Uri,
     val clipMimeHint: String? = null,
     val permissionRetainer: Any? = null,
+    val providerMimeProbe: ProviderMimeProbe? = null,
 )
 
 internal data class ClipDataPartition(
@@ -56,7 +57,7 @@ internal fun partitionReceivedClipData(
     if (itemCount <= 0) return ClipDataPartition(emptyList(), emptySet())
 
     val resolver = context.contentResolver
-    val acceptedUris = mutableListOf<Uri>()
+    val accepted = mutableListOf<Pair<Uri, ProviderMimeProbe>>()
     val consumedItemIndices = mutableSetOf<Int>()
     var hasClipText = false
     var hasOtherNonTextItem = false
@@ -83,8 +84,9 @@ internal fun partitionReceivedClipData(
                 continue
             }
 
+        var streamTypes: List<String>? = null
         if (rawType.isCursorMimeType()) {
-            val streamTypes =
+            val probedStreamTypes =
                 try {
                     resolver.getStreamTypes(uri, "*/*").orEmpty()
                 } catch (_: SecurityException) {
@@ -92,29 +94,31 @@ internal fun partitionReceivedClipData(
                 } catch (_: IllegalArgumentException) {
                     emptyArray()
                 }
-            if (streamTypes.none { it.toConcreteMimeType() != null }) {
+            if (probedStreamTypes.none { it.toConcreteMimeType() != null }) {
                 hasOtherNonTextItem = true
                 continue
             }
+            streamTypes = probedStreamTypes.toList()
         }
 
-        acceptedUris += uri
+        accepted += uri to ProviderMimeProbe(rawType, streamTypes)
         if (!item.hasDistinctPlainText(uri)) {
             consumedItemIndices += index
         }
     }
 
-    if (acceptedUris.isEmpty()) return ClipDataPartition(emptyList(), emptySet())
+    if (accepted.isEmpty()) return ClipDataPartition(emptyList(), emptySet())
 
     val clipMimeHint =
-        if (acceptedUris.size == 1 && !hasOtherNonTextItem) {
+        if (accepted.size == 1 && !hasOtherNonTextItem) {
             resolveClipDescriptionMimeHint(clipData.description, hasClipText)
         } else null
-    val attachments = acceptedUris.map { uri ->
+    val attachments = accepted.map { (uri, providerMimeProbe) ->
         IncomingAttachmentSource(
             uri = uri,
             clipMimeHint = clipMimeHint,
             permissionRetainer = permissionRetainer,
+            providerMimeProbe = providerMimeProbe,
         )
     }
     return ClipDataPartition(attachments, consumedItemIndices)

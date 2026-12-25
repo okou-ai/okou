@@ -199,7 +199,10 @@ export function documentAction(op, a) {
     if (route) return route;
     // A tab-scoped native press provides trusted pointer events even in a
     // background renderer. Check delivery without ever replaying a click.
-    if (!this.matches("input,textarea,select")) {
+    if (
+      !this.matches("input,textarea,select") ||
+      (a.fileChooser && this.matches("input[type=file]"))
+    ) {
       if (!activity) return null;
       const { activeElement: active, hidden } = this.ownerDocument;
       const leavesField =
@@ -613,10 +616,10 @@ async function capture(ctx, a, op) {
 }
 
 export function observeBindings(owned, bindings) {
-  chrome.debugger.onEvent.addListener(({ tabId }, method, params) => {
-    const b = bindings.get(owned.get(tabId));
+  chrome.debugger.onEvent.addListener((source, method, params) => {
+    const b = bindings.get(owned.get(source.tabId));
     if (!b?.attached) return;
-    b.driver?.observe(method, params);
+    b.driver?.observe(method, params, source.sessionId);
     if (method === "Page.javascriptDialogOpening")
       b.dialog = { type: params.type, origin: webOrigin(params.url) };
     if (method === "Page.javascriptDialogClosed") b.dialog = undefined;

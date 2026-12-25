@@ -6978,18 +6978,21 @@
         "onceOn": "Uma vez em {{date}}, às {{time}}",
         "outcome": {
           "cancelled": "Cancelado",
+          "cancelledAfterStart": "Cancelada após o início",
           "completed": "Concluído",
           "failed": "Falha na execução",
           "insufficientCredits": "Ignorado por falta de créditos",
           "queued": "Na fila",
           "rejected": "Não iniciado",
-          "running": "Em execução"
+          "running": "Em execução",
+          "withdrawn": "Retirada antes do início"
         },
         "repeatEvery": "A cada {{interval}}",
         "repeats": "Repete",
         "runAt": "Executar em",
         "saveSchedule": "Salvar agendamento",
         "time": "Horário ({{timezone}})",
+        "timeUnknown": "Horário desconhecido",
         "updateScheduleAria": "Atualizar automação agendada"
       },
       "types": {
