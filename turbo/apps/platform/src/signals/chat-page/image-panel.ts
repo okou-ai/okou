@@ -1,5 +1,8 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
+import {
+  featureSwitches$,
+  imagePanelThumbnails$,
+} from "../external/feature-switch.ts";
 import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
@@ -81,7 +84,11 @@ const readGallery$ = command(
           ({ filename, contentType } = detail);
         }
         const ref = {
-          ...createAttachmentPreviewSignals(item.url, { contentType }),
+          ...createAttachmentPreviewSignals(item.url, {
+            contentType,
+            showErrorToast: false,
+            thumbnailSize: { width: 128, height: 2048 },
+          }),
           kind: "image",
           url: item.url,
           filename,
@@ -127,6 +134,10 @@ export const imagePanel$ = computed((get) => {
   return {
     threadId: location.threadId,
     current: images?.[index]?.ref,
+    thumbnails:
+      images && images.length > 1 && index >= 0 && get(imagePanelThumbnails$)
+        ? { images, index }
+        : undefined,
     previous: images?.[index - 1]?.id,
     next: index < 0 ? undefined : images?.[index + 1]?.id,
     fullscreen: get(fullscreen$),
@@ -200,9 +211,13 @@ export const toggleImageFullscreen$ = command(({ set }) => {
   });
 });
 export const navigateGallery$ = command(
-  ({ get, set }, direction: "previous" | "next") => {
-    const id = get(imagePanel$)?.[direction];
-    if (id) {
+  ({ get, set }, target: "previous" | "next" | number) => {
+    const panel = get(imagePanel$);
+    const id =
+      typeof target === "number"
+        ? panel?.thumbnails?.images[target]?.id
+        : panel?.[target];
+    if (id && id !== get(imageLocation$)?.imageId) {
       const next = new URLSearchParams(get(panelSearchParams$));
       next.set("pnl_imageId", id);
       set(replacePanelParams$, next);

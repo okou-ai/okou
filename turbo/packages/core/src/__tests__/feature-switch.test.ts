@@ -33,6 +33,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.LocalCodingAgents,
     FeatureSwitchKey.ChatMediaGallery,
+    FeatureSwitchKey.ImagePanelThumbnails,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
     FeatureSwitchKey.UnarchiveIntegrationReplies,
