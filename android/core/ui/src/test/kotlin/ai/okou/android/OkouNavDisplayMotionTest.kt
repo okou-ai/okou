@@ -349,8 +349,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
                     backStack = stack,
                     modifier = Modifier.fillMaxSize(),
                     transition = { from, to, stackDirection ->
-                        if (from % 2 == 0 && to % 2 == 0) null
-                        else stackDirection?.let(::WorkspacePageTransition)
+                        if (from % 2 == 0 && to % 2 == 0) null else stackDirection
                     },
                 ) { page ->
                     val sharedKey = if (page % 2 == 0) "shared-even" else "page-$page"

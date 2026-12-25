@@ -120,7 +120,6 @@ fun ImageViewerGroup(
         { expanded = it },
         toolbar = toolbar,
     ) { modifier ->
-        PreviewPullLock(lockPaging || (!activeUnavailable && zoom.zoomable.isZoomed))
         if (count == 1 && !keepNeighbors) {
             content(0, zoom, viewer, emptyList(), modifier, animationScale)
         } else {

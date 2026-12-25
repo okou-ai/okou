@@ -24,8 +24,8 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     private var primary by mutableStateOf(Color.Green)
 
     @Test
-    fun aPreviewKeepsPageGestureCompletionTimingAfterAShortDrag() {
-        render(pageMotion = WorkspacePageMotion.Preview)
+    fun shortEdgeDragKeepsPageGestureCompletionTiming() {
+        render()
         navigate(1)
         compose.runWithManualClock {
             drag(progress = 0.05f)
@@ -118,7 +118,6 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
     private fun render(
         allowPop: Boolean = true,
         useThemeColor: Boolean = false,
-        pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     ) {
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(back) }
         compose.setContent {
@@ -131,11 +130,7 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
                     modifier =
                         Modifier.size(hostWidth, 320.dp).background(Color.White).testTag("host"),
                     transition = { from, to, _ ->
-                        WorkspacePageTransition(
-                            if (to > from) WorkspacePageDirection.Push
-                            else WorkspacePageDirection.Pop,
-                            pageMotion,
-                        )
+                        if (to > from) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
                     },
                     onBack =
                         if (parent != null) {

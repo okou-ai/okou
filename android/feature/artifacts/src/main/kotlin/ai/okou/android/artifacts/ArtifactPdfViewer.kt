@@ -672,9 +672,6 @@ fun PdfViewerPage(
                             .distinctUntilChanged()
                             .collect { locked -> currentOnLockPagingChanged(locked) }
                     }
-                    PreviewPullClaim(active) {
-                        pdfState.firstVisiblePage == 0 && pdfState.firstVisiblePageOffset.y >= 0f
-                    }
                     CompositionLocalProvider(LocalContext provides pdfContext) {
                         PdfViewer(
                             pdfDocument = readyDocument,

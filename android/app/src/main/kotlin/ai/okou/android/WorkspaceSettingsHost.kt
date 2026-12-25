@@ -266,7 +266,6 @@ internal fun WorkspaceTwoPaneHost(
                     (!hub.workspaceSearchOpen && frame.target != WorkspaceTarget.List) ||
                     (models.chats != null && listWidth != null),
             hubDetail = hub.phoneHubDetailVisible,
-            hubPreview = hub.activeHubDetailKind == HubDetailKind.Artifact,
             composerKey = session.activeComposerKey,
             showingFullCode = codeVisit != null,
             animateNavigation = frame.animateNavigation,

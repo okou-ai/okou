@@ -712,7 +712,6 @@ fun PreviewFindToolbarHost(
         if (find.canFind) {
             { find.open(restoreTriggerFocus = inputModeManager.inputMode == InputMode.Keyboard) }
         } else null
-    PreviewPullLock(find.isOpen)
     Box(Modifier.fillMaxWidth().contentFade(target = find.isOpen, resetKey = resetKey)) {
         if (find.isOpen && find.mode != null) {
             PreviewFindBar(

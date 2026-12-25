@@ -213,9 +213,6 @@ fun ChatResourcesScreen(
         contentKey = { if (it is ResourcesPage.Preview) it.id else it },
         onBack = if (showingPreview) ::back else null,
         pauseOnDrag = showingPreview,
-        transition = { _, _, stackDirection ->
-            stackDirection?.let { artifactPreviewTransition(it) }
-        },
     ) { entry ->
         when (entry) {
             is ResourcesPage.Unavailable ->
