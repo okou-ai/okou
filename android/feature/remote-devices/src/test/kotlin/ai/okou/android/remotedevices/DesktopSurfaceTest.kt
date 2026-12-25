@@ -258,21 +258,28 @@ internal class DesktopSurfaceTest {
         val catalog = DisplayCatalog(1, 0, 1, 320, 180, listOf(RemoteDisplay(1, 320, 180, true)))
         session.targets.configure(catalog, sender)
         session.targets.present(sender, spec, catalog)
-        compose.setOkouContent(dark = true) { DesktopViewer(session, false, {}) { _, _ -> } }
+        compose.setOkouContent(dark = true) {
+            Box(Modifier.size(360.dp, 640.dp)) { DesktopViewer(session, false, {}) { _, _ -> } }
+        }
 
         val controls = checkNotNull(session.targets.state.value.input)
         compose.runOnIdle {
             assertEquals(DesktopTextResult.Rejected.TooLong, controls.text("x".repeat(32_769)))
         }
-        compose.onNodeWithText("Couldn’t send text. Paste a shorter piece.").assertIsDisplayed()
+        val tooLong = compose.onNodeWithText("Couldn’t send text. Paste a shorter piece.")
+        tooLong.assertIsDisplayed()
+        assertTrue(tooLong.getUnclippedBoundsInRoot().top > 320.dp)
 
         compose.runOnIdle {
             repeat(128) { controls.key(65) }
             assertEquals(DesktopTextResult.Rejected.QueueBusy, controls.text("hello"))
         }
-        compose
-            .onNodeWithText("Couldn’t send text while earlier input is catching up. Try again.")
-            .assertIsDisplayed()
+        val busy =
+            compose.onNodeWithText(
+                "Couldn’t send text while earlier input is catching up. Try again.",
+            )
+        busy.assertIsDisplayed()
+        assertTrue(busy.getUnclippedBoundsInRoot().top > 320.dp)
         compose.onNodeWithText("Keyboard").assertIsDisplayed()
     }
 }

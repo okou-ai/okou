@@ -288,10 +288,9 @@ internal fun DesktopViewer(
             if (keys != null) {
                 DesktopKeyboard(keys, onDismiss = { keyboard = false })
             }
-            WorkspaceFeedbackHost(
-                feedback,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = OkouSpace.sm),
-            )
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                WorkspaceFeedbackHost(feedback, Modifier.padding(bottom = OkouSpace.sm))
+            }
         }
         if (controls != null && !fullscreen) {
             if (keys != null) {
