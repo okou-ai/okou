@@ -651,8 +651,7 @@ internal fun ChatComposerField(
     var voiceInput by remember(model, target.key) { mutableStateOf<VoiceInput?>(null) }
     val windowInfo = LocalWindowInfo.current
     // Opening the sheet can dismiss the IME and switch to the inline layout.
-    val attachmentsOpen =
-        if (state.attachments.isNotEmpty()) rememberSavedBoolean() else null
+    val attachmentsOpen = if (state.attachments.isNotEmpty()) rememberSavedBoolean() else null
     fun editorCovered() =
         destinationState.panel.value != null ||
             options.value.page != ComposerOptionsPage.Closed ||
