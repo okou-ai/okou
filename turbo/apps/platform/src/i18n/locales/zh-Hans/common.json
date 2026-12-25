@@ -832,10 +832,12 @@
     },
     "christmasOffer": {
       "badge": "限时 8 折",
+      "continueToPlans": "继续查看方案",
       "copied": "已复制",
       "copy": "复制",
       "copyFailed": "无法复制优惠码，请手动选中复制。",
       "description": "单次手动充值满 $20，或首次购买 Pro / Team 用量包结账时使用此优惠码。",
+      "dismiss": "关闭优惠提示",
       "exploreMusicBox": "查看圣诞音乐盒活动",
       "eyebrow": "圣诞特惠 · 12 月 25 日 – 1 月 10 日",
       "holiday": "圣诞特惠",

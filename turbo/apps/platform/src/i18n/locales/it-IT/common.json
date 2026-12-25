@@ -843,10 +843,12 @@
     },
     "christmasOffer": {
       "badge": "−20%",
+      "continueToPlans": "Continua ai piani",
       "copied": "Copiato",
       "copy": "Copia",
       "copyFailed": "Impossibile copiare il codice. Selezionalo e copialo manualmente.",
       "description": "Usa questo codice sulle ricariche manuali da almeno $20 o sul primo pacchetto di utilizzo Pro / Team.",
+      "dismiss": "Chiudi offerta",
       "exploreMusicBox": "Esplora il carillon di Natale",
       "eyebrow": "Offerta delle feste · 25 dic – 10 gen",
       "holiday": "Feste",

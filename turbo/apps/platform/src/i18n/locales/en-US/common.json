@@ -835,10 +835,12 @@
     },
     "christmasOffer": {
       "badge": "20% off",
+      "continueToPlans": "Continue to plans",
       "copied": "Copied",
       "copy": "Copy",
       "copyFailed": "Could not copy the code. Select and copy it manually.",
       "description": "Use this code on manual top-ups of $20 or more, or your first Pro / Team usage pack.",
+      "dismiss": "Dismiss offer",
       "exploreMusicBox": "Explore Christmas Music Box",
       "eyebrow": "Holiday offer · Dec 25 – Jan 10",
       "holiday": "Holiday",

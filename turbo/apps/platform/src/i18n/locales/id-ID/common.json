@@ -832,10 +832,12 @@
     },
     "christmasOffer": {
       "badge": "Diskon 20%",
+      "continueToPlans": "Lanjut ke paket",
       "copied": "Disalin",
       "copy": "Salin",
       "copyFailed": "Gagal menyalin kode. Pilih dan salin secara manual.",
       "description": "Gunakan kode ini untuk isi ulang manual $20 ke atas, atau paket penggunaan Pro / Team pertamamu.",
+      "dismiss": "Tutup promo",
       "exploreMusicBox": "Lihat Kotak Musik Natal",
       "eyebrow": "Promo liburan · 25 Des – 10 Jan",
       "holiday": "Liburan",

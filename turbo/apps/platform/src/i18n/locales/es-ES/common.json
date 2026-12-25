@@ -843,10 +843,12 @@
     },
     "christmasOffer": {
       "badge": "20 % dto.",
+      "continueToPlans": "Continuar a los planes",
       "copied": "Copiado",
       "copy": "Copiar",
       "copyFailed": "No se pudo copiar el código. Selecciónalo y cópialo manualmente.",
       "description": "Usa este código en recargas manuales de $20 o más, o en tu primer paquete de uso Pro / Team.",
+      "dismiss": "Cerrar oferta",
       "exploreMusicBox": "Ver la caja de música navideña",
       "eyebrow": "Oferta navideña · 25 dic – 10 ene",
       "holiday": "Fiestas",
