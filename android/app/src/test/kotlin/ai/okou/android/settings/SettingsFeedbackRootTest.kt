@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
@@ -459,9 +458,10 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             assertDisplayed("Google AI")
             assertEquals(readsBefore, app.settings.featureSwitchReads.get())
             clickBack()
-            val openAction = text("Open Subscriptions").assertIsDisplayed().assertIsNotFocused()
+            waitExists(hasText("Open Subscriptions") and isFocused())
+            val openAction = text("Open Subscriptions").assertIsDisplayed()
             assertDisplayedWithout("Draft to preserve", "Default model")
-            openAction.focus().assertIsFocused().press(Key.Enter)
+            openAction.press(Key.Enter)
             await("google-personal@example.com")
             compose.pressSystemBack()
             waitExists(hasText("Open Subscriptions") and isFocused())

@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
@@ -66,6 +68,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
         fontScale: Float = 1f,
         onFollowup: ((String) -> Unit)? = null,
+        inputModeManager: InputModeManager? = null,
         content: @Composable () -> Unit,
     ): ConversationActionCards {
         val cards = ConversationActionCards.forTesting { scope ->
@@ -95,6 +98,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(
                 LocalDensity provides Density(baseDensity.density, fontScale),
+                LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
                 *conversationActionCardLocals(cards),
                 LocalConversationFollowup provides onFollowup,
             ) {

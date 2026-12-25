@@ -33,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -87,9 +86,7 @@ internal fun OptionsActionCard(
                 OkouOutlinedSelectionField(
                     label = stringResource(R.string.options_action_select_option),
                     value = state.selectedOption.label,
-                    modifier =
-                        Modifier.focusRequester(pickerFocus.requester)
-                            .testTag("options-action-selector"),
+                    modifier = pickerFocus.modifier.testTag("options-action-selector"),
                     enabled = !state.controlsDisabled,
                     onClick = { pickerFocus.open(ConversationOptionsOverlay(request, model)) },
                 )

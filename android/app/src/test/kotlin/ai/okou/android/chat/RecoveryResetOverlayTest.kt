@@ -38,7 +38,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         failureReason: String = "usage_limit",
         showPanel: State<Boolean> = mutableStateOf(true),
         includeOverlay: Boolean = true,
-        onOpenModelAccounts: ((Boolean) -> Unit)? = null,
+        onOpenModelAccounts: (() -> Unit)? = null,
         onOpenCredits: (() -> Unit)? = null,
         setup: (RecoveryApi) -> Unit = {},
         wrapApi: (ChatListApiFixture) -> Unit = {},
@@ -327,11 +327,11 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
 
     @Test
     fun openModelAccountsGuardsAgainstStaleFailureSelection() {
-        val opens = mutableListOf<Boolean>()
-        withMountedHarness("reconnect_required", onOpenModelAccounts = { opens += it }) { harness ->
+        var opens = 0
+        withMountedHarness("reconnect_required", onOpenModelAccounts = { opens++ }) { harness ->
             val accountsButton = button("Open Subscriptions")
             clickNode(accountsButton)
-            assertEquals(1, opens.size)
+            assertEquals(1, opens)
             val clickActionOrNull =
                 node(accountsButton).fetchSemanticsNode().config[SemanticsActions.OnClick].action
             val clickAction = checkNotNull(clickActionOrNull)
@@ -340,7 +340,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 clickAction()
             }
             compose.waitForIdle()
-            assertEquals(1, opens.size)
+            assertEquals(1, opens)
         }
     }
 

@@ -10,7 +10,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -275,8 +274,7 @@ internal class ConversationOverlayCoordinatorTest : ActivityComposeFixture() {
                         )
                     Button(
                         onClick = { focus.open(overlay) },
-                        modifier =
-                            Modifier.testTag("overlay-trigger").focusRequester(focus.requester),
+                        modifier = focus.modifier.testTag("overlay-trigger"),
                     ) {
                         Text("Open overlay")
                     }
