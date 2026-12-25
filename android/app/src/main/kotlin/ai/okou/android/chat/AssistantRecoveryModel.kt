@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
@@ -121,7 +122,7 @@ class AssistantRecoveryModel(
                 if (job?.isActive == true) {
                     refresh()
                 } else if (current.data == null) {
-                    launchRead(selected, revision, ++readTicket, reportFailureState = true)
+                    launchRead(selected, revision, ++readTicket)
                 }
             ChatReadPhase.Ready -> {
                 val data = current.data ?: return
@@ -153,8 +154,7 @@ class AssistantRecoveryModel(
             state.phase == ChatReadPhase.Loading &&
                 state.data == null &&
                 job?.isActive != true &&
-                selected != null ->
-                launchRead(selected, revision, ++readTicket, reportFailureState = true)
+                selected != null -> launchRead(selected, revision, ++readTicket)
             state.phase == ChatReadPhase.Ready && state.data?.hasRefreshableDetails() == true ->
                 refreshInPlace()
         }
@@ -199,7 +199,7 @@ class AssistantRecoveryModel(
                 if (selected == null) ChatReadPhase.Idle else ChatReadPhase.Loading,
             )
         if (selected == null || !active) return
-        launchRead(selected, generation, ticket, reportFailureState = true)
+        launchRead(selected, generation, ticket)
     }
 
     private fun refreshInPlace() {
@@ -216,15 +216,10 @@ class AssistantRecoveryModel(
         val ticket = ++readTicket
         job?.cancel()
         job = null
-        launchRead(selected, generation, ticket, reportFailureState = false)
+        launchRead(selected, generation, ticket)
     }
 
-    private fun launchRead(
-        selected: RecoverySelection,
-        generation: Long,
-        ticket: Long,
-        reportFailureState: Boolean,
-    ) {
+    private fun launchRead(selected: RecoverySelection, generation: Long, ticket: Long) {
         job = viewModelScope.launch {
             try {
                 val checkpoint =
@@ -251,7 +246,7 @@ class AssistantRecoveryModel(
                 if (selection() == selected && ticket == readTicket && generation == revision) {
                     report(error)
                     if (
-                        reportFailureState &&
+                        (mutable.value.data == null || error.isAuthorizationLostFailure()) &&
                             selection() == selected &&
                             ticket == readTicket &&
                             generation == revision

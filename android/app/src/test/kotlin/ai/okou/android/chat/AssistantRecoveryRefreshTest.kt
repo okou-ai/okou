@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import java.util.concurrent.TimeUnit
@@ -51,6 +52,9 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         runStep { foreground.value = false }
         foreground.value = true
     }
+
+    private fun AssistantRecoveryModel.scopeJob(): Job =
+        checkNotNull(viewModelScope.coroutineContext[Job])
 
     @Test
     fun returningToConversationRefreshesUsageLimitAccountInPlaceWithoutClearingDisplayedData() {
@@ -121,11 +125,54 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val reconnected = f.recovery.uiState.first { it.data?.account?.accountEmail == email }
             assertEquals(listOf(resetAt), reconnected.data?.resetTimes)
 
-            // A transient 503 during in-place refresh preserves the previously displayed data.
+            // A transient 503 during in-place refresh exhausts three reads and preserves the
+            // previously displayed data.
+            val transientReads = AtomicInteger()
+            val deniedReads = AtomicInteger()
+            f.api.interceptCommand { request ->
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
+                    when (f.remote.readStatus) {
+                        503 -> transientReads.incrementAndGet()
+                        403 -> deniedReads.incrementAndGet()
+                    }
+                }
+                null
+            }
+            runStep { foreground.value = false }
+            val scopeJob = f.recovery.scopeJob()
+            val baselineJobs = scopeJob.children.toSet()
             f.remote.readStatus = 503
-            settleAfter { cycleForeground(foreground) }
+            runStep { foreground.value = true }
+            val transientJob = (scopeJob.children.toSet() - baselineJobs).single()
+            transientJob.join()
+            assertEquals(3, transientReads.get())
             assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
             assertEquals(email, f.recovery.uiState.value.data?.account?.accountEmail)
+
+            // A 403 during in-place refresh clears stale details without retrying or retiring the
+            // session, and a later 200 restores them.
+            runStep { foreground.value = false }
+            f.composer.edit(target, "Keep foreground draft")
+            f.remote.readStatus = 403
+            foreground.value = true
+            val denied = f.recovery.uiState.first { it.phase == ChatReadPhase.Failed }
+            advanceUntilIdle()
+            assertNull(denied.data)
+            assertEquals(1, deniedReads.get())
+            assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+            assertNotNull(f.history.uiState.value.transcript)
+            assertEquals("Keep foreground draft", f.composer.uiState.value.entry(target).text)
+            assertTrue(f.auth.get())
+            assertTrue(f.remote.inputs.isEmpty())
+            assertTrue(f.remote.resets.isEmpty())
+
+            runStep { foreground.value = false }
+            f.remote.readStatus = 200
+            foreground.value = true
+            val restored = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
+            assertEquals(email, restored.data?.account?.accountEmail)
+            assertEquals(listOf(resetAt), restored.data?.resetTimes)
 
             // A 401 during in-place refresh still retires the workspace session.
             f.remote.readStatus = 401
@@ -177,6 +224,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 errorResponse("FORBIDDEN", "Access denied", 403).also { rejected.set(true) }
             if (denyChat) f.api.historyRows = { deny() }
             else f.api.interceptCommandPath("/api/me/3rd-party-subscriptions") { deny() }
+            f.composer.edit(target, "Keep draft on denial")
             f.composer.recover(target, RecoveryApi.FAILURE)
             f.idle()
             assertTrue(rejected.get())
@@ -186,6 +234,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             val expected = if (denyChat) HistoryPhase.Missing else HistoryPhase.Ready
             assertEquals(expected, f.history.uiState.value.phase)
             assertEquals(denyChat, f.history.uiState.value.transcript == null)
+            assertEquals("Keep draft on denial", f.composer.uiState.value.entry(target).text)
         }
     }
 
@@ -495,6 +544,192 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 val refreshed =
                     f.recovery.uiState.first { it.data?.account?.subscriptionResetCredits == 1L }
                 assertEquals(ChatReadPhase.Ready, refreshed.phase)
+            }
+        }
+    }
+
+    @Test
+    fun realtimeAndReturnToPanelDenialsClearStaleBillingAndUsageDetailsAndRecoverOnSuccess() {
+        val denyBilling = AtomicBoolean(false)
+        val deniedBillingReads = AtomicInteger()
+        val billingCredits = AtomicInteger(42)
+        recoveryTest({ api, remote, _ ->
+            remote.set(
+                RecoveryApi.input(),
+                RecoveryApi.failure(reason = "insufficient_credits"),
+            )
+            api.interceptCommandPath("/api/billing/status") {
+                if (denyBilling.get()) {
+                    deniedBillingReads.incrementAndGet()
+                    errorResponse("FORBIDDEN", "Access denied", 403)
+                } else {
+                    val value = billingCredits.get()
+                    RecoveryApi.billing
+                        .replace("\"credits\":0", "\"credits\":$value")
+                        .toJsonResponse()
+                }
+            }
+        }) { f ->
+            assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
+            assertEquals(42.0, checkNotNull(f.recovery.uiState.value.data?.billing).credits, 0.0)
+            f.composer.edit(target, "Keep billing draft")
+
+            withRecoveryCards(f.recovery) { cards ->
+                denyBilling.set(true)
+                cards.onChatChanges(ChatChanges(billing = true))
+                val denied = f.recovery.uiState.first { it.phase == ChatReadPhase.Failed }
+                advanceUntilIdle()
+                assertNull(denied.data)
+                assertEquals(1, deniedBillingReads.get())
+                assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+                assertNotNull(f.history.uiState.value.transcript)
+                assertEquals("Keep billing draft", f.composer.uiState.value.entry(target).text)
+                assertTrue(f.auth.get())
+                assertTrue(f.remote.inputs.isEmpty())
+                assertTrue(f.remote.resets.isEmpty())
+
+                denyBilling.set(false)
+                billingCredits.set(99)
+                cards.onChatChanges(ChatChanges(billing = true))
+                val restored = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
+                assertEquals(99.0, checkNotNull(restored.data?.billing).credits, 0.0)
+            }
+        }
+
+        val denyModels = AtomicBoolean(false)
+        val denySubscriptions = AtomicBoolean(false)
+        val deniedModelReads = AtomicInteger()
+        val deniedSubscriptionReads = AtomicInteger()
+        recoveryTest({ api, _, _ ->
+            api.interceptCommandPath("/api/v2/models") {
+                if (denyModels.get()) {
+                    deniedModelReads.incrementAndGet()
+                    errorResponse("FORBIDDEN", "Access denied", 403)
+                } else null
+            }
+            api.interceptCommandPath("/api/me/3rd-party-subscriptions") {
+                if (denySubscriptions.get()) {
+                    deniedSubscriptionReads.incrementAndGet()
+                    errorResponse("FORBIDDEN", "Access denied", 403)
+                } else null
+            }
+        }) { f ->
+            val initialEmail = f.recovery.uiState.value.data?.account?.accountEmail
+            assertEquals("fixture@example.test", initialEmail)
+            assertNotNull(f.recovery.uiState.value.data?.resetAccount)
+            f.composer.edit(target, "Keep usage draft")
+
+            withRecoveryCards(f.recovery) { cards ->
+                denyModels.set(true)
+                cards.onChatChanges(ChatChanges(runModels = true))
+                val deniedModels = f.recovery.uiState.first { it.phase == ChatReadPhase.Failed }
+                advanceUntilIdle()
+                assertNull(deniedModels.data)
+                assertEquals(1, deniedModelReads.get())
+                assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+                assertNotNull(f.history.uiState.value.transcript)
+                assertEquals("Keep usage draft", f.composer.uiState.value.entry(target).text)
+                assertTrue(f.auth.get())
+                assertTrue(f.remote.inputs.isEmpty())
+                assertTrue(f.remote.resets.isEmpty())
+
+                denyModels.set(false)
+                cards.onChatChanges(ChatChanges(runModels = true))
+                val restoredModels = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
+                assertEquals("fixture@example.test", restoredModels.data?.account?.accountEmail)
+                assertNotNull(restoredModels.data?.resetAccount)
+            }
+
+            denySubscriptions.set(true)
+            revisitConversation(f.recovery)
+            val deniedSubscriptions = f.recovery.uiState.first { it.phase == ChatReadPhase.Failed }
+            advanceUntilIdle()
+            assertNull(deniedSubscriptions.data)
+            assertEquals(1, deniedSubscriptionReads.get())
+            assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+            assertNotNull(f.history.uiState.value.transcript)
+            assertEquals("Keep usage draft", f.composer.uiState.value.entry(target).text)
+            assertTrue(f.auth.get())
+            assertTrue(f.remote.inputs.isEmpty())
+            assertTrue(f.remote.resets.isEmpty())
+
+            denySubscriptions.set(false)
+            revisitConversation(f.recovery)
+            val restoredSubscriptions = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
+            assertEquals("fixture@example.test", restoredSubscriptions.data?.account?.accountEmail)
+            assertNotNull(restoredSubscriptions.data?.resetAccount)
+        }
+    }
+
+    @Test
+    fun initialDenialProducesNoDetailsAndLateDenialAfterSelectionChangeIsIgnored() = runTest {
+        for (reason in listOf("insufficient_credits", "usage_limit")) {
+            withRecovery(
+                before = { _, remote, _ ->
+                    remote.set(RecoveryApi.input(), RecoveryApi.failure(reason = reason))
+                    remote.readStatus = 403
+                },
+            ) { f ->
+                val state = f.recovery.uiState.value
+                assertEquals(reason, ChatReadPhase.Failed, state.phase)
+                assertNull(reason, state.data)
+                assertEquals(reason, HistoryPhase.Ready, f.history.uiState.value.phase)
+                assertNotNull(reason, f.history.uiState.value.transcript)
+                assertTrue(reason, f.auth.get())
+                assertTrue(reason, f.remote.inputs.isEmpty())
+                assertTrue(reason, f.remote.resets.isEmpty())
+            }
+        }
+
+        withRecovery { f ->
+            val holdFirst = AtomicBoolean(true)
+            val delivered = CompletableDeferred<Unit>()
+            withGate(
+                install = { entered, release ->
+                    f.api.interceptCommandPath("/api/me/3rd-party-subscriptions") {
+                        if (holdFirst.compareAndSet(true, false)) {
+                            entered.complete(Unit)
+                            check(release.await(10, TimeUnit.SECONDS))
+                            delivered.complete(Unit)
+                            errorResponse("FORBIDDEN", "Access denied", 403)
+                        } else null
+                    }
+                },
+            ) { entered, release ->
+                val observed = mutableListOf<FailureRecoveryState>()
+                val collector = backgroundScope.launch {
+                    f.recovery.uiState.collect { observed += it }
+                }
+                val scopeJob = f.recovery.scopeJob()
+                runCurrent()
+                val baselineJobs = scopeJob.children.toSet()
+
+                revisitConversation(f.recovery)
+                entered.await()
+                val staleReadJob = (scopeJob.children.toSet() - baselineJobs).single()
+
+                f.remote.model = "replacement"
+                val thread = checkNotNull(f.history.uiState.value.thread)
+                f.history.open(thread.copy(selectedModel = "replacement"))
+                release.countDown()
+                delivered.await()
+                staleReadJob.join()
+                val replaced =
+                    f.recovery.uiState.first {
+                        it.phase == ChatReadPhase.Ready && it.selection?.model == "replacement"
+                    }
+                advanceUntilIdle()
+                collector.cancel()
+
+                assertEquals("fixture@example.test", replaced.data?.account?.accountEmail)
+                assertNotNull(replaced.data?.resetAccount)
+                assertEquals(replaced, f.recovery.uiState.value)
+                assertTrue(observed.none { it.phase == ChatReadPhase.Failed })
+                assertEquals(HistoryPhase.Ready, f.history.uiState.value.phase)
+                assertNotNull(f.history.uiState.value.transcript)
+                assertTrue(f.auth.get())
+                assertTrue(f.remote.inputs.isEmpty())
+                assertTrue(f.remote.resets.isEmpty())
             }
         }
     }
