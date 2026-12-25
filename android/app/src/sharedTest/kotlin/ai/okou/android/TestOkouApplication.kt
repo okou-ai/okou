@@ -113,6 +113,8 @@ open class TestOkouApplication : OkouApplication() {
                 .build()
         }
 
+    override fun startBrandTypefacePrewarm() = Unit
+
     override fun startCrashReporting() = Unit
 
     override fun startPushRegistration() = Unit
