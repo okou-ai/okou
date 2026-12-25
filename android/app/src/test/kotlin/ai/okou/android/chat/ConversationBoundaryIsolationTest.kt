@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.api.generated.ThreadDetail
@@ -381,14 +382,13 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
                     ConversationFollowup("Ask follow-up", ConversationFollowupKind.Talk),
             )
         val (model, _) = createIsolatedModel(service)
-        val controlsModel =
-            compose.runOnUiThread {
-                val identity =
-                    WorkspaceIdentity("https://isolated.example", "user", "session", "workspace")
-                controlsStore.testModel {
-                    RunControlsModel(service, RunControlOwners(), identity, model, { true }, {})
-                }
+        val controlsModel = compose.runOnUiThread {
+            val identity =
+                WorkspaceIdentity("https://isolated.example", "user", "session", "workspace")
+            controlsStore.testModel {
+                RunControlsModel(service, RunControlOwners(), identity, model, { true }, {})
             }
+        }
         val bridge = ConversationRunControlBridge()
         var readerCompositions = 0
         var mounted by mutableStateOf(true)
@@ -482,19 +482,18 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
         val identity = WorkspaceIdentity("https://isolated.example", "user", "session", "workspace")
         val activeLease = store.open(identity) { true }
         lease = activeLease
-        val model =
-            compose.runOnUiThread {
-                ConversationHistoryModel(
-                    service = service,
-                    cache = activeLease,
-                    parentScope = scope,
-                    authorized = { true },
-                    onFailure = { throw AssertionError(it) },
-                    onRead = {},
-                    markRead = markRead,
-                    canConfirmCachedRead = canConfirmCachedRead,
-                )
-            }
+        val model = compose.runOnUiThread {
+            ConversationHistoryModel(
+                service = service,
+                cache = activeLease,
+                parentScope = scope,
+                authorized = { true },
+                onFailure = { throw AssertionError(it) },
+                onRead = {},
+                markRead = markRead,
+                canConfirmCachedRead = canConfirmCachedRead,
+            )
+        }
         historyModel = model
         return model to activeLease
     }

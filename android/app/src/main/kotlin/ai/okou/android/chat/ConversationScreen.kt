@@ -239,20 +239,51 @@ internal fun ConversationRoute(
 ) {
     // Deferred work must acknowledge this composition's confirmation, never a newer State.value.
     val interactive = visible && LocalDestinationInteractive.current
-    val canInvokeReplyAction = { interactive && interaction.canAct() }
+    val latestInteractive by rememberUpdatedState(interactive)
+    val latestOnFollowup by rememberUpdatedState(onFollowup)
+    val latestOnPickAttachment by rememberUpdatedState(onPickAttachment)
+    val latestOnRetryRejectedSend by rememberUpdatedState(onRetryRejectedSend)
+    val canInvokeReplyAction = { latestInteractive && interaction.canAct() }
+    val hasFollowup = onFollowup != null && shareVisit == null
+    val hasPickAttachment = onPickAttachment != null && shareVisit == null
+    val guardedFollowup =
+        remember(hasFollowup, interaction) {
+            if (hasFollowup) {
+                { prompt: String ->
+                    if (latestInteractive && interaction.canAct()) {
+                        latestOnFollowup?.invoke(prompt)
+                    }
+                }
+            } else null
+        }
+    val guardedPickAttachment =
+        remember(hasPickAttachment, interaction) {
+            if (hasPickAttachment) {
+                {
+                    if (latestInteractive && interaction.canAct()) {
+                        latestOnPickAttachment?.invoke()
+                    }
+                }
+            } else null
+        }
+    val hasRetryRejectedSend = onRetryRejectedSend != null
+    val guardedRetryRejectedSend =
+        remember(hasRetryRejectedSend, interaction) {
+            if (hasRetryRejectedSend) {
+                { eventId: String ->
+                    if (latestInteractive && interaction.canAct()) {
+                        latestOnRetryRejectedSend?.invoke(eventId)
+                    }
+                }
+            } else null
+        }
     ScopedEntryLifecycleOwner(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
         CompositionLocalProvider(
             LocalDestinationInteractive provides interactive,
-            LocalConversationFollowup provides
-                onFollowup
-                    ?.takeIf { shareVisit == null }
-                    ?.let { followup -> { prompt -> if (canInvokeReplyAction()) followup(prompt) } },
-            LocalConversationAttachmentPicker provides
-                onPickAttachment
-                    ?.takeIf { shareVisit == null }
-                    ?.let { pick -> { if (canInvokeReplyAction()) pick() } },
+            LocalConversationFollowup provides guardedFollowup,
+            LocalConversationAttachmentPicker provides guardedPickAttachment,
         ) {
             // Activity and rows must advance together when history claims a waiting input.
             val state =
@@ -403,7 +434,9 @@ internal fun ConversationRoute(
                 // working takes the Send slot.
                 val stoppable = controls.takeIf { execution == HistoryExecution.Running }
                 SideEffect { runControlHost.publish(stoppable, suggested) }
-                DisposableEffect(runControlHost) { onDispose { runControlHost.publish(null, null) } }
+                DisposableEffect(runControlHost) {
+                    onDispose { runControlHost.publish(null, null) }
+                }
             }
             val incomingTimeline =
                 rememberConversationTimeline(
@@ -1737,14 +1770,13 @@ internal fun ConversationRoute(
                                                                 if (
                                                                     entry.preview?.canRetry ==
                                                                         true &&
-                                                                        onRetryRejectedSend != null
+                                                                        guardedRetryRejectedSend !=
+                                                                            null
                                                                 ) {
                                                                     {
-                                                                        if (canInvokeReplyAction()) {
-                                                                            onRetryRejectedSend(
-                                                                                entry.message.id,
-                                                                            )
-                                                                        }
+                                                                        guardedRetryRejectedSend(
+                                                                            entry.message.id,
+                                                                        )
                                                                     }
                                                                 } else null,
                                                             findHighlight = highlight,

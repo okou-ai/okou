@@ -111,11 +111,9 @@ internal fun rememberConversationPreviews(
     val previews by
         remember(input, threadId) {
             derivedStateOf(structuralEqualityPolicy()) {
-                input
-                    ?.value
-                    ?.messagesFor(threadId)
-                    .orEmpty()
-                    .map { it.toConversationLocalMessage() }
+                input?.value?.messagesFor(threadId).orEmpty().map {
+                    it.toConversationLocalMessage()
+                }
             }
         }
     return previews

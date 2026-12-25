@@ -69,32 +69,30 @@ internal class WorkspaceConversationHostBindingsTest : ComposeRuleFixture {
         val ownersB = ViewModelStore()
         val target = ComposerTarget(CHAT_PERSONAL)
         try {
-            val modelA =
-                compose.runOnUiThread {
-                    ownersA.testModel {
-                        ChatComposerModel(
-                            service = serviceA,
-                            store = storeA,
-                            identity = WorkspaceIdentity("https://a.example", "u", "s", "org-a"),
-                            authorized = { true },
-                            onFailure = { throw AssertionError(it) },
-                            accepted = {},
-                        )
-                    }
+            val modelA = compose.runOnUiThread {
+                ownersA.testModel {
+                    ChatComposerModel(
+                        service = serviceA,
+                        store = storeA,
+                        identity = WorkspaceIdentity("https://a.example", "u", "s", "org-a"),
+                        authorized = { true },
+                        onFailure = { throw AssertionError(it) },
+                        accepted = {},
+                    )
                 }
-            val modelB =
-                compose.runOnUiThread {
-                    ownersB.testModel {
-                        ChatComposerModel(
-                            service = serviceB,
-                            store = storeB,
-                            identity = WorkspaceIdentity("https://b.example", "u", "s", "org-b"),
-                            authorized = { true },
-                            onFailure = { throw AssertionError(it) },
-                            accepted = {},
-                        )
-                    }
+            }
+            val modelB = compose.runOnUiThread {
+                ownersB.testModel {
+                    ChatComposerModel(
+                        service = serviceB,
+                        store = storeB,
+                        identity = WorkspaceIdentity("https://b.example", "u", "s", "org-b"),
+                        authorized = { true },
+                        onFailure = { throw AssertionError(it) },
+                        accepted = {},
+                    )
                 }
+            }
             compose.runOnUiThread {
                 modelA.open(target)
                 modelB.open(target)
@@ -181,7 +179,13 @@ internal class WorkspaceConversationHostBindingsTest : ComposeRuleFixture {
     fun toolbarAndThreadAdaptersIsolateUnrelatedListChanges() {
         val personal = testConfirmedChat(CHAT_PERSONAL, "Personal")
         val other = testConfirmedChat(CHAT_IN_PROJECT, "Other")
-        val list = mutableStateOf(ChatListUiState(confirmedThreads = listOf(personal, other)))
+        val list =
+            mutableStateOf(
+                ChatListUiState(
+                    threads = listOf(personal, other),
+                    confirmedThreads = listOf(personal, other),
+                ),
+            )
         var toolbarCompositions = 0
         var threadCompositions = 0
         compose.setContent {
@@ -197,7 +201,9 @@ internal class WorkspaceConversationHostBindingsTest : ComposeRuleFixture {
 
         compose.runOnIdle {
             list.value =
-                list.value.withUpdates(
+                ChatListUiState(
+                    threads = listOf(personal, other),
+                    confirmedThreads = listOf(personal, other),
                     indicators =
                         Indicators(
                             mapOf(CHAT_IN_PROJECT to IndicatorValue.UNREAD),

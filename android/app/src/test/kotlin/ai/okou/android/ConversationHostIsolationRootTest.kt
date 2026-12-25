@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.TextDisposition
 import ai.okou.android.chat.canConfirmCachedRead
+import ai.okou.android.chat.withModelEdits
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.compose.ui.test.assertCountEquals
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -38,18 +40,17 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
     fun twoPanePreservesManualMarkUnreadOptimisticModelEditAndPendingToolbarAction() {
         val modelGate = CountDownLatch(1)
         val unreadGate = CountDownLatch(1)
-        val originalCommand = app.fixture.chats.commandResponse
-        app.fixture.chats.commandResponse = { request ->
+        app.fixture.chats.interceptCommand { request ->
             when {
                 request.path?.endsWith("/model-selection") == true -> {
                     check(modelGate.await(10, TimeUnit.SECONDS))
-                    originalCommand(request)
+                    MockResponse().setResponseCode(204)
                 }
                 request.path?.endsWith("/mark-unread") == true -> {
                     check(unreadGate.await(10, TimeUnit.SECONDS))
-                    originalCommand(request)
+                    """{"lastReadAt":null}""".toJsonResponse()
                 }
-                else -> originalCommand(request)
+                else -> null
             }
         }
         try {
@@ -58,6 +59,7 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
             openChat("Personal chat", waitJournal = true)
             waitTag("conversation")
             val session = readySession()
+            awaitConversation { session.history.uiState.value.confirmation?.readBoundary != null }
 
             // Optimistic model edit surfaces pending model switch state on the list owner.
             compose.runOnIdle {
@@ -72,7 +74,10 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
             awaitConversation {
                 val state = session.chats.uiState.value
                 state.hasPendingModelSwitch(CHAT_PERSONAL) &&
-                    state.conversationModelEdits(CHAT_PERSONAL)?.model == "gpt-5.4"
+                    state.confirmedThreads
+                        .firstOrNull { it.id == CHAT_PERSONAL }
+                        ?.withModelEdits(state.conversationModelEdits(CHAT_PERSONAL))
+                        ?.selectedModel == "gpt-5.4"
             }
 
             // Manual Mark unread disables toolbar Manage while pending and blocks cached reads.
@@ -106,7 +111,13 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
         compose.onAllNodes(hasText(delayedPrompt)).assertCountEquals(1)
 
         app.sendGate.countDown()
-        awaitConversation { receipt(target) == TextDisposition.Accepted }
+        awaitConversation {
+            receipt(target) == TextDisposition.Accepted &&
+                fixture.inputs.keys.singleOrNull()?.let { eventId ->
+                    eventId in
+                        readySession().history.uiState.value.transcript?.persistedIds.orEmpty()
+                } == true
+        }
         compose.onAllNodes(hasText(delayedPrompt)).assertCountEquals(1)
 
         fixture.rejectSend = true
@@ -151,7 +162,8 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
         waitGone(hasTestTag("connector-sheet"))
 
         // Switching threads mounts the target thread's editor cleanly without firing old retries.
-        awaitLabel("Project chat").performClick()
+        awaitLabel("Research").performClick()
+        awaitMatch(hasText("Project chat") and hasTestTag("chat_$CHAT_IN_PROJECT")).performClick()
         waitIdle("switched to project chat", 5_000) {
             readySession().history.uiState.value.thread?.id == CHAT_IN_PROJECT
         }

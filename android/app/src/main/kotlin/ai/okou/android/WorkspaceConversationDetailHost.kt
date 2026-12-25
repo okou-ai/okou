@@ -466,8 +466,7 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
         )
     }
     val manageThread = actionableThread.takeIf { models.chats != null }
-    val toolbarActions =
-        rememberWorkspaceConversationToolbarActions(models.listState, manageThread)
+    val toolbarActions = rememberWorkspaceConversationToolbarActions(models.listState, manageThread)
     val renameFocus =
         (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {
             it.fromConversation && it.id == session.visibleConversationId
