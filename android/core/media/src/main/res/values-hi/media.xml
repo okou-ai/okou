@@ -58,7 +58,12 @@
     <string name="artifact_share_image">इमेज शेयर करें</string>
     <string name="artifact_share_preparing">शेयर करने की तैयारी हो रही है…</string>
     <string name="artifact_unmute">अनम्यूट करें</string>
+    <string name="artifact_audio">ऑडियो</string>
+    <string name="artifact_database">SQLite डेटाबेस</string>
+    <string name="artifact_file">फ़ाइल</string>
+    <string name="artifact_pdf">PDF</string>
     <string name="artifact_video">वीडियो</string>
+    <string name="artifact_zip">संग्रह</string>
     <string name="artifact_view_source">मूल बातचीत देखें</string>
     <string name="inline_video_loading">वीडियो लोड हो रहा है…</string>
     <string name="inline_video_unavailable">वीडियो उपलब्ध नहीं है</string>

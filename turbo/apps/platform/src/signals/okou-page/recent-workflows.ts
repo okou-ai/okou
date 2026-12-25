@@ -1,4 +1,5 @@
 import { workflowsCollectionContract } from "@okouai/api-contracts/client/workflows";
+import type { ComposerWorkflow } from "@okouai/api-contracts/contracts/workflows";
 import { command, computed, state, type Computed } from "ccstate";
 import { array, string, uuid } from "zod";
 import { accept } from "../../lib/accept.ts";
@@ -10,11 +11,9 @@ import {
   clerk$,
   clerkResourceVersion$,
 } from "../auth.ts";
-import { createAccountRead } from "../external/account-reads.ts";
 import { localStorageSignals } from "../external/local-storage.ts";
 import { rootVersion$ } from "../root-signal.ts";
 import { jsonParseOr } from "../utils.ts";
-import { composerWorkflows$ } from "./composer-workflows.ts";
 import {
   hasWorkflowTokenCandidate,
   workflowTokenPattern,
@@ -180,9 +179,6 @@ function createRecentWorkflowOwner(
       return readiness;
     },
   );
-  // A slash query can disappear before the shared initialization completes.
-  // Keep its request with the account, including when an accepted send joins it.
-  const suggestions = createAccountRead(initialize$);
   const recordUse$ = command(
     (
       { get, set },
@@ -221,14 +217,16 @@ function createRecentWorkflowOwner(
     }),
     storageKey,
     storage,
-    prepareSuggestions$: suggestions.prepare$,
-    readiness$: suggestions.data$,
+    readiness$: computed((get) => {
+      return get(readiness$);
+    }),
     revision$: computed((get) => {
       return get(revision$);
     }),
     markExpired$: command(({ get, set }) => {
       set(expiredAt$, get(clerkResourceVersion$));
     }),
+    initialize$,
     recordUse$,
   };
   return owner;
@@ -239,8 +237,7 @@ export const setupRecentWorkflowSync$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const owner = await get(recentWorkflowOwner$);
     signal.throwIfAborted();
-    set(owner.prepareSuggestions$);
-    await get(owner.readiness$);
+    await set(owner.initialize$, signal);
   },
 );
 
@@ -287,12 +284,13 @@ export const prepareRecentWorkflowUse$ = command(
   async (
     { get, set },
     prompt: string,
+    workflows$: Computed<Promise<readonly ComposerWorkflow[]>>,
     signal: AbortSignal,
   ): Promise<RecentWorkflowUse | null> => {
     if (!hasWorkflowTokenCandidate(prompt)) {
       return null;
     }
-    const workflows = await get(composerWorkflows$);
+    const workflows = await get(workflows$);
     signal.throwIfAborted();
     const workflowIds = workflows
       .filter((workflow) => {

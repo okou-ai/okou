@@ -71,10 +71,7 @@ import type { VoiceIoEditorContext } from "@okouai/api-contracts/contracts/voice
 import { isMobileTextInputDevice } from "../../lib/visual-viewport-keyboard.ts";
 import { splitPlainTextUrls } from "../../lib/plain-text-urls.ts";
 
-import {
-  createRecentWorkflowIds,
-  setupRecentWorkflowSync$,
-} from "./recent-workflows.ts";
+import { createRecentWorkflowIds } from "./recent-workflows.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 import type { DraftInputSyncTarget, DraftSignals } from "./chat-draft.ts";
 import {
@@ -119,7 +116,10 @@ import {
   userMessageVoiceClipIds,
   type EditorDocumentSnapshot,
 } from "./user-message-document-codec.ts";
-import { composerWorkflows$ } from "./composer-workflows.ts";
+import {
+  composerWorkflows$,
+  syncComposerWorkflowHistory$,
+} from "./composer-workflows.ts";
 import { reloadWorkflowData$ } from "../workflows-page/workflow-reload.ts";
 import { i18n } from "../../i18n/index.ts";
 
@@ -2537,7 +2537,7 @@ function createSuggestionQueryMountCommand({
       }
       const active = get(activeSlashRange$) !== null;
       if (active && !slashOpen) {
-        detach(set(setupRecentWorkflowSync$, signal), Reason.DomCallback);
+        detach(set(syncComposerWorkflowHistory$), Reason.DomCallback);
       }
       slashOpen = active;
     };

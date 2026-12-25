@@ -2,6 +2,7 @@ import { getActiveToken } from "../api/config";
 import { getBaseUrl } from "../api/core/client-factory";
 import { createHash, randomUUID } from "node:crypto";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
+import { NodeTunnelError } from "@okouai/core/node-tunnel/session";
 import { serveTunnelForward } from "./tunnel-forward";
 import type { RemoteJobStatus } from "./job";
 import { spawn } from "node:child_process";
@@ -37,6 +38,13 @@ import {
 export type DaemonService = "control" | "shared-control" | "network";
 export type DaemonRequest =
   | { readonly type: "resources"; readonly reason: string }
+  | {
+      readonly type: "local-agent";
+      readonly method: "GET" | "POST";
+      readonly path: string;
+      readonly body?: string;
+      readonly reason: string;
+    }
   | {
       readonly type: "forward";
       readonly address: string;
@@ -92,6 +100,8 @@ export type DaemonExecEvent =
 
 const DAEMON_START_TIMEOUT_MS = 95_000;
 const DAEMON_POLL_INTERVAL_MS = 50;
+const DEFAULT_DAEMON_LINE_MAX_BYTES = 256 * 1024;
+const LOCAL_AGENT_REPLY_MAX_BYTES = 4 * 1024 * 1024;
 
 function writeLine(socket: Socket | null, payload: unknown): void {
   if (!socket || socket.destroyed || !socket.writable) return;
@@ -104,6 +114,7 @@ function writeLine(socket: Socket | null, payload: unknown): void {
 
 function parseFirstLine(
   socket: Socket,
+  maxBytes = DEFAULT_DAEMON_LINE_MAX_BYTES,
 ): Promise<{ readonly line: string; readonly rest: Buffer }> {
   return new Promise((resolve, reject) => {
     let buffered = Buffer.alloc(0);
@@ -111,7 +122,7 @@ function parseFirstLine(
       buffered = Buffer.concat([buffered, chunk]);
       const newline = buffered.indexOf(0x0a);
       if (newline === -1) {
-        if (buffered.byteLength > 256 * 1024) {
+        if (buffered.byteLength > maxBytes) {
           cleanup();
           reject(new Error("Daemon request header too large"));
         }
@@ -163,6 +174,52 @@ export async function resourceSnapshot(tunnel: CliTunnel, reason: string) {
       "Node resources unavailable (HTTP " + response.status + ").",
     );
   return await response.json();
+}
+
+export interface LocalAgentDaemonResponse {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+export async function localAgentRequest(
+  tunnel: CliTunnel,
+  req: Extract<DaemonRequest, { readonly type: "local-agent" }>,
+): Promise<LocalAgentDaemonResponse> {
+  const bodyBytes =
+    req.body !== undefined ? new TextEncoder().encode(req.body) : undefined;
+  let response: Awaited<ReturnType<typeof nodeTunnelFetch>>;
+  try {
+    response = await nodeTunnelFetch(tunnel.session, "svc:local-agent", {
+      method: req.method,
+      path: req.path,
+      ...(bodyBytes !== undefined
+        ? { headers: { "Content-Type": "application/json" }, body: bodyBytes }
+        : {}),
+      ...(tunnel.managed ? {} : { reason: req.reason }),
+      ...tunnel.thread,
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (error) {
+    if (
+      error instanceof NodeTunnelError &&
+      (error.code === "policy_denied" || error.code === "refused")
+    ) {
+      throw new Error(
+        "Local agent service is unavailable on this computer. Update Okou Desktop or okou-node and try again.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+  const text = await response.text();
+  if (text.length === 0) {
+    return { status: response.status, body: null };
+  }
+  try {
+    return { status: response.status, body: JSON.parse(text) as unknown };
+  } catch {
+    return { status: response.status, body: text };
+  }
 }
 
 async function listenForForward(
@@ -293,6 +350,12 @@ export async function serveRemoteDaemon(
           socket.end();
           return;
         }
+        if (req.type === "local-agent") {
+          const result = await localAgentRequest(tunnel, req);
+          writeLine(socket, { ok: true, ...result });
+          socket.end();
+          return;
+        }
         if (req.type === "exec") {
           await handleTunnelExecRequest(
             tunnel,
@@ -416,8 +479,14 @@ export async function runRemoteDaemonProcess(
       service === "network"
         ? ["tcp"]
         : service === "control"
-          ? ["svc:exec", "svc:fs", "svc:meta", "svc:resources"]
-          : ["svc:exec", "svc:fs", "svc:meta"],
+          ? [
+              "svc:exec",
+              "svc:fs",
+              "svc:meta",
+              "svc:resources",
+              "svc:local-agent",
+            ]
+          : ["svc:exec", "svc:fs", "svc:meta", "svc:local-agent"],
     log,
   });
   const handle = await serveRemoteDaemon(connectionId, tunnel, service);
@@ -646,6 +715,38 @@ export async function ensureRemoteDaemon(
   );
 }
 
+export async function requestLocalAgentDaemon(
+  id: string,
+  service: "control" | "shared-control",
+  req: Extract<DaemonRequest, { readonly type: "local-agent" }>,
+): Promise<LocalAgentDaemonResponse> {
+  const path = await ensureRemoteDaemon(id, service);
+  const socket = createConnection({ path });
+  const stop = () => {
+    socket.destroy();
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    socket.write(JSON.stringify(req) + "\n");
+    const { line } = await parseFirstLine(socket, LOCAL_AGENT_REPLY_MAX_BYTES);
+    const reply = JSON.parse(line) as {
+      ok: boolean;
+      error?: string;
+      status?: number;
+      body?: unknown;
+    };
+    if (!reply.ok || typeof reply.status !== "number") {
+      throw new Error(reply.error ?? "Daemon request refused");
+    }
+    return { status: reply.status, body: reply.body ?? null };
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    socket.destroy();
+  }
+}
+
 export async function requestDaemon(
   id: string,
   req: Extract<DaemonRequest, { type: "resources" | "forward" }>,
@@ -663,7 +764,7 @@ export async function requestDaemon(
   process.once("SIGTERM", stop);
   try {
     socket.write(JSON.stringify(req) + "\n");
-    const { line } = await parseFirstLine(socket);
+    const { line } = await parseFirstLine(socket, LOCAL_AGENT_REPLY_MAX_BYTES);
     const reply = JSON.parse(line) as {
       ok: boolean;
       error?: string;

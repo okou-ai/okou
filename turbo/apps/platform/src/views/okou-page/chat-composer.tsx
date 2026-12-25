@@ -1757,6 +1757,16 @@ export function ComposerPresentationRecommendations({
     return matchesTemplateQuery(query, template.title);
   });
   const { isLoading, catalogReady, panels } = usePresentationTemplatePanels();
+  const category = useGet(signals.taskChips.presentationCategory$);
+  const selectCategory = useSet(signals.taskChips.selectPresentationCategory$);
+  const activePanel =
+    panels.find((panel) => {
+      return panel.value === category;
+    }) ?? panels[0]!;
+  const all = activePanel.value === "all";
+  const items = activePanel.items.filter((item) => {
+    return matchesTemplateQuery(query, item.title, [item.slug]);
+  });
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
@@ -1773,43 +1783,35 @@ export function ComposerPresentationRecommendations({
         label={t(($) => {
           return $.ideation.categoryFilter;
         })}
-        defaultValue="all"
+        value={activePanel.value}
+        onValueChange={selectCategory}
         categories={panels}
       >
-        {panels.map((panel) => {
-          const all = panel.value === "all";
-          const items = panel.items.filter((item) => {
-            return matchesTemplateQuery(query, item.title, [item.slug]);
-          });
-          return (
-            <TabsContent
-              key={panel.value}
-              value={panel.value}
-              className={cn(
-                "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
-                page && TEMPLATE_PAGE_FILL,
-              )}
+        <TabsContent
+          value={activePanel.value}
+          className={cn(
+            "min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2",
+            page && TEMPLATE_PAGE_FILL,
+          )}
+        >
+          <TemplateCategoryBody page={page}>
+            <TemplateSearchResults
+              page={page}
+              catalogReady={catalogReady}
+              count={items.length + (all ? custom.length : 0)}
             >
-              <TemplateCategoryBody page={page}>
-                <TemplateSearchResults
-                  page={page}
-                  catalogReady={catalogReady}
-                  count={items.length + (all ? custom.length : 0)}
-                >
-                  <PresentationRail
-                    page={!!page}
-                    signals={signals}
-                    items={items}
-                    custom={custom}
-                    all={all}
-                    isLoading={isLoading}
-                    searching={query !== ""}
-                  />
-                </TemplateSearchResults>
-              </TemplateCategoryBody>
-            </TabsContent>
-          );
-        })}
+              <PresentationRail
+                page={!!page}
+                signals={signals}
+                items={items}
+                custom={custom}
+                all={all}
+                isLoading={isLoading}
+                searching={query !== ""}
+              />
+            </TemplateSearchResults>
+          </TemplateCategoryBody>
+        </TabsContent>
       </TemplateCategoryFilter>
     </div>
   );
@@ -1835,9 +1837,6 @@ function PresentationRail({
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
-  const previewOpen = useGet(signals.template.templatePreviewOpen$);
-  const presentationSelection =
-    usePresentationTemplatePreviewSelection(signals);
   const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
@@ -1897,14 +1896,19 @@ function PresentationRail({
               key={item.slug}
               title={item.title}
               page={page}
-              previewEvents={showcase && !previewOpen ? clipEvents : undefined}
+              previewEvents={showcase ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
               }
               onPreview={() => {
                 previewRecommendation({
                   type: "presentation",
-                  selection: presentationSelection(item),
+                  select: (themeIdBySlug) => {
+                    return presentationTemplatePreviewSelection(
+                      item,
+                      themeIdBySlug,
+                    );
+                  },
                 });
               }}
               onSelect={() => {
@@ -1913,7 +1917,7 @@ function PresentationRail({
             >
               <TemplateCoverImage
                 coverUrl={presentationTemplateCoverImage(item)}
-                previewVideoUrl={previewOpen ? undefined : showcase?.clip}
+                previewVideoUrl={showcase?.clip}
                 ambient
               />
               {showcase && all && (
@@ -2101,28 +2105,27 @@ function BuiltInTemplatePreviewDialog({
   );
 }
 
-function usePresentationTemplatePreviewSelection(signals: ComposerSignals) {
-  const themeIdBySlug = useGet(
-    signals.template.presentationTemplateThemeIdBySlug$,
-  );
-  return (item: PresentationTemplateItem, slideIndex = 0) => {
-    if (!hasPresentationTemplateThemes(item)) {
-      return {
-        index: Math.max(0, Math.floor(slideIndex)),
-        item,
-        themeCss: "",
-        themeId: defaultPresentationTemplateThemeId(item),
-      };
-    }
-    const selectedTheme = findPresentationTemplateTheme(
-      themeIdBySlug[item.slug] ?? defaultPresentationTemplateThemeId(item),
-    );
+function presentationTemplatePreviewSelection(
+  item: PresentationTemplateItem,
+  themeIdBySlug: Readonly<Record<string, string>>,
+  slideIndex = 0,
+) {
+  if (!hasPresentationTemplateThemes(item)) {
     return {
       index: Math.max(0, Math.floor(slideIndex)),
       item,
-      themeCss: presentationTemplateThemeCss(selectedTheme),
-      themeId: selectedTheme.id,
+      themeCss: "",
+      themeId: defaultPresentationTemplateThemeId(item),
     };
+  }
+  const selectedTheme = findPresentationTemplateTheme(
+    themeIdBySlug[item.slug] ?? defaultPresentationTemplateThemeId(item),
+  );
+  return {
+    index: Math.max(0, Math.floor(slideIndex)),
+    item,
+    themeCss: presentationTemplateThemeCss(selectedTheme),
+    themeId: selectedTheme.id,
   };
 }
 
@@ -2719,9 +2722,7 @@ function VoiceDraftFooter({
 }
 
 /** Attachments, home capabilities and skill imports share the add menu. */
-function useComposerAddMenuGroups(
-  signals: ComposerSignals,
-): readonly ComposerAddMenuGroup[] {
+function useComposerAddMenuGroups(signals: ComposerSignals) {
   const { t } = useTranslation();
   const fileInput = useGet(signals.draft.composerFileInput$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
@@ -2738,7 +2739,7 @@ function useComposerAddMenuGroups(
       },
     };
   };
-  return [
+  const groups: readonly ComposerAddMenuGroup[] = [
     [
       {
         id: "attach",
@@ -2750,7 +2751,7 @@ function useComposerAddMenuGroups(
           fileInput?.showPicker();
         },
       },
-      drivePicker,
+      drivePicker.item,
     ],
     [
       capabilityItem(capabilities[0]),
@@ -2769,10 +2770,11 @@ function useComposerAddMenuGroups(
       },
     ],
   ];
+  return { groups, error: drivePicker.error };
 }
 
 function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
-  const groups = useComposerAddMenuGroups(signals);
+  const { groups, error } = useComposerAddMenuGroups(signals);
   const openPicker = useSet(signals.googleDrivePicker.open$);
   const viewSignal = useViewSignal();
   return (
@@ -2786,6 +2788,11 @@ function ComposerAddMenuSlot({ signals }: { signals: ComposerSignals }) {
           detach(openPicker(viewSignal), Reason.DomCallback);
         }}
       />
+      {error && (
+        <span role="alert" className="text-xs text-destructive">
+          {error}
+        </span>
+      )}
       {/* Menu.Item owns keyboard activation through showPicker(). Keep its
           input outside the popup so selection survives the menu closing. */}
       <ComposerFileInput signals={signals} />
@@ -2945,6 +2952,7 @@ function ComposerInputSlot({
   const pasteMessage = useSet(signals.draft.pasteMessage$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const focusEditor = useSet(signals.editor.focus$);
   const handlePaste = (event: ComposerPasteEvent) => {
     const payload = chatClipboardPayload(event);
@@ -2962,7 +2970,11 @@ function ComposerInputSlot({
       return;
     }
     const text = clipboard.getData("text/plain") || clipboard.getData("text");
-    const transfer = transferFiles({ kind: "paste", files, text }, viewSignal);
+    const transfer = transferFiles(
+      { kind: "paste", files, text },
+      rootSignal,
+      viewSignal,
+    );
     if (transfer || files.length) {
       event.preventDefault();
     }
@@ -3468,6 +3480,7 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   const setFileInput = useSet(signals.draft.setComposerFileInput$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
 
   return (
     <input
@@ -3484,6 +3497,7 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
           detach(
             transferFiles(
               { kind: "select", files: Array.from(files) },
+              rootSignal,
               viewSignal,
             ),
             Reason.DomCallback,
@@ -3756,6 +3770,7 @@ function ComposerCard({
   const setDragOver = useSet(signals.draft.setDragOver$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const layoutHeightClassNames = composerLayoutHeightClassNames(
     signals.editor,
     hasTemplateAttachment,
@@ -3781,7 +3796,7 @@ function ComposerCard({
         event.preventDefault();
         const { files } = readComposerTransfer(event.dataTransfer);
         detach(
-          transferFiles({ kind: "drop", files }, viewSignal),
+          transferFiles({ kind: "drop", files }, rootSignal, viewSignal),
           Reason.DomCallback,
         );
       }}

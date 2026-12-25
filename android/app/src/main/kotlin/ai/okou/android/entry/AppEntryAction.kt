@@ -1,6 +1,7 @@
 package ai.okou.android.entry
 
 import ai.okou.android.MainActivity
+import ai.okou.android.chat.PendingComposerEntryKind
 import ai.okou.android.chat.isStrictUuid
 import ai.okou.android.push.MAX_EXTERNAL_IDENTIFIER_LENGTH
 import ai.okou.android.push.safeIntentStringExtra
@@ -65,19 +66,6 @@ val AppEntryAction.targetsNewChat: Boolean
             AppEntryAction.Search,
             is AppEntryAction.OpenChat -> false
         }
-
-enum class PendingComposerEntryKind {
-    FocusInput,
-    StartVoice,
-    TakePhoto,
-    PickPhotos,
-    PickFiles,
-}
-
-data class PendingComposerEntry(
-    val id: String,
-    val kind: PendingComposerEntryKind,
-)
 
 fun AppEntryAction.toComposerEntryKind(): PendingComposerEntryKind? =
     when (this) {

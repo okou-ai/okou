@@ -189,8 +189,13 @@ test("platform-feed-events-012 retrying a failed event dismissal clears the card
     name: "Automation paused",
   });
   try {
-    click(await findFastControl("button", "Dismiss", card));
-    await screen.findByText("All caught up");
+    const dismiss = await findFastControl("button", "Dismiss", card);
+    click(dismiss);
+    await waitFor(() => {
+      expect(dismiss).toHaveAttribute("aria-disabled", "true");
+      expect(queryFastControl("button", "Enable", card)).toBeDisabled();
+    });
+    expect(screen.queryByText("All caught up")).toBeNull();
   } finally {
     release.resolve();
   }
@@ -201,6 +206,43 @@ test("platform-feed-events-012 retrying a failed event dismissal clears the card
   expect(card).toHaveTextContent(item.content.automationName);
   available = true;
   click(await findFastControl("button", "Dismiss", card));
+  await screen.findByText("All caught up");
+  expect(
+    screen.queryByRole("article", { name: "Automation paused" }),
+  ).toBeNull();
+});
+
+test("leaving For you cancels an unconfirmed dismissal", async () => {
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(feedContract.dismiss, async ({ request, respond }) => {
+    started.resolve(request.signal);
+    await release.promise;
+    return respond(204);
+  });
+  await showEvent(pausedEvent());
+  click(await findFastControl("button", "Dismiss"));
+  const signal = await started.promise;
+  try {
+    expect(signal.aborted).toBeFalsy();
+    expect(screen.queryByText("All caught up")).toBeNull();
+    window.history.pushState(null, "", "/");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() => {
+      expect(signal.aborted).toBeTruthy();
+    });
+  } finally {
+    release.resolve();
+  }
+  expect(screen.queryByText("All caught up")).toBeNull();
+});
+
+test("a dismissal already completed elsewhere counts as handled", async () => {
+  context.mocks.api(feedContract.dismiss, ({ respond }) => {
+    return respond(404, { error: { code: "NOT_FOUND", message: "Missing" } });
+  });
+  await showEvent(pausedEvent());
+  click(await findFastControl("button", "Dismiss"));
   await screen.findByText("All caught up");
   expect(
     screen.queryByRole("article", { name: "Automation paused" }),

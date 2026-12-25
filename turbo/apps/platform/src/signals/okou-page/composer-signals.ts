@@ -34,7 +34,6 @@ import { createComputerUseGuideSignals } from "../computer-use-setup.ts";
 import { command, computed, state, type Command, type Computed } from "ccstate";
 import { detach, onRef, Reason } from "../utils.ts";
 import { ensurePushSubscription$ } from "../../lib/push-notifications.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import {
   prepareRecentWorkflowUse$,
   recordRecentWorkflowUse$,
@@ -1017,9 +1016,9 @@ function createSubmitCurrentInput({
       const workflowUse = await set(
         prepareRecentWorkflowUse$,
         visiblePrompt,
+        composerWorkflows$,
         signal,
       );
-      const recencySignal = get(rootSignal$);
       const submitted = await set(
         options.submitMessage$,
         action,
@@ -1027,10 +1026,10 @@ function createSubmitCurrentInput({
         signal,
       );
       if (submitted && workflowUse) {
-        // The send is already accepted. Optional persistence belongs to the
-        // authenticated root, not the composer that navigation may replace.
+        // Button, keyboard and template submissions already carry the app root.
+        // Keep that same owner after navigation replaces the sending editor.
         detach(
-          set(recordRecentWorkflowUse$, workflowUse, recencySignal),
+          set(recordRecentWorkflowUse$, workflowUse, signal),
           Reason.Daemon,
           "accepted send workflow recency",
         );

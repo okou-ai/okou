@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
 import ai.okou.android.artifacts.ArtifactChatReturn
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
 import ai.okou.android.chat.*
@@ -367,5 +368,37 @@ internal class WorkspaceNavigationRoutesTest {
             picker(DefaultModelState(record = null, options = options), inheritedState)
         assertFalse(unknownPicker.selectionKnown)
         assertFalse(unknownPicker.enabled)
+    }
+
+    @Test
+    fun defaultModelDraftPolicyUsesCurrentModelsSavedEffortWithoutRetiredOverride() {
+        val options =
+            DefaultModelOptions(
+                listOf(
+                    DefaultModelChoice(
+                        id = "current-model",
+                        label = "Current model",
+                        canSelect = true,
+                        efforts = listOf(ModelEffort.LOW, ModelEffort.MEDIUM, ModelEffort.HIGH),
+                        defaultEffort = ModelEffort.MEDIUM,
+                        fastMultiplier = null,
+                    ),
+                ),
+            )
+        val confirmed =
+            DefaultModelPreference(
+                selectedModel = "current-model",
+                serviceTier = null,
+                modelSettings =
+                    mapOf(
+                        "current-model" to ModelSetting(ModelEffort.LOW),
+                        "retired-model" to ModelSetting(ModelEffort.HIGH),
+                    ),
+            )
+        val defaults = DefaultModelState(DefaultModelRecord(confirmed), options = options)
+        val resolved = options.asDraftModelPolicy().resolve(defaults.draftDefaults())
+        assertEquals("current-model", resolved.model)
+        assertEquals(CreateThreadRequestReasoningEffort.LOW, resolved.reasoningEffort)
+        assertFalse(resolved.fast)
     }
 }

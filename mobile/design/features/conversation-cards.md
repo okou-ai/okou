@@ -471,15 +471,25 @@ skips it; expired or mismatched requests show `Action unavailable`).
   displaying raw arguments or account IDs, enabling `Allow and continue` and
   `Don't allow` only after the saved target matches (only an explicit grant
   runs native reverification).
-- **Service confirmations & Google/Gmail approvals:** Service confirmations
-  take their question, context, and choices from the authenticated response and
-  never grant tool access. Verified Gmail approvals show the requested
-  operation as the heading beside a `mail` icon, aligning wrapping `Gmail ·
-  account` and approval reason (`8` gap), followed by `Allow once`, available
-  persistent choices (`Always allow` when covering the named operation,
-  distinguishing reading vs. sending drafts and selected vs. any recipient,
-  preserving custom prompts/policy text/unfamiliar labels), and `Don't allow`;
-  tapping any choice submits immediately.
+- **Service confirmations** take their question, context, and choices from
+  the authenticated response and never grant tool access.
+- **Google approvals** use direct actions for verified Gmail requests and
+  other Google Workspace requests when enabled. Keep ordinary form controls
+  for other questions.
+  - Show the Gmail logo beside a short question such as `Allow Okou to read
+    this thread?` and a wrapping `Gmail · account` line. For a single read,
+    keep the subject and external sender warning visible. For a complete
+    search list, show the external result count and let people expand every
+    subject as plain text. Keep custom prompts, recipients, policy warnings
+    and incomplete lists visible.
+  - Place `Decline`, `Always` with a down chevron and `Allow once` on one
+    row when they fit. Stack them when space or text size requires it.
+    Show `Always` only for persistent choices. List exactly the offered
+    scopes, distinguishing an email from all conversations, reading drafts
+    from sending them, and selected recipients from any recipient. Preserve
+    unfamiliar labels.
+  - Expanding details or opening the menu never grants access. Choosing a
+    scope, allowing once or declining submits only that decision.
 - **Saved-decision recovery:** Save the member's decision before reporting it
   in chat, keeping internal commands hidden; if chat delivery fails, offer
   `Tell Okou I approved` or `Tell Okou I declined` to send the saved decision
@@ -753,6 +763,10 @@ and a primary filled `Choose file` button:
   sheet forms / saved-decision callback recovery, one-run Gmail attachments
   (`Allow once and continue` disappearing when approved on Web, returning one
   chat input), Cloud Browser authorization, and Codex usage reset idempotency.
+- Check that a long Gmail address wraps without obscuring the actions. With
+  two adjacent requests, expand the subject list and dismiss the scope menu
+  without answering. Verify each response matches the displayed scope and
+  submits once, including after a failed attempt.
 - On Android:
   - Verify streaming bare URL boundary holding, `message-circle` inline chat
     chips (chat, run, and message anchors), and universal `Action unavailable`

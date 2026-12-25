@@ -1,6 +1,5 @@
 import { command } from "ccstate";
 import { pwaChatThreadScrollSignals$ } from "../okou-page/pwa-chat-list.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { detach, onRef, Reason, waitForBrowserPaint } from "../utils.ts";
 import { threeColumnSidebarChatThreadScrollSignals } from "./sidebar-chat-thread-scroll.ts";
 
@@ -21,21 +20,25 @@ export const refreshChatListLayout$ = command(
 // Pinned entries and upgrade cards consume space beside the chat viewport.
 // Their committed insertion/removal, including async data updates, determines
 // when the remaining height needs to be measured again.
-export const refreshSidebarChatThreadLayoutOnRef$ = onRef(
-  command(async ({ get, set }, _element: HTMLElement, signal: AbortSignal) => {
-    // The removal's refresh outlives the element that leaves.
-    const rootSignal = get(rootSignal$);
-    signal.addEventListener(
-      "abort",
-      () => {
-        detach(
-          set(refreshChatListLayout$, rootSignal),
-          Reason.DomCallback,
-          "chat list layout after removal",
-        );
-      },
-      { once: true },
-    );
-    await set(refreshChatListLayout$, signal);
-  }),
-);
+export function createSidebarChatThreadLayoutRef(rootSignal: AbortSignal) {
+  return onRef(
+    command(async ({ set }, _element: HTMLElement, signal: AbortSignal) => {
+      // The removal's refresh outlives the element that leaves.
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (rootSignal.aborted) {
+            return;
+          }
+          detach(
+            set(refreshChatListLayout$, rootSignal),
+            Reason.DomCallback,
+            "chat list layout after removal",
+          );
+        },
+        { once: true },
+      );
+      await set(refreshChatListLayout$, signal);
+    }),
+  );
+}

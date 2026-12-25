@@ -30,25 +30,18 @@ export function createThreadDraftLoad(
     ) => {
       signal.throwIfAborted();
       set(persistencePending$, true);
-      const [finished] = await Promise.allSettled([
-        get(draft.composerDraftHandoff$)
-          ? set(draft.finishComposerDraftHandoff$, restored, signal)
-          : set(draft.reconcileComposerDraft$, signal),
-      ]);
+      // Reconciliation removes confirmed missing files before serialization.
+      // Leave the merge or save outstanding on failure so a remount retries
+      // the local document, without prepending the remote draft again.
+      if (get(draft.composerDraftHandoff$)) {
+        await set(draft.finishComposerDraftHandoff$, restored, signal);
+      } else {
+        await set(draft.reconcileComposerDraft$, signal);
+      }
       signal.throwIfAborted();
-      // Preserve confirmed removals and marks even if rebuilding a copy fails.
-      // The serializer rejects unresolved originals rather than saving a subset.
-      const [saved] = await Promise.allSettled([set(save$, signal)]);
+      await set(save$, signal);
       signal.throwIfAborted();
-      if (saved?.status === "fulfilled") {
-        set(persistencePending$, false);
-      }
-      if (finished?.status === "rejected") {
-        throw finished.reason;
-      }
-      if (saved?.status === "rejected") {
-        throw saved.reason;
-      }
+      set(persistencePending$, false);
     },
   );
   const load$ = command(

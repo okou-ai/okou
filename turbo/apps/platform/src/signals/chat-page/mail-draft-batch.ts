@@ -19,7 +19,14 @@ import { mailDraftBatchRefUrl } from "@okouai/core/mail-draft-batch";
 import { apiClient$ } from "../api-client.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { rootVersion$ } from "../root-signal.ts";
-import { detach, onRef, Reason, resetSignal } from "../utils.ts";
+import {
+  createDeferredPromise,
+  detach,
+  onRef,
+  Reason,
+  resetSignal,
+  throwIfAbort,
+} from "../utils.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 
 import {
@@ -142,7 +149,6 @@ export interface MailDraftBatchRow extends MailSelectionItem {
   readonly ready: boolean;
   readonly discardable: boolean;
   readonly readFailed: boolean;
-  readonly readError?: unknown;
 }
 
 export type BatchSelectionPolicy =
@@ -280,10 +286,10 @@ function resolveBatchRowStatus(
 function buildBatchRow(
   signals: MailDraftSignals,
   outcome: MailDraftOutcome | null,
-  draftResult: PromiseSettledResult<MailReviewDraft | null>,
+  draft: MailReviewDraft | null,
   snapshot: MailReviewDraft | null,
+  readFailed = false,
 ): MailDraftBatchRow {
-  const draft = draftResult.status === "fulfilled" ? draftResult.value : null;
   const locked =
     outcome === "unknown" || outcome === "queued" || outcome === "deleted";
   return {
@@ -298,10 +304,7 @@ function buildBatchRow(
       draft?.status === "draft" &&
       draft.detailAvailable &&
       draft.accessStatus !== "reconnect",
-    readFailed: draftResult.status === "rejected",
-    ...(draftResult.status === "rejected"
-      ? { readError: draftResult.reason as unknown }
-      : {}),
+    readFailed,
   };
 }
 
@@ -327,15 +330,20 @@ function createMailDraftBatchRow(
       version !== (review.versions.get(signals.mailDraftId) ?? 0)
         ? get(signals.draft$)
         : review.read(signals.mailDraftId);
-    const [draftResult] = await Promise.allSettled([readPromise]);
-    // A fallback may label a discarded row. It never authorizes an action.
-    const snapshot =
-      draftResult.status === "fulfilled" && draftResult.value
-        ? draftResult.value
-        : get(lastDraft$);
-    return buildBatchRow(signals, outcome, draftResult, snapshot);
+    const draft = await readPromise;
+    return buildBatchRow(signals, outcome, draft, draft ?? get(lastDraft$));
   });
-  return { row$, snapshot$ };
+  const failedRow$ = computed((get) => {
+    // The last snapshot can still label a row, never authorize an action.
+    return buildBatchRow(
+      signals,
+      get(signals.outcome$),
+      null,
+      get(lastDraft$),
+      true,
+    );
+  });
+  return { row$, snapshot$, failedRow$ };
 }
 
 function createBatchScrollEndRef(
@@ -401,10 +409,10 @@ function createBatchPreviewRef(
   return onRef(
     command(
       async ({ get, set }, _card: HTMLDivElement, signal: AbortSignal) => {
-        const [result] = await Promise.allSettled([request]);
+        const batch = await request;
         signal.throwIfAborted();
-        if (result.status === "fulfilled" && request === get(storedBatch$)) {
-          set(commitBatch$, result.value);
+        if (request === get(storedBatch$)) {
+          set(commitBatch$, batch);
         }
       },
     ),
@@ -473,13 +481,26 @@ function createBatchSummarySignals(
     },
   );
 
+  const invalidations = new Set<() => void>();
   const readBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
     const owner = get(members$);
     // A notice can replace the read while restoring the sidebar from the URL.
     // Follow the replacement in this session, including when the old read fails.
     while (true) {
       const request = get(storedBatch$);
-      const [result] = await Promise.allSettled([request]);
+      const changed = createDeferredPromise<null>(signal);
+      const invalidate = () => {
+        if (!changed.settled()) {
+          changed.resolve(null);
+        }
+      };
+      invalidations.add(invalidate);
+      const batch = await Promise.race([request, changed.promise]).finally(
+        () => {
+          invalidations.delete(invalidate);
+          invalidate();
+        },
+      );
       signal.throwIfAborted();
       if (get(members$) !== owner) {
         return null;
@@ -487,11 +508,8 @@ function createBatchSummarySignals(
       if (get(storedBatch$) !== request) {
         continue;
       }
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-      set(commitBatch$, result.value);
-      return result.value;
+      set(commitBatch$, batch);
+      return batch;
     }
   });
 
@@ -505,6 +523,9 @@ function createBatchSummarySignals(
     set(batchReloadVersion$, (version) => {
       return version + 1;
     });
+    for (const invalidate of invalidations) {
+      invalidate();
+    }
   });
 
   const reloadIfMember$ = command(({ get, set }, mailDraftId: string) => {
@@ -555,12 +576,17 @@ function createReviewRows(
   const entries$ = computed((get) => {
     const snapshots = new Map<string, Command<void, [MailReviewDraft]>>();
     const rows = new Map<string, Computed<Promise<MailDraftBatchRow | null>>>();
+    const failures = new Map<string, Computed<MailDraftBatchRow>>();
     for (const draft of get(memberDrafts$)) {
-      const { row$, snapshot$ } = createMailDraftBatchRow(draft, reviewReader$);
+      const { row$, snapshot$, failedRow$ } = createMailDraftBatchRow(
+        draft,
+        reviewReader$,
+      );
+      failures.set(draft.mailDraftId, failedRow$);
       snapshots.set(draft.mailDraftId, snapshot$);
       rows.set(draft.mailDraftId, row$);
     }
-    return { snapshots, rows };
+    return { snapshots, rows, failures };
   });
   const rememberRows$ = command(
     (
@@ -589,13 +615,21 @@ function createReviewRows(
     if (map.size === 0) {
       return [];
     }
-    const rows = await Promise.all(
+    // Wait for the entire selection, including off-screen rows. One missing
+    // receipt must not prevent review of other, independently verified mail.
+    const failures = get(entries$).failures;
+    const ids = [...map.keys()];
+    const rows = await Promise.allSettled(
       Array.from(map.values(), (row$) => {
         return get(row$);
       }),
     );
-    return rows.filter((row) => {
-      return row !== null;
+    return rows.flatMap((row, index) => {
+      if (row.status === "rejected") {
+        throwIfAbort(row.reason);
+        return [get(failures.get(ids[index]!)!)];
+      }
+      return row.value ? [row.value] : [];
     });
   });
 
@@ -616,10 +650,7 @@ function createBatchReviewSignals(
   summary: ReturnType<typeof createBatchSummarySignals>,
   checkpoint: ReturnType<typeof gmailBatchSelection>,
 ) {
-  const {
-    card: { reloadBatch$ },
-    members$,
-  } = summary;
+  const { members$ } = summary;
   const resetReviewSignal$ = resetSignal();
   const streaming$ = state(false);
   const reviewReaderState$ = state<MailReviewReader | null>(null);
@@ -633,6 +664,13 @@ function createBatchReviewSignals(
     createReviewRows(registry, reviewReader$);
   const consumeReviewStream$ = command(
     async ({ get, set }, reader: MailReviewReader, signal: AbortSignal) => {
+      using _stream = {
+        [Symbol.dispose]() {
+          if (get(reviewReader$) === reader) {
+            set(streaming$, false);
+          }
+        },
+      };
       let completed = 0;
       for await (const items of reader.items) {
         signal.throwIfAborted();
@@ -657,11 +695,10 @@ function createBatchReviewSignals(
           return next ?? current;
         });
       }
-      if (get(reviewReader$) !== reader) {
-        return;
-      }
-      set(streaming$, false);
-      if (completed === get(memberDrafts$).length) {
+      if (
+        get(reviewReader$) === reader &&
+        completed === get(memberDrafts$).length
+      ) {
         await set(checkpoint.update$, { type: "complete" }, signal);
       }
     },
@@ -701,7 +738,7 @@ function createBatchReviewSignals(
 
   const refresh$ = command(({ set }, ownerSignal: AbortSignal) => {
     set(startReview$, ownerSignal);
-    set(reloadBatch$);
+    set(summary.card.reloadBatch$);
   });
 
   const preparePanel$ = command(async ({ get, set }, signal: AbortSignal) => {

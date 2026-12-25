@@ -1,7 +1,9 @@
+import { useClosePanel } from "./use-panel-actions.ts";
 import { panelSurfaceClassName } from "@okouai/ui";
 import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import {
+  imageGalleryRequest$,
   imagePanelCanvas,
   navigateGallery$,
   readImageOwner$,
@@ -15,21 +17,25 @@ import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 
 export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
   const { t } = useTranslation();
-  const close = useSet(closeWorkspacePanel$);
+  const close = useClosePanel(closeWorkspacePanel$);
   const toggle = useSet(toggleImageFullscreen$);
   const move = useSet(navigateGallery$);
   const { current, previous, next, threadId, fullscreen } = panel;
+  const gallery = useLoadable(imageGalleryRequest$);
+  const loading =
+    gallery.state === "loading" ||
+    (gallery.state === "hasData" && gallery.data === null);
   const detail = useLoadable(current?.artifactReads.item$ ?? emptyPreviewItem$);
   if (!current) {
     return (
-      <aside className={panelSurfaceClassName} aria-busy={panel.loading}>
+      <aside className={panelSurfaceClassName} aria-busy={loading}>
         <ThreadPanelHeader
           title={t(($) => {
             return $.artifacts.sidebar.singularTitle;
           })}
           onClose={close}
         />
-        {!panel.loading && (
+        {!loading && (
           <p className="m-auto text-sm text-muted-foreground">
             {t(($) => {
               return $.artifacts.sidebar.unavailable;

@@ -29,6 +29,7 @@ import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationSharingModel
 import ai.okou.android.chat.MermaidChatImageSource
+import ai.okou.android.chat.PendingComposerEntry
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.ProjectMoveFocus
 import ai.okou.android.chat.RunControlsModel
@@ -41,7 +42,6 @@ import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouState

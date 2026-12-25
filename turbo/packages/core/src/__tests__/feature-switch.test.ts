@@ -18,6 +18,7 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
     expect(FeatureSwitchKey.OkouChromeExtension).toBe("okouChromeExtension");
+    expect(FeatureSwitchKey.LocalCodingAgents).toBe("localCodingAgents");
   });
 });
 
@@ -29,7 +30,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.GoogleOAuthRemediation,
     FeatureSwitchKey.AuditPermissionSearch,
     FeatureSwitchKey.ChatForms,
-    FeatureSwitchKey.ProjectGitStatus,
+    FeatureSwitchKey.LocalCodingAgents,
     FeatureSwitchKey.ChatMediaGallery,
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.UsageSubscriptionTokens,
@@ -67,6 +68,7 @@ describe("isFeatureEnabled", () => {
     [FeatureSwitchKey.HolidayTemplates, "released"],
     [FeatureSwitchKey.ChatReplyModelAvatar, "released"],
     [FeatureSwitchKey.WorkspacePanelShortcut, "released"],
+    [FeatureSwitchKey.ProjectGitStatus, "released"],
   ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
     expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
@@ -295,6 +297,9 @@ describe("getFeatureSwitchMetadata", () => {
       "beta",
     );
     expect(metadata[FeatureSwitchKey.ProjectGitStatus].rolloutStage).toBe(
+      "released",
+    );
+    expect(metadata[FeatureSwitchKey.LocalCodingAgents].rolloutStage).toBe(
       "beta",
     );
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");

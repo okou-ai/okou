@@ -1,4 +1,5 @@
-import { command, state } from "ccstate";
+import pLimit from "p-limit";
+import { command, computed } from "ccstate";
 import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import {
   authenticatedSessionKey$,
@@ -6,10 +7,11 @@ import {
 } from "../../auth.ts";
 import { updateUserPreferenceWithOptions$ } from "./user-preferences.ts";
 
-const pending$ = state<{
-  sessionKey: string;
-  save: Promise<void>;
-} | null>(null);
+// Serialize writes per signed-in session. Each caller owns its own rejection.
+const writes$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  return pLimit(1);
+});
 
 export const updatePresentationFormat$ = command(
   async (
@@ -22,33 +24,17 @@ export const updatePresentationFormat$ = command(
       return;
     }
     const guard = get(authenticatedSessionGuard$);
-    const previous = get(pending$);
-    const save = (async () => {
-      if (previous?.sessionKey === sessionKey) {
-        await Promise.allSettled([previous.save]);
-      }
+    await get(writes$)(async () => {
       const assertCurrent = await guard;
       signal.throwIfAborted();
       assertCurrent();
       await set(
         updateUserPreferenceWithOptions$,
         { presentationFormat: format },
-        {
-          assertCurrent,
-          showErrorToast: false,
-        },
+        { assertCurrent, showErrorToast: false },
         signal,
       );
-    })();
-    set(pending$, { sessionKey, save });
-    using _pending = {
-      [Symbol.dispose]() {
-        if (get(pending$)?.save === save) {
-          set(pending$, null);
-        }
-      },
-    };
-    await Promise.allSettled([save]);
+    });
     signal.throwIfAborted();
   },
 );

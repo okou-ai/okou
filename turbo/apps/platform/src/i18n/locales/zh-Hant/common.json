@@ -1793,6 +1793,7 @@
         "createDraft": "建立郵件草稿",
         "createFilter": "建立篩選器",
         "createLabel": "建立標籤",
+        "externalResults": "外部郵件（{{total}}）",
         "forwardAllowed": "已授權轉寄",
         "forwardEmail": "轉寄郵件",
         "name": "Gmail",

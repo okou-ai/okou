@@ -9,7 +9,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
@@ -18,97 +17,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
 import java.io.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-
-internal fun withDraftComposer(
-    context: Context,
-    root: File,
-    draft: EditableComposerDraft = EditableComposerDraft(),
-    wrapService: (ChatComposerService) -> ChatComposerService = { it },
-    workspaceFiles: ComposerWorkspaceFiles? = null,
-    mentionSource: ComposerMentions? = null,
-    block: (ChatComposerModel) -> Unit,
-) {
-    val fixture = ComposerApiFixture()
-    var journal: ComposerJournalStore? = null
-    val viewModels = ViewModelStore()
-    runWithCleanups(
-        { viewModels.clear() },
-        { journal?.let { runBlocking { it.close() } } },
-        { fixture.close() },
-    ) {
-        val store = ComposerJournalStore(context, root).also { journal = it }
-        // Seed the tested attachment into the journal so ChatComposerOwner.restoreJournal()
-        // retains its cache file when pruning unreferenced attachment files.
-        assertEquals(
-            ComposerCommit.Committed,
-            runBlocking {
-                store
-                    .persist(
-                        fixture.identity,
-                        ComposerJournal(
-                            format = CURRENT_COMPOSER_JOURNAL_FORMAT,
-                            drafts = mapOf(ServerDraftTarget().key to draft),
-                        ),
-                    )
-                    .await()
-            },
-        )
-        val model =
-            viewModels.own(
-                "composer",
-                ChatComposerModel(
-                    wrapService(fixture.service),
-                    store,
-                    fixture.identity,
-                    { true },
-                    {},
-                    {},
-                    mentionSource =
-                        mentionSource
-                            ?: workspaceFiles?.let {
-                                ComposerMentions(
-                                    directory =
-                                        MutableStateFlow(ChatListUiState())
-                                            .composerMentionDirectory(),
-                                    loadComputers = null,
-                                    loadArtifacts = null,
-                                    invalidations = emptyFlow(),
-                                    authorized = it.authorized,
-                                    sessionFailure = it.onFailure,
-                                )
-                            },
-                    workspaceFiles = workspaceFiles,
-                ),
-            )
-        block(model)
-    }
-}
-
-internal fun ChatComposerModel.writeStagedText(key: String, text: String): File =
-    attachmentFile(key).apply {
-        parentFile!!.mkdirs()
-        writeText(text)
-    }
-
-internal fun ChatComposerModel.writeStagedBytes(key: String, bytes: ByteArray): File =
-    attachmentFile(key).apply {
-        parentFile!!.mkdirs()
-        writeBytes(bytes)
-    }
 
 @Composable
 internal fun DraftAttachmentPreviewHost(
@@ -134,14 +53,20 @@ internal fun DraftAttachmentPreviewHost(
         }
     },
 ) {
+    val previews =
+        rememberWorkspaceComposerAttachmentPreviews(
+            model = model,
+            target = previewTarget ?: ComposerTarget(),
+            threadId = threadId,
+            inlineImages = null,
+            openUploadedAttachment = openUploaded,
+        )
     ChatDraftAttachments(
         model = model,
         attachments = attachments,
         progress = progress,
         reselect = {},
-        openUploaded = openUploaded,
-        remoteImages = null,
-        threadId = threadId,
+        previews = previews,
         openLocalPreview = openLocalPreview,
         restoreImage = null,
         onImageFocusRestored = {},

@@ -48,7 +48,7 @@ import {
   getStartedQuests$,
   getStartedStreak$,
   rewardsNoteOpen$,
-  setQuestIntroKey$,
+  openQuestIntro$,
   inviteFromQuest$,
   setRewardsNoteOpen$,
   setGetStartedMenuOpen$,
@@ -508,21 +508,22 @@ function useQuestActions(
   handoffs: ReturnType<typeof useQuestHandoffs>,
   checkIn: () => void,
 ): Record<GetStartedQuestKey, () => void> {
-  const setQuestIntroKey = useSet(setQuestIntroKey$);
+  const pageSignal = useGet(pageSignal$);
+  const openQuestIntro = useSet(openQuestIntro$);
   return {
     ...handoffs,
     checkin: checkIn,
     connector: () => {
-      setQuestIntroKey("connector");
+      openQuestIntro("connector", pageSignal);
     },
     slack: () => {
-      setQuestIntroKey("slack");
+      openQuestIntro("slack", pageSignal);
     },
     workflow: () => {
-      setQuestIntroKey("workflow");
+      openQuestIntro("workflow", pageSignal);
     },
     invite: () => {
-      setQuestIntroKey("invite");
+      openQuestIntro("invite", pageSignal);
     },
   };
 }

@@ -4,6 +4,7 @@ import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import {
   chatThreadsContract,
   chatThreadPinContract,
+  chatThreadRenameContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -207,6 +208,40 @@ test("sidebar-virtualization-002 Adjacent-chat navigation scrolls the list back 
   await waitFor(() => {
     return expect(viewport().scrollTop).toBe(36);
   });
+});
+test("Scrolling an edited row out of the list saves its title while Escape discards the next edit", async () => {
+  const { threads } = await openHistory({ count: 40, open: true });
+  const saved = context.mocks.deferred<{ id: string; title: string }>();
+  context.mocks.api(
+    chatThreadRenameContract.rename,
+    ({ params, body, respond }) => {
+      saved.resolve({ id: params.id, title: body.title });
+      return respond(204);
+    },
+  );
+  const user = userEvent.setup({ delay: null });
+  await user.dblClick(await findFastControl("link", "History 1"));
+  const field = await screen.findByRole("textbox", { name: "Rename chat" });
+  await fill(field, "Trip notes");
+  scrollTo(30 * 36);
+  await shown("History 31");
+  expect(field).not.toBeInTheDocument();
+  await expect(saved.promise).resolves.toStrictEqual({
+    id: threads[0]!.id,
+    title: "Trip notes",
+  });
+  scrollTo(0);
+  await user.dblClick(await findFastControl("link", "Trip notes"));
+  await fill(
+    await screen.findByRole("textbox", { name: "Rename chat" }),
+    "Discard this title",
+  );
+  await user.keyboard("{Escape}");
+  scrollTo(30 * 36);
+  await shown("History 31");
+  scrollTo(0);
+  await expect(shown("Trip notes")).resolves.toBeInTheDocument();
+  expect(within(list()).queryByText("Discard this title")).toBeNull();
 });
 test("sidebar-chat-history-001 Scrolling the overflow reveals Archived context and moves Release plan out of the chat list", async () => {
   await openHistory({ count: 32, overflow: true });

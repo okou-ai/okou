@@ -363,7 +363,7 @@ private fun PreviewContent(
             val archiveName =
                 preview.item?.title?.takeIf { it.isNotBlank() }
                     ?: preview.access?.name?.takeIf { it.isNotBlank() }
-                    ?: stringResource(R.string.artifact_zip)
+                    ?: stringResource(MediaR.string.artifact_zip)
             FilePreviewBody(
                 content = content,
                 active = active,

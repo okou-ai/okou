@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import {
   artifact,
@@ -7,7 +8,7 @@ import { fileArtifactDetail } from "./chat-navigation-artifact-test-helpers.ts";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
-import { setupPage } from "../../../__tests__/page-helper.ts";
+import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
 import {
   createTestRuntime,
@@ -65,14 +66,18 @@ function browserStorageForReload() {
     entries = persisted;
   };
 }
-async function workspace(width: number) {
+async function workspace(width: number, keepPanel = false) {
   const runtime = createTestRuntime(context);
   installPlatformLifecycle(runtime.signal);
   mockAttachmentChat(runtime);
   runtime.mocks.browser.matchMedia((q) => {
     return q.includes("min-width");
   });
-  await setupPage({ context: runtime, path: "/chats/" + ATTACHMENT_THREAD_ID });
+  await setupPage({
+    context: runtime,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: keepPanel },
+  });
   const user = userEvent.setup({ delay: null });
   async function openPanel(action: string) {
     await user.click(await findFastControl("button", "More actions"));
@@ -332,4 +337,74 @@ test("Widening a catalog preview leaves the conversation list at its original wi
     "aria-valuenow",
     original,
   );
+});
+
+test.each([
+  { x: 380, width: "260" },
+  { x: 359, width: "0" },
+])(
+  "Navigation cancels a held sidebar resize with a $width px chat list even when the panel stays open",
+  async ({ x, width }) => {
+    const { panel, list, user } = await workspace(1000, true);
+    const workflows = await findFastControl("link", "Workflows");
+    capture(panel);
+    pointer(panel, "pointerdown", 450);
+    pointer(panel, "pointermove", x);
+    await waitFor(() => {
+      expect(list).toHaveAttribute("aria-valuenow", width);
+    });
+    expect(panel.hasPointerCapture(pointerId)).toBeTruthy();
+
+    click(workflows);
+    await screen.findByRole("heading", { name: "Workflows" });
+    expect(overlay()).toBeNull();
+    expect(panel.hasPointerCapture(pointerId)).toBeFalsy();
+    const retained = await screen.findByRole("separator", {
+      name: "Resize sidebar",
+    });
+    expect(retained).not.toHaveAttribute("aria-valuenow");
+    pointer(panel, "pointerup", 825);
+    retained.focus();
+    await user.keyboard("{Home}");
+    await waitFor(() => {
+      expect(retained).toHaveAttribute("aria-valuenow", "400");
+    });
+
+    click(await findFastControl("link", "Okou"));
+    const restored = await screen.findByRole("separator", {
+      name: "Resize chat list",
+    });
+    expect(restored).toHaveAttribute("aria-valuenow", "300");
+  },
+);
+
+test("A remounted chat list ignores releases from the previous page during its next drag", async () => {
+  const { list } = await workspace(1440);
+  const workflows = await findFastControl("link", "Workflows");
+  capture(list);
+  pointer(list, "pointerdown", 300);
+  pointer(list, "pointermove", 357);
+  await waitFor(() => {
+    expect(list).toHaveAttribute("aria-valuenow", "357");
+  });
+  click(workflows);
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(list.hasPointerCapture(pointerId)).toBeFalsy();
+  expect(listOverlay()).toBeNull();
+
+  click(await findFastControl("link", "Okou"));
+  const next = await screen.findByRole("separator", {
+    name: "Resize chat list",
+  });
+  expect(next).toHaveAttribute("aria-valuenow", "300");
+  capture(next);
+  pointer(next, "pointerdown", 300);
+  pointer(list, "pointerup", 402);
+  expect(next.hasPointerCapture(pointerId)).toBeTruthy();
+  expect(listOverlay()).toBeInTheDocument();
+  pointer(next, "pointerup", 338);
+  await waitFor(() => {
+    expect(next).toHaveAttribute("aria-valuenow", "338");
+  });
+  expect(listOverlay()).toBeNull();
 });

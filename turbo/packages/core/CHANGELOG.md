@@ -17,6 +17,22 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1034.0](https://github.com/okou-ai/okou/compare/core-v8.1033.5...core-v8.1034.0) (2026-12-25)
+
+
+### Features
+
+* roll out git panel to everyone and gate local coding agents behind beta switch ([#59636](https://github.com/okou-ai/okou/issues/59636)) ([b12b0d9](https://github.com/okou-ai/okou/commit/b12b0d9e8fb1d2c7e4605b4394b564d9e41385e8))
+
+## [8.1033.5](https://github.com/okou-ai/okou/compare/core-v8.1033.4...core-v8.1033.5) (2026-12-25)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.110.3
+
 ## [8.1033.4](https://github.com/okou-ai/okou/compare/core-v8.1033.3...core-v8.1033.4) (2026-12-25)
 
 

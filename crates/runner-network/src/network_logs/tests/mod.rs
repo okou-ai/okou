@@ -888,6 +888,7 @@ async fn upload_network_logs_stops_at_batch_budget() {
     let (batches, events) = upload_with_counted_batches(run_id, &path).await;
     assert_eq!(batches, NETWORK_LOG_UPLOAD_MAX_BATCHES);
     let event = captured_event(&events, "network log upload truncated");
+    assert_eq!(event.level, tracing::Level::INFO);
     assert_event_field(event, "reason", "batch_count");
     for field in [
         "batch_index",
@@ -931,6 +932,39 @@ async fn upload_network_logs_stops_at_batch_budget() {
         "observed_dropped_estimated_bytes",
         &dropped_entry_bytes.to_string(),
     );
+}
+
+#[tokio::test]
+async fn upload_network_logs_warns_when_capacity_limit_follows_oversized_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = network_log_file(&dir);
+    let run_id = RunId::from(uuid::Uuid::nil());
+    let uploaded_count = NETWORK_LOG_UPLOAD_MAX_BATCHES;
+    {
+        let mut file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let oversized = json!({
+            "timestamp": "2026-02-15T10:00:00Z",
+            "host": "oversized-before-cap.example",
+            "body": "x".repeat(NETWORK_LOG_UPLOAD_MAX_BATCH_BYTES),
+        });
+        serde_json::to_writer(&mut file, &oversized).unwrap();
+        file.write_all(b"\n").unwrap();
+        write_sequenced_logs(
+            &mut file,
+            &one_entry_per_batch_log(0),
+            0..(uploaded_count + 2),
+        );
+        file.flush().unwrap();
+    }
+
+    let (batches, events) = upload_with_counted_batches(run_id, &path).await;
+    assert_eq!(batches, NETWORK_LOG_UPLOAD_MAX_BATCHES);
+    let event = captured_event(&events, "network log upload truncated");
+    assert_eq!(event.level, tracing::Level::WARN);
+    assert_event_field(event, "reason", "batch_count");
+    assert_event_field(event, "oversized_entries", "1");
+    assert_event_field(event, "uploaded_entries", &uploaded_count.to_string());
+    assert_event_field(event, "observed_dropped_entries", "1");
 }
 
 #[tokio::test]
@@ -1017,6 +1051,7 @@ async fn upload_network_logs_skips_oversized_entry_and_continues() {
     upload.assert_calls_async(1).await;
     assert_eq!(outcome, NetworkLogUploadSessionOutcome::Excluded);
     let event = captured_event(&events, "network log upload truncated");
+    assert_eq!(event.level, tracing::Level::WARN);
     assert_event_field(event, "reason", "oversized_entry");
     assert_event_field(event, "attempted_batches", "1");
     assert_event_field(event, "successful_batches", "1");
@@ -1110,6 +1145,7 @@ async fn upload_network_logs_stops_at_source_byte_budget() {
 
     upload.assert_calls_async(0).await;
     let event = captured_event(&events, "network log upload truncated");
+    assert_eq!(event.level, tracing::Level::INFO);
     assert_event_field(event, "reason", "source_bytes");
     assert_event_field(event, "source_file_bytes", &source_bytes.to_string());
     assert_event_field(

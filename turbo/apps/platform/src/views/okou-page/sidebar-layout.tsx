@@ -1,9 +1,10 @@
+import { useClosePanel } from "./use-panel-actions.ts";
 import { ArtifactCatalogSidebar } from "../artifacts-page/artifact-catalog-sidebar.tsx";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
   toolPanel$,
   emptyTarget$,
-  unavailableAttachment$,
+  toolAttachment$,
 } from "../../signals/chat-page/tool-panel.ts";
 import {
   mailListPanel$,
@@ -31,7 +32,7 @@ import {
 } from "../../signals/chat-page/panel-coordinator.ts";
 import { PageFrame, type WorkspacePanel } from "./page-frame.tsx";
 import type { ReactNode } from "react";
-import { useGet, useSet, useLastLoadable } from "ccstate-react";
+import { useGet, useSet, useLastLoadable, useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Share2, UserPlus } from "lucide-react";
 import type { RouteKey } from "../../signals/route-paths.ts";
@@ -360,7 +361,7 @@ export function Workspace({
 }
 function useWorkspacePanel(): WorkspacePanel {
   const tools = useGet(toolPanel$);
-  const unavailable = useGet(unavailableAttachment$);
+  const attachment = useLoadable(toolAttachment$);
   const target = useGet(tools?.panel.target$ ?? emptyTarget$);
   const fullscreen = useGet(tools?.panel.fullscreen$ ?? emptyTarget$) ?? false;
   const library = useGet(artifactCatalogSidebar.open$);
@@ -369,14 +370,18 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const node = useGet(remotePanel$);
   const git = useGet(gitProjectId$);
-  const close = useSet(closeWorkspacePanel$);
+  const close = useClosePanel(closeWorkspacePanel$);
 
   const chat = useGet(sideChatVisible$);
   const queue = useGet(queuePanelOpen$);
-  if (unavailable) {
+  if (
+    tools &&
+    (attachment.state === "hasError" ||
+      (attachment.state === "hasData" && attachment.data === false))
+  ) {
     return {
       open: true,
-      content: <ThreadArtifactUnavailable thread={unavailable} />,
+      content: <ThreadArtifactUnavailable thread={tools} />,
     };
   }
   if (library) {

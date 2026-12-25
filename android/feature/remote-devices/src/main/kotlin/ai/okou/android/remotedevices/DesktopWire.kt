@@ -368,6 +368,7 @@ private constructor(
                 },
             )
             start += Character.charCount(code)
+            if (code == 13 && start < text.length && text[start] == '\n') start++
             if (!batch.hasRemaining() || start == text.length) {
                 submit(batch.array().copyOf(batch.position()))
                 batch.clear()

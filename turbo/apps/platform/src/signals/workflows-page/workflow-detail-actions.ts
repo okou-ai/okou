@@ -110,8 +110,18 @@ export const saveWorkflowFileDraft$ = command(
 );
 
 export const runWorkflowAutomationAndOpenThread$ = command(
-  async ({ set }, automationId: string, signal: AbortSignal) => {
-    const result = await set(runWorkflowAutomationNow$, automationId, signal);
+  async (
+    { set },
+    automationId: string,
+    recencySignal: AbortSignal,
+    signal: AbortSignal,
+  ) => {
+    const result = await set(
+      runWorkflowAutomationNow$,
+      automationId,
+      recencySignal,
+      signal,
+    );
     signal.throwIfAborted();
     set(detachedNavigateTo$, ROUTES.chat, {
       pathParams: { threadId: result.chatThreadId },

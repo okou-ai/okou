@@ -1798,6 +1798,7 @@
         "createDraft": "ईमेल ड्राफ़्ट बनाएँ",
         "createFilter": "फ़िल्टर बनाएं",
         "createLabel": "लेबल बनाएं",
+        "externalResults": "बाहरी नतीजे ({{total}})",
         "forwardAllowed": "फ़ॉरवर्ड करने की अनुमति दी गई",
         "forwardEmail": "ईमेल फ़ॉरवर्ड करें",
         "name": "Gmail",

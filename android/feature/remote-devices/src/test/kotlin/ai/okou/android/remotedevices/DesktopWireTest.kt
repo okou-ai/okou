@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.expectFailure
+import java.nio.ByteBuffer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -183,6 +184,79 @@ internal class DesktopWireTest {
         assertEquals(257 * 12, wire.sent.size)
         val expected = byteArrayOf(2, 1, 1, 1, -10, 0, 2, 0, 1, 1, -10, 0)
         assertArrayEquals(expected, wire.sent.takeLast(12).toByteArray())
+    }
+
+    @Test
+    fun textCollapsesCrlfToOneReturnAcrossPacketsAndPreservesAdjacentKeystrokes() = runTest {
+        fun decodeStrokes(bytes: ByteArray): List<Int> {
+            assertEquals(0, bytes.size % 12)
+            val buffer = ByteBuffer.wrap(bytes)
+            return List(bytes.size / 12) {
+                assertEquals(2, buffer.get().toInt())
+                assertEquals(1, buffer.get().toInt())
+                val symbol = buffer.int
+                assertEquals(2, buffer.get().toInt())
+                assertEquals(0, buffer.get().toInt())
+                assertEquals(symbol, buffer.int)
+                symbol
+            }
+        }
+
+        suspend fun record(send: DesktopInput.() -> Unit): List<List<Int>> {
+            val input = DesktopInput(DisplaySpec(320, 180, Avc), false)
+            val packets = mutableListOf<ByteArray>()
+            val sink =
+                object : ComputerStream {
+                    override suspend fun read(size: Int): ByteArray = error("Unexpected read")
+
+                    override suspend fun write(bytes: ByteArray) {
+                        packets += bytes.copyOf()
+                    }
+                }
+            input.send()
+            input.acknowledge()
+            while (true) {
+                input.writeNext(sink)
+                if (packets.last().contentEquals(byteArrayOf(0))) {
+                    return packets.dropLast(1).map(::decodeStrokes)
+                }
+            }
+        }
+
+        val singleReturn = listOf(0x61, 0xff0d, 0x62)
+        val doubleReturn = listOf(0x61, 0xff0d, 0xff0d, 0x62)
+        assertEquals(listOf(singleReturn), record { text("a\rb") })
+        assertEquals(listOf(singleReturn), record { text("a\nb") })
+        assertEquals(listOf(singleReturn), record { text("a\r\nb") })
+        assertEquals(listOf(listOf(0xff0d)), record { text("\r\n") })
+        assertEquals(listOf(doubleReturn), record { text("a\n\nb") })
+        assertEquals(listOf(doubleReturn), record { text("a\r\n\r\nb") })
+        assertEquals(listOf(doubleReturn), record { text("a\n\rb") })
+        assertEquals(listOf(doubleReturn), record { text("a\r\r\nb") })
+        val separateEdits = record {
+            text("a\r")
+            text("\nb")
+        }
+        assertEquals(listOf(listOf(0x61, 0xff0d), listOf(0xff0d, 0x62)), separateEdits)
+        val withEnter = record {
+            text("a\r\n")
+            key(0xff0d)
+        }
+        assertEquals(listOf(listOf(0x61, 0xff0d), listOf(0xff0d)), withEnter)
+        val emoji = record { text("🚀\r\n😀") }
+        assertEquals(listOf(listOf(0x0101f680, 0xff0d, 0x0101f600)), emoji)
+
+        val split = record { text("a".repeat(255) + "\r\n🚀") }
+        assertEquals(listOf(List(255) { 0x61 } + 0xff0d, listOf(0x0101f680)), split)
+
+        val emojiSplit = record { text("a".repeat(254) + "🚀\r\n😀") }
+        assertEquals(
+            listOf(List(254) { 0x61 } + listOf(0x0101f680, 0xff0d), listOf(0x0101f600)),
+            emojiSplit,
+        )
+
+        val exactBoundary = record { text("a".repeat(255) + "\r\n") }
+        assertEquals(listOf(List(255) { 0x61 } + 0xff0d), exactBoundary)
     }
 
     @Test

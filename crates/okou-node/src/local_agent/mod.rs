@@ -13,7 +13,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-pub use state::{Hub, ResolveError};
+pub use state::{
+    Hub, ResolveError, SessionLookupError, SessionTranscriptTarget, read_session_messages,
+};
 
 pub const HOLD_BUDGET_SECS: u64 = 122;
 /// Hold budget while the terminal prompt stays hidden until the hook returns; a
@@ -213,6 +215,31 @@ pub struct SessionsSnapshot {
     pub sessions: Vec<SessionSnapshot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_resolution: Option<ApprovalResolution>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TranscriptRole {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptMessage {
+    pub role: TranscriptRole,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timestamp: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionMessagesSnapshot {
+    pub session: SessionSnapshot,
+    pub transcript_available: bool,
+    pub truncated: bool,
+    pub messages: Vec<TranscriptMessage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

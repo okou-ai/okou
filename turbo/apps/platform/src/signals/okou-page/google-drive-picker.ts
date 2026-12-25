@@ -31,42 +31,25 @@ interface PickerOptions {
   readonly threadId?: string | undefined;
 }
 
-function reportSelectionFailure() {
-  toast.error(
-    i18n.t(($) => {
-      return $.chat.attachments.googleDrivePicker.authorizationError;
-    }),
-  );
-}
-
 async function loadDriveFile(
   file: PickedGoogleDriveFile,
   accessToken: string,
   signal: AbortSignal,
 ): Promise<File | null> {
-  const [result] = await Promise.allSettled([
-    downloadGoogleDriveAttachment(file, accessToken, signal),
-  ]);
+  const result = await downloadGoogleDriveAttachment(file, accessToken, signal);
   signal.throwIfAborted();
-  if (result.status === "fulfilled" && result.value !== "too-large") {
-    return result.value;
+  if (result !== "too-large") {
+    return result;
   }
 
   const { name: filename } = googleDriveAttachmentMetadata(file);
   toast.error(
-    result.status === "fulfilled"
-      ? i18n.t(
-          ($) => {
-            return $.chat.attachments.fileTooLarge;
-          },
-          { filename },
-        )
-      : i18n.t(
-          ($) => {
-            return $.chat.attachments.googleDrivePicker.downloadFailed;
-          },
-          { filename },
-        ),
+    i18n.t(
+      ($) => {
+        return $.chat.attachments.fileTooLarge;
+      },
+      { filename },
+    ),
   );
   return null;
 }
@@ -117,14 +100,22 @@ function createUploadPickedDriveFiles(options: PickerOptions) {
       signal: AbortSignal,
     ) => {
       const uploadSignal = get(rootSignal$);
+      const downloading = new Set<number>();
       const outcomes = await Promise.allSettled(
-        files.map((file) => {
+        files.map((file, index) => {
           return set(
             options.uploadAttachment$,
             {
               ...googleDriveAttachmentMetadata(file),
-              loadFile: (fileSignal) => {
-                return loadDriveFile(file, accessToken, fileSignal);
+              loadFile: async (fileSignal) => {
+                downloading.add(index);
+                const bytes = await loadDriveFile(
+                  file,
+                  accessToken,
+                  fileSignal,
+                );
+                downloading.delete(index);
+                return bytes;
               },
             },
             uploadSignal,
@@ -132,7 +123,29 @@ function createUploadPickedDriveFiles(options: PickerOptions) {
         }),
       );
       signal.throwIfAborted();
+      // Storage reports its own errors. Only downloads that never handed
+      // bytes to storage need a Drive-specific message.
+      for (const index of downloading) {
+        const outcome = outcomes[index];
+        const file = files[index];
+        if (
+          file &&
+          outcome?.status === "rejected" &&
+          !isAbortError(outcome.reason)
+        ) {
+          const { name: filename } = googleDriveAttachmentMetadata(file);
+          toast.error(
+            i18n.t(
+              ($) => {
+                return $.chat.attachments.googleDrivePicker.downloadFailed;
+              },
+              { filename },
+            ),
+          );
+        }
+      }
       await set(options.saveDraft$, signal);
+      signal.throwIfAborted();
       const failure = outcomes.find((outcome) => {
         return outcome.status === "rejected" && !isAbortError(outcome.reason);
       });
@@ -198,6 +211,7 @@ const pickDriveFiles$ = command(
         signal,
         { showErrorToast: false },
       );
+      signal.throwIfAborted();
       const session = response.body;
       const token =
         session.kind === "ready" &&
@@ -303,22 +317,36 @@ function createPickerData() {
     }
     return await loadPickerAccounts(get(apiClient$));
   });
-  const config$ = computed(async (get) => {
+  // Reopening Add can retry a failed request. Share both pending and
+  // successful configuration reads only within the current session.
+  const readConfig$ = computed((get) => {
     get(authenticatedSessionKey$);
-    const [result] = await Promise.allSettled([
-      accept(
-        get(apiClient$)(googleDrivePickerContract).getConfig({}),
-        [200],
-        undefined,
-        { showErrorToast: false },
-      ),
-    ]);
-    if (result.status === "rejected") {
-      // Only a failed read depends on the next menu opening.
-      get(requests$);
-      throw result.reason;
-    }
-    return result.value.body;
+    const client = get(apiClient$)(googleDrivePickerContract);
+    let config: GoogleDrivePickerConfig | undefined;
+    let pending: Promise<GoogleDrivePickerConfig> | undefined;
+    const load = async () => {
+      using _read = {
+        [Symbol.dispose]() {
+          pending = undefined;
+        },
+      };
+      const result = await accept(client.getConfig({}), [200], undefined, {
+        showErrorToast: false,
+      });
+      config = result.body;
+      return config;
+    };
+    return () => {
+      if (config) {
+        return config;
+      }
+      pending ??= load();
+      return pending;
+    };
+  });
+  const config$ = computed(async (get) => {
+    get(requests$);
+    return await get(readConfig$)();
   });
   const accountChoice$ = computed(
     async (get): Promise<PickerAccountSelection> => {
@@ -397,7 +425,9 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
   const uploadFiles$ = createUploadPickedDriveFiles(options);
   const data = createPickerData();
   const resetPicker$ = resetSignal();
+  const selection$ = state<Promise<unknown> | null>(null);
   const open$ = command(async ({ get, set }, signal: AbortSignal) => {
+    set(selection$, null);
     set(data.refresh$);
     // Start what a selection waits for; the selection reports its failures.
     await Promise.allSettled([
@@ -409,6 +439,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
   });
   const close$ = command(({ set }) => {
     set(resetPicker$);
+    set(selection$, null);
   });
   // What a selection opens, or null when Google cannot open for it.
   const readySelection$ = command(
@@ -424,15 +455,20 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
         get(data.pickerSdk$),
       ]);
       signal.throwIfAborted();
+      if (selection.status === "rejected") {
+        throw selection.reason;
+      }
+      if (config.status === "rejected") {
+        throw config.reason;
+      }
+      if (sdkLoaded.status === "rejected") {
+        throw sdkLoaded.reason;
+      }
       const choice =
-        selection.status !== "fulfilled"
-          ? undefined
-          : selection.value && id !== null
-            ? resolvePickerChoice(selection.value, id)
-            : ({ kind: "other" } as const);
+        selection.value && id !== null
+          ? resolvePickerChoice(selection.value, id)
+          : ({ kind: "other" } as const);
       if (
-        config.status !== "fulfilled" ||
-        sdkLoaded.status !== "fulfilled" ||
         !sdkLoaded.value ||
         !choice ||
         !owner ||
@@ -450,34 +486,40 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
       return { choice, config: config.value };
     },
   );
-  const choose$ = command(
+  const select$ = command(
     async ({ get, set }, id: string | null, parent: AbortSignal) => {
       const signal = set(resetPicker$, parent);
       const owner = get(authenticatedSessionKey$);
-      const ready = await set(readySelection$, id, owner, parent);
+      const ready = await set(readySelection$, id, owner, signal);
       signal.throwIfAborted();
       if (!ready || !owner) {
-        reportSelectionFailure();
-        return;
+        throw new Error("Google Drive Picker is not available");
       }
-      const [picked] = await Promise.allSettled([
-        set(pickDriveFiles$, options, ready.choice, ready.config, signal),
-      ]);
+      const picked = await set(
+        pickDriveFiles$,
+        options,
+        ready.choice,
+        ready.config,
+        signal,
+      );
       signal.throwIfAborted();
-      if (picked.status === "rejected") {
-        reportSelectionFailure();
-        throw picked.reason;
+      if (picked?.files.length && owner === get(authenticatedSessionKey$)) {
+        return picked;
       }
-      if (
-        picked.value?.files.length &&
-        owner === get(authenticatedSessionKey$)
-      ) {
-        await set(
-          uploadFiles$,
-          picked.value.files,
-          picked.value.accessToken,
-          parent,
-        );
+      return null;
+    },
+  );
+  const choose$ = command(
+    async ({ get, set }, id: string | null, signal: AbortSignal) => {
+      const selection = set(select$, id, signal);
+      set(selection$, selection);
+      const picked = await selection;
+      signal.throwIfAborted();
+      if (get(selection$) === selection) {
+        set(selection$, null);
+      }
+      if (picked) {
+        await set(uploadFiles$, picked.files, picked.accessToken, signal);
       }
     },
   );
@@ -485,6 +527,9 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
     open$,
     close$,
     accountChoice$: data.accountChoice$,
+    selection$: computed((get) => {
+      return get(selection$);
+    }),
     choose$,
   };
 }

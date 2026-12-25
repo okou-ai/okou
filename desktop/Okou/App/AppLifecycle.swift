@@ -139,6 +139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
       window.titlebarSeparatorStyle = .none
       fitWindow(Self.compactSize, relativeTo: window.frame)
       window.center()
+      // Show the running instance in the Dock even after a background update.
+      NSApplication.shared.setActivationPolicy(.regular)
       // Older releases leave this one-shot flag when replacing the app in the background.
       let backgroundUpdateVersion = UserDefaults.standard.string(
         forKey: Self.backgroundUpdateVersionKey)
@@ -516,7 +518,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     print(proof.formatted)
   }
   @objc private func showWindow() {
-    NSApplication.shared.setActivationPolicy(.regular)
     window?.makeKeyAndOrderFront(nil)
     NSApplication.shared.activate(ignoringOtherApps: true)
   }
@@ -555,7 +556,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     model?.computers.disconnect()
     sender.orderOut(nil)
-    NSApplication.shared.setActivationPolicy(.accessory)
     return false
   }
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

@@ -353,7 +353,13 @@ function MailDraftBatchListRow({
   readonly batchTitle: string;
 }) {
   const current = useLastLoadable(row$);
-  const row = current.state === "hasData" ? current.data : resolved;
+  // Never show a previously actionable row after its own refresh failed.
+  const row =
+    current.state === "hasData"
+      ? current.data
+      : current.state === "hasError" && !resolved?.readFailed
+        ? undefined
+        : resolved;
   if (row === null) {
     return null;
   }

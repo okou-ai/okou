@@ -1,3 +1,4 @@
+import type { ChatResponseFeedbackRequest } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { BILLING_FEEDBACK_SURVEYS } from "@okouai/core/billing-feedback";
 import type { SuggestionFeedbackRequest } from "@okouai/api-contracts/contracts/feed";
 import type { SuggestionPreset } from "@okouai/api-contracts/validators/chat-threads";
@@ -249,6 +250,29 @@ export function captureKeyboardShortcut(shortcut: string): void {
 export function captureTaskCompletedSuccessfully(): void {
   runPostHog(() => {
     posthog.capture("task_completed_successfully", { surface: "chat_thread" });
+  });
+}
+
+export function captureChatResponseFeedback(
+  orgId: string,
+  threadId: string,
+  runId: string,
+  feedback: ChatResponseFeedbackRequest | null,
+): void {
+  runPostHog(() => {
+    posthog.capture("chat_response_feedback_changed", {
+      org_id: orgId,
+      thread_id: threadId,
+      run_id: runId,
+      operation: feedback ? "set" : "remove",
+      rating: feedback?.rating ?? null,
+      reasons: feedback?.reasons ?? [],
+      comment: feedback?.comment ?? "",
+      source: "web",
+      surface: "chat_thread",
+      environment: RUNTIME_CONFIG.environment,
+      $geoip_disable: true,
+    });
   });
 }
 

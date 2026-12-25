@@ -58,7 +58,12 @@
     <string name="artifact_share_image">이미지 공유</string>
     <string name="artifact_share_preparing">공유 준비 중…</string>
     <string name="artifact_unmute">음소거 해제</string>
+    <string name="artifact_audio">오디오</string>
+    <string name="artifact_database">SQLite 데이터베이스</string>
+    <string name="artifact_file">파일</string>
+    <string name="artifact_pdf">PDF</string>
     <string name="artifact_video">동영상</string>
+    <string name="artifact_zip">압축 파일</string>
     <string name="artifact_view_source">원본 대화 보기</string>
     <string name="inline_video_loading">동영상 불러오는 중…</string>
     <string name="inline_video_unavailable">동영상을 사용할 수 없음</string>

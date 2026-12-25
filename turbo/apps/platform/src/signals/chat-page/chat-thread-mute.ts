@@ -1,7 +1,6 @@
 import { command } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { onDomEventFn } from "../utils.ts";
 import { setChatThreadMuted$ } from "./chat-event.ts";
 import { chatThreadMetaMap$ } from "./chat-thread-event-sourcing.ts";
@@ -46,11 +45,7 @@ export const setChatThreadMutedWithFeedback$ = command(
         }),
         // Undo restores the previous state as it was, unread included.
         onClick: onDomEventFn(async () => {
-          await set(
-            setChatThreadMuted$,
-            { threadId, muted: !muted },
-            get(rootSignal$),
-          );
+          await set(setChatThreadMuted$, { threadId, muted: !muted }, signal);
         }),
       },
     });

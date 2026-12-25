@@ -434,6 +434,30 @@ describe("POST /api/connectors/diagnostics/check", () => {
     expect(unknownSlug).toStrictEqual({ outcome: "unknown-connector" });
   });
 
+  it("connector-check-027 resolves shared and method-specific binding names on the same connector", async () => {
+    const member = newActor();
+    const lookup = (environmentName: string) => {
+      return checkBody(member, { mode: "environment", environmentName });
+    };
+
+    const shared = await lookup("TEST_OAUTH_TOKEN");
+    const specific = await lookup("TEST_OAUTH_API_TOKEN");
+    const wrongCase = await lookup("test_oauth_api_token");
+
+    const target = { kind: "builtin", connectorSlug: "test-oauth" };
+    expect(shared).toMatchObject({
+      outcome: "resolved",
+      connector: { target },
+      environmentName: "TEST_OAUTH_TOKEN",
+    });
+    expect(specific).toMatchObject({
+      outcome: "resolved",
+      connector: { target },
+      environmentName: "TEST_OAUTH_API_TOKEN",
+    });
+    expect(wrongCase).toStrictEqual({ outcome: "unknown-environment" });
+  });
+
   it("connector-check-011 resolves the dynamic base from the current owner account", async () => {
     const owner = newActor();
     const peer = newActor(owner.orgId);

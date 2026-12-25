@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useAttachmentLink } from "../okou-page/attachment-link.ts";
 import {
   isArtifactPreviewSupported,
@@ -391,6 +392,7 @@ function MediaLink({
   ...rest
 }: MediaLinkProps) {
   const openMailDraft = useSet(openThreadMailDraft$);
+  const page = useGet(pageSignal$);
   const card = rest.node?.data?.card;
   if (!card && href && isPresentationUpgradeLink(href)) {
     return (
@@ -417,7 +419,11 @@ function MediaLink({
             !shouldUseNativeAnchorNavigation(event)
           ) {
             event.preventDefault();
-            openMailDraft(card.signals.threadId, card.signals.mailDraftId);
+            openMailDraft(
+              card.signals.threadId,
+              card.signals.mailDraftId,
+              page,
+            );
           }
         }}
       >

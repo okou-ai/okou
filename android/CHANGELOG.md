@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.214.8](https://github.com/okou-ai/okou/compare/android-v0.214.7...android-v0.214.8) (2026-12-25)
+
+
+### Refactoring
+
+* **android:** isolate editor controls, attachment previews and project selection ([#59571](https://github.com/okou-ai/okou/issues/59571)) ([069bfd9](https://github.com/okou-ai/okou/commit/069bfd95d79c42b019cffe861812f9c953308521))
+
+## [0.214.7](https://github.com/okou-ai/okou/compare/android-v0.214.6...android-v0.214.7) (2026-12-25)
+
+
+### Bug Fixes
+
+* **android:** cap covered list pane lifecycle when wide detail expands ([#59575](https://github.com/okou-ai/okou/issues/59575)) ([981b649](https://github.com/okou-ai/okou/commit/981b649c492ea669355d2ff1bb4ac11c18d5d849))
+* **api:** distinguish loop triggers from actual runs ([#59614](https://github.com/okou-ai/okou/issues/59614)) ([a95f3ad](https://github.com/okou-ai/okou/commit/a95f3ada148e43f459db07c339bcd08bb77a79bd))
+
+
+### Performance Improvements
+
+* **android:** defer animation reads, cache nav shadow brushes, and fix page-pull reduced motion ([#59593](https://github.com/okou-ai/okou/issues/59593)) ([d2fb996](https://github.com/okou-ai/okou/commit/d2fb996112df81569cd8fe1ec2960f95f452830d))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.214.6](https://github.com/okou-ai/okou/compare/android-v0.214.5...android-v0.214.6) (2026-12-25)
 
 

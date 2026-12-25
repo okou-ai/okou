@@ -34,15 +34,8 @@ const invokeChatEventChangeHandler$ = command(
       handler.callback();
       return;
     }
-    const [completion] = await Promise.allSettled([
-      set(handler.command$, signal),
-    ]);
-    if (signal.aborted) {
-      return;
-    }
-    if (completion.status === "rejected") {
-      throw completion.reason;
-    }
+    await set(handler.command$, signal);
+    signal.throwIfAborted();
   },
 );
 
@@ -53,7 +46,7 @@ export const notifyChatEventsChanged$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     const registrations = get(registrations$).get(events$) ?? [];
-    await Promise.all(
+    const completions = await Promise.allSettled(
       registrations.map(({ handler, owner }) => {
         return set(
           invokeChatEventChangeHandler$,
@@ -63,5 +56,15 @@ export const notifyChatEventsChanged$ = command(
       }),
     );
     signal.throwIfAborted();
+    // An unmounted listener retires only its own delivery. A notification
+    // owner cancellation or a failed live listener still stops the caller.
+    for (const [index, completion] of completions.entries()) {
+      if (completion.status === "rejected") {
+        const owner = registrations[index]!.owner;
+        if (!owner.aborted || completion.reason !== owner.reason) {
+          throw completion.reason;
+        }
+      }
+    }
   },
 );

@@ -158,6 +158,59 @@ test("Fork places its reference above an existing draft once and marks it landed
   }
 });
 
+test("Leaving a pending fork keeps the reference in the draft without highlighting it on a later visit", async () => {
+  const source = chatListThread(19, title);
+  const other = chatListThread(20, "Other plans");
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const delivered = context.mocks.deferred<void>();
+  mockChatLifecycle(context, { threadId: other.id });
+  installChatListStream(context, { caseId: 19, snapshot: [source, other] });
+  context.mocks.api(composerDraftContract.get, async ({ request, respond }) => {
+    if (!started.settled()) {
+      started.resolve(request.signal);
+      await release.promise;
+      delivered.resolve();
+      return respond(200, textContinuityDraft("Old notes."));
+    }
+    return respond(200, textContinuityDraft("Current notes."));
+  });
+  await setupPage({
+    context,
+    auth: auth(staffOrgId),
+    path: "/chats/" + other.id,
+  });
+  await findFastControl("link", title);
+  openThreadMenu(title);
+  click(await screen.findByText("Fork", { exact: true }));
+  const first = await started.promise;
+  await waitFor(() => {
+    const editor = screen.getByRole("textbox", { name: "Message" });
+    expect(editor).toHaveTextContent(title);
+    expect(
+      editor.querySelector("[data-chat-thread-mention]"),
+    ).not.toHaveAttribute("data-landed");
+  });
+  click(await findFastControl("link", "Other plans"));
+  await waitFor(() => {
+    expect(document.title).toContain("Other plans");
+    expect(first.aborted).toBeTruthy();
+  });
+  click(await findFastControl("link", /^New chat/));
+  await waitFor(() => {
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveTextContent(
+      "Current notes.",
+    );
+  });
+  release.resolve();
+  await delivered.promise;
+  const editor = await findComposerEditor();
+  const chip = editor.querySelector("[data-chat-thread-mention]");
+  expect(chip).toHaveTextContent(title);
+  expect(chip).not.toHaveAttribute("data-landed");
+  expect(editor).not.toHaveTextContent("Old notes.");
+});
+
 test("Fork opens the composer from the mobile chat list for an untitled chat", async () => {
   context.mocks.browser.matchMedia((query) => {
     return (

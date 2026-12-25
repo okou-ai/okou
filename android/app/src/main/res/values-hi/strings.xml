@@ -45,6 +45,17 @@
         <item quantity="one">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाया जाएगा:</item>
         <item quantity="other">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाए जाएँगे:</item>
     </plurals>
+    <string name="elicitation_gmail_ask_search">Okou को आपके ईमेल खोजने दें?</string>
+    <string name="elicitation_gmail_ask_thread">Okou को यह बातचीत पढ़ने दें?</string>
+    <string name="elicitation_gmail_ask_email">Okou को यह ईमेल पढ़ने दें?</string>
+    <string name="elicitation_gmail_external_sender">बाहरी प्रेषक · %1$s</string>
+    <string name="elicitation_gmail_external_results">बाहरी नतीजे (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">ईमेल का ड्राफ़्ट बनाएँ</string>
+    <string name="elicitation_gmail_forward">ईमेल फ़ॉरवर्ड करें</string>
+    <string name="elicitation_gmail_send">ईमेल भेजें</string>
+    <string name="elicitation_gmail_always">हमेशा</string>
+    <string name="elicitation_gmail_allow_this_email">इस ईमेल के लिए हमेशा अनुमति दें</string>
+    <string name="elicitation_gmail_allow_this_thread">इस बातचीत के लिए हमेशा अनुमति दें</string>
     <string name="elicitation_gmail_policy_reason">आपके संगठन की नीति के अनुसार, Okou को ये ईमेल पढ़ने के लिए आपकी मंज़ूरी चाहिए।</string>
     <string name="elicitation_gmail_read_conversation">ईमेल थ्रेड पढ़ें</string>
     <string name="elicitation_gmail_read_email">ईमेल पढ़ें</string>
