@@ -433,8 +433,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         releaseSearchFocus()
         val artifactId = state.detailHubArtifactId
         val activeSearchHost = state.searchHost
-        resetHubTransientState(artifactId = artifactId)
         activeSearchHost.reset()
+        resetHubTransientState(artifactId = artifactId)
         chrome.restoreSearchFocus = platform.returnInputMode.inputMode == InputMode.Keyboard
         state.navigation = state.navigation.copy(search = SearchRoute.Closed, artifacts = null)
     }
@@ -480,8 +480,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         chrome.restoreSearchFocus = chrome.searchEntryFocused
         platform.focus.clearFocus()
         clearConversationReturnFocus()
-        resetHubTransientState()
         state.artifactVisit.search.reset()
+        resetHubTransientState()
         chrome.focusSearch = true
         state.navigation =
             state.navigation.copy(
@@ -1135,6 +1135,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             )
         state.deepLinkEpoch++
         platform.dismissHostOverlays()
+        state.artifactVisit.search.reset()
         state.workflowConnectorVisit = null
         state.workflowConnectionReturn = null
         if (state.workflowRoute.mode != WorkflowsMode.Closed) {
@@ -1153,7 +1154,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             models.namePresentation?.dismissProjectCreation(editor, models.chats)
         }
         chrome.focusSearch = false
-        state.artifactVisit.search.reset()
         clearConversationReturnFocus()
         state.restoreForYouEntry = false
         chrome.restoreShareFocus = false
@@ -1618,6 +1618,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         return guardHubEdit {
             val activeHubSearch = state.activeHubSearch
             val artifactPage = state.artifactPage
+            activeHubSearch.selectType(next)
             when (next) {
                 WorkspaceSearchType.Artifacts -> {
                     clearHubDetails(keepArtifact = true)
@@ -1640,7 +1641,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 WorkspaceSearchType.Computers -> clearHubDetails(keepComputer = true)
                 else -> clearHubDetails()
             }
-            activeHubSearch.selectType(next)
             if (defersUntilDiscard) {
                 if (next == WorkspaceSearchType.Messages && activeHubSearch.keyword.isEmpty()) {
                     chrome.focusSearch = true
