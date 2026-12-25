@@ -281,7 +281,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp")
     fun largeDetailTabsKeepEqualWidthsAndRevealTheKeyboardSelection() =
-        withFontScale(2f, recreate = false) {
+        withTestFontScale(2f) {
             withHardwareKeyboard {
                 val pendingTabHeight =
                     withGateResult({ app.fixture.beforeReleaseDetailRead = it }) {
@@ -342,18 +342,17 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w900dp-h720dp")
-    fun wideDirectoryKeepsTheFullTitleAndNewActionAtLargeTextSize() =
-        withFontScale(2f) {
-            openHubWithCatalog(waitLabel = "Release checklist")
-            val matcher = hasText("Only me") and Matcher.keyIsDefined(SemanticsProperties.Heading)
-            assertEquals(1, unmergedNode(matcher).textLayoutResult().lineCount)
-            val newAction = tag("workflow_create").assertIsEnabled()
-            val newLabel = unmergedText("New").assertIsDisplayed()
-            assertEquals(tag("chat_search_bar").bounds().right, newLabel.bounds().right)
-            assertTrue(newAction.bounds().height >= 48.dp)
-            leaveSearchCategory()
-            tag("workspace_search_entry").assertIsDisplayed()
-        }
+    fun wideDirectoryKeepsTheFullTitleAndNewActionAtLargeTextSize() = withLargeText {
+        openHubWithCatalog(waitLabel = "Release checklist")
+        val matcher = hasText("Only me") and Matcher.keyIsDefined(SemanticsProperties.Heading)
+        assertEquals(1, unmergedNode(matcher).textLayoutResult().lineCount)
+        val newAction = tag("workflow_create").assertIsEnabled()
+        val newLabel = unmergedText("New").assertIsDisplayed()
+        assertEquals(tag("chat_search_bar").bounds().right, newLabel.bounds().right)
+        assertTrue(newAction.bounds().height >= 48.dp)
+        leaveSearchCategory()
+        tag("workspace_search_entry").assertIsDisplayed()
+    }
 
     @Test
     @Config(qualifiers = "en-rUS-w800dp-h720dp")
@@ -1720,41 +1719,35 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
     @Test
     @Config(qualifiers = "de-rDE-w900dp-h820dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun wideEditorPreservesTheScrolledFilterStripAtLargeText() =
-        withFontScale(2f) {
-            compose.activityRule.scenario.onActivity {
-                assertEquals(2f, it.resources.configuration.fontScale, 0f)
-            }
-            openWorkflowDetail()
-            selectScope("Nur ich")
-            val tab = tag("search_type_Workflows").assertIsSelected()
-            val scrolledBounds = tab.bounds()
-            text("Anweisungen bearbeiten").performClick()
-            assertEquals(scrolledBounds, tab.bounds())
-            text("Abbrechen").performClick()
-            assertEquals(scrolledBounds, tab.assertIsEnabled().bounds())
-        }
+    fun wideEditorPreservesTheScrolledFilterStripAtLargeText() = withLargeText {
+        openWorkflowDetail()
+        selectScope("Nur ich")
+        val tab = tag("search_type_Workflows").assertIsSelected()
+        val scrolledBounds = tab.bounds()
+        text("Anweisungen bearbeiten").performClick()
+        assertEquals(scrolledBounds, tab.bounds())
+        text("Abbrechen").performClick()
+        assertEquals(scrolledBounds, tab.assertIsEnabled().bounds())
+    }
 
     @Test
     @Config(qualifiers = "de-rDE-w360dp-h840dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun automationHeadingAndActionStayReadableInANarrowWindowAtLargeText() =
-        withFontScale(2f) {
-            compose.activityRule.scenario.onActivity {
-                assertEquals(360, it.resources.configuration.screenWidthDp)
-                assertEquals(2f, it.resources.configuration.fontScale, 0f)
-            }
-            openAutomations()
-            val title = unmergedText("Deine Automatisierungen")
-            val add = text("Automatisierung hinzufügen")
-            val layout = title.textLayoutResult()
-            // The two words may take a line each, but no word breaks.
-            assertTrue("Heading ${layout.size} and action ${add.bounds()}", layout.lineCount <= 2)
-            if (layout.lineCount == 2) assertEquals("Deine ".length, layout.getLineEnd(0))
-            title.assertIsDisplayed()
-            add.assertIsDisplayed().assertEnabledAndClick()
-            tag("workflow_save").assertIsDisplayed()
+    fun automationHeadingAndActionStayReadableInANarrowWindowAtLargeText() = withLargeText {
+        compose.activityRule.scenario.onActivity {
+            assertEquals(360, it.resources.configuration.screenWidthDp)
         }
+        openAutomations()
+        val title = unmergedText("Deine Automatisierungen")
+        val add = text("Automatisierung hinzufügen")
+        val layout = title.textLayoutResult()
+        // The two words may take a line each, but no word breaks.
+        assertTrue("Heading ${layout.size} and action ${add.bounds()}", layout.lineCount <= 2)
+        if (layout.lineCount == 2) assertEquals("Deine ".length, layout.getLineEnd(0))
+        title.assertIsDisplayed()
+        add.assertIsDisplayed().assertEnabledAndClick()
+        tag("workflow_save").assertIsDisplayed()
+    }
 
     @Test
     fun pendingRuleKeepsTheConfirmedStatusAndFocusedActionUntilTheReceipt() = withHardwareKeyboard {
@@ -3506,22 +3499,6 @@ private inline fun <T> withGateResult(
     install { requestGate.hold() }
     return releaseLatchesResult(requestGate.release) { block(requestGate.started) }
 }
-
-private fun WorkflowRootTestFixture.withFontScale(
-    scale: Float,
-    recreate: Boolean = true,
-    block: () -> Unit,
-) =
-    withTestFontScale(
-        scale,
-        recreate =
-            if (recreate) {
-                { compose.activityRule.scenario.recreate() }
-            } else {
-                null
-            },
-        block = block,
-    )
 
 private fun WorkflowRootTestFixture.withWindowEnvironment(block: () -> Unit) {
     val originalQualifiers = RuntimeEnvironment.getQualifiers()

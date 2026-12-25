@@ -135,20 +135,18 @@ class ImageViewerPanRecompositionTest {
             hasTestTag("artifact_image_transform") and hasContentDescription(description),
         )
 
-    private fun imageConfig(description: String = "Photo 1"): SemanticsConfiguration =
-        imageNode(description).fetchSemanticsNode().config
+    private fun imageConfig(): SemanticsConfiguration = imageNode().fetchSemanticsNode().config
 
     private fun pagerConfig(): SemanticsConfiguration =
         compose.onNodeWithTag("image_viewer_pager").fetchSemanticsNode().config
 
-    private fun stateDescription(description: String = "Photo 1"): String? =
-        imageConfig(description).getOrNull(SemanticsProperties.StateDescription)
+    private fun stateDescription(): String? =
+        imageConfig().getOrNull(SemanticsProperties.StateDescription)
 
-    private fun customActions(description: String = "Photo 1"): List<CustomAccessibilityAction> =
-        imageConfig(description).getOrNull(SemanticsActions.CustomActions).orEmpty()
+    private fun customActions(): List<CustomAccessibilityAction> =
+        imageConfig().getOrNull(SemanticsActions.CustomActions).orEmpty()
 
-    private fun actionLabels(description: String = "Photo 1"): Set<String> =
-        customActions(description).map { it.label }.toSet()
+    private fun actionLabels(): Set<String> = customActions().map { it.label }.toSet()
 
     private fun settleAtTwoX(harness: ViewerHarness) {
         compose.runOnIdle {

@@ -425,40 +425,21 @@ class ArtifactLinkAccessTest {
 
     @Test
     fun resolveQuoteMetadataSupportsChatAttachmentAndAuthenticatedFileWithoutArtifactId() {
-        val attachmentId =
-            ChatAttachmentReference("file-att-1", "notes.txt", "text/plain").attachmentPreviewId()
-        val attachmentPreview =
-            ArtifactPreviewState(
-                id = attachmentId,
-                item = ArtifactItem(attachmentId, "notes.txt", ArtifactKind.File, null),
-                access =
-                    ArtifactAccess(
-                        url = "https://cdn.okou.io/notes.txt".toHttpUrl(),
-                        type = "text/plain",
-                        name = "notes.txt",
-                        fileId = "file-att-1",
-                    ),
-            )
-        val expected = ArtifactQuoteMetadata(fileId = "file-att-1", filenameSnapshot = "notes.txt")
-        assertEquals(expected, attachmentPreview.resolveQuoteMetadata())
-
-        val authFileLink =
-            "https://app.okou.ai/api/web/file-url?file_id=file-auth-1&filename=report.json"
-        val authFilePreview =
-            ArtifactPreviewState(
-                id = authFileLink,
-                item = ArtifactItem(authFileLink, "report.json", ArtifactKind.File, null),
-                access =
-                    ArtifactAccess(
-                        url = "https://cdn.okou.io/report.json".toHttpUrl(),
-                        type = "application/json",
-                        name = "report.json",
-                        fileId = "file-auth-1",
-                    ),
-            )
-        val expectedValue =
-            ArtifactQuoteMetadata(fileId = "file-auth-1", filenameSnapshot = "report.json")
-        assertEquals(expectedValue, authFilePreview.resolveQuoteMetadata())
+        fun check(id: String, name: String, type: String, fileId: String) {
+            val preview =
+                previewWithAccess(
+                    id,
+                    name,
+                    url = "https://cdn.okou.io/$name",
+                    type = type,
+                    fileId = fileId,
+                )
+            assertEquals(id, ArtifactQuoteMetadata(fileId, name), preview.resolveQuoteMetadata())
+        }
+        val attachment = ChatAttachmentReference("file-att-1", "notes.txt", "text/plain")
+        check(attachment.attachmentPreviewId(), "notes.txt", "text/plain", "file-att-1")
+        val link = "https://app.okou.ai/api/web/file-url?file_id=file-auth-1&filename=report.json"
+        check(link, "report.json", "application/json", "file-auth-1")
     }
 
     private fun artifactId(suffix: Int) =

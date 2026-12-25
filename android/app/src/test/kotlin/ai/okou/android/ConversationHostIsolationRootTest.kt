@@ -53,16 +53,13 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
                 else -> null
             }
         }
-        try {
+        releaseLatches(modelGate, unreadGate) {
             app.fixture.chats.setChatHistory(
                 promptEventWire("input", 17, "Hello history"),
                 replyEventWire("output", 23, "History reply"),
                 historyEventWire(HISTORY_LAST_EVENT, 37, CHAT_PERSONAL, "run.completed", "null"),
             )
-            app.contextGate.countDown()
-            app.sendGate.countDown()
-            openChat("Personal chat", waitJournal = true)
-            waitTag("conversation")
+            openReadyChat()
             val session = readySession()
             awaitConversation { session.history.uiState.value.confirmation?.readBoundary != null }
 
@@ -96,22 +93,17 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
 
             desc(str(UiR.string.chat_actions)).performClick()
             text(str(UiR.string.chat_manage)).assertIsDisplayed().assertIsNotEnabled()
-        } finally {
-            modelGate.countDown()
-            unreadGate.countDown()
         }
     }
 
     @Test
     fun delayedAckPreviewIsReplacedOnceAndRejectedSendRetriesThroughMountedEditor() {
         val fixture = app.fixture
-        app.contextGate.countDown()
-        openChat("Personal chat", waitJournal = true)
-        waitTag("conversation")
+        openReadyChat(releaseSend = false)
         val target = ComposerTarget(CHAT_PERSONAL)
 
         val delayedPrompt = "Delayed acknowledgement prompt"
-        sendPrompt(delayedPrompt, checkEnabled = true)
+        sendPrompt(delayedPrompt)
         awaitConversation { fixture.sendRequests().size == 1 }
         compose.onAllNodes(hasText(delayedPrompt)).assertCountEquals(1)
 
@@ -127,7 +119,7 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
 
         fixture.rejectSend = true
         val rejectedPrompt = "Retry through active editor"
-        sendPrompt(rejectedPrompt, checkEnabled = true)
+        sendPrompt(rejectedPrompt)
         awaitConversation { receipt(target) == TextDisposition.Rejected }
         val retryMatcher = hasText(str(R.string.conversation_delivery_retry)) and hasClickAction()
         val retry = unmergedNode(retryMatcher)
@@ -147,13 +139,10 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
         val fixture = app.fixture
         fixture.rejectSend = true
         fixture.chats.historyCatchUp = { emptyCatchUpResponse() }
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        openChat("Personal chat", waitJournal = true)
-        waitTag("conversation")
+        openReadyChat()
         val target = ComposerTarget(CHAT_PERSONAL)
 
-        sendPrompt("Covered retry blocked", checkEnabled = true)
+        sendPrompt("Covered retry blocked")
         awaitConversation { receipt(target) == TextDisposition.Rejected }
         val retry =
             unmergedNode(hasText(str(R.string.conversation_delivery_retry)) and hasClickAction())
@@ -173,7 +162,7 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
             readySession().history.uiState.value.thread?.id == CHAT_IN_PROJECT
         }
         compose.runOnIdle { assertEquals(1, fixture.sendRequests().size) }
-        sendPrompt("Message for project chat", checkEnabled = true)
+        sendPrompt("Message for project chat")
         awaitConversation {
             receipt(ComposerTarget(CHAT_IN_PROJECT, CHAT_PROJECT)) == TextDisposition.Accepted
         }
@@ -181,13 +170,10 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
 
     @Test
     fun narrowRotationRemountsConversationAndKeepsActiveEditorBound() {
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        openChat("Personal chat", waitJournal = true)
-        waitTag("conversation")
+        openReadyChat()
         val target = ComposerTarget(CHAT_PERSONAL)
 
-        sendPrompt("Before rotation", checkEnabled = true)
+        sendPrompt("Before rotation")
         awaitConversation { receipt(target) == TextDisposition.Accepted }
 
         compose.activityRule.scenario.recreate()
@@ -195,7 +181,7 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
 
-        sendPrompt("After rotation", checkEnabled = true)
+        sendPrompt("After rotation")
         awaitConversation {
             app.fixture.sendRequests().size == 2 && receipt(target) == TextDisposition.Accepted
         }
@@ -205,10 +191,7 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
     @Test
     @Config(qualifiers = "en-rUS-w1200dp-h800dp")
     fun twoPaneWorkspaceSwitchRetiresPreviousComposerAndMountsFreshHost() {
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        openChat("Personal chat", waitJournal = true)
-        waitTag("conversation")
+        openReadyChat()
         val firstComposer = readySession().composer
 
         val switcher = desc("${str(R.string.auth_switch_workspace)}, Workspace A")
@@ -226,7 +209,7 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
         awaitLabel("Personal chat").performClick()
         waitTag("conversation")
         awaitConversation { editor?.uiState?.value?.journal != null }
-        sendPrompt("Workspace B prompt", checkEnabled = true)
+        sendPrompt("Workspace B prompt")
         awaitConversation {
             secondComposer.uiState.value
                 .entry(ComposerTarget(CHAT_PERSONAL))
@@ -236,17 +219,18 @@ internal class ConversationHostIsolationRootTest : ChatComposerRootTestFixture()
         assertNull(firstComposer.uiState.value.entry(ComposerTarget(CHAT_PERSONAL)).receipt)
     }
 
-    private fun openChat(title: String, capture: Boolean = true, waitJournal: Boolean = false) {
-        awaitLabel(title).performClick()
-        if (capture) captureOwners()
-        if (waitJournal) awaitConversation { editor?.uiState?.value?.journal != null }
+    private fun openReadyChat(releaseSend: Boolean = true) {
+        app.contextGate.countDown()
+        if (releaseSend) app.sendGate.countDown()
+        awaitLabel("Personal chat").performClick()
+        captureOwners()
+        awaitConversation { editor?.uiState?.value?.journal != null }
+        waitTag("conversation")
     }
 
-    private fun sendPrompt(prompt: String, checkEnabled: Boolean = false) {
+    private fun sendPrompt(prompt: String) {
         input().performTextInput(prompt)
-        val send = sendButton()
-        if (checkEnabled) send.assertIsEnabled()
-        send.performClick()
+        sendButton().assertEnabledAndClick()
     }
 
     private fun receipt(target: ComposerTarget) =

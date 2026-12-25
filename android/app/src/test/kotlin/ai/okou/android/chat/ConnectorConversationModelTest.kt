@@ -1051,7 +1051,6 @@ private suspend fun ConnectorApi.denyCalendarAccount(account: String) =
 private fun permissionRequest(
     vararg items: Permission,
     prompt: String? = null,
-    batch: Boolean = items.size > 1,
 ) =
     ConnectorConversationRequest(
         threadId,
@@ -1060,7 +1059,7 @@ private fun permissionRequest(
             items.asList(),
             allow = true,
             duration = PermissionDuration.Hour,
-            batch = batch,
+            batch = items.size > 1,
         ),
     )
 

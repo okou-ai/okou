@@ -762,8 +762,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         app.contextGate.countDown()
         app.modelFixture.planRestricted = true
         val attention = modelMark("GPT 5.6 Sol, Model settings need attention")
-        releaseLatches(app.releaseDefault) {
-            awaitConversation { app.defaultRequested.count == 0L }
+        releaseLatches(app.catalogGate.release) {
+            awaitConversation { app.catalogGate.started.count == 0L }
             app.modelFixture.beforeCatalogReturn = null
             text("New Message").performClick()
             input().performClick()

@@ -61,33 +61,18 @@ internal class NewConversationWelcomeTest : ComposeRuleFixture {
             showGreeting { "Welcome back, Mia." }
             nextFrameAndSettle()
 
-            val actual = compose.onAllNodesWithText("Welcome back, Mia.").fetchSemanticsNodes().size
-            assertEquals(1, actual)
+            compose.onAllNodesWithText("Welcome back, Mia.").assertCountEquals(1)
             val diagnostic = "Expected visible greeting pixels immediately under reduced motion"
-            assertTrue(diagnostic, nonWhitePixelCount(capturePixels("greeting-host")) > 200)
+            assertTrue(diagnostic, nonWhitePixelCount(greetingPixels()) > 200)
         }
     }
 
     @Test
     fun sharedEntranceStaggersWordsAndSettlesVisibly() = compose.runWithManualClock {
         showGreeting { "Hello brave new world" }
-        nextFrameAndSettle()
-        val start = capturePixels("greeting-host")
-
-        advanceAndSettle(180L)
-        val mid = capturePixels("greeting-host")
-
-        advanceAndSettle(1_200L)
-        val settled = capturePixels("greeting-host")
-
-        val diagnostic = "Expected visible entrance progress during greeting stagger"
-        assertFalse(diagnostic, start.buffer.contentEquals(mid.buffer))
-        val message = "Expected greeting to continue settling after mid-entrance frame"
-        assertFalse(message, mid.buffer.contentEquals(settled.buffer))
+        val (start, settled) = checkEntrance("Hello brave new world", 1_200L)
         val failureMessage = "Expected settled greeting to render avatar and words"
         assertTrue(failureMessage, nonWhitePixelCount(settled) > nonWhitePixelCount(start) + 200)
-        val actual = compose.onAllNodesWithText("Hello brave new world").fetchSemanticsNodes().size
-        assertEquals(1, actual)
     }
 
     @Test
@@ -100,14 +85,9 @@ internal class NewConversationWelcomeTest : ComposeRuleFixture {
             onIdle { tagline = "What are we working on, Mia?" }
             advanceAndSettle(1_100L)
 
-            val actual =
-                compose
-                    .onAllNodesWithText("What are we working on, Mia?")
-                    .fetchSemanticsNodes()
-                    .size
-            assertEquals(1, actual)
+            compose.onAllNodesWithText("What are we working on, Mia?").assertCountEquals(1)
             val diagnostic = "Expected extended tagline to finish settling cleanly"
-            assertTrue(diagnostic, nonWhitePixelCount(capturePixels("greeting-host")) > 200)
+            assertTrue(diagnostic, nonWhitePixelCount(greetingPixels()) > 200)
         }
     }
 
@@ -220,20 +200,7 @@ internal class NewConversationWelcomeTest : ComposeRuleFixture {
                     }
                 }
             }
-            nextFrameAndSettle()
-            val start = capturePixels("greeting-host")
-
-            advanceAndSettle(180L)
-            val mid = capturePixels("greeting-host")
-
-            advanceAndSettle(1_300L)
-            val settled = capturePixels("greeting-host")
-
-            val message = "Expected mid-entrance CJK stagger frame"
-            assertFalse(message, start.buffer.contentEquals(mid.buffer))
-            val reason = "Expected CJK greeting to keep progressing after mid-entrance"
-            assertFalse(reason, mid.buffer.contentEquals(settled.buffer))
-            assertEquals(1, compose.onAllNodesWithText(text).fetchSemanticsNodes().size)
+            val (_, settled) = checkEntrance(text, 1_300L)
             val bounds = compose.onNodeWithTag("greeting-host").getUnclippedBoundsInRoot()
             val failureMessage =
                 "Expected narrow 200% fontScale CJK greeting to wrap onto multiple lines"
@@ -267,7 +234,23 @@ internal class NewConversationWelcomeTest : ComposeRuleFixture {
             greetings.sumOf { compose.onAllNodesWithText(it).fetchSemanticsNodes().size },
         )
 
-    private fun capturePixels(tag: String): PixelMap = compose.onNodeWithTag(tag).pixels()
+    private fun greetingPixels() = compose.onNodeWithTag("greeting-host").pixels()
+
+    private fun checkEntrance(text: String, settleMillis: Long): Pair<PixelMap, PixelMap> {
+        nextFrameAndSettle()
+        val start = greetingPixels()
+        advanceAndSettle(180L)
+        val mid = greetingPixels()
+        advanceAndSettle(settleMillis)
+        val settled = greetingPixels()
+        assertFalse("Expected entrance progress for $text", start.buffer.contentEquals(mid.buffer))
+        assertFalse(
+            "Expected continued progress for $text",
+            mid.buffer.contentEquals(settled.buffer),
+        )
+        compose.onAllNodesWithText(text).assertCountEquals(1)
+        return start to settled
+    }
 
     private fun nonWhitePixelCount(pixels: PixelMap): Int {
         var count = 0
