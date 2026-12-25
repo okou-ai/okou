@@ -498,19 +498,19 @@ test("reopening a mention retries a failed directory once and reuses the recover
   expect(requests).toHaveLength(2);
 });
 
-test("A replacement composer reuses the pending Project directory but searches only its own keyword", async () => {
+test("Switching chats while Project artifacts load lets the new composer select a match for its own keyword", async () => {
   const { atlas, first, sibling, pageOptions } = artifactWorkspace(957);
   const directory = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
   const current = artifact("Nimbus analysis", sibling);
   const previous = artifact("Orchid plan", first);
-  const queries: (string | undefined)[] = [];
   context.mocks.api(
     artifactMentionCandidatesContract.list,
     async ({ query, request, respond, withSignal }) => {
-      queries.push(query.keyword);
       if (!query.keyword) {
-        directory.resolve(request.signal);
+        if (!directory.settled()) {
+          directory.resolve(request.signal);
+        }
         await withSignal(release.promise);
         return respond(200, {
           projectId: atlas.id,
@@ -533,14 +533,20 @@ test("A replacement composer reuses the pending Project directory but searches o
     const replacement = await openChat(sibling, atlas.name);
     expect(original).not.toBeInTheDocument();
     await fill(replacement, "Review @Nimbus");
+    await expect(
+      screen.findByTestId("chat-thread-suggestion-loading"),
+    ).resolves.toBeInTheDocument();
+    expect(replacement).toHaveTextContent("Review @Nimbus");
     expect(pending.aborted).toBeFalsy();
-    expect(queries).toStrictEqual([undefined]);
   } finally {
     release.resolve();
   }
   const menu = await findArtifactMenu(current.title);
   expect(within(menu).queryByText(previous.title)).toBeNull();
-  expect(queries).toStrictEqual([undefined, "Nimbus"]);
+  await userEvent.setup({ delay: null }).keyboard("{Enter}");
+  const editor = await findComposerEditor();
+  expect(editor).toHaveTextContent("Review Nimbus analysis");
+  expect(editor).not.toHaveTextContent("Orchid");
 });
 
 test("Rapidly replacing a partial directory search retires the previous keyword", async () => {
