@@ -526,6 +526,7 @@ expected_android_sparse_paths = [
     'docs/ios',
     'ios/Okou/Resources/Fonts',
     'mobile/design',
+    'scripts',
     'turbo/packages/api-contracts/src/validators/fixtures',
     'turbo/packages/core/src',
 ]
