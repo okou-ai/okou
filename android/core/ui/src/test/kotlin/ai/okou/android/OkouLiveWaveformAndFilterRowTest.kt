@@ -4,6 +4,8 @@ import ai.okou.android.designsystem.components.statusandfeedback.*
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -227,34 +229,99 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
     }
 
     @Test
-    fun loadingMarkStopsInfiniteTransitionBelowStartedAndAnimatesAtStarted() {
+    fun loadingMarkSharesClockPausesBelowStartedAndAvoidsRecomposition() {
+        val scale = mutableFloatStateOf(1f)
         var lifecycle by mutableStateOf(Lifecycle.State.CREATED)
-        compose.setContent {
-            OkouTheme(dark = false) {
+        var capturedClock: OkouAnimationClock? = null
+        var markCompositions = 0
+        compose.setOkouContent {
+            capturedClock = LocalOkouAnimationClock.current
+            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                 ScopedEntryLifecycleOwner(maxState = lifecycle) {
+                    SideEffect { markCompositions++ }
                     OkouLoadingMark(Modifier.testTag("loading-mark"))
                 }
             }
         }
 
-        // Settling idle under autoAdvance proves CREATED does not run rememberInfiniteTransition.
+        // Settling idle under autoAdvance proves CREATED does not subscribe to the shared clock.
         compose.waitForIdle()
+        val clock = requireNotNull(capturedClock)
+        clock.assertSubscribers(0)
 
         compose.withManualClock {
             compose.runOnIdle {
                 Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.STARTED }
             }
             compose.drawFrames(2)
+            clock.assertSubscribers(1)
+            val compositionsBeforeTicks = markCompositions
             val early = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
             compose.mainClock.advanceTimeBy(600L)
             compose.waitForIdle()
             val later = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
             assertFalse("Expected loading mark to animate while STARTED", early.sameAs(later))
+            assertEquals(compositionsBeforeTicks, markCompositions)
 
             compose.runOnIdle {
                 Snapshot.withMutableSnapshot { lifecycle = Lifecycle.State.CREATED }
             }
             compose.drawFrame()
+            clock.assertSubscribers(0)
+            assertEquals(0L, clock.frameMillisState.longValue)
+        }
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun loadingMarkReducedMotionDoesNotSubscribeAndSettlesIdle() {
+        val scale = mutableFloatStateOf(0f)
+        var capturedClock: OkouAnimationClock? = null
+        compose.setOkouContent {
+            capturedClock = LocalOkouAnimationClock.current
+            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                OkouLoadingMark(Modifier.testTag("loading-mark"))
+            }
+        }
+
+        compose.waitForIdle()
+        val clock = requireNotNull(capturedClock)
+        clock.assertSubscribers(0)
+        assertEquals(0L, clock.frameMillisState.longValue)
+    }
+
+    @Test
+    fun standaloneLoadingMarkAnimatesWithoutOkouThemeAndStopsOnReducedMotion() {
+        val scale = mutableFloatStateOf(1f)
+        var capturedClock: OkouAnimationClock? = null
+        compose.withManualClock {
+            compose.setContent {
+                MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
+                    capturedClock = LocalOkouAnimationClock.current
+                    CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                        OkouLoadingMark(Modifier.testTag("loading-mark"))
+                    }
+                }
+            }
+
+            compose.drawFrames(2)
+            assertNull(capturedClock)
+            val early = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            val later = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            assertFalse("Expected standalone loading mark to animate", early.sameAs(later))
+
+            compose.runOnUiThread { Snapshot.withMutableSnapshot { scale.floatValue = 0f } }
+            compose.drawFrame()
+            val stopped = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(600L)
+            compose.waitForIdle()
+            val settled = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
+            assertTrue(
+                "Expected standalone loading mark to hold still under reduced motion",
+                stopped.sameAs(settled),
+            )
         }
         compose.waitForIdle()
     }

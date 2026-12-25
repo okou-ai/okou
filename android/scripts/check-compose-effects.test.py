@@ -692,8 +692,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "chat/VoicePlayback.kt",
             "suspend fun Voice() { withInfiniteAnimationFrameMillis { it } }\n",
         )
+        self.main_source(
+            "designsystem/components/statusandfeedback/OkouLoadingMark.kt",
+            "fun Mark() { rememberInfiniteTransition(label = \"mark\") }\n",
+            module="core/ui",
+        )
         findings = MODULE.violations(self.root)
-        self.assertEqual(17, len(findings), findings)
+        self.assertEqual(18, len(findings), findings)
         for item in findings:
             self.assertIn("INFINITE_ANIMATION_ALLOWED", item)
             self.assertIn("rememberReducedMotion()", item)
@@ -716,6 +721,7 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "AliasedLoops.kt:9:",
             "OkouMotion.kt:1:",
             "VoicePlayback.kt:1:",
+            "OkouLoadingMark.kt:1:",
         ):
             self.assertTrue(any(expected in item for item in findings), (expected, findings))
         self.assertFalse(any("AliasedLoops.kt:10:" in item for item in findings), findings)
@@ -745,11 +751,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.main_source(
             "foryou/ForYouDeck.kt",
             "fun Deck() { rememberInfiniteTransition(label = \"deck\") }\n",
-        )
-        self.main_source(
-            "designsystem/components/statusandfeedback/OkouLoadingMark.kt",
-            "fun Mark() { rememberInfiniteTransition(label = \"mark\") }\n",
-            module="core/ui",
         )
         self.main_source(
             "SafeAnimation.kt",
