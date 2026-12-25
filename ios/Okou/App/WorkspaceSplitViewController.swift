@@ -3,6 +3,7 @@ import UIKit
 /// UIKit owns both columns, including resizing, sidebar gestures and the compact transition.
 /// Keep the same navigation controllers installed when a window changes size.
 final class WorkspaceSplitViewController: UISplitViewController, UISplitViewControllerDelegate {
+  let primary = WorkspaceNavigationController()
   let detail = WorkspaceNavigationController()
   var reconcile: (() -> Void)?
   private let sidebar: SidebarInteraction
@@ -19,7 +20,7 @@ final class WorkspaceSplitViewController: UISplitViewController, UISplitViewCont
     minimumSecondaryColumnWidth = 420
     // The workspace headers already provide the glass buttons on both pages.
     displayModeButtonVisibility = .never
-    let primary = UINavigationController(rootViewController: list)
+    primary.setViewControllers([list], animated: false)
     primary.setNavigationBarHidden(true, animated: false)
     detail.setNavigationBarHidden(true, animated: false)
     detail.setViewControllers(pages, animated: false)
@@ -33,7 +34,8 @@ final class WorkspaceSplitViewController: UISplitViewController, UISplitViewCont
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    guard view.window != nil, detail.popPan.transition == nil else { return }
+    guard view.window != nil, primary.popPan.transition == nil, detail.popPan.transition == nil
+    else { return }
     sidebar.arrange(isCollapsed ? .stack : .split(showingList: displayMode != .secondaryOnly))
     reconcile?()
   }
@@ -61,14 +63,5 @@ final class WorkspaceSplitViewController: UISplitViewController, UISplitViewCont
     topColumnForCollapsingToProposedTopColumn proposedTopColumn: UISplitViewController.Column
   ) -> UISplitViewController.Column {
     sidebar.isOpen ? .primary : .secondary
-  }
-
-  func splitViewController(
-    _ svc: UISplitViewController, didShow column: UISplitViewController.Column
-  ) {
-    // A system swipe back to the list in a compact window also changes the selection.
-    if isCollapsed && column == .primary && presentedPath == sidebar.path && !sidebar.isOpen {
-      sidebar.setOpen(true)
-    }
   }
 }

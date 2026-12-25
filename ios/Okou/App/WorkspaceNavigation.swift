@@ -25,19 +25,24 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
   func updateUIViewController(_ controller: UIViewController, context: Context) {
     let coordinator = context.coordinator
     updatePages(coordinator, environment: context.environment)
-    if let container = controller as? WorkspaceColumnsController {
-      container.display = context.environment.workspaceDisplay
-      #if DEBUG || STAGING
-        if container.additionalSafeAreaInsets != container.display.previewInsets {
-          container.additionalSafeAreaInsets = container.display.previewInsets
-        }
-      #endif
-    }
-    guard let navigation = coordinator.navigation else { return }
+    let display = context.environment.workspaceDisplay
+    coordinator.container?.display = display
+    #if DEBUG || STAGING
+      if coordinator.container?.additionalSafeAreaInsets != display.previewInsets {
+        coordinator.container?.additionalSafeAreaInsets = display.previewInsets
+      }
+    #endif
     let onDeck = sidebar.path.last == .forYou
-    navigation.popPan.requiresLeadingEdge = onDeck && forYouState == .showingCard
+    let edgeOnly = onDeck && forYouState == .showingCard
+    let canReturn = !onDeck || forYouState != .busy
     let atColumnRoot = (sidebar.hasListColumn || coordinator.split != nil) && sidebar.path.count < 2
-    navigation.popPan.isEnabled = !atColumnRoot && !(onDeck && forYouState == .busy)
+    coordinator.navigation?.popPan.requiresLeadingEdge = edgeOnly
+    coordinator.navigation?.popPan.isEnabled = !atColumnRoot && canReturn
+    // UIKit pushes the secondary column onto the primary stack when collapsed.
+    // Only one stack should handle a swipe, including when a card opens a source.
+    coordinator.split?.primary.popPan.requiresLeadingEdge = edgeOnly
+    coordinator.split?.primary.popPan.isEnabled =
+      sidebar.layout == .stack && sidebar.path.count == 1 && canReturn
     // Reconcile in UIKit's layout lifecycle, outside SwiftUI's update transaction.
     controller.view.setNeedsLayout()
   }
@@ -54,8 +59,10 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
   static func dismantleUIViewController(
     _ controller: UIViewController, coordinator: Coordinator
   ) {
-    (controller as? WorkspaceColumnsController)?.reconcile = nil
+    coordinator.container?.reconcile = nil
     coordinator.split?.reconcile = nil
+    coordinator.split?.primary.delegate = nil
+    coordinator.split?.primary.popPan.isEnabled = false
     coordinator.navigation?.delegate = nil
     coordinator.navigation?.popPan.isEnabled = false
     coordinator.sidebar.setTransitioning(false)
@@ -69,9 +76,10 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
     let forYou = UIHostingController(rootView: AnyView(EmptyView()))
     let presentation: WorkspaceChatPresentation
     let chat: WorkspaceChatHostingController
-    private weak var container: WorkspaceColumnsController?
+    weak var container: WorkspaceColumnsController?
     weak var split: WorkspaceSplitViewController?
     var navigation: WorkspaceNavigationController? { split?.detail ?? container?.navigation }
+    private weak var transitioningNavigation: UINavigationController?
     private var pathAtTransitionStart: [WorkspacePage]?
 
     init(sidebar: SidebarInteraction) {
@@ -91,6 +99,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       let split = WorkspaceSplitViewController(
         sidebar: sidebar, list: list, pages: sidebar.isOpen ? [chat] : pages)
       self.split = split
+      split.primary.delegate = self
       split.detail.delegate = self
       split.reconcile = { [weak self] in
         guard let self, pathAtTransitionStart == nil else { return }
@@ -112,7 +121,8 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       animationControllerFor operation: UINavigationController.Operation,
       from fromVC: UIViewController, to toVC: UIViewController
     ) -> (any UIViewControllerAnimatedTransitioning)? {
-      operation == .pop ? navigation?.popPan.transition : nil
+      operation == .pop
+        ? (navigationController as? WorkspaceNavigationController)?.popPan.transition : nil
     }
 
     func navigationController(
@@ -152,6 +162,10 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       _ navigationController: UINavigationController, willShow viewController: UIViewController,
       animated: Bool
     ) {
+      if navigationController === split?.primary && split?.primary.popPan.transition == nil {
+        return
+      }
+      transitioningNavigation = navigationController
       pathAtTransitionStart = sidebar.path
       sidebar.setTransitioning(true)
       presentation.beginTransition(showsChat: viewController === chat)
@@ -163,7 +177,13 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
     ) {
       // Commit a gesture only after UIKit settles. A cancelled swipe keeps the same visit,
       // and a newer notification or deep link still gets its turn in the next layout.
-      if sidebar.path == pathAtTransitionStart && (split == nil || sidebar.path.count > 1) {
+      guard navigationController === transitioningNavigation else { return }
+      let isPrimary = navigationController === split?.primary
+      if isPrimary {
+        if viewController === list && sidebar.path == pathAtTransitionStart {
+          sidebar.setOpen(true)
+        }
+      } else if sidebar.path == pathAtTransitionStart && (split == nil || sidebar.path.count > 1) {
         let stack = navigationController.viewControllers
         let settled: [WorkspacePage] = stack.compactMap { controller in
           if controller === container?.listPage { return nil }
@@ -171,8 +191,10 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
         }
         if settled != sidebar.visiblePages { sidebar.path = settled }
       }
+      transitioningNavigation = nil
       pathAtTransitionStart = nil
-      presentation.finishTransition(showsChat: viewController === chat)
+      presentation.finishTransition(
+        showsChat: isPrimary ? sidebar.showsChat : viewController === chat)
       sidebar.setTransitioning(false)
       split?.view.setNeedsLayout()
       container?.view.setNeedsLayout()
