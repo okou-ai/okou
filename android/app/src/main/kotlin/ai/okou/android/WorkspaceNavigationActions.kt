@@ -91,10 +91,11 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun syncWorkflowDestination(route: WorkflowsRoute, open: Boolean) {
         val retainCurrentVisit =
             state.showingDirectConnector || (open && state.workflowConnectionReturn != null)
+        val selectedId = route.id.takeUnless { route.mode == WorkflowsMode.Chat }
         models.workflows?.let {
             if (open) {
-                it.select(route.id, route.tab)
-            } else if (!retainCurrentVisit && route.id == null) {
+                it.select(selectedId, route.tab)
+            } else if (!retainCurrentVisit && selectedId == null) {
                 it.select(null)
             }
             it.visibilityChanged(
@@ -479,7 +480,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         chrome.restoreSearchFocus = chrome.searchEntryFocused
         platform.focus.clearFocus()
         clearConversationReturnFocus()
-        leaveWorkflowChat()
         resetHubTransientState()
         state.artifactVisit.search.reset()
         chrome.focusSearch = true
@@ -1769,8 +1769,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 )
             replaceHubWorkflowOrigin()
             val route = state.workflowRoute
-            if (workflowId != route.id) {
-                removeSavedWorkflowDetail(route.id)
+            if (workflowId != route.id || route.mode != WorkflowsMode.Directory) {
+                if (workflowId != route.id) removeSavedWorkflowDetail(route.id)
                 state.workflowDraftError = null
                 changeWorkflowRoute(
                     route.copy(

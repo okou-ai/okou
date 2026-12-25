@@ -612,7 +612,7 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
                 includeGrantExamples = true,
                 configure = {
                     it.manualReplyGate = manualGate
-                    it.rejectConnection = true
+                    it.loseManualReply = true
                 },
             ) { fixture, model ->
                 releaseLatches(manualGate) {

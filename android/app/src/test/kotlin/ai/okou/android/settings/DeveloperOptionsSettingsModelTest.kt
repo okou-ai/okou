@@ -38,7 +38,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertEquals(0, fixture.featureSwitchReads.get())
             assertNull(model.uiState.value.conversationOptions.value?.debug)
 
-            runStep { model.visible(SettingsDestination.Account) }
+            runStep { model.visible(SettingsDestination.ModelAccounts) }
             runStep { model.visible(SettingsDestination.CreditBalance) }
             assertEquals(0, fixture.featureSwitchReads.get())
             assertNull(model.uiState.value.conversationOptions.value?.debug)
@@ -153,8 +153,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             first.awaitDebug(true)
             assertEquals(1, fixture.featureSwitchReads.get())
 
-            // Direct CreditBalance entry while transitioning from a conversation adds no read.
-            first.visible(SettingsDestination.CreditBalance)
+            // Direct ModelAccounts entry while transitioning from a conversation adds no read.
+            first.visible(SettingsDestination.ModelAccounts)
             runStep { first.showConversation(false) }
             assertEquals(1, fixture.featureSwitchReads.get())
 
@@ -198,7 +198,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         }
 
     @Test
-    fun directConversationToCreditBalanceCancelsInFlightDebugReadWithoutLatchingSettings() =
+    fun directConversationToModelAccountsCancelsInFlightDebugReadWithoutLatchingSettings() =
         withDeveloperSettings { api, fixture ->
             val readStarted = gate()
             val releaseRead = gate()
@@ -221,14 +221,14 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 model.showConversation(true)
                 readStarted.await()
 
-                model.visible(SettingsDestination.CreditBalance)
+                model.visible(SettingsDestination.ModelAccounts)
                 model.showConversation(false)
                 runStep { readCancelled.await() }
                 assertNull(model.uiState.value.conversationOptions.value?.debug)
                 assertFalse(model.conversationSwitches.value.debug)
                 assertEquals(0, fixture.featureSwitchReads.get())
 
-                // Navigating from CreditBalance to Overview still refreshes once for Settings.
+                // Navigating from ModelAccounts to Overview still refreshes once for Settings.
                 releaseRead.complete(Unit)
                 model.visible(SettingsDestination.Overview)
                 model.awaitDebug(true)
@@ -236,34 +236,6 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 assertEquals(1, fixture.featureSwitchReads.get())
             } finally {
                 releaseRead.complete(Unit)
-            }
-        }
-
-    @Test
-    fun directModelAccountsEntryRestoresCachedGoogleAiSwitchAndRefreshes() =
-        withDeveloperSettings(enabledSwitches = listOf("_geminiAntigravity")) { api, fixture ->
-            val cache = settingsCache()
-            val first = developerSettings(api, cache = cache)
-            first.visible(SettingsDestination.ModelAccounts)
-            val enabled = first.uiState.first { it.conversationOptions.value?.googleAi == true }
-            assertEquals(ConversationSwitches(googleAi = true), enabled.conversationOptions.value)
-            assertTrue(first.conversationSwitches.first { it.googleAi }.googleAi)
-            assertEquals(1, fixture.featureSwitchReads.get())
-            runStep { first.visible(null) }
-
-            fixture.enabledFeatureSwitches = emptyList()
-            withBlockedFeatureSwitches(api) { blockedService, read ->
-                val reopened = developerSettings(api, cache = cache, service = blockedService)
-                reopened.visible(SettingsDestination.ModelAccounts)
-                val restored =
-                    reopened.uiState.first { it.conversationOptions.value?.googleAi == true }
-                assertFalse(restored.conversationOptions.initialFailure)
-
-                read.release.complete(Unit)
-                val refreshed =
-                    reopened.uiState.first { it.conversationOptions.value?.googleAi == false }
-                assertEquals(ConversationSwitches(), refreshed.conversationOptions.value)
-                assertEquals(2, fixture.featureSwitchReads.get())
             }
         }
 

@@ -407,7 +407,13 @@ internal fun WorkspaceHubVisibilityEffects(state: WorkspaceState) {
     val artifactPosition = artifactVisit.position
     val artifactReturnFocus = artifactVisit.returnFocus
 
-    LaunchedEffect(workflows, workflowRoute.id, workflowRoute.tab, hub.workflowsFullVisible) {
+    LaunchedEffect(
+        workflows,
+        workflowRoute.mode,
+        workflowRoute.id,
+        workflowRoute.tab,
+        hub.workflowsFullVisible,
+    ) {
         state.actions.syncWorkflowDestination(workflowRoute, hub.workflowsFullVisible)
     }
     if (workflows != null) {

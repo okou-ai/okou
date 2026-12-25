@@ -213,6 +213,7 @@ class RemoteDeviceDirectoryModel(
     private val foregroundFlow = MutableStateFlow(true)
     private val foreground: Boolean
         get() = foregroundFlow.value
+
     private var selectedRoute: String? = null
     private val selectedDeviceId: String?
         get() = if (selectedRoute == ThisPhoneId) phone?.link?.value?.linkedId else selectedRoute

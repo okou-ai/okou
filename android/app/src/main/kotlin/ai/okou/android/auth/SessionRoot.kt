@@ -421,11 +421,15 @@ internal fun SessionRoot(
                                             )
                                         }
                                     },
-                                    settingsVisibility = { destination, settingsMounted ->
+                                    settingsVisibility = {
+                                        destination,
+                                        settingsMounted,
+                                        fromSettings ->
                                         WorkspaceSettingsVisibility(
                                             settingsModel,
                                             destination,
                                             settingsMounted,
+                                            fromSettings = fromSettings,
                                         )
                                         LaunchedEffect(destination) {
                                             if (destination == null) {
@@ -811,12 +815,11 @@ private fun WorkspaceSettingsContent(
                 scroll = scroll,
                 onOpenChat = { threadId ->
                     openUsageChatJob[0]?.cancel()
-                    openUsageChatJob[0] =
-                        openUsageChatScope.launch {
-                            if (!openChat(threadId)) {
-                                snackbar.showFeedbackFailure(unavailableChatMessage)
-                            }
+                    openUsageChatJob[0] = openUsageChatScope.launch {
+                        if (!openChat(threadId)) {
+                            snackbar.showFeedbackFailure(unavailableChatMessage)
                         }
+                    }
                 },
                 startupReadFailed = startupReadFailed,
             )

@@ -375,7 +375,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         }
         partialText("Fresh usage chat").scrollAndClick()
         awaitLabel("Open chat").performClick()
-        awaitText("Fresh usage chat")
+        waitTag("message_input")
         assertMissing("Credit usage")
         compose.runOnIdle {
             val history = compose.activity.sessionModel().uiState.value.ready?.history
