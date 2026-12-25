@@ -1551,20 +1551,25 @@ function headerWorkflowAutomationRows(
       label: i18n.t(($) => {
         return $.chat.automations.lastRun;
       }),
-      value: formatHeaderWorkflowAutomationRun(
-        automation.lastRunAt,
-        formats.dateTime,
-      ),
+      value:
+        automation.kind === "schedule" && automation.lastRunTimeUnknown
+          ? i18n.t(($) => {
+              return $.workflows.automations.schedule.timeUnknown;
+            })
+          : formatHeaderWorkflowAutomationRun(
+              automation.lastRunAt,
+              formats.dateTime,
+            ),
     },
   ];
   if (automation.kind === "schedule") {
     if (automation.lastOccurrence) {
-      const { triggeredAt, status } = automation.lastOccurrence;
+      const { triggeredAt } = automation.lastOccurrence;
       rows.push({
         label: i18n.t(($) => {
           return $.workflows.automations.schedule.lastTrigger;
         }),
-        value: `${formatHeaderWorkflowAutomationRun(triggeredAt, formats.dateTime)} · ${workflowOccurrenceLabel(status)}`,
+        value: `${formatHeaderWorkflowAutomationRun(triggeredAt, formats.dateTime)} · ${workflowOccurrenceLabel(automation.lastOccurrence)}`,
       });
     }
     rows.push({

@@ -6916,18 +6916,21 @@
         "onceOn": "एक बार {{date}} पर {{time}} पर",
         "outcome": {
           "cancelled": "रद्द किया गया",
+          "cancelledAfterStart": "शुरू होने के बाद रद्द किया गया",
           "completed": "पूरा हुआ",
           "failed": "रन विफल रहा",
           "insufficientCredits": "अपर्याप्त क्रेडिट के कारण छोड़ दिया गया",
           "queued": "कतार में",
           "rejected": "शुरू नहीं हुआ",
-          "running": "चल रहा है"
+          "running": "चल रहा है",
+          "withdrawn": "शुरू होने से पहले वापस लिया गया"
         },
         "repeatEvery": "प्रत्येक {{interval}}",
         "repeats": "दोहराव",
         "runAt": "पर चलाएँ",
         "saveSchedule": "शेड्यूल सहेजें",
         "time": "समय ({{timezone}})",
+        "timeUnknown": "समय अज्ञात है",
         "updateScheduleAria": "शेड्यूल ऑटोमेशन अपडेट करें"
       },
       "types": {

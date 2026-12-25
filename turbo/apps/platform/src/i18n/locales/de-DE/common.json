@@ -6916,18 +6916,21 @@
         "onceOn": "Einmal am {{date}} um {{time}}",
         "outcome": {
           "cancelled": "Abgebrochen",
+          "cancelledAfterStart": "Nach dem Start abgebrochen",
           "completed": "Abgeschlossen",
           "failed": "Ausführung fehlgeschlagen",
           "insufficientCredits": "Wegen unzureichenden Guthabens übersprungen",
           "queued": "In der Warteschlange",
           "rejected": "Nicht gestartet",
-          "running": "Wird ausgeführt"
+          "running": "Wird ausgeführt",
+          "withdrawn": "Vor dem Start zurückgezogen"
         },
         "repeatEvery": "Jeden {{interval}}",
         "repeats": "Wiederholt",
         "runAt": "Ausführen am",
         "saveSchedule": "Zeitplan speichern",
         "time": "Zeit ({{timezone}})",
+        "timeUnknown": "Zeit unbekannt",
         "updateScheduleAria": "Automatisierung des Aktualisierungsplans"
       },
       "types": {

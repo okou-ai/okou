@@ -26,6 +26,8 @@ export function workflowAutomationColumns() {
     pendingScheduleEventId: workflowAutomations.pendingScheduleEventId,
     lastRunAt: workflowAutomations.lastRunAt,
     lastRunId: workflowAutomations.lastRunId,
+    lastLoopStartedAt: workflowAutomations.lastLoopStartedAt,
+    lastLoopInputId: workflowAutomations.lastLoopInputId,
     lastCronInputId: workflowAutomations.lastCronInputId,
     lastCreditSkipAt: workflowAutomations.lastCreditSkipAt,
     consecutiveFailures: workflowAutomations.consecutiveFailures,

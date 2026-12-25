@@ -5702,25 +5702,17 @@ function AutomationRunStat({
   label,
   timestamp,
   format,
-  next = false,
+  emptyLabel,
 }: {
   readonly icon: ReactNode;
   readonly label: string;
   readonly timestamp: string | null;
   readonly format: Intl.DateTimeFormat;
-  readonly next?: boolean;
+  readonly emptyLabel: string;
 }) {
   const date = timestamp ? new Date(timestamp) : null;
   const emphasized = date !== null && !Number.isNaN(date.getTime());
-  const value = emphasized
-    ? format.format(date)
-    : next && !timestamp
-      ? i18n.t(($) => {
-          return $.workflows.automations.schedule.noUpcomingRun;
-        })
-      : i18n.t(($) => {
-          return $.workflows.automations.schedule.noRunsYet;
-        });
+  const value = emphasized ? format.format(date) : emptyLabel;
   return (
     <div
       className="flex min-w-0 items-center gap-1.5"
@@ -5765,6 +5757,11 @@ function AutomationRowStats({
             : $.workflows.automations.schedule.last;
         })}
         timestamp={automation.lastRunAt}
+        emptyLabel={i18n.t(($) => {
+          return automation.kind === "schedule" && automation.lastRunTimeUnknown
+            ? $.workflows.automations.schedule.timeUnknown
+            : $.workflows.automations.schedule.noRunsYet;
+        })}
         format={runFormat}
       />
       {automation.kind === "schedule" ? (
@@ -5775,7 +5772,9 @@ function AutomationRowStats({
           })}
           timestamp={automation.nextRunAt}
           format={runFormat}
-          next
+          emptyLabel={i18n.t(($) => {
+            return $.workflows.automations.schedule.noUpcomingRun;
+          })}
         />
       ) : (
         <div aria-hidden="true" />
@@ -5813,7 +5812,7 @@ function AutomationLastTrigger({
         )}
       >
         {warning ? <AlertTriangle size={14} aria-hidden="true" /> : null}
-        {workflowOccurrenceLabel(status)}
+        {workflowOccurrenceLabel(automation.lastOccurrence)}
       </span>
     </div>
   );

@@ -6978,18 +6978,21 @@
         "onceOn": "Una volta il {{date}} alle {{time}}",
         "outcome": {
           "cancelled": "Annullata",
+          "cancelledAfterStart": "Annullata dopo l’avvio",
           "completed": "Completata",
           "failed": "Esecuzione non riuscita",
           "insufficientCredits": "Saltata per crediti insufficienti",
           "queued": "In coda",
           "rejected": "Non avviata",
-          "running": "In esecuzione"
+          "running": "In esecuzione",
+          "withdrawn": "Ritirata prima dell’avvio"
         },
         "repeatEvery": "Ogni {{interval}}",
         "repeats": "Si ripete",
         "runAt": "Corri a",
         "saveSchedule": "Salva programma",
         "time": "Ora ({{timezone}})",
+        "timeUnknown": "Ora sconosciuta",
         "updateScheduleAria": "Aggiorna l'automazione della pianificazione"
       },
       "types": {

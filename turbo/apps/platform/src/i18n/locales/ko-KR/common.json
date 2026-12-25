@@ -6886,18 +6886,21 @@
         "onceOn": "{{date}} {{time}}에 한 번 실행",
         "outcome": {
           "cancelled": "취소됨",
+          "cancelledAfterStart": "시작 후 취소됨",
           "completed": "완료됨",
           "failed": "실행 실패",
           "insufficientCredits": "크레딧 부족으로 건너뜀",
           "queued": "대기 중",
           "rejected": "시작되지 않음",
-          "running": "실행 중"
+          "running": "실행 중",
+          "withdrawn": "시작 전에 철회됨"
         },
         "repeatEvery": "매 {{interval}}",
         "repeats": "반복",
         "runAt": "실행 시간",
         "saveSchedule": "일정 저장",
         "time": "시간 ({{timezone}})",
+        "timeUnknown": "시간 알 수 없음",
         "updateScheduleAria": "일정 자동화 업데이트"
       },
       "types": {

@@ -30,10 +30,20 @@ import {
 export const AUTOMATION_TIMEZONE = "UTC";
 
 export function workflowOccurrenceLabel(
-  status: WorkflowScheduleOccurrence["status"],
+  occurrence: WorkflowScheduleOccurrence,
 ): string {
-  switch (status) {
+  switch (occurrence.status) {
     case "cancelled": {
+      if (occurrence.started === false) {
+        return i18n.t(($) => {
+          return $.workflows.automations.schedule.outcome.withdrawn;
+        });
+      }
+      if (occurrence.started) {
+        return i18n.t(($) => {
+          return $.workflows.automations.schedule.outcome.cancelledAfterStart;
+        });
+      }
       return i18n.t(($) => {
         return $.workflows.automations.schedule.outcome.cancelled;
       });

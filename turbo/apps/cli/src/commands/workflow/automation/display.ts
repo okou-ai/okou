@@ -731,17 +731,29 @@ function printGithubPullRequestDetails(
   );
 }
 
+function occurrenceLabel({
+  status,
+  started,
+}: WorkflowScheduleOccurrence): string {
+  if (status === "cancelled" && started !== undefined) {
+    return started ? "Cancelled after start" : "Withdrawn before start";
+  }
+  return occurrenceLabels[status];
+}
+
 function printAutomationRunTimes(automation: WorkflowAutomationSummary) {
   console.log(
     `${"Next run:".padEnd(14)}${formatRunTimestamp(automation.nextRunAt)}`,
   );
-  console.log(
-    `${"Last run:".padEnd(14)}${formatRunTimestamp(automation.lastRunAt)}`,
-  );
+  const lastRun =
+    automation.kind === "schedule" && automation.lastRunTimeUnknown
+      ? "Time unknown"
+      : formatRunTimestamp(automation.lastRunAt);
+  console.log(`${"Last run:".padEnd(14)}${lastRun}`);
   if (automation.kind === "schedule" && automation.lastOccurrence) {
-    const { triggeredAt, status } = automation.lastOccurrence;
+    const { triggeredAt } = automation.lastOccurrence;
     console.log(
-      `${"Last trigger:".padEnd(14)}${formatRunTimestamp(triggeredAt)} · ${occurrenceLabels[status]}`,
+      `${"Last trigger:".padEnd(14)}${formatRunTimestamp(triggeredAt)} · ${occurrenceLabel(automation.lastOccurrence)}`,
     );
   }
   printRunTimeGuidance(automation.nextRunAt ?? automation.lastRunAt);

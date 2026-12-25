@@ -19,6 +19,7 @@ import {
   type WorkflowAutomationBinding,
 } from "./workflow-input-queue.service";
 import { workflowScheduleHasCredits } from "./workflow-schedule-credit";
+import { lastRunPromptTime } from "./workflow-schedule-occurrence";
 import { dispatchableWorkflowCondition } from "./workflow-visibility";
 
 function currentSchedule(
@@ -45,11 +46,7 @@ function previousCronStart({ automation }: WorkflowAutomationBinding) {
   if (automation.lastCronInputId || automation.lastCreditSkipAt) {
     return sql`${workflowAutomations.lastRunAt}`;
   }
-  return sql`(SELECT ${chatEvents.createdAt} FROM ${chatEvents}
-    WHERE ${eq(chatEvents.id, workflowAutomations.lastRunId)}
-      AND ${eq(chatEvents.orgId, workflowAutomations.orgId)}
-      AND ${eq(chatEvents.userId, workflowAutomations.ownerUserId)}
-      AND ${eq(chatEvents.eventType, "input.prompt")})`;
+  return lastRunPromptTime();
 }
 
 export function consumeWorkflowScheduleCtes(
@@ -68,6 +65,11 @@ export function consumeWorkflowScheduleCtes(
       UPDATE ${workflowAutomations}
       SET next_run_at = NULL,
         pending_schedule_event_id = (SELECT id FROM inserted),
+        ${
+          binding.automation.scheduleType === "loop"
+            ? sql`last_loop_input_id = (SELECT id FROM inserted),`
+            : sql.empty()
+        }
         ${occurrence},
         updated_at = ${sql.param(claim.claimedAt, workflowAutomations.updatedAt)}
       FROM workflow_current_schedule

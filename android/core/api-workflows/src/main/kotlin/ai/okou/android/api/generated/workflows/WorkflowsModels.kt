@@ -396,6 +396,7 @@ enum class WorkflowAutomationVariant1LastOccurrenceStatus {
 @Serializable
 data class WorkflowAutomationVariant1LastOccurrence(
     val `triggeredAt`: String,
+    val `started`: Boolean? = null,
     val `status`: WorkflowAutomationVariant1LastOccurrenceStatus,
 )
 
@@ -412,6 +413,7 @@ data class WorkflowAutomationVariant1(
     val `schedule`: WorkflowAutomationVariant1Schedule,
     val `scheduleSummary`: String,
     val `lastOccurrence`: WorkflowAutomationVariant1LastOccurrence? = null,
+    val `lastRunTimeUnknown`: Boolean? = null,
     override val `workflow`: ChatWorkflow? = null,
 ) : WorkflowAutomation
 

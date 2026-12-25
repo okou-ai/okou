@@ -963,10 +963,29 @@ test.each([
     const { skip } = await scene.pending(active.threadId);
     scene.at(6);
     await scene.tick();
-    expect((await scene.read()).nextRunAt).toBeNull();
+    // The first cron tick recovers the start from the manual Run's prompt.
+    const lastRunAt =
+      schedule.type === "cron"
+        ? (await scene.events(active.threadId)).find((event) => {
+            return event.eventType === "input.prompt";
+          })?.createdAt
+        : "2019-01-01T12:00:00.000Z";
+    expect(lastRunAt).toBeDefined();
+    const triggeredAt = "2019-01-01T12:05:00.000Z";
+    await expect(scene.read()).resolves.toMatchObject({
+      lastRunAt,
+      nextRunAt: null,
+      lastOccurrence: { triggeredAt, status: "queued" },
+    });
     await skip();
     await expect(scene.read()).resolves.toMatchObject({
       enabled: true,
+      lastRunAt,
+      lastOccurrence: {
+        triggeredAt,
+        status: "cancelled",
+        ...(schedule.type === "loop" ? { started: false } : {}),
+      },
       nextRunAt: next,
     });
     scene.at(7);
@@ -1011,6 +1030,71 @@ test(
       return event.eventType === "input.prompt";
     });
     expect(prompts).toHaveLength(1);
+  },
+);
+
+test(
+  "a cancelled loop ran, and a later manual launch preserves the scheduled outcome",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(loop);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    scene.at(1);
+    await finish("cancelled");
+    const triggeredAt = "2019-01-01T12:00:00.000Z";
+    const lastOccurrence = { triggeredAt, status: "cancelled", started: true };
+    await expect(scene.read()).resolves.toMatchObject({
+      lastOccurrence,
+      lastRunAt: triggeredAt,
+      nextRunAt: "2019-01-01T12:06:00.000Z",
+    });
+    scene.at(2);
+    const manual = await scene.startManual();
+    await manual.finish();
+    await expect(scene.read()).resolves.toMatchObject({
+      lastOccurrence,
+      lastRunAt: "2019-01-01T12:02:00.000Z",
+      nextRunAt: "2019-01-01T12:07:00.000Z",
+    });
+  },
+);
+
+test(
+  "a first loop recall preserves its scheduling anchor across re-enable and interval edits",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(loop);
+    const sibling = await scene.startSibling();
+    scene.at(5);
+    await scene.tick();
+    const queued = await scene.pending(sibling.threadId);
+    scene.at(6);
+    await queued.skip();
+    const lastOccurrence = {
+      triggeredAt: "2019-01-01T12:05:00.000Z",
+      status: "cancelled",
+      started: false,
+    };
+    await expect(scene.read()).resolves.toMatchObject({
+      lastRunAt: null,
+      lastOccurrence,
+      nextRunAt: "2019-01-01T12:11:00.000Z",
+    });
+    await scene.disable();
+    scene.at(7);
+    await expect(scene.enable()).resolves.toMatchObject({
+      lastRunAt: null,
+      lastOccurrence,
+      nextRunAt: "2019-01-01T12:10:00.000Z",
+    });
+    await expect(
+      scene.edit({ type: "loop", intervalSeconds: 600 }),
+    ).resolves.toMatchObject({
+      lastRunAt: null,
+      nextRunAt: "2019-01-01T12:15:00.000Z",
+    });
+    await sibling.finish();
   },
 );
 
@@ -1088,17 +1172,31 @@ test(
     await scene.tick();
     const queued = await scene.pending(active.threadId);
     scene.at(6);
-    expect((await scene.edit(loop)).nextRunAt).toBeNull();
+    const triggeredAt = "2019-01-01T12:05:00.000Z";
+    await expect(scene.edit(loop)).resolves.toMatchObject({
+      lastRunAt: null,
+      lastOccurrence: { triggeredAt, status: "queued", started: false },
+      nextRunAt: null,
+    });
     expect((await scene.pending(active.threadId)).id).toBe(queued.id);
     await active.finish();
     const finish = await scene.nextRun();
     scene.at(7);
-    expect((await scene.edit(loop)).nextRunAt).toBeNull();
+    const lastRunAt = "2019-01-01T12:06:00.000Z";
+    await expect(scene.edit(loop)).resolves.toMatchObject({
+      lastRunAt,
+      lastOccurrence: { triggeredAt, status: "running", started: true },
+      nextRunAt: null,
+    });
     scene.at(8);
     await finish();
     scene.at(10);
     await scene.tick();
-    expect((await scene.read()).nextRunAt).toBe("2019-01-01T12:13:00.000Z");
+    await expect(scene.read()).resolves.toMatchObject({
+      lastRunAt,
+      lastOccurrence: { triggeredAt, status: "completed", started: true },
+      nextRunAt: "2019-01-01T12:13:00.000Z",
+    });
   },
 );
 

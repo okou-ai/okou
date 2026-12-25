@@ -222,6 +222,28 @@ test("a skipped schedule shows its trigger separately from the last run and next
   expect(screen.getByText("Next")).toBeVisible();
 });
 
+test("a withdrawn loop distinguishes an unknown earlier start from a first run", async () => {
+  const { base, sales } = directory();
+  sales.automations = [
+    {
+      ...weekday(),
+      schedule: { type: "loop", intervalSeconds: 3600 },
+      scheduleSummary: "Every hour",
+      lastRunTimeUnknown: true,
+      lastOccurrence: {
+        triggeredAt: "2026-09-08T09:00:00.000Z",
+        status: "cancelled",
+        started: false,
+      },
+    },
+  ];
+  await setupPage({ context, path: base + "/automations" });
+  await expect(
+    screen.findByText("Withdrawn before start"),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("Time unknown")).toBeVisible();
+});
+
 test("workflows-page-024 an automatic-only rejection leaves the schedule runnable on its detail page", async () => {
   const { base, sales } = directory();
   const schedule = weekday();

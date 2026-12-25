@@ -674,6 +674,7 @@ type ClaimLaunchRecord =
       readonly threadId: string;
       readonly recordLastRunId: boolean;
       readonly recordLastRunAt: boolean;
+      readonly recordLoopStart: boolean;
       readonly disableClaimedOnceSchedule: boolean;
     };
 
@@ -1447,6 +1448,7 @@ export function createThreadClaimRunObjects(
           threadId: chatThreadId,
           recordLastRunId: launch.recordLastRunId,
           recordLastRunAt: launch.recordLastRunAt,
+          recordLoopStart: automation.scheduleType === "loop",
           disableClaimedOnceSchedule: automation.scheduleType === "once",
         },
       };
@@ -2501,6 +2503,9 @@ export function createThreadClaimRunObjects(
           return {
             ...(launched.recordLastRunId
               ? { lastRunId: pending.admittedLaunch.run.id }
+              : {}),
+            ...(launched.recordLoopStart
+              ? { lastLoopStartedAt: pending.admittedLaunch.createdAt }
               : {}),
             ...(launched.recordLastRunAt ? { lastRunAt: launchedAt } : {}),
             ...(launched.disableClaimedOnceSchedule

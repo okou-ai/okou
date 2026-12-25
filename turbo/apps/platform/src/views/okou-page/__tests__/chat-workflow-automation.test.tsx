@@ -155,6 +155,47 @@ test("the chat automation panel distinguishes a skipped cron trigger from its la
   );
 });
 
+test.each([
+  { started: false, outcome: "Withdrawn before start" },
+  { started: true, outcome: "Cancelled after start" },
+])(
+  "the chat automation panel shows a loop as $outcome",
+  async ({ started, outcome }) => {
+    const schedule: ChatThreadWorkflowAutomation = {
+      ...releaseSchedule(),
+      lastRunAt: started ? "2026-09-12T14:08:00Z" : null,
+      lastRunTimeUnknown: !started,
+      lastOccurrence: {
+        triggeredAt: "2026-09-12T14:05:00Z",
+        status: "cancelled",
+        started,
+      },
+    };
+    createChatRunFixtures(context).installRunChat();
+    context.mocks.api(
+      workflowAutomationsContract.listForChatThread,
+      ({ params, respond }) => {
+        return respond(
+          200,
+          params.threadId === RUN_THREAD_ID ? [schedule] : [],
+        );
+      },
+    );
+    const panel = within(await openAutomations());
+    const trigger = await panel.findByText("Last trigger");
+    expect(trigger.nextElementSibling).toHaveTextContent(outcome);
+    const format = new Intl.DateTimeFormat("en-US", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    expect(panel.getByText("Last run").nextElementSibling).toHaveTextContent(
+      started
+        ? format.format(new Date("2026-09-12T14:08:00Z"))
+        : "Time unknown",
+    );
+  },
+);
+
 test("chat-capability-automations-004 a thread change brings its release webhook into the open panel", async () => {
   const schedule = releaseSchedule(),
     records: ChatThreadWorkflowAutomation[] = [schedule];

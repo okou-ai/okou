@@ -6886,18 +6886,21 @@
         "onceOn": "仅在{{date}} {{time}}运行一次",
         "outcome": {
           "cancelled": "已取消",
+          "cancelledAfterStart": "启动后已取消",
           "completed": "已完成",
           "failed": "运行失败",
           "insufficientCredits": "额度不足，未启动",
           "queued": "排队中",
           "rejected": "未启动",
-          "running": "运行中"
+          "running": "运行中",
+          "withdrawn": "已撤回，未启动"
         },
         "repeatEvery": "每{{interval}}",
         "repeats": "重复",
         "runAt": "运行时间",
         "saveSchedule": "保存定时任务",
         "time": "时间（{{timezone}}）",
+        "timeUnknown": "时间未知",
         "updateScheduleAria": "更新定时自动化"
       },
       "types": {

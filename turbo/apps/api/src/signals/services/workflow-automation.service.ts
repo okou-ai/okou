@@ -1,6 +1,9 @@
 import { workflowEventConnectorAllowedSql } from "./member-connector-account-access";
 import { confirmedGmailAccount$ } from "./gmail-trigger-mailbox.service";
-import { lastScheduleOccurrence } from "./workflow-schedule-occurrence";
+import {
+  lastScheduleOccurrence,
+  loopStartedAt,
+} from "./workflow-schedule-occurrence";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { isLegacyProactiveWorkflow } from "./proactive-workflow-definitions";
 import {
@@ -532,13 +535,15 @@ function rowSummaryBase(
   chatThreadId: string | null,
   parameterBindings = row.officialParameterBindings,
 ) {
+  const lastRunAt =
+    row.scheduleType === "loop" ? row.lastLoopStartedAt : row.lastRunAt;
   return {
     id: row.id,
     ownerUserId: row.ownerUserId,
     enabled: row.enabled,
     chatThreadId,
     nextRunAt: row.nextRunAt ? row.nextRunAt.toISOString() : null,
-    lastRunAt: row.lastRunAt ? row.lastRunAt.toISOString() : null,
+    lastRunAt: lastRunAt ? lastRunAt.toISOString() : null,
     official:
       row.officialBlueprintKey === null ||
       row.officialAppliedFingerprint === null ||
@@ -772,7 +777,10 @@ function preloadedRowToSummary(
       : row.officialParameterBindings;
   return {
     ...rowSummaryBase(row, chatThreadId, bindings),
-    ...(schedule.type === "cron" && options.lastOccurrence
+    ...(schedule.type === "loop" && row.lastRunId && !row.lastLoopStartedAt
+      ? { lastRunTimeUnknown: true }
+      : {}),
+    ...(schedule.type !== "once" && options.lastOccurrence
       ? { lastOccurrence: options.lastOccurrence }
       : {}),
     kind: "schedule",
@@ -913,10 +921,14 @@ function automationWithChatThreadColumns(owner: {
   };
 }
 
+function summaryAutomationColumns() {
+  return { ...workflowAutomationColumns(), lastLoopStartedAt: loopStartedAt() };
+}
+
 function observedAutomationColumns() {
   const snapshot = workflowAutomationSnapshotColumns();
   return {
-    ...workflowAutomationColumns(),
+    ...summaryAutomationColumns(),
     observedUpdatedAt: snapshot.observedUpdatedAt.as("observed_updated_at"),
     observedXmin: snapshot.observedXmin.as("observed_xmin"),
   };
@@ -941,7 +953,7 @@ const loadVisibleAutomation$ = command(
   } | null> => {
     const [row] = await get(db$)
       .select({
-        automation: workflowAutomationColumns(),
+        automation: summaryAutomationColumns(),
         lastOccurrence: lastScheduleOccurrence(args.userId),
         officialDefinitionName: workflows.officialDefinitionName,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
@@ -1015,7 +1027,7 @@ export const loadWorkflowAutomations$ = command(
   ): Promise<readonly WorkflowAutomationSummary[]> => {
     const rows = await get(db$)
       .select({
-        automation: workflowAutomationColumns(),
+        automation: summaryAutomationColumns(),
         lastOccurrence: lastScheduleOccurrence(args.userId),
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
         webhook: workflowWebhookAutomations,
@@ -1077,7 +1089,7 @@ export const listWorkspaceWorkflowAutomations$ = command(
   ): Promise<readonly WorkflowAutomationsListEntry[]> => {
     const rows = await get(db$)
       .select({
-        automation: workflowAutomationColumns(),
+        automation: summaryAutomationColumns(),
         lastOccurrence: lastScheduleOccurrence(args.member.userId),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
@@ -1167,7 +1179,7 @@ export const listThreadBoundWorkflowAutomations$ = command(
   ): Promise<readonly ChatThreadWorkflowAutomation[]> => {
     const rows = await get(db$)
       .select({
-        automation: workflowAutomationColumns(),
+        automation: summaryAutomationColumns(),
         lastOccurrence: lastScheduleOccurrence(args.userId),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
@@ -2892,6 +2904,7 @@ export const createWorkflowAutomation$ = command(
 );
 
 interface OwnedAutomation {
+  readonly lastOccurrence: WorkflowScheduleOccurrence | null;
   readonly officialDefinitionName: string | null;
   readonly automation: AutomationRow;
   readonly chatThreadId: string | null;
@@ -3439,6 +3452,16 @@ function sameSchedule(
   );
 }
 
+function scheduleHistoryOnEdit(type: WorkflowScheduleType) {
+  return {
+    lastLoopInputId: null,
+    ...(type === "loop" ? {} : { lastLoopStartedAt: null }),
+    ...(type === "cron"
+      ? {}
+      : { lastCronInputId: null, lastCreditSkipAt: null }),
+  };
+}
+
 type UpdateAutomationResult =
   | AutomationResult
   | { readonly kind: "unchanged"; readonly summary: WorkflowAutomationSummary };
@@ -3514,11 +3537,9 @@ export const updateWorkflowAutomation$ = command(
       .update(workflowAutomations)
       .set({
         ...cols,
+        ...scheduleHistoryOnEdit(cols.scheduleType),
         pendingScheduleEventId: null,
         nextRunAt,
-        ...(cols.scheduleType !== "cron"
-          ? { lastCronInputId: null, lastCreditSkipAt: null }
-          : {}),
         updatedAt: now,
       })
       .where(observedWorkflowAutomationCondition(automation))
@@ -4156,6 +4177,7 @@ const publishAutomationToggle$ = command(
     { set },
     args: {
       readonly row: AutomationRow;
+      readonly lastOccurrence?: WorkflowScheduleOccurrence | null;
       readonly memberUserId: string;
       readonly officialDefinitionName: string | null;
       readonly chatThreadId?: string | null;
@@ -4187,7 +4209,12 @@ const publishAutomationToggle$ = command(
       summary: await set(
         rowToSummary$,
         row,
-        { chatThreadId: resolvedChatThreadId, officialDefinitionName },
+        {
+          chatThreadId: resolvedChatThreadId,
+          officialDefinitionName,
+          lastOccurrence:
+            row.scheduleType === "loop" ? args.lastOccurrence : null,
+        },
         signal,
       ),
     };
@@ -4501,6 +4528,7 @@ export const enableWorkflowAutomation$ = command(
         memberUserId: args.member.userId,
         officialDefinitionName: owned.officialDefinitionName,
         chatThreadId: enabled.row.chatThreadId,
+        lastOccurrence: owned.lastOccurrence,
       },
       signal,
     );
@@ -4628,6 +4656,7 @@ export const disableWorkflowAutomation$ = command(
         memberUserId: args.member.userId,
         officialDefinitionName: owned.officialDefinitionName,
         chatThreadId: row.chatThreadId,
+        lastOccurrence: owned.lastOccurrence,
       },
       signal,
     );
