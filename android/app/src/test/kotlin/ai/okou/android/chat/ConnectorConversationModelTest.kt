@@ -488,8 +488,8 @@ class ConnectorConversationModelTest {
                             "/api/connector-account-access/policies" ->
                                 """[{"connectionId":"$connectionId","allowed":true,"enabled":true,"expiresAt":null}]"""
                                     .toJsonResponse()
-                            "/api/custom-connectors" ->
-                                """{"connectors":[{"id":"$connectorId","slug":"_calendar-tools","displayName":"Calendar Tools","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":null,"authMode":"manual","fields":[],"headerInjections":[],"queryInjections":[],"oauthConfig":null}]}"""
+                            "/api/custom-connectors/$connectorId" ->
+                                """{"id":"$connectorId","slug":"_calendar-tools","displayName":"Calendar Tools","kind":"http","prefixTemplates":["https://api.example.com"],"iconDataUrl":null,"authMode":"manual","fields":[],"headerInjections":[],"queryInjections":[],"oauthConfig":null}"""
                                     .toJsonResponse()
                             else -> MockResponse().setResponseCode(404)
                         }
