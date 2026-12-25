@@ -7,7 +7,6 @@ import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.remotedevices.*
 import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo as ConnectionInfo
 import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation as Invalidation
-import ai.okou.android.remotedevices.RemoteDeviceSharingAudience as SharingAudience
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalDensity
@@ -37,14 +36,14 @@ internal class StubDirectoryService(
     private val members: List<WorkspaceMemberSummary> =
         listOf(WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)),
     private val orgMembersHandler: (suspend () -> List<WorkspaceMemberSummary>)? = null,
-    private val setSharingHandler: (suspend (String, SharingAudience) -> Unit)? = null,
+    private val setSharingHandler: (suspend (String, RemoteDeviceSharingAudience) -> Unit)? = null,
     private val renameHandler: (suspend (String, String) -> String)? = null,
     private val deleteHandler: (suspend (String) -> Unit)? = null,
     private val updateHandler: (suspend (String, String) -> Unit)? = null,
 ) : RemoteDeviceDirectoryService {
     var reverifyCalls = 0
     val accessCalls = mutableListOf<RemoteDevicePolicyChoice>()
-    val sharingCalls = mutableListOf<Pair<String, SharingAudience>>()
+    val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
 
     override suspend fun listDevices(): List<RemoteDeviceItem> = listHandler?.invoke() ?: devices
 
@@ -72,7 +71,7 @@ internal class StubDirectoryService(
         accessCalls += choice
     }
 
-    override suspend fun setSharing(deviceId: String, audience: SharingAudience) {
+    override suspend fun setSharing(deviceId: String, audience: RemoteDeviceSharingAudience) {
         sharingCalls += deviceId to audience
         setSharingHandler?.invoke(deviceId, audience)
     }
@@ -97,7 +96,7 @@ internal fun ownedDevice() =
         connections =
             listOf(ConnectionInfo("host-1", "Mac Studio Desktop", "2026-12-18T11:30:00Z")),
         accessDurations = listOf("1h", "24h", "always"),
-        sharing = SharingAudience.Private,
+        sharing = RemoteDeviceSharingAudience.Private,
         services =
             listOf(
                 RemoteDeviceServicePolicy(RemoteDevicePolicyService.EXEC, PolicyAction.ASK),
@@ -562,7 +561,9 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
                         ownedDevice()
                             .copy(
                                 sharing =
-                                    SharingAudience.Members(listOf("user-2", "removed-member")),
+                                    RemoteDeviceSharingAudience.Members(
+                                        listOf("user-2", "removed-member"),
+                                    ),
                             ),
                     ),
                 members =
@@ -584,7 +585,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         text("Bob").performClick()
         text("Save").assertIsEnabled().clickAndSettle()
         assertEquals(1, service.reverifyCalls)
-        val expected = listOf("dev-owned" to SharingAudience.Members(listOf("user-3")))
+        val expected = listOf("dev-owned" to RemoteDeviceSharingAudience.Members(listOf("user-3")))
         assertEquals(expected, service.sharingCalls)
     }
 
