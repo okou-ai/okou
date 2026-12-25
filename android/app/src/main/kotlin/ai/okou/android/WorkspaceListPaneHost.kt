@@ -13,9 +13,11 @@ import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
 import ai.okou.android.designsystem.components.statusandfeedback.OkouUnreadBadge
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.state.WorkspaceTarget
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -29,10 +31,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -205,22 +207,38 @@ internal fun WorkspaceListPaneHost(
         } else null
     // The inbox stands on the sidebar's ground, as on iOS; search keeps the page's own. Only the
     // step between the two animates, so a light or dark switch changes the ground with its text.
-    val searchGround by animateFloatAsState(if (listSearch) 1f else 0f, label = "Inbox ground")
-    val ground by
-        rememberUpdatedState(
-            lerp(
-                LocalOkouColors.current.tokens.sidebar,
-                MaterialTheme.colorScheme.background,
-                searchGround,
-            ),
-        )
+    val sidebarColor = LocalOkouColors.current.tokens.sidebar
+    val searchColor = MaterialTheme.colorScheme.background
+    val reducedMotion = rememberReducedMotion()
+    val animateNavigation = frame.animateNavigation
+    val searchGround =
+        transition?.animateFloat(
+            transitionSpec = { tween(WorkspaceSearchMotionMillis, easing = OkouMotion.standard) },
+            label = "Inbox ground",
+        ) { search ->
+            if (search) 1f else 0f
+        }
+    val ground: () -> Color = {
+        val progress =
+            if (searchGround == null || reducedMotion || !animateNavigation) {
+                if (listSearch) 1f else 0f
+            } else {
+                searchGround.value
+            }
+        when (progress) {
+            0f -> sidebarColor
+            1f -> searchColor
+            else -> lerp(sidebarColor, searchColor, progress)
+        }
+    }
+    // Paint the ground before pageInsets() so it runs behind the system bars without recomposing.
+    val paneModifier = modifier.drawBehind { drawRect(ground()) }.pageInsets()
     WorkspaceSearchPane(
         transition = transition,
         liveSearch = listSearch,
         modifier =
             if (listSearch) {
-                modifier
-                    .pageGround(ground)
+                paneModifier
                     .observeReturnFocus(
                         activeHubSearch.returnFocus,
                         active =
@@ -232,7 +250,7 @@ internal fun WorkspaceListPaneHost(
                                 hub.hubSelectedComputerId == null,
                     )
                     .testTag("chat_search")
-            } else modifier.pageGround(ground),
+            } else paneModifier,
         toolbar = { searchTransition ->
             // As on iOS, the header's controls stand on the inbox's page edge, where its rows'
             // content and bottom bar start, inside the toolbar's own inset.
@@ -373,7 +391,7 @@ internal fun WorkspaceListPaneHost(
                 forYouVisible = frame.forYouVisible,
                 shareEpoch = chrome.shareEpoch,
                 startupRecovery = startupRecovery,
-                ground = { ground },
+                ground = ground,
                 snackbar = models.snackbar,
                 onOpenChat = actions::openListChat,
                 onOpenProvisionalChat = actions::openProvisionalChat,
