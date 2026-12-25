@@ -407,6 +407,11 @@ impl Hub {
         }
     }
 
+    pub fn has_sessions(&self) -> bool {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        !guard.sessions.is_empty()
+    }
+
     pub fn has_codex_sessions(&self) -> bool {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.sessions.values().any(|s| s.harness == Harness::Codex)
