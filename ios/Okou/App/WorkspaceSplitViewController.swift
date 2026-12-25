@@ -40,7 +40,7 @@ final class WorkspaceSplitViewController: UISplitViewController {
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
   func setListVisible(_ visible: Bool) {
-    let link = secondary.follow(primary.view, in: view)
+    let link = secondary.follow(primary.view, in: self, showing: visible)
     if visible { show(.primary) } else { hide(.primary) }
     guard let link else { return }
     let transition = transitionCoordinator
@@ -94,8 +94,16 @@ private final class WorkspaceDetailColumn: UIViewController {
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
-    // UIKit installs the destination bounds before the first presentation frame.
-    place(width: tracking == nil ? view.bounds.width : navigation.view.bounds.width)
+    // UIKit can extend the detail under the sidebar and encode the occupied
+    // width in its safe area. Keep vertical insets for the header and keyboard.
+    if tracking != nil {
+      place(width: navigation.view.bounds.width)
+    } else if let split = splitViewController, split.displayMode == .oneBesideSecondary {
+      let available = split.view.bounds.width - split.primaryColumnWidth
+      place(width: min(view.safeAreaLayoutGuide.layoutFrame.width, max(0, available)))
+    } else {
+      place(width: view.bounds.width)
+    }
   }
 
   private func place(width: CGFloat) {
@@ -106,15 +114,18 @@ private final class WorkspaceDetailColumn: UIViewController {
     }
   }
 
-  func follow(_ sidebar: UIView, in workspace: UIView) -> UIUpdateLink? {
+  func follow(_ sidebar: UIView, in split: UISplitViewController, showing: Bool) -> UIUpdateLink? {
     guard view.window != nil, !UIAccessibility.isReduceMotionEnabled else { return nil }
     tracking?.isEnabled = false
     view.backgroundColor = navigation.topViewController?.view.backgroundColor
-    let link = UIUpdateLink(view: view) { [weak self, weak sidebar, weak workspace] _, _ in
-      guard let self, let root = workspace?.layer.presentation(),
+    let link = UIUpdateLink(view: view) { [weak self, weak sidebar, weak split] _, _ in
+      guard let self, let split, let root = split.view.layer.presentation(),
         let column = sidebar?.layer.presentation()
       else { return }
       let visible = root.convert(column.bounds, from: column).intersection(root.bounds)
+      // On insertion the layer can report its endpoint before the slide starts.
+      // The final layout owns that width once the coordinator finishes.
+      if showing && visible.width >= split.primaryColumnWidth { return }
       self.place(width: root.bounds.width - visible.width)
     }
     tracking = link
