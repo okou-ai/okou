@@ -6886,18 +6886,21 @@
         "onceOn": "{{date}} の {{time}} で 1 回",
         "outcome": {
           "cancelled": "キャンセル済み",
+          "cancelledAfterStart": "開始後にキャンセル",
           "completed": "完了",
           "failed": "実行失敗",
           "insufficientCredits": "クレジット不足のためスキップ",
           "queued": "待機中",
           "rejected": "未開始",
-          "running": "実行中"
+          "running": "実行中",
+          "withdrawn": "開始前に取り消し"
         },
         "repeatEvery": "{{interval}} ごと",
         "repeats": "繰り返し",
         "runAt": "実行時刻",
         "saveSchedule": "スケジュールの保存",
         "time": "時間 ({{timezone}})",
+        "timeUnknown": "時刻不明",
         "updateScheduleAria": "更新スケジュールのオートメーション"
       },
       "types": {

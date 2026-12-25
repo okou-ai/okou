@@ -6978,18 +6978,21 @@
         "onceOn": "Une fois le {{date}} à {{time}}",
         "outcome": {
           "cancelled": "Annulé",
+          "cancelledAfterStart": "Annulée après le démarrage",
           "completed": "Terminé",
           "failed": "Échec de l’exécution",
           "insufficientCredits": "Ignoré par manque de crédits",
           "queued": "En attente",
           "rejected": "Non démarré",
-          "running": "En cours"
+          "running": "En cours",
+          "withdrawn": "Retirée avant le démarrage"
         },
         "repeatEvery": "Chaque {{interval}}",
         "repeats": "Se répète",
         "runAt": "Exécuter à",
         "saveSchedule": "Enregistrer la planification",
         "time": "Heure ({{timezone}})",
+        "timeUnknown": "Heure inconnue",
         "updateScheduleAria": "Mettre à jour l’automatisation planifiée"
       },
       "types": {
