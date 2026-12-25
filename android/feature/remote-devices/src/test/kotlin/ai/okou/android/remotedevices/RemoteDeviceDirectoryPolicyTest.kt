@@ -59,9 +59,10 @@ internal class RemoteDeviceDirectoryPolicyTest {
             assertTrue(devices.getValue(phone).isAndroidHost)
             assertTrue(devices.getValue(shared).sharedWithMe)
             assertEquals("Team host", devices.getValue(shared).connections.single().displayName)
-            assertEquals(setOf(owned, shared, legacy), approvals.keys)
+            assertEquals(setOf(owned, shared, legacy, phone), approvals.keys)
             assertEquals(listOf(host), approvals.getValue(owned).ownedDesktopHostIds)
             assertTrue(approvals.getValue(shared).ownedDesktopHostIds.isEmpty())
+            assertEquals(listOf(phone), approvals.getValue(phone).ownedDesktopHostIds)
 
             val expectedValue =
                 listOf(

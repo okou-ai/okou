@@ -278,6 +278,8 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             assertEquals(listOf(false, false, true), devices.map { it.isAndroidHost })
             val phone = devices.last()
             assertNull(phone.software)
+            assertEquals(true, phone.isLinkedComputer)
+            assertEquals(false, phone.copy(connections = emptyList()).isLinkedComputer)
             assertEquals(false, phone.canShare)
             assertEquals(false, ComputerMode.entries.any { it.supportedBy(phone) })
             val state =

@@ -350,13 +350,13 @@ test("the existing mention menu shows artifact titles and keyboard selection pre
 test("shared computers rank alongside personal computers in the nine-row mention menu and send their device identity", async () => {
   const workspace = planWorkspace(957);
   const devices = [
-    "Plan shared Mac",
-    "Team plan Mac",
-    "Plan laptop",
-    "Plan server",
-    "Plan desktop",
-    "Plan fourth",
-  ].map((displayName) => {
+    { displayName: "Plan shared Mac", kind: "desktop" as const },
+    { displayName: "Team plan Mac", kind: "desktop" as const },
+    { displayName: "Plan laptop", kind: "standalone" as const },
+    { displayName: "Plan Pixel", kind: "android" as const },
+    { displayName: "Plan desktop", kind: "desktop" as const },
+    { displayName: "Plan fourth", kind: "desktop" as const },
+  ].map(({ displayName, kind }) => {
     const id = crypto.randomUUID();
     return {
       id,
@@ -368,7 +368,7 @@ test("shared computers rank alongside personal computers in the nine-row mention
         {
           id,
           displayName,
-          kind: "desktop" as const,
+          kind,
           lastSeenAt: null,
         },
       ],
@@ -399,7 +399,7 @@ test("shared computers rank alongside personal computers in the nine-row mention
       "Plan A",
       "Plan shared Mac",
       "Plan laptop",
-      "Plan server",
+      "Plan Pixel",
       "Plan deck",
       "Team plan",
     ]);

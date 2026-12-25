@@ -16,7 +16,10 @@ import {
   deviceAccessAllowed,
   mountRemoteDeviceDirectory$,
 } from "../../signals/remote-devices.ts";
-import { computerPanelDevices$ } from "../../signals/remote-device-directory.ts";
+import {
+  canOpenBrowserPanel,
+  computerPanelDevices$,
+} from "../../signals/remote-device-directory.ts";
 
 import { ComputerIdentity } from "./computer-identity.tsx";
 import { computers$ } from "../../signals/computer-signals.ts";
@@ -48,7 +51,7 @@ export function NodeShortcut({
     <ComputerIdentity computer={computer} className="min-w-0 flex-1 py-2" />
   );
   const offline = host?.status === "offline";
-  const dashboard = (
+  const header = canOpenBrowserPanel(device, paired) ? (
     <button
       type="button"
       className="flex flex-1 min-w-0 items-center text-left rounded-md hover:bg-state-hover"
@@ -62,6 +65,8 @@ export function NodeShortcut({
     >
       {identity}
     </button>
+  ) : (
+    identity
   );
   return (
     <div className="flex min-w-0 items-center gap-1 px-2">
@@ -71,7 +76,7 @@ export function NodeShortcut({
         </OfflineNode>
       ) : (
         <>
-          {dashboard}
+          {header}
           <NodeActions device={device} connection={paired} time={time}>
             {(tab, Icon, label) => {
               return (

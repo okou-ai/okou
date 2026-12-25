@@ -99,8 +99,8 @@ import {
 import { now } from "../../lib/time.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
+  canOpenBrowserPanel,
   computerCatalog$,
-  isComputerDevice,
 } from "../../signals/remote-device-directory.ts";
 import {
   composerRemoteDeviceClock$,
@@ -339,7 +339,11 @@ function RemoteDeviceConnectionRow({
   const content = (
     <>
       <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-divider/60 bg-gray-50">
-        <Laptop size={16} aria-hidden />
+        {connection.kind === "android" ? (
+          <Smartphone size={16} aria-hidden />
+        ) : (
+          <Laptop size={16} aria-hidden />
+        )}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium">
@@ -913,10 +917,10 @@ function DeviceLink({
 function useDeviceLinks(device: RemoteDirectoryDevice) {
   const { t } = useTranslation();
   const desktop = device.connections.find((item) => {
-    return item.kind !== "android" && item.supportsRemoteDesktop;
+    return item.supportsRemoteDesktop;
   });
   const terminal = device.connections.find((item) => {
-    return item.kind !== "android" && item.supportsTerminal;
+    return item.supportsTerminal;
   });
   const desktopLink = desktop &&
     (device.ownerAccess || deviceAccessAllowed(device, now(), "desktop")) && (
@@ -1169,8 +1173,7 @@ function DirectoryIdentity({
           >
             {device.displayName}
           </span>
-          {paired &&
-            paired.kind !== "android" &&
+          {canOpenBrowserPanel(device, paired) &&
             host?.status !== "offline" && (
               <ChevronRight
                 aria-hidden
@@ -1195,23 +1198,19 @@ function DirectoryIdentity({
               {status}
             </span>
           )}
-          {paired?.kind === "android" ? (
-            <span>{connectionLabel(paired.kind)}</span>
-          ) : (
-            <span className="inline-flex min-w-0 items-center gap-1">
-              {row.allowed ? (
-                <LockKeyholeOpen className="size-3 shrink-0" aria-hidden />
-              ) : (
-                <LockKeyhole className="size-3 shrink-0" aria-hidden />
-              )}
-              <span className="sr-only">
-                {t(($) => {
-                  return $.remoteDevices.agentAccess;
-                })}{" "}
-              </span>
-              {row.summary}
+          <span className="inline-flex min-w-0 items-center gap-1">
+            {row.allowed ? (
+              <LockKeyholeOpen className="size-3 shrink-0" aria-hidden />
+            ) : (
+              <LockKeyhole className="size-3 shrink-0" aria-hidden />
+            )}
+            <span className="sr-only">
+              {t(($) => {
+                return $.remoteDevices.agentAccess;
+              })}{" "}
             </span>
-          )}
+            {row.summary}
+          </span>
         </span>
       </span>
     </span>
@@ -1226,9 +1225,7 @@ function DeviceChatButton({
   const { t } = useTranslation();
   const open = useSet(openDeviceChat$);
   const signal = useViewSignal();
-  return device.connections.some((c) => {
-    return c.kind !== "android";
-  }) ? (
+  return device.connections.length > 0 ? (
     <Button
       variant="quiet"
       size="icon-sm"
@@ -1287,10 +1284,12 @@ function DeviceCardContent({ device, row }: DeviceOptionsProps) {
     params.set("pnl_connectionId", paired.id);
   }
 
+  const panelSupported = canOpenBrowserPanel(device, paired);
+
   return (
     <>
       <ComputerIdentityWithVersion device={device} host={host}>
-        {paired?.kind === "android" ? (
+        {!panelSupported ? (
           identity
         ) : host?.status === "offline" ? (
           <OfflineNode
@@ -1354,16 +1353,15 @@ function ComputerRowActions({
   readonly offline: boolean;
   readonly keywords: string;
 }) {
-  const computer = paired && paired.kind !== "android";
   return (
     <>
-      {paired?.kind !== "android" && (paired || device.services) && (
+      {(paired || device.services) && (
         // 44px of inset puts the New chat glyph (8px into the button) on the
         // name's 52px column: the 40px tile plus its 12px gap.
         <div className="col-span-full row-start-2 -mt-1 flex min-w-0 flex-wrap items-center gap-1 pb-3 pl-11 @xl:col-span-1 @xl:col-start-2 @xl:row-start-1 @xl:mt-0 @xl:flex-nowrap @xl:pb-0 @xl:pl-0 @3xl:col-start-3">
           <DeviceChatButton device={device} />
           <div className="flex gap-1 empty:hidden @xl:grid @xl:w-17 @xl:grid-cols-2 @xl:empty:grid">
-            {computer && !offline && (
+            {paired && !offline && (
               <NodeActions device={device} connection={paired} time={row.time}>
                 {(tab, Icon, label) => {
                   return (
@@ -1821,19 +1819,16 @@ export function SelectedRemoteDevice({
     return item.id === id;
   });
   if (device && load.state !== "hasError") {
-    const computer = isComputerDevice(device);
-    if (computer && !connection) {
+    if (!connection) {
       return (
         <RemoteDeviceDetails key={device.id} device={device} time={now()} />
       );
     }
-    // A phone has one paired connection and no computer settings. Device
-    // links from audit history open that connection's read-only details.
     return (
       <PairedConnectionDetails
         device={device}
-        selected={connection ?? device.connections[0]}
-        onClose={computer ? back : closeDevice}
+        selected={connection}
+        onClose={back}
       />
     );
   }

@@ -1,5 +1,8 @@
 import { command, computed, state } from "ccstate";
-import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
+import type {
+  RemoteDeviceConnection,
+  RemoteDirectoryDevice,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { readDirectoryItem } from "@okouai/api-contracts/validators/remote-device-approval";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { authenticatedSessionKey$ } from "./auth.ts";
@@ -49,18 +52,22 @@ export const remoteDeviceInventory$ = computed(async (get) => {
   return body.devices.map(readDirectoryItem);
 });
 
-// Phone entries count toward the owner's allowance but cannot be used by
-// the computer dashboard, project folders, chat mentions or grant pickers.
-export function isComputerDevice(device: RemoteDirectoryDevice) {
-  return device.connections.every((connection) => {
-    return connection.kind === "desktop" || connection.kind === "standalone";
-  });
+export function canOpenBrowserPanel(
+  device: Pick<RemoteDirectoryDevice, "ownerAccess" | "supportsResources">,
+  connection:
+    | Pick<RemoteDeviceConnection, "supportsTerminal" | "supportsRemoteDesktop">
+    | undefined,
+) {
+  return Boolean(
+    connection &&
+    (device.ownerAccess ||
+      device.supportsResources ||
+      connection.supportsTerminal ||
+      connection.supportsRemoteDesktop),
+  );
 }
 
-export const remoteDeviceDirectory$ = computed(async (get) => {
-  const devices = await get(remoteDeviceInventory$);
-  return devices.filter(isComputerDevice);
-});
+export const remoteDeviceDirectory$ = remoteDeviceInventory$;
 
 // Keep the displayed order until the refreshed inventory actually arrives.
 export const computerCatalog$ = computed(async (get) => {
@@ -86,7 +93,4 @@ export const computerCatalog$ = computed(async (get) => {
   });
 });
 
-export const computerPanelDevices$ = computed(async (get) => {
-  const devices = await get(computerCatalog$);
-  return devices.filter(isComputerDevice);
-});
+export const computerPanelDevices$ = computerCatalog$;

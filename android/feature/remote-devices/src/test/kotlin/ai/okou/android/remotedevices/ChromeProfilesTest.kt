@@ -162,7 +162,14 @@ internal class ChromeProfilesTest {
         assertNull(allowed.chromeProfileGrant(Instant.parse(early)))
         assertNull(allowed.copy(sharedWithMe = true).chromeProfileGrant(now))
         assertNull(allowed.copy(supportsTunnelV3 = false).chromeProfileGrant(now))
-        assertNull(allowed.copy(isAndroidHost = true).chromeProfileGrant(now))
+        assertNull(
+            allowed
+                .copy(
+                    isAndroidHost = true,
+                    connections = listOf(RemoteDeviceConnectionInfo(id, "Pixel", null)),
+                )
+                .chromeProfileGrant(now),
+        )
         assertNull(allowed.copy(connections = listOf(terminalOnly)).chromeProfileGrant(now))
         assertNull(allowed.copy(services = null).chromeProfileGrant(now))
         assertNull(
