@@ -1,7 +1,7 @@
 import { surfaceVariants } from "@okouai/ui";
 import { useGet, useSet, useLastLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
-import { ChevronRight, Coins, TreePine } from "lucide-react";
+import { ChevronRight, Coins } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -101,12 +101,8 @@ function SidebarChristmasOfferBadge() {
       trigger={
         <button
           type="button"
-          className="relative z-10 inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-950/12 bg-sky-50 py-0.5 pr-2 pl-1.5 text-sm leading-none font-medium tabular-nums text-emerald-950 transition-colors hover:border-emerald-950/25 hover:bg-sky-100 dark:border-sky-200/25 dark:bg-sky-950/60 dark:text-sky-100 dark:hover:border-sky-200/40 dark:hover:bg-sky-950"
+          className="relative z-10 inline-flex shrink-0 items-center rounded-md bg-sky-100/80 px-1.5 py-0.5 text-[11.5px] leading-3.5 font-semibold tabular-nums text-emerald-950 transition-colors hover:bg-sky-100 dark:bg-sky-950/70 dark:text-sky-100 dark:hover:bg-sky-950"
         >
-          <TreePine
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-emerald-800 dark:text-sky-200"
-          />
           {t(($) => {
             return $.billing.christmasOffer.badge;
           })}
