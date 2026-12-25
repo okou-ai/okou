@@ -47,12 +47,14 @@ previews free of active links. Long press selects text.
   standalone cards. On iOS, invalid, cross-chat, or cross-member permission
   links render a read-only `Permission request unavailable` card
   (`shield-alert`); invalid, retired, or cross-chat connector action links
-  (`link` icon), invalid or cross-chat elicitations, and ineligible plan-upgrade
-  cards render read-only `Action unavailable`; malformed or cross-chat Cloud
-  Browser and Shell authorization URLs render as `Cloud Browser` / `Shell
-  access` cards failing validation (`Check request status`); and other
-  unrecognized or cross-chat action URLs fall back to ordinary Markdown links
-  without stripping surrounding punctuation or quote borders.
+  (`link` icon) and invalid or cross-chat elicitations (`circle-alert`) render
+  read-only `Action unavailable`; ineligible or read-failed plan-upgrade cards
+  (`coins`) render an interactive `Action unavailable` card that still opens the
+  `Workspace plan` sheet; malformed or cross-chat Cloud Browser and Shell
+  authorization URLs render as `Cloud Browser` / `Shell access` cards failing
+  validation (`Check request status`); and other unrecognized or cross-chat
+  action URLs fall back to ordinary Markdown links without stripping surrounding
+  punctuation or quote borders.
 - **Artifacts in replies:** Keep artifact cards in reading order (including
   previewable inline links inside tables in the
   [reply preview sequence](artifacts.md#continuous-browsing)). Retain artifacts
@@ -91,9 +93,10 @@ action/preview cards; `400`-unit max width for [Result cards](#result-cards)).
     for supporting text, stopped states, and temporary read failures; `Primary`
     for live status; `Error` for actionable account/auth issues and confirmed
     email bounces (`Bounced`).
-  - **Cold-start cached history:** Reserve valid standalone mail and Cloud
-    Browser card slots with the `250ms` skeleton (no open action) until
-    workspace access settles.
+  - **Cold-start cached history:** Until workspace card models settle, reserve
+    standalone mail cards and pre-model action cards with the `250ms` skeleton
+    (no open action), while Cloud Browser session cards render their summary
+    card immediately (`Loading browser details…`, no open action).
 - **iOS:** Uses `Card` with `0.5pt` `Border` hairline (`16pt` corners) with
   leading icon, title, supporting subtitle/status line, and trailing disclosure
   chevron or link indicator.
@@ -211,11 +214,16 @@ pickers) use the shared inline action card.
     card scrolls offscreen; leaving the chat closes the sheet and discards
     unsent form drafts while submitted writes and verifications may still
     settle.
-  - **Loading & status semantics:** First uncached reads stay blank until
-    `250ms` then show a skeleton bar with a localized accessibility
-    label; refreshes keep usable details visible. Use `OnSurfaceVariant` for
-    descriptions, read failures, and pending/expired/stale statuses, and
-    `Error` for write failures/rejections and actionable account errors.
+  - **Loading & status semantics:** Summary/approval cards keep their fixed
+    summary-card height immediately while disabled during first uncached reads
+    (`Loading request…` or `Checking request…`, using the `250ms` skeleton only
+    before workspace card models settle on cold start). Inline action cards
+    (mail, Options, inline/member elicitations, Gmail workflow triggers, and
+    failure recovery) stay blank until `250ms` then show a skeleton bar with a
+    localized accessibility label; refreshes keep usable details visible. Use
+    `OnSurfaceVariant` for descriptions, read failures, and
+    pending/expired/stale statuses, and `Error` for write failures/rejections
+    and actionable account errors.
     Browser launch failures show `Couldn’t open a browser.` in the conversation
     Snackbar without altering card height or status.
   - **Input status for Options and non-member questions:** Check unanswered
@@ -234,15 +242,17 @@ pickers) use the shared inline action card.
 
 ## Cloud Browser session preview
 
-Promote trusted current-chat Cloud Browser session links (bare or Markdown,
-outside tables) into a native card that refreshes on foreground return and
-realtime updates.
+Promote trusted Cloud Browser session links (bare or Markdown, outside tables;
+restricted to the current chat on Android, while iOS promotes any trusted
+session link on the configured web origin) into a native card that refreshes on
+foreground return and realtime updates.
 
 - **Android:** Renders a summary card (`480dp` max width, `globe` glyph)
   with the live page screenshot under its heading in a fixed `16:10` frame (a
   session without a screenshot shows the heading alone). Supporting line names
-  the state: `Live · Open viewer`, `Stopped`, `Authorization required`, or
-  `Couldn’t load browser details.` (no manual retry button). Fades newly loaded
+  the state: `Live · Open viewer`, `Stopped`, `Authorization required`,
+  `Loading browser details…`, or `Couldn’t load browser details.` (no manual
+  retry button). Fades newly loaded
   screenshots in over `150ms` decelerating (immediate at reduced motion)
   without animating frame size; a missing or failed screenshot does not change
   session status. Refreshes mounted cards on foreground return (including from
@@ -484,9 +494,11 @@ skips it; expired or mismatched requests show `Action unavailable`).
 ### Platform differences (MCP form elicitation requests)
 
 - **Android:**
-  - Shows the `250ms` delayed skeleton during loading and `OnSurfaceVariant`
-    `Couldn’t load this request.` with no manual retry button after bounded
-    read failure. Uses native date and date-time pickers (applying device
+  - Shows the `250ms` delayed skeleton during loading on inline and
+    member-confirmation cards (multi-field form summary cards keep their fixed
+    summary height immediately while disabled with `Checking request…`), and
+    `OnSurfaceVariant` `Couldn’t load this request.` with no manual retry button
+    after bounded read failure. Uses native date and date-time pickers (applying device
     time-zone offsets) in the
     [mixed form sheet](../shared/components.md#outlined-fields-forms-and-mixed-form-sheets)
     (`Decline to answer` / `Submit`, with `Cancel request` below; `Decline` on
@@ -704,21 +716,22 @@ and a primary filled `Choose file` button:
     paywall upgrade links promote to the same card preserving their destination
     URL and keeping `Compare plans on Web` available on limited free workspaces
     (absent/malformed upgrade links follow standard availability).
-  - **Link Wallet cards (consent, spend approval, hosted verification):** Show
-    the `250ms` skeleton (`Checking request…`) before first status, open
-    the provider link in Custom Tabs (`Open in Link` for fallback/hosted actions),
-    and recheck on return or wallet updates. On uncached read error show
-    `Couldn’t check authorization.` while keeping the link reachable (disabling
-    `Open in Link` with `Checking request…` while refreshing). Distinguish pending
-    from `Approved · Continuing` and require explicit `Continue` for
-    post-consent follow-up.
+  - **Link Wallet cards (consent, spend approval, hosted verification):** Render
+    disabled at their final summary-card height (`Loading request…`) before
+    first status, open the provider link in Custom Tabs (`Open in Link` for
+    fallback/hosted actions), and recheck on return or wallet updates. On
+    uncached read error show `Couldn’t check authorization.` while keeping the
+    link reachable (disabling `Open in Link` with `Checking request…` while
+    refreshing). Distinguish pending from `Approved · Continuing` and require
+    explicit `Continue` for post-consent follow-up.
 - **iOS:**
   - Ships both cards without App Store suppression using the shared summary
     card and approval sheet pattern.
-  - **Workspace plan card:** Renders `Upgrade workspace` (`coins`, or `Action
-    unavailable` when ineligible) opening the `Workspace plan` sheet with
-    current plan, credit balance, and `Compare plans on Web` (opening in-app
-    Safari view and refreshing on return) or `Retry` on read failure.
+  - **Workspace plan card:** Renders `Upgrade workspace` (`coins`, or
+    interactive `Action unavailable` when ineligible or when the billing check
+    fails) opening the `Workspace plan` sheet with current plan, credit balance,
+    and `Compare plans on Web` (opening in-app Safari view and refreshing on
+    return) or `Retry` on read failure.
   - **Link Wallet cards:** Render `Connect Link Wallet`, `Approve purchase`, or
     `Continue with Link` (`coins`, provider hostname) opening the approval
     sheet with provider, status, explanation, and footer actions (`Connect Link
@@ -745,7 +758,10 @@ and a primary filled `Choose file` button:
     the workflow, body stays independent, keyboard focus follows the header,
     card/toolbar gaps and step text selection work beside adjacent cards, and
     Share conversation restores reading position.
-  - Verify cold-start skeleton placeholders, Cloud Browser live `16:10`
+  - Verify cold-start placeholders (`250ms` skeleton for mail and pre-model
+    action cards, immediate `Loading browser details…` summary card for Cloud
+    Browser sessions, and fixed-height `Loading request…`/`Checking request…`
+    loading states on approval summary cards), Cloud Browser live `16:10`
     screenshot card statuses and aspect ratio, owned offline computer `Offline`
     disabling and reconnect recovery, exclusive overlay locking across
     connector/form/banking/batch sheets, and Google Play suppression of banking
@@ -761,9 +777,11 @@ and a primary filled `Choose file` button:
     `200%` font scale.
 - On iOS:
   - Verify plain `link`-colored inline chat and run links (`Unable to open
-    chat` when unavailable), `Permission request unavailable` (`shield-alert`)
-    vs. `Action unavailable` (connector, elicitation, plan-upgrade) vs.
-    `Cloud Browser` / `Shell access` (`Check request status`) card fallbacks,
+    chat` when unavailable), read-only `Permission request unavailable`
+    (`shield-alert`) and `Action unavailable` (connector `link`, elicitation
+    `circle-alert`) vs. interactive `Action unavailable` plan-upgrade (`coins`)
+    vs. `Cloud Browser` / `Shell access` (`Check request status`) card
+    fallbacks,
     Cloud Browser session summary card + approval sheet (`Extend lease`,
     `Open live view`, `Resume browser`, `Open on Web`), `Shell access` (`Allow
     for 1 hour` / `Deny` / `Revoke access`) alongside `Cloud Browser`
