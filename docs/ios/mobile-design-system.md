@@ -819,10 +819,11 @@ boundaries:
   controllers, and native Form/List row chrome retain platform interaction and
   material behavior. Product labels and supplied menu icons use the shared
   typography/assets where the public API permits it.
-- The chat composer uses the native multiline Return key. The toolbar Send button
-  submits the draft. Accepting a follow-up inserts editable text in the same
-  keyboard session. The active input method and suggestion lists own candidate
-  confirmation.
+- The chat composer keeps the native multiline onscreen Return key. Hardware
+  Return submits the draft like the toolbar Send button and never stops a run.
+  Shift-Return inserts a newline. The active input method and suggestion lists
+  own candidate confirmation. Accepting a follow-up inserts editable text in the
+  same keyboard session.
 - First-party authentication uses native provider, email, code, password, and
   required-profile steps, composed from shared controls. Provider availability,
   required fields, verification, transport, OAuth, and session authority come from
