@@ -7,8 +7,8 @@
     <string name="phone_stop">오프라인 전환</string>
     <string name="phone_pause">일시 중지</string>
     <string name="phone_resume">다시 시작</string>
-    <string name="phone_starting">연결 중</string>
-    <string name="phone_stopping">연결 해제 중</string>
+    <string name="phone_starting">온라인 전환 중</string>
+    <string name="phone_stopping">오프라인 전환 중</string>
     <string name="phone_paused">일시 중지됨</string>
     <string name="phone_reconnecting">다시 연결 중</string>
     <string name="phone_duration">온라인 유지 시간</string>
@@ -22,7 +22,7 @@
     <string name="phone_first">처음 연결하면 기기 슬롯 1개를 사용합니다. 에이전트가 이 휴대전화에 접근하려면 별도 권한이 필요합니다.</string>
     <string name="phone_background">앱을 전환하거나 화면을 잠가도 Okou가 백그라운드에서 실행됩니다.</string>
     <string name="phone_handlers">이 휴대전화에서는 아직 파일 및 로컬 네트워크 접근을 지원하지 않습니다.</string>
-    <string name="phone_slot">기기 슬롯 1개를 계속 사용 중입니다. ‘%1$s’을 눌러 슬롯을 비울 수 있습니다.</string>
+    <string name="phone_slot">기기 슬롯 1개를 계속 사용 중입니다. ‘%1$s’를 눌러 슬롯을 비울 수 있습니다.</string>
     <string name="phone_unlink">연결 해제</string>
     <string name="phone_unlink_title">%1$s 연결을 해제할까요?</string>
     <string name="phone_unlink_body">원격 접근을 중단하고 컴퓨터 목록에서 이 휴대전화를 삭제합니다. 삭제가 확인되면 슬롯이 비워집니다.</string>

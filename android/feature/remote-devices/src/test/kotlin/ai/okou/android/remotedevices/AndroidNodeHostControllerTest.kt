@@ -275,7 +275,8 @@ class AndroidNodeHostControllerTest {
         assertTrue(engine.createdIdentities.isEmpty())
 
         // Background notification while idle is a zero-cost no-op.
-        settleAfter { controller.requestBackgroundStop() }
+        val phone = ThisPhone(controller, activationEnabled = true)
+        settleAfter { phone.onBackgrounded() }
         assertFalse(dir.exists())
         assertTrue(engine.closedHandles.isEmpty())
 
@@ -326,10 +327,6 @@ class AndroidNodeHostControllerTest {
         assertEquals(0, controller.state.value.activeSessions)
         assertEquals(1, engine.networkWatchersClosed.get())
         assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
-
-        // Backgrounding while already paused must preserve Paused.
-        controller.onAppBackgrounded()
-        awaitStatus(controller, AndroidNodeHostStatus.Paused)
 
         // Restarting after pause reuses the same persisted installationId.
         val firstInstallId = api.registerCalls.single()
@@ -440,34 +437,35 @@ class AndroidNodeHostControllerTest {
 
         // 3. Mid-session 401 on realtimeToken tears down the active local host, preserves Error
         // across backgrounding, and allows an immediate clean retry without handle theft.
-        run {
-            val api = FakeHostApi()
+        withPhone { phone, api, engine ->
             var failRealtime = true
             api.realtimeTokenHandler = { _, _ ->
                 if (failRealtime) throw httpError(401, message = "expired")
                 """{"keyName":"k","timestamp":1700000000000,"capability":"{}","nonce":"n","mac":"m"}"""
                     .encodeToByteArray()
             }
-            val (controller, _, engine) = newController(api = api)
-            startAndDrain(controller)
+            phone.start(null)
+            runCurrent()
             engine.sendEvent(EmbeddedHostEvent.RealtimeToken(replyId = 77L))
-            awaitStatus(controller, AndroidNodeHostStatus.Error)
-            assertEquals(HostError.Authentication, controller.state.value.error)
+            runCurrent()
+            assertEquals(AndroidNodeHostStatus.Error, phone.state.value.status)
+            assertEquals(HostError.Authentication, phone.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             assertEquals(null, engine.replies.single().third)
 
             // Backgrounding or pausing while already in Error must not wipe the error state.
-            controller.onAppBackgrounded()
-            controller.pause()
-            awaitStatus(controller, AndroidNodeHostStatus.Error)
-            assertEquals(HostError.Authentication, controller.state.value.error)
+            phone.onBackgrounded()
+            phone.pause()
+            runCurrent()
+            assertEquals(AndroidNodeHostStatus.Error, phone.state.value.status)
+            assertEquals(HostError.Authentication, phone.state.value.error)
 
             // Immediate retry after terminal failure starts a fresh host cleanly.
             failRealtime = false
-            startAndDrain(controller)
-            assertStatus(controller, AndroidNodeHostStatus.Connecting)
+            phone.start(null)
+            runCurrent()
+            assertEquals(AndroidNodeHostStatus.Connecting, phone.state.value.status)
             assertEquals(2, engine.startedParams.size)
-            controller.close()
         }
 
         // 4. Mid-session 409 HOST_CONNECTION_INVALID on v3Access tears down without deadlocking.
@@ -972,33 +970,35 @@ class AndroidNodeHostControllerTest {
 
     @Test
     fun visibilityTrackerPreservesRotationAndInAppNavigationButStopsOnBackground() = runTest {
-        val tracker = AppHostVisibilityTracker()
-        val (controller, _, engine) = newController()
-        val reg = tracker.attach { controller.requestBackgroundStop() }
+        withPhone { phone, _, engine ->
+            val tracker = AppHostVisibilityTracker()
+            val reg = tracker.attach(phone::onBackgrounded)
+            tracker.windowStarted()
+            phone.start(null)
+            runCurrent()
+            engine.sendEvent(EmbeddedHostEvent.Ready)
+            runCurrent()
+            assertEquals(AndroidNodeHostStatus.Online, phone.state.value.status)
 
-        tracker.windowStarted()
-        startAndDrain(controller)
-        engine.sendEvent(EmbeddedHostEvent.Ready)
-        awaitStatus(controller, AndroidNodeHostStatus.Online)
+            tracker.windowStopped(changingConfigurations = true)
+            tracker.windowStarted()
+            runCurrent()
+            assertEquals(AndroidNodeHostStatus.Online, phone.state.value.status)
+            assertTrue(engine.closedHandles.isEmpty())
 
-        // Rotation: onStop(changingConfigurations = true) -> onStart() preserves host.
-        tracker.windowStopped(changingConfigurations = true)
-        tracker.windowStarted()
-        awaitStatus(controller, AndroidNodeHostStatus.Online)
-        assertTrue(engine.closedHandles.isEmpty())
+            // The second window starts before the first stops.
+            tracker.windowStarted()
+            tracker.windowStopped(changingConfigurations = false)
+            runCurrent()
+            assertEquals(AndroidNodeHostStatus.Online, phone.state.value.status)
 
-        // Opening in-app AuthenticatedWebActivity: second window starts before first stops.
-        tracker.windowStarted()
-        tracker.windowStopped(changingConfigurations = false)
-        awaitStatus(controller, AndroidNodeHostStatus.Online)
-
-        // Backgrounding / locking screen: last visible window stops without config change.
-        tracker.windowStopped(changingConfigurations = false)
-        awaitStatus(controller, AndroidNodeHostStatus.Idle)
-        assertEquals(1, engine.closedHandles.size)
-
-        reg.close()
-        controller.close()
+            tracker.windowStopped(changingConfigurations = false)
+            runCurrent()
+            assertEquals(AndroidNodeHostStatus.Idle, phone.state.value.status)
+            assertEquals(PhoneNotice.LeftApp, phone.notice)
+            assertEquals(1, engine.closedHandles.size)
+            reg.close()
+        }
     }
 
     @Test

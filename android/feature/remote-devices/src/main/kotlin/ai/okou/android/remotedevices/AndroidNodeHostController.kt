@@ -330,39 +330,9 @@ class AndroidNodeHostController(
         }
     }
 
-    suspend fun pause() {
-        stopInternal(
-            targetStatus = AndroidNodeHostStatus.Paused,
-            error = null,
-            onlyWhenActive = true,
-        )
-    }
+    suspend fun pause() = stopInternal(AndroidNodeHostStatus.Paused)
 
-    suspend fun stop() {
-        stopInternal(targetStatus = AndroidNodeHostStatus.Idle, error = null)
-    }
-
-    /**
-     * Non-blocking entry for Activity visibility callbacks; no-op when host is idle, paused, or in
-     * a terminal error state.
-     */
-    fun requestBackgroundStop() {
-        val status =
-            synchronized(stateLock) {
-                if (closed) return
-                mutableState.value.status
-            }
-        if (!isSessionActive(status) && status != AndroidNodeHostStatus.Stopping) return
-        scope.launch { onAppBackgrounded() }
-    }
-
-    suspend fun onAppBackgrounded() {
-        stopInternal(
-            targetStatus = AndroidNodeHostStatus.Idle,
-            error = null,
-            onlyWhenActive = true,
-        )
-    }
+    suspend fun stop() = stopInternal(AndroidNodeHostStatus.Idle)
 
     suspend fun unlink() {
         lifecycleMutex.withLock {
@@ -512,24 +482,22 @@ class AndroidNodeHostController(
         scope.cancel()
     }
 
-    private suspend fun stopInternal(
-        targetStatus: AndroidNodeHostStatus,
-        error: AndroidNodeHostError?,
-        onlyWhenActive: Boolean = false,
-    ) {
+    private suspend fun stopInternal(targetStatus: AndroidNodeHostStatus) {
         val removed = lifecycleMutex.withLock {
             val stoppingHostId = activeHost.get()?.hostId ?: lastKnownHostId
             val retired =
                 synchronized(stateLock) {
                     if (closed) return
-                    if (onlyWhenActive && !isSessionActive(mutableState.value.status)) return
+                    if (
+                        targetStatus == AndroidNodeHostStatus.Paused &&
+                            !isSessionActive(mutableState.value.status)
+                    )
+                        return
                     generation += 1
                     mutableState.value =
                         AndroidNodeHostState(
                             status = AndroidNodeHostStatus.Stopping,
                             hostId = stoppingHostId,
-                            activeSessions = 0,
-                            error = error,
                         )
                     generation
                 }
@@ -547,8 +515,6 @@ class AndroidNodeHostController(
                     AndroidNodeHostState(
                         status = targetStatus,
                         hostId = prevHost?.hostId ?: lastKnownHostId,
-                        activeSessions = 0,
-                        error = error,
                     ),
                 )
                 prevHost?.takeIf { isCurrent(retired) }
