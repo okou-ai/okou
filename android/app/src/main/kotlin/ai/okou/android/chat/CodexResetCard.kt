@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -126,7 +125,7 @@ internal fun CodexResetCard(
                 else -> stringResource(UiR.string.conversation_approval_waiting)
             },
         testTag = "conversation_codex_reset",
-        modifier = modifier,
+        modifier = modifier.then(focus.focusTracker),
         focusRequester = focus.requester,
         enabled = !loading,
     ) { close ->

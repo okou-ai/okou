@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringArrayResource
@@ -64,16 +65,16 @@ internal fun ConversationToolbarActionsButton(onClick: () -> Unit, modifier: Mod
 internal fun ConversationToolbarActions(
     threadId: String?,
     actionState: State<ConversationToolbarActionState>,
-    onManage: ((restoreFocus: Boolean) -> Unit)? = null,
+    onManage: (() -> Unit)? = null,
     restoreManageFocusKey: Any? = null,
     onManageFocusRestored: () -> Unit = {},
-    openResources: ((restoreFocus: Boolean) -> Unit)? = null,
-    openAutomations: ((restoreFocus: Boolean) -> Unit)? = null,
+    openResources: (() -> Unit)? = null,
+    openAutomations: (() -> Unit)? = null,
     openBrowser: (() -> Unit)? = null,
     actionsFocus: FocusRequester? = null,
-    onFind: ((restoreFocus: Boolean) -> Unit)? = null,
+    onFind: (() -> Unit)? = null,
     canShare: () -> Boolean = { false },
-    onShare: ((restoreFocus: Boolean) -> Unit)? = null,
+    onShare: (() -> Unit)? = null,
     dismissToken: Int = 0,
 ) {
     val actions by actionState
@@ -88,10 +89,15 @@ internal fun ConversationToolbarActions(
         return
     key(threadId) {
         var menu by remember { mutableStateOf(false) }
+        var restoreMenuFocus by remember { mutableStateOf(false) }
         LaunchedEffect(dismissToken) {
-            if (dismissToken > 0) menu = false
+            if (dismissToken > 0) {
+                menu = false
+                restoreMenuFocus = false
+            }
         }
         val focus = actionsFocus ?: remember { FocusRequester() }
+        val focusManager = LocalFocusManager.current
         val inputMode = LocalInputModeManager.current
         val latestOnManageFocusRestored by rememberUpdatedState(onManageFocusRestored)
         if (restoreManageFocusKey != null) {
@@ -100,17 +106,17 @@ internal fun ConversationToolbarActions(
                 latestOnManageFocusRestored()
             }
         }
-        var keyboardFocused by remember { mutableStateOf(false) }
-        var restoreFocus by remember { mutableStateOf(false) }
+        var overflowFocused by remember { mutableStateOf(false) }
         Box {
             ConversationToolbarActionsButton(
                 onClick = {
-                    restoreFocus = keyboardFocused
+                    if (overflowFocused) focusManager.clearFocus()
+                    restoreMenuFocus = true
                     menu = true
                 },
                 modifier =
                     Modifier.focusRequester(focus).onFocusChanged {
-                        keyboardFocused = it.isFocused
+                        overflowFocused = it.isFocused
                     },
             )
             // The chat's own tools follow iOS's group, before management actions.
@@ -124,8 +130,8 @@ internal fun ConversationToolbarActions(
                                 UiR.drawable.okou_ic_search,
                             ) {
                                 menu = false
-                                find(restoreFocus)
-                                restoreFocus = false
+                                restoreMenuFocus = false
+                                find()
                             }
                         },
                         openResources?.let { open ->
@@ -134,8 +140,8 @@ internal fun ConversationToolbarActions(
                                 UiR.drawable.okou_ic_grid_view,
                             ) {
                                 menu = false
-                                open(restoreFocus)
-                                restoreFocus = false
+                                restoreMenuFocus = false
+                                open()
                             }
                         },
                         openAutomations?.let { open ->
@@ -144,8 +150,8 @@ internal fun ConversationToolbarActions(
                                 UiR.drawable.okou_ic_account_tree,
                             ) {
                                 menu = false
-                                open(restoreFocus)
-                                restoreFocus = false
+                                restoreMenuFocus = false
+                                open()
                             }
                         },
                         openBrowser?.let { open ->
@@ -167,8 +173,8 @@ internal fun ConversationToolbarActions(
                             UiR.drawable.okou_ic_share,
                         ) {
                             menu = false
-                            share(restoreFocus)
-                            restoreFocus = false
+                            restoreMenuFocus = false
+                            share()
                         }
                     }
             val management =
@@ -181,8 +187,8 @@ internal fun ConversationToolbarActions(
                             enabled = !actions.busy,
                         ) {
                             menu = false
-                            manage(restoreFocus)
-                            restoreFocus = false
+                            restoreMenuFocus = false
+                            manage()
                         }
                     }
             val primary = if (!menu) emptyList() else listOfNotNull(share, management)
@@ -196,9 +202,9 @@ internal fun ConversationToolbarActions(
                 separatorsBefore = separators,
             )
         }
-        LaunchedWhenInteractive(menu, restoreFocus) {
-            if (!menu && restoreFocus) {
-                restoreFocus = false
+        LaunchedWhenInteractive(menu, restoreMenuFocus) {
+            if (!menu && restoreMenuFocus) {
+                restoreMenuFocus = false
                 focus.restoreFocusIfKeyboard(inputMode)
             }
         }

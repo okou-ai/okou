@@ -476,10 +476,10 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
         actionState = toolbarActions,
         onManage =
             manageThread?.let { selected ->
-                { restore ->
+                {
                     models.namePresentation?.manageChat(
                         WorkspaceRenameTarget.Chat(selected.id, fromConversation = true),
-                        restore,
+                        restoreFocus = true,
                     )
                 }
             },
@@ -489,37 +489,32 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
             actionableThread
                 ?.id
                 ?.takeIf { models.chatArtifacts != null }
-                ?.let { id -> { restore -> actions.openResources(id, restore) } },
+                ?.let { id -> { actions.openResources(id) } },
         openAutomations =
             actionableThread
                 ?.id
                 ?.takeIf { models.workflows != null && models.chats != null }
-                ?.let { id ->
-                    { restore -> actions.openResources(id, restore, automations = true) }
-                },
+                ?.let { id -> { actions.openResources(id, automations = true) } },
         openBrowser =
             actionableThread
                 ?.id
                 ?.takeIf { frame.workspaceReady }
                 ?.let { id -> { actions.openConversationBrowser(id, browserTitle) } },
         actionsFocus = chrome.resourcesFocus,
-        onFind =
-            actionableThread?.let { selected ->
-                { restoreFocus -> actions.openFind(selected, restoreFocus) }
-            },
+        onFind = actionableThread?.let { selected -> { actions.openFind(selected) } },
         canShare = {
             frame.workspaceReady &&
                 actionableThread?.id?.let { models.sharing?.canShare(it) } == true
         },
-        onShare =
-            actionableThread?.let { selected ->
-                { restore -> actions.openShare(selected.id, restore) }
-            },
+        onShare = actionableThread?.let { selected -> { actions.openShare(selected.id) } },
         dismissToken = chrome.composerOverlayDismiss,
     )
-    LaunchedWhenInteractive(chrome.restoreConversationActionsFocus, actionableThread != null) {
-        if (chrome.restoreConversationActionsFocus && actionableThread != null) {
-            chrome.restoreConversationActionsFocus = false
+    LaunchedWhenInteractive(chrome.restoreConversationActionsThreadId, actionableThread?.id) {
+        val targetThreadId =
+            chrome.restoreConversationActionsThreadId ?: return@LaunchedWhenInteractive
+        val currentThreadId = actionableThread?.id ?: return@LaunchedWhenInteractive
+        chrome.restoreConversationActionsThreadId = null
+        if (currentThreadId == targetThreadId) {
             chrome.resourcesFocus.restoreFocusIfKeyboard(platform.returnInputMode)
         }
     }
@@ -1571,9 +1566,7 @@ private fun WorkspaceConversationTranscriptHost(
                                 if (chrome.restoreModelAccountsFailureId == failure.id) {
                                     { chrome.restoreModelAccountsFailureId = null }
                                 } else null,
-                            onOpenModelAccounts = { restore ->
-                                actions.openModelAccountsRecovery(failure.id, restore)
-                            },
+                            onOpenModelAccounts = { actions.openModelAccountsRecovery(failure.id) },
                             onOpenClaude = {
                                 actions.openConversationWebLink(
                                     "https://claude.ai",

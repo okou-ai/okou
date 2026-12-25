@@ -88,7 +88,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
     @Composable
     private fun RecoveryTranscript(
         harness: RecoveryUiHarness,
-        onOpenModelAccounts: (Boolean) -> Unit = {},
+        onOpenModelAccounts: () -> Unit = {},
     ) {
         val historyState = harness.history.uiState.collectAsStateWithLifecycle().value
         val turns =
@@ -422,7 +422,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         ) { harness ->
             val renderedFailureId = mutableStateOf(RecoveryApi.FAILURE)
             val renderedReason = mutableStateOf("reconnect_required")
-            val opens = mutableListOf<Boolean>()
+            var opens = 0
             compose.setOkouContent {
                 AssistantRecoveryPanel(
                     harness.recovery,
@@ -438,7 +438,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                             status = "run.failed",
                             failureReason = renderedReason.value,
                         ),
-                    onOpenModelAccounts = { restore -> opens += restore },
+                    onOpenModelAccounts = { opens++ },
                 )
             }
             compose.waitUntil("Recovery selection settled", 10_000) {
@@ -466,7 +466,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 )
                 cta.performClick()
             }
-            onIdle { assertEquals(listOf(false, false, false, false), opens) }
+            onIdle { assertEquals(4, opens) }
             onIdle {
                 renderedReason.value = "reconnect_required"
                 renderedFailureId.value = "historical-failure-id"
@@ -529,10 +529,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 remote.set(*builtInEvents)
             },
         ) { harness ->
-            val modelAccountsOpens = mutableListOf<Boolean>()
-            compose.setOkouContent {
-                RecoveryTranscript(harness) { restore -> modelAccountsOpens += restore }
-            }
+            var modelAccountsOpens = 0
+            compose.setOkouContent { RecoveryTranscript(harness) { modelAccountsOpens++ } }
             harness.awaitReady("Built-in output.error settled", builtInFailureId)
             text("Built-in legacy error").assertIsDisplayed()
             assertMissing(
@@ -575,7 +573,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             assertScrolledTextDisplayed("No model provider is available for this run")
             assertMissing("Loading recovery options…", "Retry")
             assertScrolledTextDisplayed("Open Subscriptions").performClick()
-            onIdle { assertEquals(listOf(false), modelAccountsOpens) }
+            onIdle { assertEquals(1, modelAccountsOpens) }
         }
     }
 

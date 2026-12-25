@@ -1,16 +1,22 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
@@ -325,9 +331,12 @@ internal fun ConversationOverlayContentHost(
 
 internal class CardOverlayFocus(
     val requester: FocusRequester,
+    val focusTracker: Modifier,
     private val openReview: (ConversationReviewOverlay) -> Unit,
     private val trackOverlay: (ConversationOverlay, () -> Boolean) -> Unit,
 ) {
+    val modifier: Modifier = Modifier.focusRequester(requester).then(focusTracker)
+
     fun open(target: ConversationReviewOverlay) = openReview(target)
 
     fun track(target: ConversationOverlay, open: () -> Boolean) = trackOverlay(target, open)
@@ -340,39 +349,44 @@ internal fun rememberCardOverlayFocus(
     key: Any,
     busy: Boolean,
     enabled: Boolean,
+    hasFocus: (() -> Boolean)? = null,
 ): CardOverlayFocus {
     val requester = remember(overlays, key) { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     val input = LocalInputModeManager.current
-    val keyboard = input.inputMode == InputMode.Keyboard
+    var triggerFocused by remember(requester) { mutableStateOf(false) }
+    val latestHasFocus by rememberUpdatedState(hasFocus)
+    fun currentHasFocus() = latestHasFocus?.invoke() ?: triggerFocused
     var pending by remember(requester) { mutableStateOf<ConversationOverlay?>(null) }
     pending?.let { target ->
         val overlayState by overlays.overlayState.collectAsStateWithLifecycle()
-        LaunchedWhenInteractive(target, overlayState, busy, enabled, keyboard) {
+        val currentMode = input.inputMode
+        LaunchedWhenInteractive(target, overlayState, busy, enabled, currentMode) {
             if (overlayState.isActiveOrSuspended(target)) return@LaunchedWhenInteractive
-            if (
-                overlayState.active != null ||
-                    overlayState.focusReturnTarget !== target ||
-                    !keyboard
-            ) {
+            if (overlayState.active != null || overlayState.focusReturnTarget !== target) {
                 pending = null
                 return@LaunchedWhenInteractive
             }
-            if (busy) return@LaunchedWhenInteractive
+            if (busy) {
+                if (input.inputMode == InputMode.Touch && currentHasFocus()) {
+                    focusManager.clearFocus()
+                }
+                return@LaunchedWhenInteractive
+            }
             pending = null
-            if (enabled) {
-                requester.requestFocus()
+            if (input.inputMode == InputMode.Touch) {
+                if (currentHasFocus()) focusManager.clearFocus()
+            } else if (enabled) {
+                requester.restoreFocusIfKeyboard(input)
             }
         }
     }
+    val focusTracker =
+        remember(requester) { Modifier.onFocusChanged { triggerFocused = it.hasFocus } }
     return CardOverlayFocus(
         requester = requester,
-        openReview = { target ->
-            if (overlays.showOverlay(target) && input.inputMode == InputMode.Keyboard) {
-                pending = target
-            }
-        },
-        trackOverlay = { target, open ->
-            if (open() && input.inputMode == InputMode.Keyboard) pending = target
-        },
+        focusTracker = focusTracker,
+        openReview = { target -> if (overlays.showOverlay(target)) pending = target },
+        trackOverlay = { target, open -> if (open()) pending = target },
     )
 }
