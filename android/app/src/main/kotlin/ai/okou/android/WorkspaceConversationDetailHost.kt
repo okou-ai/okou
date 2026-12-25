@@ -1632,7 +1632,6 @@ private fun WorkspaceConversationBottomBar(
                         state.dismissedComposerOptions -= composerTarget.key
                     },
                     editorKey = Unit,
-                    hostDraftPreviewInRoute = true,
                     pendingEntry =
                         frame.pendingComposerEntry.takeIf {
                             currentMain && pageDraft != null && pageDraft.projectId == null

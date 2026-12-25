@@ -85,6 +85,9 @@ internal typealias UploadedAttachmentThumbnail =
  */
 @Stable
 internal interface ComposerAttachmentPreviews {
+    val hostDraftPreviewInRoute: Boolean
+        get() = false
+
     val openUploaded: ((ChatAttachmentReference) -> Unit)?
         get() = null
 

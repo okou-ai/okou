@@ -70,7 +70,7 @@ private class WorkspaceComposerAttachmentPreviews(
     private val threadId: String,
     inlineImages: InlineArtifactImages?,
     override val openUploaded: ((ChatAttachmentReference) -> Unit)?,
-    private val hostDraftPreviewInRoute: Boolean,
+    override val hostDraftPreviewInRoute: Boolean,
 ) : ComposerAttachmentPreviews {
     override val uploadedImageThumbnail: UploadedAttachmentThumbnail? =
         inlineImages?.let { images ->
@@ -114,7 +114,6 @@ private class WorkspaceComposerAttachmentPreviews(
         attachments: List<DraftChatAttachment>,
         onClose: () -> Unit,
     ) {
-        if (hostDraftPreviewInRoute) return
         ModalLocalFileViewerDialog(onBack = onClose) { dismiss ->
             key(visit) {
                 ChatDraftPreviewViewer(

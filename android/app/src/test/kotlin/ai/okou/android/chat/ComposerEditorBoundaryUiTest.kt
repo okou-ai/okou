@@ -82,15 +82,12 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
 
     private class FakeWorkflowCatalog(initial: ComposerWorkflowState) : ComposerWorkflowCatalog {
         val state = MutableStateFlow(initial)
-        var showCalls = 0
 
         override val updates: Flow<ComposerWorkflowState> = state
 
         override fun current(): ComposerWorkflowState = state.value
 
-        override suspend fun showSuggestions(threadId: String?) {
-            showCalls++
-        }
+        override suspend fun showSuggestions(threadId: String?) = Unit
     }
 
     private class FakeChromeProfiles(initialEnabled: Boolean = true) : ComposerChromeProfiles {
@@ -276,6 +273,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             )
         val withoutThumbnail =
             FakeComposerAttachmentPreviews(
+                hostDraftPreviewInRoute = true,
                 openUploaded = { openedUploaded += it },
                 renderUploadedThumbnail = false,
                 previewableLocalFile = { type, _ -> type == "text/markdown" },
@@ -327,12 +325,23 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             desc("spec.md").performClick()
             waitExists(hasTestTag("fake-modal-preview"))
             val visit = checkNotNull(model.draftPreviewVisit)
+            assertTrue(visit.inModal)
             val fileTarget = visit.target as ChatDraftPreviewTarget.File
             assertEquals(localDoc.key, fileTarget.key)
             assertEquals("spec.md", fileTarget.filename)
             assertEquals("text/markdown", fileTarget.contentType)
             tag("fake-modal-preview-close").performClick()
             waitMainIdle { model.draftPreviewVisit == null }
+
+            // Route-hosted previews publish a non-modal visit without rendering ModalPreview.
+            compose.runOnIdle { showThumbnail.value = false }
+            desc("spec.md").performClick()
+            waitMainIdle { model.draftPreviewVisit != null }
+            assertFalse(checkNotNull(model.draftPreviewVisit).inModal)
+            tag("fake-modal-preview").assertDoesNotExist()
+            compose.runOnIdle { model.closeDraftPreview(restoreFocus = false) }
+            waitMainIdle { model.draftPreviewVisit == null }
+            compose.runOnIdle { showThumbnail.value = true }
 
             // Opening an uploaded attachment captures and restores editor focus & selection.
             waitMainIdle { model.uiState.value.journal != null }
@@ -404,7 +413,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
         val firstInputs = mutableListOf<SendRequestVariant4>()
         val picker =
             FakeComposerDestinationPicker(
-                initialProjects = mapOf("proj-1" to "Roadmap"),
+                projects = mapOf("proj-1" to "Roadmap"),
                 newProjectName = "Q4 Launch",
             )
         withDraftComposer(
@@ -454,7 +463,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
 
     @Test
     fun destinationPickerDismissesOnOverlayDismissToken() {
-        val picker = FakeComposerDestinationPicker(initialProjects = mapOf("proj-1" to "Roadmap"))
+        val picker = FakeComposerDestinationPicker(projects = mapOf("proj-1" to "Roadmap"))
         val dismissToken = mutableIntStateOf(0)
         withDraftComposer(compose.activity, temporary.root) { model ->
             compose.runOnUiThread { model.open(target) }
@@ -566,7 +575,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 mentions = listOf(ComposerInlineMention(0, 4, computer)),
             )
         val controls = FakeComposerModelControls(label = "GPT Test")
-        val picker = FakeComposerDestinationPicker(initialProjects = mapOf("proj-1" to "Roadmap"))
+        val picker = FakeComposerDestinationPicker(projects = mapOf("proj-1" to "Roadmap"))
         withDraftComposer(
             compose.activity,
             temporary.root,

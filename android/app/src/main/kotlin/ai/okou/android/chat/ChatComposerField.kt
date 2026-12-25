@@ -362,7 +362,6 @@ private class ComposerCardControls(
     val onChatOptionsDismissed: () -> Unit,
     val openOptions: (ComposerOptionsPage) -> Unit,
     val onRestoreEditorAfterOptions: () -> Unit,
-    val hostDraftPreviewInRoute: Boolean,
     val hasText: Boolean,
     val draftEmpty: Boolean,
     val placeholder: String,
@@ -414,7 +413,6 @@ internal fun ChatComposerField(
     dismissChatOptions: Boolean = false,
     onChatOptionsDismissed: () -> Unit = {},
     editorKey: Any = target.key,
-    hostDraftPreviewInRoute: Boolean = false,
     pendingEntry: PendingComposerEntry? = null,
     onPendingEntryHandled: (String) -> Unit = {},
     horizontalInset: Dp = composerHorizontalInset(currentWindowSizeDp()),
@@ -993,7 +991,6 @@ internal fun ChatComposerField(
                 }
                 inputBeforeOptions = null
             },
-            hostDraftPreviewInRoute = hostDraftPreviewInRoute,
             hasText = hasText,
             draftEmpty = draftEmpty,
             placeholder = placeholder,
@@ -1079,7 +1076,6 @@ internal fun ChatComposerField(
     ComposerDraftPreviewModal(
         model = model,
         previewVisit = previewVisit,
-        hostDraftPreviewInRoute = hostDraftPreviewInRoute,
         attachments = attachments,
         previews = resolvedAttachmentPreviews,
     )
@@ -1375,7 +1371,7 @@ private fun ComposerDraftAttachmentsSection(
                 },
                 previews = controls.attachmentPreviews,
                 openLocalPreview =
-                    if (controls.hostDraftPreviewInRoute || controls.attachmentPreviews != null) {
+                    controls.attachmentPreviews?.let { previews ->
                         { previewTarget ->
                             if (restoreImageKeyboard) keyboard?.hide()
                             model.showDraftPreview(
@@ -1385,11 +1381,11 @@ private fun ComposerDraftAttachmentsSection(
                                     draftKey = draftKey,
                                     target = previewTarget,
                                     restoreKeyboard = restoreImageKeyboard,
-                                    inModal = !controls.hostDraftPreviewInRoute,
+                                    inModal = !previews.hostDraftPreviewInRoute,
                                 ),
                             )
                         }
-                    } else null,
+                    },
                 restoreImage = returnImage.value,
                 onImageFocusRestored = { returnImage.value = null },
                 editAvailable = controls.editingEnabled,

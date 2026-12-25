@@ -145,7 +145,6 @@ internal class FakeComposerModelControls(
 
     val optionsVisibilityEvents = mutableListOf<Boolean>()
     var resolveSendPolicyCalls = 0
-    var lastPickerListPage: Boolean? = null
 
     override fun setOptionsVisible(visible: Boolean) {
         optionsVisibilityEvents += visible
@@ -163,7 +162,6 @@ internal class FakeComposerModelControls(
         focusedModel: MutableState<String?>,
         backFocus: FocusRequester,
     ) {
-        SideEffect { lastPickerListPage = listPage }
         Column(Modifier.testTag(if (listPage) "fake-model-list-page" else "fake-model-page")) {
             Text(if (listPage) "Fake model list" else "Fake model settings: $label")
             if (!listPage) {
@@ -198,12 +196,12 @@ internal data class FakeUnsupportedFileCall(
 
 @Stable
 internal class FakeComposerAttachmentPreviews(
+    override val hostDraftPreviewInRoute: Boolean = false,
     override val openUploaded: ((ChatAttachmentReference) -> Unit)? = null,
     renderUploadedThumbnail: Boolean = false,
     private val previewableLocalFile: (String, String) -> Boolean = { _, _ -> false },
 ) : ComposerAttachmentPreviews {
     val unsupportedCalls = mutableListOf<FakeUnsupportedFileCall>()
-    val modalVisits = mutableListOf<ChatDraftPreviewVisit>()
 
     override val uploadedImageThumbnail: UploadedAttachmentThumbnail? =
         if (renderUploadedThumbnail) {
@@ -258,7 +256,6 @@ internal class FakeComposerAttachmentPreviews(
         attachments: List<DraftChatAttachment>,
         onClose: () -> Unit,
     ) {
-        SideEffect { if (modalVisits.lastOrNull() !== visit) modalVisits += visit }
         Box(Modifier.testTag("fake-modal-preview")) {
             Column {
                 Text("Modal preview: ${visit.target.returnKey}")
@@ -272,20 +269,16 @@ internal class FakeComposerAttachmentPreviews(
 
 @Stable
 internal class FakeComposerDestinationPicker(
-    initialProjects: Map<String, String> = emptyMap(),
+    private val projects: Map<String, String> = emptyMap(),
     private val newProjectName: String = "Launch Plan",
 ) : ComposerDestinationPicker {
-    var projects by mutableStateOf(initialProjects)
     private var openState by mutableStateOf(false)
-    var openCalls = 0
     var dismissCalls = 0
-    var lastSelected: DraftSendDestination? = null
 
     override val isOpen: Boolean
         get() = openState
 
     override fun open() {
-        openCalls++
         openState = true
     }
 
@@ -300,7 +293,6 @@ internal class FakeComposerDestinationPicker(
         selectionEnabled: Boolean,
         onSelect: () -> Unit,
     ): ComposerDestination {
-        SideEffect { lastSelected = selected }
         val projectId = selected.projectId
         val label =
             selected.projectName

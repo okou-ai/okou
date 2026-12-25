@@ -60,7 +60,6 @@ internal fun DraftAttachmentPreviewHost(
             threadId = threadId,
             inlineImages = null,
             openUploadedAttachment = openUploaded,
-            hostDraftPreviewInRoute = true,
         )
     ChatDraftAttachments(
         model = model,

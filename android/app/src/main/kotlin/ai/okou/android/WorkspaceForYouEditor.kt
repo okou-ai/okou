@@ -93,7 +93,6 @@ internal fun WorkspaceForYouEditor(
                     UiR.drawable.okou_ic_chat_bubble,
                 )
             },
-        hostDraftPreviewInRoute = true,
         horizontalInset = inset,
         onVoiceBusy = onVoiceBusy,
     )

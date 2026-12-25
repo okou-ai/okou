@@ -411,11 +411,10 @@ internal fun ComposerAttachmentConfirmationDialog(
 internal fun ComposerDraftPreviewModal(
     model: ChatComposerModel,
     previewVisit: ChatDraftPreviewVisit?,
-    hostDraftPreviewInRoute: Boolean,
     attachments: List<DraftChatAttachment>,
     previews: ComposerAttachmentPreviews?,
 ) {
-    if (hostDraftPreviewInRoute || previewVisit == null || previews == null) return
+    if (previewVisit == null || previews == null || previews.hostDraftPreviewInRoute) return
     previews.ModalPreview(
         visit = previewVisit,
         attachments = attachments,
