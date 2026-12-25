@@ -1,25 +1,16 @@
 //! Detection, idempotent installation, and clean uninstallation of global
-//! hooks for Claude Code, Codex CLI, and Antigravity (`agy`).
+//! non-blocking hooks for Claude Code, Codex CLI, and Antigravity (`agy`).
 //! Never writes into project repositories.
 
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::Command;
-use tokio::time::timeout;
 
-use super::{
-    BLOCKING_HOLD_BUDGET_SECS, HOOK_TIMEOUT_SECS, Harness, HookInstallStatus, HooksHealth, Hub,
-};
+use super::{Harness, HookInstallStatus, HooksHealth};
 
 const OKOU_HOOK_MARKER: &str = "okou-node hook-relay";
-const CODEX_RPC_TIMEOUT_SECS: u64 = 10;
 const ANTIGRAVITY_BUNDLE_KEY: &str = "okou-local-agent";
 
 const CLAUDE_EVENTS: &[&str] = &[
@@ -41,7 +32,7 @@ const CODEX_EVENTS: &[(&str, u64)] = &[
     ("SessionStart", 15),
     ("UserPromptSubmit", 15),
     ("PreToolUse", 15),
-    ("PermissionRequest", HOOK_TIMEOUT_SECS),
+    ("PermissionRequest", 15),
     ("PostToolUse", 15),
     ("SubagentStart", 15),
     ("SubagentStop", 15),
@@ -133,21 +124,13 @@ impl Inspection {
     }
 }
 
-pub async fn inspect_hooks(home: &Path) -> HookReport {
-    report(&HookPaths::from_env(home), Vec::new(), false).await
-}
-
-/// Publish the current hook status in the background: it queries the Codex CLI,
-/// which must not delay the node coming online or handling control messages.
-pub fn refresh_health(hub: Arc<Hub>, home: PathBuf) {
-    tokio::spawn(async move {
-        hub.set_hooks_health(inspect_hooks(&home).await.health);
-    });
+pub fn inspect_hooks(home: &Path) -> HookReport {
+    report(&HookPaths::from_env(home), Vec::new())
 }
 
 /// Install hooks for every detected CLI. A config file that cannot be read or
 /// parsed is reported and left untouched, without blocking the other CLIs.
-pub async fn install_hooks(home: &Path) -> HookReport {
+pub fn install_hooks(home: &Path) -> HookReport {
     let exe = resolve_relay_binary();
     let paths = HookPaths::from_env(home);
     let mut notes = Vec::new();
@@ -179,16 +162,16 @@ pub async fn install_hooks(home: &Path) -> HookReport {
         );
     }
 
-    let mut result = report(&paths, failures, true).await;
+    let mut result = report(&paths, failures);
     result.notes = notes;
     result
 }
 
 /// Remove Okou's hooks from every config file that can be parsed.
-pub async fn uninstall_hooks(home: &Path) -> HookReport {
+pub fn uninstall_hooks(home: &Path) -> HookReport {
     let paths = HookPaths::from_env(home);
     let failures = uninstall_all(&paths);
-    report(&paths, failures, false).await
+    report(&paths, failures)
 }
 
 fn uninstall_all(paths: &HookPaths) -> Vec<(Harness, String)> {
@@ -208,18 +191,8 @@ fn uninstall_all(paths: &HookPaths) -> Vec<(Harness, String)> {
     .collect()
 }
 
-async fn report(
-    paths: &HookPaths,
-    mut problems: Vec<(Harness, String)>,
-    trust_codex: bool,
-) -> HookReport {
+fn report(paths: &HookPaths, mut problems: Vec<(Harness, String)>) -> HookReport {
     let exe = resolve_relay_binary();
-    let mut codex = inspect_codex(paths, &exe);
-    if codex.status == HookInstallStatus::Ready
-        && let Some(effective) = codex_effective_status(&exe, trust_codex).await
-    {
-        codex = effective;
-    }
     let mut status = |harness, inspection: Inspection| {
         if let Some(problem) = inspection.problem
             && !problems.iter().any(|(known, _)| *known == harness)
@@ -230,7 +203,7 @@ async fn report(
     };
     let health = HooksHealth {
         claude: status(Harness::Claude, inspect_claude(paths, &exe)),
-        codex: status(Harness::Codex, codex),
+        codex: status(Harness::Codex, inspect_codex(paths, &exe)),
         antigravity: status(Harness::Antigravity, inspect_antigravity(paths, &exe)),
     };
     HookReport {
@@ -319,11 +292,7 @@ fn install_claude(paths: &HookPaths, exe: &str) -> io::Result<()> {
 
     let cmd = relay_command(exe, Harness::Claude, None);
     for &event in CLAUDE_EVENTS {
-        let handler = if event == "PermissionRequest" {
-            json!({ "type": "command", "command": cmd, "timeout": HOOK_TIMEOUT_SECS })
-        } else {
-            json!({ "type": "command", "command": cmd, "async": true, "timeout": 15 })
-        };
+        let handler = json!({ "type": "command", "command": cmd, "async": true, "timeout": 15 });
         upsert_matcher_entry(hooks, event, handler, &path)?;
     }
     write_json_atomic(&path, &Value::Object(root))
@@ -353,175 +322,15 @@ fn install_codex(paths: &HookPaths, exe: &str) -> io::Result<()> {
 
     let cmd = relay_command(exe, Harness::Codex, None);
     for &(event, timeout_s) in CODEX_EVENTS {
-        // Shown in the terminal while the hook runs.
-        let status_message = if event == "PermissionRequest" {
-            format!("Waiting up to {BLOCKING_HOLD_BUDGET_SECS}s for approval in Okou")
-        } else {
-            "Reporting status to Okou".to_string()
-        };
         let handler = json!({
             "type": "command",
             "command": cmd,
             "timeout": timeout_s,
-            "statusMessage": status_message
+            "statusMessage": "Reporting status to Okou"
         });
         upsert_matcher_entry(hooks, event, handler, &path)?;
     }
     write_json_atomic(&path, &Value::Object(root))
-}
-
-/// Ask Codex itself which Okou hooks it would run: an installed hook stays
-/// inactive while hooks are disabled or until its hash is trusted. With `trust`,
-/// first trust Okou's own hooks and nothing else. Returns `None` when this Codex
-/// cannot be queried, for example because it is not on the service's `PATH`.
-async fn codex_effective_status(exe: &str, trust: bool) -> Option<Inspection> {
-    let expected = relay_command(exe, Harness::Codex, None);
-    let mut server = CodexAppServer::start().await?;
-    let mut hooks = server.okou_hooks(&expected).await?;
-    if trust {
-        let state: Map<String, Value> = hooks
-            .iter()
-            .filter(|hook| !hook.trusted)
-            .map(|hook| (hook.key.clone(), json!({ "trusted_hash": hook.hash })))
-            .collect();
-        if !state.is_empty() {
-            // If trust cannot be saved, the hooks stay listed as untrusted.
-            let saved = server
-                .call(
-                    "config/batchWrite",
-                    json!({
-                        "edits": [{
-                            "keyPath": "hooks.state",
-                            "value": state,
-                            "mergeStrategy": "upsert"
-                        }]
-                    }),
-                )
-                .await;
-            if saved.is_some()
-                && let Some(updated) = server.okou_hooks(&expected).await
-            {
-                hooks = updated;
-            }
-        }
-    }
-    Some(
-        if hooks.is_empty() || hooks.iter().any(|hook| !hook.enabled) {
-            Inspection {
-            status: HookInstallStatus::Missing,
-            problem: Some(
-                "Installed, but hooks are disabled in the Codex config. Enable them there to use Okou."
-                    .to_string(),
-            ),
-        }
-        } else if hooks.iter().any(|hook| !hook.trusted) {
-            HookInstallStatus::Untrusted.into()
-        } else {
-            HookInstallStatus::Ready.into()
-        },
-    )
-}
-
-struct CodexHook {
-    key: String,
-    hash: String,
-    enabled: bool,
-    trusted: bool,
-}
-
-/// Short-lived `codex app-server`, killed on drop.
-struct CodexAppServer {
-    _child: tokio::process::Child,
-    stdin: tokio::process::ChildStdin,
-    stdout: BufReader<tokio::process::ChildStdout>,
-    next_id: u64,
-}
-
-impl CodexAppServer {
-    async fn start() -> Option<Self> {
-        let mut child = Command::new("codex")
-            .args(["app-server", "--listen", "stdio://"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .ok()?;
-        let mut server = Self {
-            stdin: child.stdin.take()?,
-            stdout: BufReader::new(child.stdout.take()?),
-            _child: child,
-            next_id: 1,
-        };
-        server
-            .call(
-                "initialize",
-                json!({ "clientInfo": { "name": "okou-node", "version": crate::config::NODE_VERSION } }),
-            )
-            .await?;
-        Some(server)
-    }
-
-    async fn call(&mut self, method: &str, params: Value) -> Option<Value> {
-        let id = self.next_id;
-        self.next_id += 1;
-        let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
-        self.stdin
-            .write_all(format!("{request}\n").as_bytes())
-            .await
-            .ok()?;
-        read_rpc_response(&mut self.stdout, id)
-            .await?
-            .get_mut("result")
-            .map(Value::take)
-    }
-
-    async fn okou_hooks(&mut self, command: &str) -> Option<Vec<CodexHook>> {
-        let result = self.call("hooks/list", json!({})).await?;
-        Some(
-            result
-                .get("data")?
-                .as_array()?
-                .iter()
-                .filter_map(|entry| entry.get("hooks")?.as_array())
-                .flatten()
-                .filter(|hook| hook.get("command").and_then(Value::as_str) == Some(command))
-                .filter_map(|hook| {
-                    let trust = hook.get("trustStatus")?.as_str()?;
-                    Some(CodexHook {
-                        key: hook.get("key")?.as_str()?.to_string(),
-                        hash: hook.get("currentHash")?.as_str()?.to_string(),
-                        enabled: hook.get("enabled")?.as_bool()?,
-                        trusted: matches!(trust, "trusted" | "managed"),
-                    })
-                })
-                .collect(),
-        )
-    }
-}
-
-async fn read_rpc_response(
-    reader: &mut BufReader<tokio::process::ChildStdout>,
-    id: u64,
-) -> Option<Value> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(CODEX_RPC_TIMEOUT_SECS);
-    let mut line = String::new();
-    while tokio::time::Instant::now() < deadline {
-        line.clear();
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        let Ok(Ok(n)) = timeout(remaining, reader.read_line(&mut line)).await else {
-            return None;
-        };
-        if n == 0 {
-            return None;
-        }
-        if let Ok(val) = serde_json::from_str::<Value>(line.trim())
-            && val.get("id").and_then(Value::as_u64) == Some(id)
-        {
-            return Some(val);
-        }
-    }
-    None
 }
 
 // ---------------- Antigravity (`agy`) ----------------
@@ -681,7 +490,7 @@ fn hooks_object<'a>(
 }
 
 /// Put Okou's handler in its own matcher group, keeping its position when it
-/// already has one: Codex tracks trust for the user's hooks by group index.
+/// already has one.
 fn upsert_matcher_entry(
     hooks: &mut Map<String, Value>,
     event: &str,

@@ -1779,7 +1779,7 @@ async fn browser_reviews_project_git_limits_over_fs() {
 }
 
 #[tokio::test]
-async fn local_agent_service_streams_sessions_and_resolves_approvals() {
+async fn local_agent_service_streams_sessions() {
     use okou_node::local_agent::{Harness, RelayEnvelope};
 
     let node = start_node().await;
@@ -1796,13 +1796,10 @@ async fn local_agent_service_streams_sessions_and_resolves_approvals() {
         .to_string_lossy()
         .into_owned();
 
-    let (approval_id, rx) = node.ctx.local_agent.register_approval(&RelayEnvelope {
+    node.ctx.local_agent.ingest_status(&RelayEnvelope {
         v: 1,
         harness: Harness::Claude,
         event: "PermissionRequest".to_string(),
-        expects_decision: true,
-        pid: std::process::id(),
-        ppid: std::process::id(),
         observed_at_ms: 1_700_000_000_000,
         payload: json!({
             "session_id": "claude-1",
@@ -1816,9 +1813,6 @@ async fn local_agent_service_streams_sessions_and_resolves_approvals() {
         v: 1,
         harness: Harness::Antigravity,
         event: "PreToolUse".to_string(),
-        expects_decision: false,
-        pid: std::process::id(),
-        ppid: std::process::id(),
         observed_at_ms: 1_700_000_000_500,
         payload: json!({
             "conversationId": "agy-1",
@@ -1864,27 +1858,11 @@ async fn local_agent_service_streams_sessions_and_resolves_approvals() {
         sse.push_str(&String::from_utf8(client.read().await).unwrap());
     }
     let snapshot: Value = serde_json::from_str(sse.split_once("data: ").unwrap().1).unwrap();
-    assert_eq!(snapshot["approvals"].as_array().unwrap().len(), 1);
-    assert_eq!(snapshot["approvals"][0]["id"], approval_id);
     assert_eq!(snapshot["sessions"].as_array().unwrap().len(), 2);
     assert_eq!(snapshot["sessions"][0]["harness"], "claude");
     assert_eq!(snapshot["sessions"][0]["status"], "waiting_approval");
     assert_eq!(snapshot["sessions"][1]["harness"], "antigravity");
-    assert_eq!(snapshot["sessions"][1]["canApprove"], false);
     assert_eq!(snapshot["sessions"][1]["activity"], "edit_file README.md");
-
-    let body = r#"{"decision":"allow"}"#;
-    let approve_req = format!(
-        "POST /v1/local-agent/approvals/{approval_id} HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    let approved = client.http("svc:local-agent", approve_req.clone()).await;
-    assert!(approved.starts_with("HTTP/1.1 200"), "{approved}");
-    assert_eq!(rx.await.unwrap().decision, "allow");
-
-    let conflict = client.http("svc:local-agent", approve_req).await;
-    assert!(conflict.starts_with("HTTP/1.1 409"), "{conflict}");
-    assert!(conflict.contains("already_resolved"), "{conflict}");
 }
 
 #[tokio::test]
@@ -1913,9 +1891,6 @@ async fn local_agent_service_reads_transcript_messages_over_cli_control_ticket()
         v: 1,
         harness: Harness::Claude,
         event: "Stop".to_string(),
-        expects_decision: false,
-        pid: std::process::id(),
-        ppid: std::process::id(),
         observed_at_ms: 1_700_000_001_000,
         payload: json!({
             "session_id": "cli-s1",
@@ -1985,9 +1960,6 @@ async fn local_agent_service_reads_transcript_messages_over_cli_control_ticket()
         v: 1,
         harness: Harness::Codex,
         event: "Stop".to_string(),
-        expects_decision: false,
-        pid: std::process::id(),
-        ppid: std::process::id(),
         observed_at_ms: 1_700_000_002_000,
         payload: json!({
             "session_id": "cli-s1",

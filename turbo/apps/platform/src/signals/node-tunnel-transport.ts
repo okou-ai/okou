@@ -314,22 +314,6 @@ export async function fetchNodeJson(
   return { status: response.status, body: await response.json() };
 }
 
-export async function postNodeLocalAgentJson(
-  session: NodeTunnelSession,
-  path: string,
-  body: unknown,
-  signal: AbortSignal,
-) {
-  const response = await nodeTunnelFetch(session, "svc:local-agent", {
-    method: "POST",
-    path,
-    headers: { "Content-Type": "application/json" },
-    body: new TextEncoder().encode(JSON.stringify(body)),
-    signal,
-  });
-  return { status: response.status, body: await response.json() };
-}
-
 export function errorCode(body: unknown): string | undefined {
   if (
     typeof body === "object" &&

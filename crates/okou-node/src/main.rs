@@ -337,7 +337,7 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Command::Hooks { action } => {
-            return run_hooks_command(action).await;
+            return run_hooks_command(action);
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         Command::HookRelay { harness, event } => {
@@ -924,7 +924,6 @@ fn print_hooks_health(health: &okou_node::local_agent::HooksHealth) {
             HookInstallStatus::Ready => "ready",
             HookInstallStatus::Missing => "missing",
             HookInstallStatus::Outdated => "outdated",
-            HookInstallStatus::Untrusted => "untrusted",
             HookInstallStatus::CliNotFound => "not installed",
         };
         println!("{name:14} {label}");
@@ -943,13 +942,13 @@ fn fail_on_hook_problems(report: &okou_node::local_agent::hooks::HookReport) -> 
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-async fn run_hooks_command(action: HooksAction) -> Result<ExitCode, String> {
-    use okou_node::local_agent::{HookInstallStatus, hooks};
+fn run_hooks_command(action: HooksAction) -> Result<ExitCode, String> {
+    use okou_node::local_agent::hooks;
 
     let home = okou_node::config::home_dir().map_err(|err| err.to_string())?;
     match action {
         HooksAction::Status { json } => {
-            let report = hooks::inspect_hooks(&home).await;
+            let report = hooks::inspect_hooks(&home);
             if json {
                 let encoded =
                     serde_json::to_string(&report.health).map_err(|err| err.to_string())?;
@@ -962,14 +961,12 @@ async fn run_hooks_command(action: HooksAction) -> Result<ExitCode, String> {
             }
         }
         HooksAction::Install { json } => {
-            let report = hooks::install_hooks(&home).await;
+            let report = hooks::install_hooks(&home);
             fail_on_hook_problems(&report)?;
             if json {
-                let payload = serde_json::json!({
-                    "health": report.health,
-                    "codexNeedsManualTrust": report.health.codex == HookInstallStatus::Untrusted,
-                });
-                println!("{payload}");
+                let encoded =
+                    serde_json::to_string(&report.health).map_err(|err| err.to_string())?;
+                println!("{encoded}");
             } else {
                 for (_, note) in &report.notes {
                     println!("{note}");
@@ -978,7 +975,7 @@ async fn run_hooks_command(action: HooksAction) -> Result<ExitCode, String> {
             }
         }
         HooksAction::Uninstall { json } => {
-            let report = hooks::uninstall_hooks(&home).await;
+            let report = hooks::uninstall_hooks(&home);
             fail_on_hook_problems(&report)?;
             if json {
                 let encoded =

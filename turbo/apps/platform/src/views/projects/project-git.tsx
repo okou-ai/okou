@@ -53,7 +53,6 @@ import {
 } from "../../signals/projects/project-git.ts";
 import type { LocalAgentPanel } from "../../signals/projects/project-local-agent.ts";
 import {
-  LocalAgentApprovalSlot,
   LocalAgentListView,
   LocalAgentSidebarBadge,
 } from "./project-local-agents.tsx";
@@ -576,25 +575,17 @@ function Review({ project, reader }: { project: Project; reader: Reader }) {
         loading={loading}
         showCount={activeTab === "changes"}
       />
-      {localAgentsEnabled && (
-        <>
-          <LocalAgentApprovalSlot localAgent={reader.localAgent} />
-          {activeTab !== null && (
-            <LocalPanelTabs
-              activeTab={activeTab}
-              changesCount={ready?.count ?? 0}
-              localAgent={reader.localAgent}
-            />
-          )}
-        </>
+      {localAgentsEnabled && activeTab !== null && (
+        <LocalPanelTabs
+          activeTab={activeTab}
+          changesCount={ready?.count ?? 0}
+          localAgent={reader.localAgent}
+        />
       )}
       {activeTab === null ? (
         <LoadingChanges />
       ) : localAgentsEnabled && activeTab === "agents" ? (
-        <LocalAgentListView
-          localAgent={reader.localAgent}
-          connectionId={project.connectionId}
-        />
+        <LocalAgentListView localAgent={reader.localAgent} />
       ) : (
         <ReviewChangesBody status={status} ready={ready} />
       )}

@@ -174,7 +174,7 @@ function createLocalPanelSignals(folder: Folder, localAgentsEnabled: boolean) {
   const tunnel$ = computed((get) => {
     return get(tunnelState$);
   });
-  const localAgent = createLocalAgentPanel(folder.path, tunnel$);
+  const localAgent = createLocalAgentPanel(folder.path);
 
   const runTunnelRound$ = command(
     async ({ set }, signal: AbortSignal): Promise<boolean> => {

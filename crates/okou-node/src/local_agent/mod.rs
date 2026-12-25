@@ -1,5 +1,5 @@
-//! Local coding agent (Claude Code, Codex CLI, Antigravity) hook ingestion,
-//! state normalization, permission approval holds, and `svc:local-agent` HTTP/SSE.
+//! Local coding agent (Claude Code, Codex CLI, Antigravity) non-blocking hook
+//! ingestion, state normalization, and `svc:local-agent` HTTP/SSE.
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod hooks;
@@ -13,16 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-pub use state::{
-    Hub, ResolveError, SessionLookupError, SessionTranscriptTarget, read_session_messages,
-};
-
-pub const HOLD_BUDGET_SECS: u64 = 122;
-/// Hold budget while the terminal prompt stays hidden until the hook returns; a
-/// longer hold would lock the user out of approving locally.
-pub const BLOCKING_HOLD_BUDGET_SECS: u64 = 30;
-pub const RELAY_WAIT_SECS: u64 = 126;
-pub const HOOK_TIMEOUT_SECS: u64 = 130;
+pub use state::{Hub, SessionLookupError, SessionTranscriptTarget, read_session_messages};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,10 +30,6 @@ impl Harness {
             Self::Codex => "codex",
             Self::Antigravity => "antigravity",
         }
-    }
-
-    pub fn can_approve_externally(self) -> bool {
-        matches!(self, Self::Claude | Self::Codex)
     }
 }
 
@@ -74,7 +61,6 @@ pub enum HookInstallStatus {
     Ready,
     Missing,
     Outdated,
-    Untrusted,
     CliNotFound,
 }
 
@@ -94,74 +80,6 @@ impl Default for HooksHealth {
             antigravity: HookInstallStatus::Missing,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ApprovalVerdict {
-    Allow,
-    Deny,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApprovalDecision {
-    pub decision: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-}
-
-impl ApprovalDecision {
-    pub fn allow() -> Self {
-        Self {
-            decision: "allow".to_string(),
-            message: None,
-        }
-    }
-
-    pub fn deny(message: Option<String>) -> Self {
-        Self {
-            decision: "deny".to_string(),
-            message: message.filter(|m| !m.trim().is_empty()),
-        }
-    }
-
-    pub fn pass() -> Self {
-        Self {
-            decision: "pass".to_string(),
-            message: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum ResolutionOutcome {
-    Allowed,
-    Denied,
-    Terminal,
-    Timeout,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ApprovalResolution {
-    pub approval_id: String,
-    pub harness: Harness,
-    pub outcome: ResolutionOutcome,
-    pub at_ms: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PendingApprovalSnapshot {
-    pub id: String,
-    pub harness: Harness,
-    pub session_id: String,
-    pub tool_name: String,
-    pub command: String,
-    pub created_at_ms: u64,
-    pub expires_at_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,7 +102,6 @@ pub struct SessionSnapshot {
     pub started_at_ms: u64,
     pub updated_at_ms: u64,
     pub activity: String,
-    pub can_approve: bool,
     pub subagents: Vec<SubagentSnapshot>,
 }
 
@@ -201,7 +118,6 @@ pub struct CwdSummary {
 #[serde(rename_all = "camelCase")]
 pub struct SummarySnapshot {
     pub revision: u64,
-    pub hooks: HooksHealth,
     pub by_cwd: Vec<CwdSummary>,
 }
 
@@ -210,11 +126,7 @@ pub struct SummarySnapshot {
 pub struct SessionsSnapshot {
     pub revision: u64,
     pub path: String,
-    pub hooks: HooksHealth,
-    pub approvals: Vec<PendingApprovalSnapshot>,
     pub sessions: Vec<SessionSnapshot>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_resolution: Option<ApprovalResolution>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,37 +160,8 @@ pub struct RelayEnvelope {
     pub v: u8,
     pub harness: Harness,
     pub event: String,
-    pub expects_decision: bool,
-    pub pid: u32,
-    pub ppid: u32,
     pub observed_at_ms: u64,
     pub payload: serde_json::Value,
-}
-
-/// Whether a `PermissionRequest` can be answered with allow/deny from Okou.
-/// `AskUserQuestion` needs the user to pick an option in the terminal.
-pub fn accepts_external_decision(payload: &serde_json::Value) -> bool {
-    payload.get("tool_name").and_then(serde_json::Value::as_str) != Some("AskUserQuestion")
-}
-
-impl RelayEnvelope {
-    /// Whether the CLI hides its own prompt until this `PermissionRequest` hook
-    /// returns: always for Codex, and for Claude Code's subagents.
-    pub fn blocks_terminal_prompt(&self) -> bool {
-        self.harness == Harness::Codex
-            || self
-                .payload
-                .get("agent_id")
-                .is_some_and(serde_json::Value::is_string)
-    }
-
-    pub fn hold_budget_secs(&self) -> u64 {
-        if self.blocks_terminal_prompt() {
-            BLOCKING_HOLD_BUDGET_SECS
-        } else {
-            HOLD_BUDGET_SECS
-        }
-    }
 }
 
 pub fn now_ms() -> u64 {
@@ -319,9 +202,4 @@ pub fn path_matches_prefix(session_cwd: &str, target_path: &str) -> bool {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn socket_path(base: &Path) -> PathBuf {
     base.with_added_extension("local-agent")
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-pub fn spool_path(home: &Path) -> PathBuf {
-    home.join(".okou").join("local-agent-spool.jsonl")
 }

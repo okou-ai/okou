@@ -53,10 +53,6 @@ interface LocalAgentMock {
     send: (snapshot: unknown) => void,
     close: () => void,
   ) => void;
-  readonly approve?: (
-    approvalId: string,
-    body: unknown,
-  ) => NodeFsResponse | Promise<NodeFsResponse>;
 }
 
 interface NodeOptions {
@@ -160,7 +156,7 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
   ) {
     await stream.accept();
     const requestText = await new Response(stream.body().readable).text();
-    const [headPart = "", bodyPart = ""] = requestText.split(HEAD_END);
+    const [headPart = ""] = requestText.split(HEAD_END);
     const firstLine = headPart.split("\r\n")[0] ?? "";
     const match = /^(GET|POST) (\S+) HTTP\/1\.1$/u.exec(firstLine);
     if (!match) {
@@ -190,20 +186,6 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
       } else {
         localAgent.sessions?.(url.searchParams.get("path") ?? "", send, close);
       }
-      return;
-    }
-    if (
-      method === "POST" &&
-      url.pathname.startsWith("/v1/local-agent/approvals/")
-    ) {
-      const id = decodeURIComponent(
-        url.pathname.slice("/v1/local-agent/approvals/".length),
-      );
-      const parsed = bodyPart ? (JSON.parse(bodyPart) as unknown) : {};
-      const response = localAgent.approve
-        ? await localAgent.approve(id, parsed)
-        : { status: 404, body: { error: { code: "not_found" } } };
-      await answer(response).pipeTo(stream.body().writable);
       return;
     }
     await answer({

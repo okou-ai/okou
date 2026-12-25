@@ -1257,7 +1257,7 @@ it("registers the same deduplicated, scoped remote request it links to", async (
   }
 });
 
-it("runs local-agent ls, read, approve, and deny through the Control daemon", async () => {
+it("runs local-agent ls and read through the Control daemon", async () => {
   vi.stubEnv("OKOU_TOKEN", capturedRunToken(["computer-use:shell:write"]));
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   server.use(
@@ -1306,11 +1306,8 @@ it("runs local-agent ls, read, approve, and deny through the Control daemon", as
     startedAtMs: 1_700_000_000_000,
     updatedAtMs: 1_700_000_005_000,
     activity: "cargo test",
-    canApprove: true,
     subagents: [],
   };
-
-  let approvalResolved = false;
 
   const daemonServer = createServer((socket) => {
     let buf = "";
@@ -1350,18 +1347,6 @@ it("runs local-agent ls, read, approve, and deny through the Control daemon", as
             body: {
               revision: 3,
               path: "/",
-              hooks: { claude: "ready", codex: "ready", antigravity: "ready" },
-              approvals: [
-                {
-                  id: "apv_123",
-                  harness: "claude",
-                  sessionId: "c1",
-                  toolName: "Bash",
-                  command: "cargo test",
-                  createdAtMs: 1_700_000_001_000,
-                  expiresAtMs: 1_700_000_123_000,
-                },
-              ],
               sessions: [sessionSnapshot],
             },
           })}\n`,
@@ -1380,12 +1365,6 @@ it("runs local-agent ls, read, approve, and deny through the Control daemon", as
             body: {
               revision: 3,
               path: "/Users/pw/workspace/empty",
-              hooks: {
-                claude: "missing",
-                codex: "cli_not_found",
-                antigravity: "missing",
-              },
-              approvals: [],
               sessions: [],
             },
           })}\n`,
@@ -1417,43 +1396,6 @@ it("runs local-agent ls, read, approve, and deny through the Control daemon", as
                 },
               ],
             },
-          })}\n`,
-        );
-        return;
-      }
-      if (
-        req.method === "POST" &&
-        req.path === "/v1/local-agent/approvals/apv_123"
-      ) {
-        if (approvalResolved) {
-          socket.end(
-            `${JSON.stringify({
-              ok: true,
-              status: 409,
-              body: { code: "already_resolved", outcome: "allowed" },
-            })}\n`,
-          );
-          return;
-        }
-        approvalResolved = true;
-        socket.end(
-          `${JSON.stringify({
-            ok: true,
-            status: 200,
-            body: { status: "applied" },
-          })}\n`,
-        );
-        return;
-      }
-      if (
-        req.method === "POST" &&
-        req.path === "/v1/local-agent/approvals/apv_456"
-      ) {
-        socket.end(
-          `${JSON.stringify({
-            ok: true,
-            status: 200,
-            body: { status: "applied" },
           })}\n`,
         );
         return;
@@ -1495,9 +1437,7 @@ it("runs local-agent ls, read, approve, and deny through the Control daemon", as
       { from: "user" },
     );
     const lsOut = log.mock.calls.flat().join("\n");
-    expect(lsOut).toContain("apv_123");
     expect(lsOut).toContain("claude:c1");
-    expect(lsOut).toContain("okou remote local-agent approve|deny");
     expect(lsOut).toContain("okou remote local-agent read");
 
     log.mockClear();
@@ -1516,7 +1456,6 @@ it("runs local-agent ls, read, approve, and deny through the Control daemon", as
     );
     const emptyOut = log.mock.calls.flat().join("\n");
     expect(emptyOut).toContain("No local agent sessions found");
-    expect(emptyOut).toContain("okou-node doctor --fix");
 
     log.mockClear();
     await createRemoteCommand().parseAsync(
@@ -1539,69 +1478,11 @@ it("runs local-agent ls, read, approve, and deny through the Control daemon", as
     expect(readOut).toContain("Run tests");
     expect(readOut).toContain("[assistant 2026-12-25T02:00:04Z]");
     expect(readOut).toContain("All tests passed.");
-
-    log.mockClear();
-    await createRemoteCommand().parseAsync(
-      [
-        "local-agent",
-        "approve",
-        "apv_123",
-        "--connection-id",
-        desktopConnectionId,
-        "--reason",
-        "Allow cargo test",
-        "--json",
-      ],
-      { from: "user" },
-    );
-    expect(JSON.parse(String(log.mock.lastCall?.[0]))).toEqual({
-      approvalId: "apv_123",
-      decision: "allow",
-      status: "applied",
-    });
-
-    await expect(
-      createRemoteCommand().parseAsync(
-        [
-          "local-agent",
-          "approve",
-          "apv_123",
-          "--connection-id",
-          desktopConnectionId,
-          "--reason",
-          "Retry approve",
-        ],
-        { from: "user" },
-      ),
-    ).rejects.toThrow("process.exit called");
-    expect(error.mock.calls.flat().join("\n")).toContain(
-      "already_resolved: allowed",
-    );
-
-    log.mockClear();
-    await createRemoteCommand().parseAsync(
-      [
-        "local-agent",
-        "deny",
-        "apv_456",
-        "--connection-id",
-        desktopConnectionId,
-        "--reason",
-        "Block dangerous rm",
-        "--message",
-        "Use git clean instead",
-      ],
-      { from: "user" },
-    );
-    expect(log.mock.lastCall?.[0]).toBe("Denied apv_456");
     expect(received.at(-1)).toEqual({
-      method: "POST",
-      path: "/v1/local-agent/approvals/apv_456",
-      body: JSON.stringify({
-        decision: "deny",
-        message: "Use git clean instead",
-      }),
-      reason: "Block dangerous rm",
+      method: "GET",
+      path: "/v1/local-agent/sessions/claude%3Ac1/messages?limit=5",
+      body: undefined,
+      reason: "Read transcript",
     });
 
     // Requires Control (exec) grant.

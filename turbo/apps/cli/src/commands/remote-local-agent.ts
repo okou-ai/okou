@@ -19,27 +19,6 @@ const sessionStatusSchema = zEnum([
   "idle",
   "error",
 ]);
-const hookInstallStatusSchema = zEnum([
-  "ready",
-  "missing",
-  "outdated",
-  "untrusted",
-  "cli_not_found",
-]);
-const hooksHealthSchema = object({
-  claude: hookInstallStatusSchema,
-  codex: hookInstallStatusSchema,
-  antigravity: hookInstallStatusSchema,
-});
-const pendingApprovalSchema = object({
-  id: string(),
-  harness: harnessSchema,
-  sessionId: string(),
-  toolName: string(),
-  command: string(),
-  createdAtMs: number(),
-  expiresAtMs: number(),
-});
 const subagentSchema = object({
   id: string(),
   name: string(),
@@ -55,22 +34,12 @@ const sessionSnapshotSchema = object({
   startedAtMs: number(),
   updatedAtMs: number(),
   activity: string(),
-  canApprove: boolean(),
   subagents: array(subagentSchema),
-});
-const approvalResolutionSchema = object({
-  approvalId: string(),
-  harness: harnessSchema,
-  outcome: zEnum(["allowed", "denied", "terminal", "timeout"]),
-  atMs: number(),
 });
 const sessionsSnapshotSchema = object({
   revision: number().int().nonnegative(),
   path: string(),
-  hooks: hooksHealthSchema,
-  approvals: array(pendingApprovalSchema),
   sessions: array(sessionSnapshotSchema),
-  lastResolution: approvalResolutionSchema.optional(),
 });
 const transcriptMessageSchema = object({
   role: zEnum(["user", "assistant"]),
@@ -82,13 +51,6 @@ const sessionMessagesSchema = object({
   transcriptAvailable: boolean(),
   truncated: boolean(),
   messages: array(transcriptMessageSchema),
-});
-const approvalAppliedSchema = object({
-  status: string(),
-});
-const alreadyResolvedSchema = object({
-  code: string(),
-  outcome: string(),
 });
 const nodeErrorSchema = object({
   error: object({
@@ -118,10 +80,6 @@ function formatNodeError(
   body: unknown,
   fallback: string,
 ): string {
-  const conflict = alreadyResolvedSchema.safeParse(body);
-  if (conflict.success) {
-    return `${fallback} (${conflict.data.code}: ${conflict.data.outcome})`;
-  }
   const err = nodeErrorSchema.safeParse(body);
   if (err.success) {
     return err.data.error.message;
@@ -129,57 +87,26 @@ function formatNodeError(
   return `${fallback} (HTTP ${status})`;
 }
 
-function formatHooksSummary(hooks: SessionsSnapshot["hooks"]): string {
-  return `claude=${hooks.claude}, codex=${hooks.codex}, antigravity=${hooks.antigravity}`;
-}
-
 function printSessions(connectionId: string, snapshot: SessionsSnapshot): void {
-  if (snapshot.approvals.length === 0 && snapshot.sessions.length === 0) {
+  if (snapshot.sessions.length === 0) {
     console.log(`No local agent sessions found under ${snapshot.path}.`);
-    console.log(`Hooks: ${formatHooksSummary(snapshot.hooks)}`);
-    const statuses = [
-      snapshot.hooks.claude,
-      snapshot.hooks.codex,
-      snapshot.hooks.antigravity,
-    ];
-    if (!statuses.includes("ready")) {
-      console.log(
-        "Run `okou-node doctor --fix` on the computer to install or repair local agent hooks.",
-      );
-    }
     return;
   }
 
-  if (snapshot.approvals.length > 0) {
-    console.log("Pending approvals:");
-    for (const approval of snapshot.approvals) {
-      const detail = approval.command || approval.toolName;
-      console.log(
-        `  ${approval.id}  [${approval.harness}]  ${detail}  (session: ${approval.sessionId})`,
-      );
-    }
+  console.log("Sessions:");
+  for (const session of snapshot.sessions) {
+    const subagents =
+      session.subagents.length > 0
+        ? ` (${session.subagents.length} subagent${session.subagents.length === 1 ? "" : "s"})`
+        : "";
+    const activity = session.activity ? `  ${session.activity}` : "";
     console.log(
-      `Approve or deny with: okou remote local-agent approve|deny <approval-id> --connection-id ${connectionId} --reason "<purpose>"`,
+      `  ${session.key}  [${session.status}]${subagents}  ${session.cwd}${activity}`,
     );
   }
-
-  if (snapshot.sessions.length > 0) {
-    if (snapshot.approvals.length > 0) console.log("");
-    console.log("Sessions:");
-    for (const session of snapshot.sessions) {
-      const subagents =
-        session.subagents.length > 0
-          ? ` (${session.subagents.length} subagent${session.subagents.length === 1 ? "" : "s"})`
-          : "";
-      const activity = session.activity ? `  ${session.activity}` : "";
-      console.log(
-        `  ${session.key}  [${session.status}]${subagents}  ${session.cwd}${activity}`,
-      );
-    }
-    console.log(
-      `Read transcript with: okou remote local-agent read <session-key> --connection-id ${connectionId} --reason "<purpose>"`,
-    );
-  }
+  console.log(
+    `Read transcript with: okou remote local-agent read <session-key> --connection-id ${connectionId} --reason "<purpose>"`,
+  );
 }
 
 function printMessages(result: SessionMessages): void {
@@ -222,14 +149,14 @@ export function createRemoteLocalAgentCommand(
   deps: RemoteLocalAgentDeps,
 ): Command {
   const localAgent = new Command("local-agent").description(
-    "Inspect local coding agent sessions, read transcripts, and resolve pending approvals",
+    "Inspect local coding agent sessions and read transcripts",
   );
 
   localAgent
     .command("ls")
     .alias("list")
     .description(
-      "List local coding agent sessions and pending approvals on a Desktop/Node connection",
+      "List local coding agent sessions on a Desktop/Node connection",
     )
     .requiredOption("--connection-id <id>", deps.connectionIdHelp)
     .requiredOption(
@@ -352,121 +279,6 @@ export function createRemoteLocalAgentCommand(
             return;
           }
           printMessages(result);
-        },
-      ),
-    );
-
-  const resolveApproval = async (
-    approvalId: string,
-    decision: "allow" | "deny",
-    options: {
-      readonly connectionId: string;
-      readonly reason: string;
-      readonly message?: string;
-      readonly json?: boolean;
-    },
-  ) => {
-    const trimmed = approvalId.trim();
-    if (!trimmed || trimmed.includes("/")) {
-      throw new Error(
-        "Invalid approval ID. Use a pending approval ID from `okou remote local-agent ls`.",
-      );
-    }
-    const target = await deps.resolveAuthorizedControl(
-      options.connectionId,
-      "Remote local-agent",
-    );
-    const trimmedMessage = options.message?.trim();
-    const payload =
-      decision === "deny" && trimmedMessage
-        ? { decision, message: trimmedMessage }
-        : { decision };
-    const response = await requestLocalAgentDaemon(target.id, target.service, {
-      type: "local-agent",
-      method: "POST",
-      path: `/v1/local-agent/approvals/${encodeURIComponent(trimmed)}`,
-      body: JSON.stringify(payload),
-      reason: options.reason,
-    });
-    if (response.status !== 200) {
-      throw new Error(
-        formatNodeError(
-          response.status,
-          response.body,
-          decision === "allow"
-            ? `Cannot approve ${trimmed}`
-            : `Cannot deny ${trimmed}`,
-        ),
-      );
-    }
-    const applied = approvalAppliedSchema.parse(response.body);
-    if (options.json) {
-      console.log(
-        JSON.stringify({ approvalId: trimmed, decision, ...applied }),
-      );
-      return;
-    }
-    console.log(
-      decision === "allow" ? `Approved ${trimmed}` : `Denied ${trimmed}`,
-    );
-  };
-
-  localAgent
-    .command("approve")
-    .description("Approve a pending local coding agent tool permission request")
-    .argument(
-      "<approval-id>",
-      "Pending approval ID from `okou remote local-agent ls`",
-    )
-    .requiredOption("--connection-id <id>", deps.connectionIdHelp)
-    .requiredOption(
-      "--reason <reason>",
-      "Short description shown as the entry title in Desktop Logs (1–200 characters)",
-      deps.parseReason,
-    )
-    .option("--json", "Print JSON result")
-    .action(
-      withErrorHandler(
-        async (
-          approvalId: string,
-          options: {
-            readonly connectionId: string;
-            readonly reason: string;
-            readonly json?: boolean;
-          },
-        ) => {
-          await resolveApproval(approvalId, "allow", options);
-        },
-      ),
-    );
-
-  localAgent
-    .command("deny")
-    .description("Deny a pending local coding agent tool permission request")
-    .argument(
-      "<approval-id>",
-      "Pending approval ID from `okou remote local-agent ls`",
-    )
-    .requiredOption("--connection-id <id>", deps.connectionIdHelp)
-    .requiredOption(
-      "--reason <reason>",
-      "Short description shown as the entry title in Desktop Logs (1–200 characters)",
-      deps.parseReason,
-    )
-    .option("--message <text>", "Optional reason returned to the local agent")
-    .option("--json", "Print JSON result")
-    .action(
-      withErrorHandler(
-        async (
-          approvalId: string,
-          options: {
-            readonly connectionId: string;
-            readonly reason: string;
-            readonly message?: string;
-            readonly json?: boolean;
-          },
-        ) => {
-          await resolveApproval(approvalId, "deny", options);
         },
       ),
     );

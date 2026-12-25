@@ -288,7 +288,7 @@ pub(crate) fn embedded_path(home: &Path) -> std::path::PathBuf {
 }
 
 pub async fn run(fix: bool) -> io::Result<bool> {
-    let hooks_ok = check_local_agent_hooks(fix).await?;
+    let hooks_ok = check_local_agent_hooks(fix)?;
     #[cfg(target_os = "macos")]
     {
         let embedded = embedded_path(&home_dir()?);
@@ -308,15 +308,15 @@ pub async fn run(fix: bool) -> io::Result<bool> {
     Ok(standalone(fix).await? && hooks_ok)
 }
 
-async fn check_local_agent_hooks(fix: bool) -> io::Result<bool> {
+fn check_local_agent_hooks(fix: bool) -> io::Result<bool> {
     use crate::local_agent::{Harness, HookInstallStatus, hooks};
 
     let home = home_dir()?;
     let mut report = Report::default();
     let hooks = if fix {
-        hooks::install_hooks(&home).await
+        hooks::install_hooks(&home)
     } else {
-        hooks::inspect_hooks(&home).await
+        hooks::inspect_hooks(&home)
     };
     for (harness, note) in &hooks.notes {
         report.line("FIXED", harness.as_str(), note);
@@ -340,15 +340,11 @@ async fn check_local_agent_hooks(fix: bool) -> io::Result<bool> {
             HookInstallStatus::CliNotFound => report.line("SKIP", label, "CLI not installed"),
             HookInstallStatus::Missing => report.issue(
                 label,
-                "Not installed. Run okou-node doctor --fix to enable Local panel status and approvals.",
+                "Not installed. Run okou-node doctor --fix to enable Local panel status.",
             ),
             HookInstallStatus::Outdated => report.issue(
                 label,
                 "Outdated command path. Run okou-node doctor --fix to update.",
-            ),
-            HookInstallStatus::Untrusted => report.issue(
-                label,
-                "Not yet trusted by Codex. Run okou-node doctor --fix or approve on next codex start.",
             ),
         }
     }

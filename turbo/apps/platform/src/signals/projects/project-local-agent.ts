@@ -3,10 +3,9 @@ import {
   NodeTunnelError,
   type NodeTunnelSession,
 } from "@okouai/core/node-tunnel/session";
-import { command, computed, state, type Computed, type State } from "ccstate";
+import { command, computed, state, type State } from "ccstate";
 import {
   array,
-  boolean,
   enum as zEnum,
   number,
   object,
@@ -17,9 +16,7 @@ import {
 import {
   tryAcquireControl$,
   ControlRefused,
-  postNodeLocalAgentJson,
 } from "../node-tunnel-transport.ts";
-import { remoteDeviceDirectory$ } from "../remote-device-directory.ts";
 import { onDomEventFn, resetSignal, setLoop } from "../utils.ts";
 
 export interface PanelTunnel {
@@ -39,32 +36,6 @@ const sessionStatusSchema = zEnum([
 ]);
 export type SessionStatus = Infer<typeof sessionStatusSchema>;
 
-const hookInstallStatusSchema = zEnum([
-  "ready",
-  "missing",
-  "outdated",
-  "untrusted",
-  "cli_not_found",
-]);
-
-const hooksHealthSchema = object({
-  claude: hookInstallStatusSchema,
-  codex: hookInstallStatusSchema,
-  antigravity: hookInstallStatusSchema,
-});
-export type HooksHealth = Infer<typeof hooksHealthSchema>;
-
-const pendingApprovalSchema = object({
-  id: string(),
-  harness: harnessSchema,
-  sessionId: string(),
-  toolName: string(),
-  command: string(),
-  createdAtMs: number(),
-  expiresAtMs: number(),
-});
-export type PendingApproval = Infer<typeof pendingApprovalSchema>;
-
 const subagentSchema = object({
   id: string(),
   name: string(),
@@ -81,17 +52,9 @@ const sessionSnapshotSchema = object({
   startedAtMs: number(),
   updatedAtMs: number(),
   activity: string(),
-  canApprove: boolean(),
   subagents: array(subagentSchema),
 });
 export type LocalAgentSession = Infer<typeof sessionSnapshotSchema>;
-
-const approvalResolutionSchema = object({
-  approvalId: string(),
-  harness: harnessSchema,
-  outcome: zEnum(["allowed", "denied", "terminal", "timeout"]),
-  atMs: number(),
-});
 
 const cwdSummarySchema = object({
   cwd: string(),
@@ -102,7 +65,6 @@ const cwdSummarySchema = object({
 
 const summarySnapshotSchema = object({
   revision: number().int().nonnegative(),
-  hooks: hooksHealthSchema,
   byCwd: array(cwdSummarySchema),
 });
 type LocalAgentSummarySnapshot = Infer<typeof summarySnapshotSchema>;
@@ -110,10 +72,7 @@ type LocalAgentSummarySnapshot = Infer<typeof summarySnapshotSchema>;
 const sessionsSnapshotSchema = object({
   revision: number().int().nonnegative(),
   path: string(),
-  hooks: hooksHealthSchema,
-  approvals: array(pendingApprovalSchema),
   sessions: array(sessionSnapshotSchema),
-  lastResolution: approvalResolutionSchema.optional(),
 });
 type LocalAgentSessionsSnapshot = Infer<typeof sessionsSnapshotSchema>;
 
@@ -127,12 +86,6 @@ export interface FolderAgentCounts {
   readonly waiting: number;
   readonly running: number;
   readonly total: number;
-}
-
-export interface DenyDraft {
-  readonly approvalId: string;
-  readonly open: boolean;
-  readonly text: string;
 }
 
 function normalizeDir(raw: string): string {
@@ -199,61 +152,11 @@ export function folderAgentBadgeKey(
   return counts.running > 0 ? `r:${counts.running}` : "";
 }
 
-export type LocalAgentHostKind = "desktop" | "standalone";
-
-export const connectionHostKindById$ = computed(async (get) => {
-  const devices = await get(remoteDeviceDirectory$);
-  const kinds = new Map<string, LocalAgentHostKind>();
-  for (const device of devices) {
-    for (const connection of device.connections) {
-      if (connection.kind === "desktop" || connection.kind === "standalone") {
-        kinds.set(connection.id, connection.kind);
-      }
-    }
-  }
-  return kinds;
-});
-
-export type HooksSetupState =
-  "ready" | "no_cli" | "outdated" | "untrusted" | "missing";
-
-export function classifyHooksSetup(hooks: HooksHealth): HooksSetupState {
-  const statuses = [hooks.claude, hooks.codex, hooks.antigravity];
-  if (statuses.includes("ready")) {
-    return "ready";
-  }
-  if (
-    statuses.every((status) => {
-      return status === "cli_not_found";
-    })
-  ) {
-    return "no_cli";
-  }
-  if (statuses.includes("outdated")) {
-    return "outdated";
-  }
-  if (statuses.includes("untrusted")) {
-    return "untrusted";
-  }
-  return "missing";
-}
-
-function sameHooksHealth(a: HooksHealth, b: HooksHealth): boolean {
-  return (
-    a.claude === b.claude &&
-    a.codex === b.codex &&
-    a.antigravity === b.antigravity
-  );
-}
-
 function sameSummaryContent(
   a: LocalAgentSummarySnapshot | undefined,
   b: LocalAgentSummarySnapshot,
 ): boolean {
-  if (!a || !sameHooksHealth(a.hooks, b.hooks)) {
-    return false;
-  }
-  if (a.byCwd.length !== b.byCwd.length) {
+  if (!a || a.byCwd.length !== b.byCwd.length) {
     return false;
   }
   return a.byCwd.every((entry, index) => {
@@ -266,25 +169,6 @@ function sameSummaryContent(
       entry.total === next.total
     );
   });
-}
-
-function samePendingApproval(
-  a: PendingApproval | null,
-  b: PendingApproval | null,
-): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (!a || !b) {
-    return false;
-  }
-  return (
-    a.id === b.id &&
-    a.harness === b.harness &&
-    a.toolName === b.toolName &&
-    a.command === b.command &&
-    a.expiresAtMs === b.expiresAtMs
-  );
 }
 
 const MAX_SSE_BUFFER_BYTES = 262_144;
@@ -527,7 +411,7 @@ export const syncLocalAgentSummaryConnections$ = command(
 );
 
 // ---------------------------------------------------------------------------
-// Panel-scoped /v1/local-agent/sessions SSE stream & approval actions
+// Panel-scoped /v1/local-agent/sessions SSE stream
 // (constructed inside createLocalPanelSignals via computed, sharing the panel's
 // single dedicated Control lease)
 // ---------------------------------------------------------------------------
@@ -543,102 +427,9 @@ async function consumePanelFrames(
   }
 }
 
-function createApprovalCommands(
-  tunnel$: Computed<PanelTunnel | null>,
-  expandedApprovalIdState$: State<string | null>,
-  denyDraftState$: State<DenyDraft | null>,
-) {
-  const submitDecision$ = command(
-    async (
-      { get, set },
-      approvalId: string,
-      body: { readonly decision: "allow" | "deny"; readonly message?: string },
-      signal: AbortSignal,
-    ) => {
-      const tunnel = get(tunnel$);
-      if (!tunnel) {
-        throw new Error("Local computer is offline");
-      }
-      await tunnel.ensureFresh();
-      signal.throwIfAborted();
-      const response = await postNodeLocalAgentJson(
-        tunnel.session,
-        `/v1/local-agent/approvals/${encodeURIComponent(approvalId)}`,
-        body,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (response.status === 200 || response.status === 409) {
-        set(expandedApprovalIdState$, null);
-        set(denyDraftState$, null);
-        return;
-      }
-      throw new Error(`Approval request failed (${response.status})`);
-    },
-  );
-
-  const allowApproval$ = command(
-    async ({ set }, approvalId: string, signal: AbortSignal) => {
-      await set(submitDecision$, approvalId, { decision: "allow" }, signal);
-    },
-  );
-
-  const denyApproval$ = command(
-    async (
-      { set },
-      approvalId: string,
-      reason: string | undefined,
-      signal: AbortSignal,
-    ) => {
-      const trimmed = reason?.trim();
-      await set(
-        submitDecision$,
-        approvalId,
-        trimmed ? { decision: "deny", message: trimmed } : { decision: "deny" },
-        signal,
-      );
-    },
-  );
-
-  const toggleApprovalExpanded$ = command(
-    ({ get, set }, approvalId: string) => {
-      set(
-        expandedApprovalIdState$,
-        get(expandedApprovalIdState$) === approvalId ? null : approvalId,
-      );
-    },
-  );
-
-  const toggleDenyReason$ = command(({ get, set }, approvalId: string) => {
-    const current = get(denyDraftState$);
-    if (current?.approvalId === approvalId && current.open) {
-      set(denyDraftState$, null);
-    } else {
-      set(denyDraftState$, { approvalId, open: true, text: "" });
-    }
-  });
-
-  const setDenyReasonText$ = command(
-    ({ set }, approvalId: string, text: string) => {
-      set(denyDraftState$, { approvalId, open: true, text });
-    },
-  );
-
-  return {
-    allowApproval$,
-    denyApproval$,
-    toggleApprovalExpanded$,
-    toggleDenyReason$,
-    setDenyReasonText$,
-  };
-}
-
 function createPanelReads(
   panelState$: State<LocalAgentPanelState>,
-  headApprovalState$: State<PendingApproval | null>,
   firstAgentHasSessionsState$: State<boolean | null>,
-  expandedApprovalIdState$: State<string | null>,
-  denyDraftState$: State<DenyDraft | null>,
 ) {
   return {
     kind$: computed((get) => {
@@ -652,40 +443,15 @@ function createPanelReads(
       const current = get(panelState$);
       return current.kind === "ready" ? current.snapshot.sessions.length : 0;
     }),
-    hooks$: computed((get): HooksHealth | null => {
-      const current = get(panelState$);
-      return current.kind === "ready" ? current.snapshot.hooks : null;
-    }),
-    headApproval$: computed((get) => {
-      return get(headApprovalState$);
-    }),
-    extraApprovalCount$: computed((get) => {
-      const current = get(panelState$);
-      return current.kind === "ready"
-        ? Math.max(0, current.snapshot.approvals.length - 1)
-        : 0;
-    }),
     firstAgentHasSessions$: computed((get) => {
       return get(firstAgentHasSessionsState$);
-    }),
-    expandedApprovalId$: computed((get) => {
-      return get(expandedApprovalIdState$);
-    }),
-    denyDraft$: computed((get) => {
-      return get(denyDraftState$);
     }),
   };
 }
 
-export function createLocalAgentPanel(
-  path: string,
-  tunnel$: Computed<PanelTunnel | null>,
-) {
+export function createLocalAgentPanel(path: string) {
   const panelState$ = state<LocalAgentPanelState>({ kind: "connecting" });
-  const headApprovalState$ = state<PendingApproval | null>(null);
   const firstAgentHasSessionsState$ = state<boolean | null>(null);
-  const expandedApprovalIdState$ = state<string | null>(null);
-  const denyDraftState$ = state<DenyDraft | null>(null);
 
   const recordFirstAgent$ = command(({ get, set }, hasSessions: boolean) => {
     if (get(firstAgentHasSessionsState$) === null) {
@@ -694,12 +460,8 @@ export function createLocalAgentPanel(
   });
 
   const applySnapshot$ = command(
-    ({ get, set }, snapshot: LocalAgentSessionsSnapshot) => {
+    ({ set }, snapshot: LocalAgentSessionsSnapshot) => {
       set(panelState$, { kind: "ready", snapshot });
-      const nextHead = snapshot.approvals[0] ?? null;
-      if (!samePendingApproval(get(headApprovalState$), nextHead)) {
-        set(headApprovalState$, nextHead);
-      }
       set(recordFirstAgent$, snapshot.sessions.length > 0);
     },
   );
@@ -707,7 +469,6 @@ export function createLocalAgentPanel(
   const setUnavailable$ = command(
     ({ set }, kind: "offline" | "unsupported") => {
       set(panelState$, { kind });
-      set(headApprovalState$, null);
       set(recordFirstAgent$, false);
     },
   );
@@ -768,21 +529,10 @@ export function createLocalAgentPanel(
   });
 
   return {
-    ...createPanelReads(
-      panelState$,
-      headApprovalState$,
-      firstAgentHasSessionsState$,
-      expandedApprovalIdState$,
-      denyDraftState$,
-    ),
+    ...createPanelReads(panelState$, firstAgentHasSessionsState$),
     streamOnTunnel$,
     markOffline$,
     markUnsupported$,
-    ...createApprovalCommands(
-      tunnel$,
-      expandedApprovalIdState$,
-      denyDraftState$,
-    ),
   };
 }
 
