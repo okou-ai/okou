@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.0](https://github.com/okou-ai/okou/compare/okou-node-v1.47.0...okou-node-v1.48.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** add privacy screens to remote mac sessions ([#59630](https://github.com/okou-ai/okou/issues/59630)) ([9741e50](https://github.com/okou-ai/okou/commit/9741e50feb0be3040e0348cd41d36cb0e2be0632))
+
 ## [1.47.0](https://github.com/okou-ai/okou/compare/okou-node-v1.46.3...okou-node-v1.47.0) (2026-12-25)
 
 

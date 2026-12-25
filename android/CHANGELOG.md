@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.214.13](https://github.com/okou-ai/okou/compare/android-v0.214.12...android-v0.214.13) (2026-12-25)
+
+
+### Bug Fixes
+
+* **android:** support space-separated datetime-local bounds ([#59620](https://github.com/okou-ai/okou/issues/59620)) ([5614d31](https://github.com/okou-ai/okou/commit/5614d31c39e9b0ba42507fbb976770bff6520d84))
+
+
+### Performance Improvements
+
+* **android:** key chat snapshot rows by scope and position ([#59693](https://github.com/okou-ai/okou/issues/59693)) ([03aa9c5](https://github.com/okou-ai/okou/commit/03aa9c5e1cb2058c3fff1963840a0cd052de43be))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.214.12](https://github.com/okou-ai/okou/compare/android-v0.214.11...android-v0.214.12) (2026-12-25)
 
 
