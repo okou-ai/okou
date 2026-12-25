@@ -20,10 +20,9 @@ import { openSettingsDialogAt$ } from "../../signals/okou-page/settings/settings
 import { detach, Reason } from "../../signals/utils.ts";
 import {
   CHRISTMAS_OFFER_CODE,
-  christmasOfferHeroImg,
-  christmasOfferUrl,
   copyChristmasOfferCode$,
-} from "./christmas-offer.ts";
+} from "../../signals/okou-page/christmas-offer.ts";
+import { christmasOfferHeroImg, christmasOfferUrl } from "./christmas-offer.ts";
 
 function ChristmasOfferCodeRow() {
   const { t } = useTranslation();
