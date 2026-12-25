@@ -292,7 +292,8 @@ extension ChatDetailView {
     MessageActionContext(
       threadID: conversation.thread.id,
       isStreaming: transcript.streamed.contains { $0.eventID == message.id },
-      htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true,
+      htmlPreviewEnabled: models?.snapshot.switches?.isEnabled("markdownHtmlPreview") == true
+        && message.text.contains("html-preview"),
       mediaGalleryEnabled: models?.snapshot.switches?.isEnabled("chatMediaGallery") == true,
       attachmentEventID: gmailAttachmentReviews
         && message.text.contains("#gmail-attachment?")
