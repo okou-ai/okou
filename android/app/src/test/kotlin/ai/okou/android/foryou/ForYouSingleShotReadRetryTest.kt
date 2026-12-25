@@ -295,6 +295,31 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
     private fun draftJson(sourceThreadId: String) =
         """{"draftUserMessage":{"version":1,"parts":[{"type":"chat_thread","threadId":"$sourceThreadId"}]},"draftAttachments":null}"""
 
+    private fun sourceSuggestion(
+        id: String = "live",
+        firstOptionThread: String?,
+        secondOptionThread: String? = null,
+        secondDraftSource: String? = null,
+        customThread: String? = null,
+        customDraftSource: String? = null,
+    ): String {
+        val emptyDraft = """{"draftUserMessage":{"version":1,"parts":[]},"draftAttachments":null}"""
+        val firstOption =
+            """{"id":"a","label":"A","description":"Continue","threadId":${nullableJson(firstOptionThread)},"draft":$emptyDraft}"""
+        val secondDraft = secondDraftSource?.let(::draftJson) ?: emptyDraft
+        val secondOption =
+            """{"id":"b","label":"B","description":"Continue","threadId":${nullableJson(secondOptionThread)},"draft":$secondDraft}"""
+        val customDraft = customDraftSource?.let(::draftJson) ?: emptyDraft
+        val customOption = """{"threadId":${nullableJson(customThread)},"draft":$customDraft}"""
+        return suggestion(
+            id = id,
+            optionsJson = "$firstOption,$secondOption",
+            customOptionJson = customOption,
+        )
+    }
+
+    private fun nullableJson(value: String?) = if (value == null) "null" else "\"$value\""
+
     private fun check(
         authorized: () -> Boolean = { true },
         sessionFailure: (Exception, ForYouState) -> Unit = { _, _ -> },
@@ -317,10 +342,19 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
                         """{"chatThreads":[],"latestEventId":null,"latestSeqId":null}""",
                     )
 
-                override suspend fun chatEvents(since: Long?): ChatEvents =
-                    json.decodeFromString(
-                        """{"events":[${chatEventWire()}],"hasMore":false}""",
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    if (since != null) return ChatEvents(emptyList(), false)
+                    val project =
+                        chatEventWire(
+                            id = "77777777-7777-4777-8777-777777777777",
+                            seq = 23,
+                            thread = CHAT_IN_PROJECT,
+                            title = "Project chat",
+                        )
+                    return json.decodeFromString(
+                        """{"events":[${chatEventWire()},$project],"hasMore":false}""",
                     )
+                }
 
                 override suspend fun indicators(): Indicators = Indicators(emptyMap(), emptyMap())
             }
@@ -780,5 +814,152 @@ class ForYouSingleShotReadRetryTest : AppFilesFixture() {
                 }
             }
         }
+    }
+
+    @Test
+    fun obsoleteSourceTapsAreRejectedBeforeInterruptingRefreshOrOpeningChat() =
+        check { service, model ->
+            service.sourceRead = { id -> ChatThreadMetadata(id, "Title for $id") }
+            val initial =
+                sourceSuggestion(
+                    firstOptionThread = CHAT_PERSONAL,
+                    customThread = CHAT_PERSONAL,
+                )
+            service.cardsRead = { cards(initial) }
+            seedDeck(service, model)
+            assertEquals(
+                CHAT_PERSONAL,
+                model.state.value.displayedSource(checkNotNull(model.state.value.current)),
+            )
+
+            // Same-ID replacement where the old source remains as secondary references.
+            val replaced =
+                sourceSuggestion(
+                    firstOptionThread = CHAT_IN_PROJECT,
+                    secondOptionThread = CHAT_PERSONAL,
+                    secondDraftSource = CHAT_PERSONAL,
+                    customThread = CHAT_PERSONAL,
+                    customDraftSource = CHAT_PERSONAL,
+                )
+            service.cardsRead = { cards(replaced) }
+            load(model)
+            val replacedCard = model.state.value.current as ForYouCard.Suggestion
+            assertEquals(CHAT_IN_PROJECT, model.state.value.displayedSource(replacedCard))
+            assertTrue(CHAT_PERSONAL in replacedCard.sources)
+            withHeldDeck(service, model, resetAttempts = true) { heldDeck ->
+                val transitions =
+                    recordTransitions(model) {
+                        runStep { model.act("live", Action.Source(CHAT_PERSONAL)) }
+                    }
+                assertTrue(transitions.isEmpty())
+                assertFalse(model.state.value.busy)
+                assertNull(model.state.value.openChat)
+                assertNull(service.sourceAttempts[CHAT_PERSONAL])
+                assertNull(service.sourceAttempts[CHAT_IN_PROJECT])
+                resolve(heldDeck, cards(replaced, suggestion("after-replace")))
+                assertEquals(1, service.cardAttempts)
+                assertEquals(
+                    listOf("live", "after-replace"),
+                    model.state.value.cards?.map { it.id },
+                )
+            }
+
+            // Same-ID removal leaves no displayed source.
+            val removed = sourceSuggestion(firstOptionThread = null)
+            service.cardsRead = { cards(removed) }
+            load(model)
+            assertNull(model.state.value.displayedSource(checkNotNull(model.state.value.current)))
+            withHeldDeck(service, model, resetAttempts = true) { heldDeck ->
+                val transitions =
+                    recordTransitions(model) {
+                        runStep { model.act("live", Action.Source(CHAT_IN_PROJECT)) }
+                    }
+                assertTrue(transitions.isEmpty())
+                assertFalse(model.state.value.busy)
+                assertNull(model.state.value.openChat)
+                assertNull(service.sourceAttempts[CHAT_IN_PROJECT])
+                resolve(heldDeck, cards(removed, suggestion("after-remove")))
+                assertEquals(1, service.cardAttempts)
+                assertEquals(
+                    listOf("live", "after-remove"),
+                    model.state.value.cards?.map { it.id },
+                )
+            }
+
+            // Unavailable displayed source rejects a delayed tap without another lookup.
+            val restored = sourceSuggestion(firstOptionThread = CHAT_IN_PROJECT)
+            service.cardsRead = { cards(restored) }
+            load(model)
+            service.sourceRead = { null }
+            checkSource(model, CHAT_IN_PROJECT)
+            assertTrue(CHAT_IN_PROJECT in model.state.value.unavailableSources)
+            assertNull(model.state.value.displayedSource(checkNotNull(model.state.value.current)))
+            assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
+            withHeldDeck(service, model, resetAttempts = true) { heldDeck ->
+                val transitions =
+                    recordTransitions(model) {
+                        runStep { model.act("live", Action.Source(CHAT_IN_PROJECT)) }
+                    }
+                assertTrue(transitions.isEmpty())
+                assertFalse(model.state.value.busy)
+                assertNull(model.state.value.openChat)
+                assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
+                resolve(heldDeck, cards(restored, suggestion("after-unavailable")))
+                assertEquals(1, service.cardAttempts)
+                assertEquals(
+                    listOf("live", "after-unavailable"),
+                    model.state.value.cards?.map { it.id },
+                )
+            }
+        }
+
+    @Test
+    fun freshSourceTapOpensCurrentChatAndHonorsLiveAccessChecks() = check { service, model ->
+        service.sourceRead = { id -> ChatThreadMetadata(id, "Title for $id") }
+        val initial =
+            sourceSuggestion(
+                firstOptionThread = CHAT_PERSONAL,
+                customThread = CHAT_PERSONAL,
+            )
+        service.cardsRead = { cards(initial) }
+        seedDeck(service, model)
+
+        // Fresh tap on an unchanged card opens the current source chat.
+        runStep { model.act("live", Action.Source(CHAT_PERSONAL)) }
+        assertEquals(CHAT_PERSONAL, model.state.value.openChat)
+        assertEquals(1, service.sourceAttempts[CHAT_PERSONAL])
+        assertNull(model.state.value.notice)
+        model.takeOpenChat(CHAT_PERSONAL)
+
+        // After an in-place refresh, a fresh tap on the replacement source opens it.
+        val replaced =
+            sourceSuggestion(
+                firstOptionThread = CHAT_IN_PROJECT,
+                customThread = CHAT_PERSONAL,
+            )
+        service.cardsRead = { cards(replaced) }
+        load(model)
+        runStep { model.act("live", Action.Source(CHAT_IN_PROJECT)) }
+        assertEquals(CHAT_IN_PROJECT, model.state.value.openChat)
+        assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
+        assertNull(model.state.value.notice)
+        model.takeOpenChat(CHAT_IN_PROJECT)
+
+        // Live access checks still reject a hidden or forbidden source on tap.
+        service.sourceRead = { id -> ChatThreadMetadata(id, "Hidden", hidden = true) }
+        runStep { model.act("live", Action.Source(CHAT_IN_PROJECT)) }
+        assertNull(model.state.value.openChat)
+        assertTrue(CHAT_IN_PROJECT in model.state.value.unavailableSources)
+        assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
+        assertEquals(2, service.sourceAttempts[CHAT_IN_PROJECT])
+
+        service.cardsRead = { cards(initial) }
+        load(model)
+        service.sourceRead = { throw httpError(403) }
+        runStep { model.act("live", Action.Source(CHAT_PERSONAL)) }
+        assertNull(model.state.value.openChat)
+        assertTrue(CHAT_PERSONAL in model.state.value.unavailableSources)
+        assertEquals(R.string.for_you_chat_failed, model.state.value.notice?.value?.message)
+        assertEquals(2, service.sourceAttempts[CHAT_PERSONAL])
     }
 }

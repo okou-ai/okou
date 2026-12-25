@@ -76,6 +76,9 @@ internal data class ForYouState(
     fun isPending(cardId: String, action: ForYouAction) =
         selectedId == cardId && pendingAction == action
 
+    fun displayedSource(card: ForYouCard): String? =
+        (card as? ForYouCard.Suggestion)?.source?.takeUnless { it in unavailableSources }
+
     val position: Int
         get() = cards?.indexOfFirst { it.id == selectedId } ?: -1
 
@@ -427,12 +430,15 @@ internal constructor(
         val card = state.current?.takeIf { it.id == cardId } ?: return
         if (!authorized() || !visible || !foreground || state.busy) return
         // A card keeps its ID when the editor or the feedback panel replaces its actions.
+        val cardActionsVisible = state.direction == null && !state.feedbackOpen
         val actionVisible =
-            when {
-                action is ForYouAction.SendDirection ->
+            when (action) {
+                is ForYouAction.SendDirection ->
                     action.direction.verified && state.direction == action.direction
-                action is ForYouAction.Respond -> state.feedbackOpen
-                else -> state.direction == null && !state.feedbackOpen
+                is ForYouAction.Respond -> state.feedbackOpen
+                is ForYouAction.Source ->
+                    cardActionsVisible && state.displayedSource(card) == action.id
+                else -> cardActionsVisible
             }
         if (!actionVisible) return
         // Keep the interrupted refresh pending until this action settles.
