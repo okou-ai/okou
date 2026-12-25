@@ -1,8 +1,12 @@
+import type { MermaidLiteApi } from "@okouai/mermaid-lite";
 import type { Element, Root } from "hast";
 import { visit } from "unist-util-visit";
 
 import { createDeferredPromise } from "../../signals/utils.ts";
-import { renderMermaidDiagramFile } from "../mermaid-renderer.ts";
+import {
+  loadMermaidRuntime,
+  renderMermaidDiagramFile,
+} from "../mermaid-renderer.ts";
 import { prepareSvgImage } from "./svg.ts";
 import type { PdfAssets, PdfRasterImage } from "./types.ts";
 import { imageResourceUrl, readPdfResource } from "./urls.ts";
@@ -97,6 +101,7 @@ export async function preparePdfAssets(
   imageUrls: ReadonlyMap<string, string>,
   signal: AbortSignal,
   baseUrl = location.href,
+  mermaidRuntime?: Promise<MermaidLiteApi>,
 ): Promise<PdfAssets> {
   const htmlPreviews = new Map<string, readonly PdfRasterImage[]>();
   const assets: PdfAssets = {
@@ -133,7 +138,9 @@ export async function preparePdfAssets(
     } else if (node.data?.mermaid) {
       const code = node.data.mermaid.code;
       if (!assets.diagrams.has(code)) {
-        const file = await renderMermaidDiagramFile(code);
+        const mermaid = await (mermaidRuntime ?? loadMermaidRuntime());
+        signal.throwIfAborted();
+        const file = await renderMermaidDiagramFile(code, mermaid);
         signal.throwIfAborted();
         if (!file) {
           throw new Error("PDF Mermaid diagram is invalid or unsupported");
