@@ -66,6 +66,7 @@ import {
   decryptCustomConnectorOAuth2Credentials,
   exchangeStandardCustomConnectorOAuth2Code,
   parseValidCustomConnectorOAuthState,
+  loadCustomOAuthStartDefinition$,
   startCustomConnectorOAuth2$,
   storeCustomConnectorOAuth2Connection$,
   type CustomConnectorOAuthTokenResult,
@@ -187,6 +188,64 @@ function feishuInstallationIdFromSlug(
   return parsed.success ? parsed.data : null;
 }
 
+const loadManagedFeishuInstallation$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly platform: FeishuPlatform;
+      readonly installationId: string;
+      readonly clientId: string;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { installationId, platform } = args;
+    const db = set(writeDb$);
+    const [installation] = await db
+      .select({
+        id: feishuOrgInstallations.id,
+        orgId: feishuOrgInstallations.orgId,
+        platform: feishuOrgInstallations.platform,
+        installationType: feishuOrgInstallations.installationType,
+        setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
+        removedAt: feishuOrgInstallations.removedAt,
+        ownerUserId: feishuOrgInstallations.ownerUserId,
+      })
+      .from(feishuOrgInstallations)
+      .where(
+        and(
+          eq(feishuOrgInstallations.id, installationId),
+          eq(feishuOrgInstallations.platform, platform),
+          eq(feishuOrgInstallations.appId, args.clientId),
+          eq(feishuOrgInstallations.installationType, "custom"),
+          isNull(feishuOrgInstallations.removedAt),
+          or(
+            eq(feishuOrgInstallations.orgId, args.orgId),
+            exists(
+              db
+                .select({ id: feishuOrgConnections.id })
+                .from(feishuOrgConnections)
+                .where(
+                  and(
+                    eq(
+                      feishuOrgConnections.installationId,
+                      feishuOrgInstallations.id,
+                    ),
+                    eq(feishuOrgConnections.userId, args.userId),
+                    eq(feishuOrgConnections.orgId, args.orgId),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return installation;
+  },
+);
+
 const resolveManagedFeishuOAuthStart$ = command(
   async (
     { set },
@@ -215,47 +274,17 @@ const resolveManagedFeishuOAuthStart$ = command(
     if (!installationId) {
       return { response: notFound("Custom connector not found") } as const;
     }
-    const db = set(writeDb$);
-    const [installation] = await db
-      .select({
-        id: feishuOrgInstallations.id,
-        orgId: feishuOrgInstallations.orgId,
-        platform: feishuOrgInstallations.platform,
-        installationType: feishuOrgInstallations.installationType,
-        setupCompletedAt: feishuOrgInstallations.setupCompletedAt,
-        removedAt: feishuOrgInstallations.removedAt,
-        ownerUserId: feishuOrgInstallations.ownerUserId,
-      })
-      .from(feishuOrgInstallations)
-      .where(
-        and(
-          eq(feishuOrgInstallations.id, installationId),
-          eq(feishuOrgInstallations.platform, platform),
-          eq(feishuOrgInstallations.appId, args.connector.oauthConfig.clientId),
-          eq(feishuOrgInstallations.installationType, "custom"),
-          isNull(feishuOrgInstallations.removedAt),
-          or(
-            eq(feishuOrgInstallations.orgId, args.orgId),
-            exists(
-              db
-                .select({ id: feishuOrgConnections.id })
-                .from(feishuOrgConnections)
-                .where(
-                  and(
-                    eq(
-                      feishuOrgConnections.installationId,
-                      feishuOrgInstallations.id,
-                    ),
-                    eq(feishuOrgConnections.userId, args.userId),
-                    eq(feishuOrgConnections.orgId, args.orgId),
-                  ),
-                ),
-            ),
-          ),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
+    const installation = await set(
+      loadManagedFeishuInstallation$,
+      {
+        platform,
+        installationId,
+        orgId: args.orgId,
+        userId: args.userId,
+        clientId: args.connector.oauthConfig.clientId,
+      },
+      signal,
+    );
     const providerName = FEISHU_PLATFORMS[platform].name;
     if (!installation) {
       return { response: notFound(`${providerName} bot not found`) } as const;
@@ -298,23 +327,32 @@ const resolveManagedFeishuOAuthStart$ = command(
       installationId: installation.id,
       userId: args.userId,
     });
-    const account =
-      args.account.intent === "reconnect"
-        ? args.account
-        : feishuConnectorAccountMutationFromRows(
-            await db
-              .select(accountPlan.columns)
-              .from(accountPlan.from)
-              .where(accountPlan.condition)
-              .limit(2),
-          );
+    const rows = await set(writeDb$)
+      .select({
+        ...accountPlan.columns,
+        externalId: accountPlan.from.externalId,
+      })
+      .from(accountPlan.from)
+      .where(accountPlan.condition)
+      .limit(2);
     signal.throwIfAborted();
+    const account = feishuConnectorAccountMutationFromRows(rows);
+    const expectedOpenId = rows[0]?.externalId;
+    if (
+      (args.account.intent === "reconnect" &&
+        (account.intent !== "reconnect" ||
+          args.account.connectionId !== account.connectionId)) ||
+      (account.intent === "reconnect" && !expectedOpenId)
+    ) {
+      return { response: notFound("Connector account not found") } as const;
+    }
     return {
       redirectUri: feishuAppCallbackUrl(platform),
       account,
       feishuContext: {
         installationId: installation.id,
         completionTarget: "custom" as const,
+        ...(expectedOpenId ? { expectedOpenId } : {}),
       },
     } as const;
   },
@@ -328,32 +366,23 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const existing = await get(
-    getCustomConnectorById({
-      userId: auth.userId,
-      orgId: auth.orgId,
-      connectorId: params.id,
-    }),
+  const scope = {
+    userId: auth.userId,
+    orgId: auth.orgId,
+    connectorId: params.id,
+  };
+  const existing = await set(loadCustomOAuthStartDefinition$, scope, signal);
+  if (!existing) {
+    return notFound("Custom connector not found");
+  }
+  const managedFeishu = await set(
+    resolveManagedFeishuOAuthStart$,
+    { ...scope, connector: existing, account: body.data.account },
+    signal,
   );
-  signal.throwIfAborted();
-  const managedFeishu = existing
-    ? await set(
-        resolveManagedFeishuOAuthStart$,
-        {
-          orgId: auth.orgId,
-          userId: auth.userId,
-          connector: existing,
-          account: body.data.account,
-        },
-        signal,
-      )
-    : null;
   if (managedFeishu && "response" in managedFeishu) {
     return managedFeishu.response;
   }
-  const redirectUri =
-    managedFeishu?.redirectUri ??
-    new URL(CUSTOM_CONNECTOR_OAUTH_CALLBACK_PATH, appOrigin()).toString();
   const okouClientMetadata = okouMcpOAuthClientMetadata(get(request$).raw);
   const nativeCallbackHeader = connectorNativeCallbackSchema.safeParse(
     get(request$).raw.headers.get("x-okou-native-connector-callback"),
@@ -361,17 +390,20 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const result = await set(
     startCustomConnectorOAuth2$,
     {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      connectorId: params.id,
-      redirectUri,
+      ...scope,
+      ...(managedFeishu ?? {
+        connector: existing,
+        redirectUri: new URL(
+          CUSTOM_CONNECTOR_OAUTH_CALLBACK_PATH,
+          appOrigin(),
+        ).toString(),
+        account: body.data.account,
+      }),
       automaticOAuthClient: {
         redirectUri: okouOAuthRedirectUri(get(request$).raw),
         cimdClientId: okouClientMetadata.client_id,
         dcrClientMetadata: okouMcpOAuthDynamicClientMetadata(get(request$).raw),
       },
-      account: managedFeishu?.account ?? body.data.account,
-      feishuContext: managedFeishu?.feishuContext,
       nativeCallback: nativeCallbackHeader.success
         ? nativeCallbackHeader.data
         : undefined,

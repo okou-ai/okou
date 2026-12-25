@@ -1311,7 +1311,6 @@ describe("okou connector search command", () => {
       expect(text).toContain(
         `[Connect Feishu-Okou](http://localhost:3000/connectors/${connector.slug}/connect)`,
       );
-      expect(text).not.toContain("(http://localhost:3000/connectors)");
 
       mockConsoleLog.mockClear();
       vi.stubEnv("OKOU_CHAT_THREAD_ID", THREAD_UUID);

@@ -29,7 +29,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { HttpResponse, http } from "msw";
 import { useClerkMembershipHttp } from "./helpers/clerk-http";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, test } from "vitest";
 import { boolean, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -1127,6 +1127,108 @@ async function assertDisconnectAndRemoveInstallation(platform: Platform) {
     ),
   };
 }
+
+test.each(["feishu", "lark"] as const)(
+  "keeps the existing %s account when another identity authorizes a custom reconnect",
+  async (platform) => {
+    const { bot, member } = await installBotWithMember(platform);
+    const openId = `ou_original_${randomUUID()}`;
+    acceptFeishuAuthorization(platform, openId);
+    await completeMemberOAuth(
+      await memberConnectUrl(platform, member),
+      "initial-code",
+    );
+    const listed = await accept(
+      customConnectorsClient().list({ headers: await signIn(member) }),
+      [200],
+    );
+    const [connector] = listed.body.connectors;
+    if (
+      !connector ||
+      !("connectedAccountId" in connector) ||
+      !connector.connectedAccountId
+    ) {
+      throw new Error("Expected a connected managed account");
+    }
+    const connectionId = connector.connectedAccountId;
+    const target = { kind: "custom" as const, customConnectorId: connector.id };
+    const params = { id: connector.id };
+    const reconnect = { intent: "reconnect" as const, connectionId };
+    const adminHeaders = await signIn(bot.admin);
+    await accept(
+      connectorAccountsClient().connection({
+        headers: adminHeaders,
+        params: { connectionId },
+        query: target,
+      }),
+      [404],
+    );
+    await accept(
+      customConnectorOAuth2Client().start({
+        headers: adminHeaders,
+        params,
+        body: { account: reconnect },
+      }),
+      [404],
+    );
+    const headers = await signIn(member);
+    acceptFeishuAuthorization(platform, `ou_other_${randomUUID()}`);
+    for (const account of [reconnect, { intent: "add" }] as const) {
+      const started = await accept(
+        customConnectorOAuth2Client().start({
+          headers,
+          params,
+          body: { account },
+        }),
+        [200],
+      );
+      if (started.body.result !== "authorization") {
+        throw new Error("Expected a managed OAuth authorization");
+      }
+      const state = new URL(started.body.authorizationUrl).searchParams.get(
+        "state",
+      );
+      if (!state) {
+        throw new Error("Expected OAuth state");
+      }
+      const completed = await completeAuthorization({
+        state,
+        code: `different-user-${account.intent}`,
+        responseMode: "json",
+      });
+      if (completed.status !== 200) {
+        throw new Error("Expected a JSON completion");
+      }
+      const redirect = new URL(completed.body.redirectUrl);
+      expect(redirect.pathname).toBe("/connectors/custom/callback/error");
+      expect(redirect.searchParams.get("customConnectorId")).toBe(connector.id);
+      expect(redirect.searchParams.get("message")).toBe(
+        `Reconnect using the original ${platform === "feishu" ? "Feishu" : "Lark"} account.`,
+      );
+      await accept(
+        connectorAccountsClient().oauthCompletion({
+          headers,
+          params: { attemptId: started.body.oauthAttemptId },
+          query: target,
+        }),
+        [404],
+      );
+    }
+    const retained = await accept(
+      connectorAccountsClient().connection({
+        headers,
+        params: { connectionId },
+        query: target,
+      }),
+      [200],
+    );
+    expect(retained.body).toMatchObject({
+      id: connectionId,
+      externalId: openId,
+      connectionStatus: "connected",
+    });
+  },
+);
 
 describe("feishu integration", () => {
   it("feishu-oauth-events-004 verifies plaintext and encrypted URL challenges and rejects forged or stale events", async () => {

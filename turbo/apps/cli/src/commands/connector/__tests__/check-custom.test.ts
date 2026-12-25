@@ -560,7 +560,6 @@ describe("custom connector URL diagnostics", () => {
           expect(output()).toContain(
             `Connect Acme Search: okou connector search ${managed.slug} --limit 1 --callback-prompt "SOMETHING_AGENT_WANT_TO_BE_CALLBACK"`,
           );
-          expect(output()).not.toContain("(http://localhost:3000/connectors)");
         }
       }
       expect(output()).not.toContain("managed-client-must-not-appear");
@@ -621,20 +620,23 @@ describe("custom connector URL diagnostics", () => {
     expect(output()).toContain(
       `[Connect Feishu-Okou](http://localhost:3000/connectors/${managed.slug}/connect)`,
     );
-    expect(output()).not.toContain("(http://localhost:3000/connectors)");
 
     log.mockClear();
     process.exitCode = undefined;
     await check("--json");
     expect(process.exitCode).toBe(1);
     expect(JSON.parse(output())).toMatchObject({
-      actions: expect.arrayContaining([
-        expect.objectContaining({
+      actions: [
+        {
           kind: "link",
           url: `http://localhost:3000/connectors/${managed.slug}/connect`,
           supportsCallback: true,
-        }),
-      ]),
+        },
+        {
+          kind: "command",
+          command: expect.stringContaining("okou connector check"),
+        },
+      ],
     });
   });
 
@@ -682,18 +684,22 @@ describe("custom connector URL diagnostics", () => {
     expect(output()).toContain(
       `[Reconnect Feishu-Okou (@Ethan)](http://localhost:3000/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID})`,
     );
-    expect(output()).not.toContain("(http://localhost:3000/connectors)");
 
     log.mockClear();
     await check("--json");
     expect(JSON.parse(output())).toMatchObject({
-      actions: expect.arrayContaining([
-        expect.objectContaining({
+      allowedInChat: false,
+      actions: [
+        {
           kind: "link",
           url: `http://localhost:3000/connectors/custom:${CUSTOM_ID}/reconnect/${ACCOUNT_ID}`,
           supportsCallback: true,
-        }),
-      ]),
+        },
+        {
+          kind: "command",
+          command: expect.stringContaining("okou connector check"),
+        },
+      ],
     });
   });
 

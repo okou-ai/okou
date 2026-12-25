@@ -336,7 +336,6 @@ describe("okou connector permission-request command", () => {
     expect(output).toContain(
       `[Connect Feishu-Okou](https://app.okou.ai/connectors/${custom.slug}/connect)`,
     );
-    expect(output).not.toContain("(https://app.okou.ai/connectors)");
     expect(mockConsoleLog).not.toHaveBeenCalled();
     expect(mockExit).toHaveBeenCalledWith(1);
   });

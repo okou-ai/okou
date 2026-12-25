@@ -7,6 +7,7 @@ import {
   type CustomConnectorHttpResponse,
 } from "@okouai/api-contracts/contracts/custom-connectors";
 import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 import {
   click,
@@ -981,7 +982,9 @@ const MANAGED_CONNECTION_ID = "f7000000-0000-4000-a000-000000000a41";
 const ACCOUNT_LIST_ERROR = "Ordinary connector accounts are unavailable";
 const ACCOUNT_LOOKUP_ERROR = "Connector account not found";
 
-function managedWorkspace(updatedAt: string): CustomConnectorHttpResponse {
+function managedWorkspace(
+  updatedAt: string | null,
+): CustomConnectorHttpResponse {
   return customConnector({
     id: "f7000000-0000-4000-a000-000000000a40",
     slug: "_managed-workspace",
@@ -1001,10 +1004,14 @@ function managedWorkspace(updatedAt: string): CustomConnectorHttpResponse {
       scopes: [],
       authorizationParams: {},
     },
-    connected: true,
-    connectedAccountId: MANAGED_CONNECTION_ID,
-    connectedAccountUpdatedAt: updatedAt,
-    missingRequiredFields: [],
+    ...(updatedAt === null
+      ? { connected: false, missingRequiredFields: ["oauth"] }
+      : {
+          connected: true,
+          connectedAccountId: MANAGED_CONNECTION_ID,
+          connectedAccountUpdatedAt: updatedAt,
+          missingRequiredFields: [],
+        }),
     configuredFieldKeys: [],
   });
 }
@@ -1065,16 +1072,8 @@ test("Preserve the feishu managed default connection lifecycle", async () => {
 });
 
 test("An exact custom reconnect landing page reconnects a managed feishu connector", async () => {
-  const connector = managedWorkspace("2026-03-01T00:00:00.000Z");
-  const server = {
-    connector: {
-      ...connector,
-      connected: false,
-      connectedAccountId: undefined,
-      connectedAccountUpdatedAt: undefined,
-      missingRequiredFields: ["oauth"],
-    } as CustomConnectorHttpResponse,
-  };
+  const connector = managedWorkspace(null);
+  const server = { connector };
   const account = customConnectorAccount(connector.id, {
     id: MANAGED_CONNECTION_ID,
     authMethod: "oauth",
@@ -1126,7 +1125,9 @@ test("An exact custom reconnect landing page reconnects a managed feishu connect
   ).resolves.toBeInTheDocument();
   expect(screen.getByText("Ethan")).toBeInTheDocument();
 
-  click(await findAction("button", "Reconnect"));
+  const reconnect = await findAction("button", "Reconnect");
+  reconnect.focus();
+  await userEvent.keyboard("{Enter}");
   await expect(reconnectIntent.promise).resolves.toStrictEqual({
     intent: "reconnect",
     connectionId: MANAGED_CONNECTION_ID,
@@ -1134,6 +1135,8 @@ test("An exact custom reconnect landing page reconnects a managed feishu connect
   await waitFor(() => {
     expect(destination.href).toBe(authUrl);
   });
+
+  await expect(findAction("button", "Reconnecting...")).resolves.toBeDisabled();
 
   server.connector = managedWorkspace("2026-03-02T00:00:00.000Z");
   account.connectionStatus = "connected";

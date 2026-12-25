@@ -256,7 +256,7 @@ function checkConnectionActions(
           },
     );
   }
-  if (allowedInChat === false) {
+  if (allowedInChat === false && !integrationManaged) {
     connectionActions.push({
       label: `Review ${label} Chat account access`,
       supportsCallback: false,

@@ -458,11 +458,17 @@ const finishFeishuOAuthConnection$ = command(
       readonly featureContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
-  ): Promise<{
-    readonly result: FeishuConnectionCompletionResult;
-    readonly accountId: string | null;
-    readonly rewardEventId: string | null;
-  }> => {
+  ): Promise<
+    | {
+        readonly result: "connected";
+        readonly accountId: string;
+        readonly rewardEventId: string;
+      }
+    | {
+        readonly result: Exclude<FeishuConnectionCompletionResult, "connected">;
+        readonly rewardEventId: null;
+      }
+  > => {
     if (
       (
         await set(
@@ -473,12 +479,11 @@ const finishFeishuOAuthConnection$ = command(
         )
       ).kind !== "member"
     ) {
-      return { result: "not_member", accountId: null, rewardEventId: null };
+      return { result: "not_member", rewardEventId: null };
     }
     if (args.expectedOpenId && args.expectedOpenId !== args.userInfo.openId) {
       return {
         result: "identity_mismatch",
-        accountId: null,
         rewardEventId: null,
       };
     }
@@ -489,7 +494,6 @@ const finishFeishuOAuthConnection$ = command(
     ) {
       return {
         result: "tenant_mismatch",
-        accountId: null,
         rewardEventId: null,
       };
     }
@@ -515,7 +519,6 @@ const finishFeishuOAuthConnection$ = command(
     if (!connection.connected) {
       return {
         result: "account_in_use",
-        accountId: null,
         rewardEventId: null,
       };
     }
@@ -637,13 +640,11 @@ const finalizeFeishuOAuthConnection$ = command(
       );
     }
     if (args.customCompletion) {
-      if (completed.result !== "connected" || !completed.accountId) {
-        const failure =
-          completed.result === "connected"
-            ? "bot_unavailable"
-            : completed.result;
+      if (completed.result !== "connected") {
         return completionErrorResponse(
-          connectionErrorMessage(failure, args.platform),
+          completed.result === "identity_mismatch"
+            ? `Reconnect using the original ${FEISHU_PLATFORMS[args.platform].name} account.`
+            : connectionErrorMessage(completed.result, args.platform),
           args.responseMode,
           args.platform,
           args.customCompletion,
@@ -663,7 +664,7 @@ const finalizeFeishuOAuthConnection$ = command(
       return callbackRedirectResponse(
         customCompletionUrl(
           args.customCompletion,
-          { status: "success", username: args.userInfo.name ?? null },
+          { status: "success", username: args.userInfo.name },
           args.responseMode,
         ),
         args.responseMode,
@@ -751,6 +752,7 @@ const connect$ = command(async ({ get, set }, signal: AbortSignal) => {
       redirectUri: state.redirectUri,
       account,
       feishuContext: {
+        completionTarget: "feishu",
         installationId: state.installationId,
       },
     },
