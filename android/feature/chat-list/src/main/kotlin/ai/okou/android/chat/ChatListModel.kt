@@ -166,6 +166,7 @@ internal constructor(
     val confirmedThreads: List<ConfirmedChat> = emptyList(),
     val threadsByRecency: List<ConfirmedChat> = emptyList(),
     val acceptedNewChats: List<ProvisionalChat> = emptyList(),
+    val confirmationRevision: Long = 0,
 ) {
     constructor(
         threads: List<ConfirmedChat> = emptyList(),
@@ -219,6 +220,7 @@ internal constructor(
         confirmedThreads = confirmedThreads,
         threadsByRecency = threadsByRecency,
         acceptedNewChats = acceptedNewChats,
+        confirmationRevision = 0,
     )
 
     val projects: List<ConfirmedProject>
@@ -1807,6 +1809,7 @@ class ChatListModel(
                 listRetryProgressVisible = false,
                 listRefreshFailureOrder = null,
                 rowActionFailures = remainingFailures,
+                confirmationRevision = previousState.confirmationRevision + 1,
             )
         resetListReadFailures()
         if (projectionChanged) publishRows(state) else mutable.value = state
@@ -2015,6 +2018,7 @@ class ChatListModel(
                             indicatorsRefreshFailureOrder = null,
                             cachedUnread = null,
                             readIntents = state.readIntents - settledVisible,
+                            confirmationRevision = state.confirmationRevision + 1,
                         )
                         .pruneInvalidUndo { it.threadId !in state.pendingRowActions }
                 unreadCacheWrites.trySend(CachedUnread(unreadConfirmedAt, reconciled.unreadAt))
