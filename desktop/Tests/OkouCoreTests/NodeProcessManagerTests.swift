@@ -269,21 +269,28 @@ final class NodeProcessManagerTests: XCTestCase {
     let renamed = expectation(description: "Same profile renamed and idle")
     let cleared = expectation(description: "Permission loss cleared the profile")
     let restored = expectation(description: "Profile restored after duplicate stop events")
+    let detached = expectation(description: "Host replacement cleared the restored profile")
     let closed = expectation(description: "The previous host's stream ended")
     let stream = await manager.configureChrome(registration)
     let updates = try XCTUnwrap(stream)
     let observation = Task {
+      let sequence: [(String?, Int?, XCTestExpectation)] = [
+        ("Work", 1, connected), ("Personal", 0, renamed), (nil, nil, cleared),
+        ("Restored", 0, restored), (nil, nil, detached),
+      ]
+      var expected = sequence.makeIterator()
       for await update in updates {
-        XCTAssertNil(update.notice)
-        if let row = update.profiles.first {
-          XCTAssertEqual(row.id, profile)
-          if row.name == "Work" && row.active == 1 { connected.fulfill() }
-          if row.name == "Personal" && row.active == 0 { renamed.fulfill() }
-          if row.name == "Restored" { restored.fulfill() }
-        } else {
-          cleared.fulfill()
+        guard let (name, active, event) = expected.next() else {
+          XCTFail("Unexpected Chrome update after host replacement")
+          break
         }
+        XCTAssertNil(update.notice)
+        XCTAssertEqual(update.profiles.map(\.id), name == nil ? [] : [profile])
+        XCTAssertEqual(update.profiles.first?.name, name)
+        XCTAssertEqual(update.profiles.first?.active, active)
+        event.fulfill()
       }
+      XCTAssertNil(expected.next())
       closed.fulfill()
     }
     defer { observation.cancel() }
@@ -329,7 +336,7 @@ final class NodeProcessManagerTests: XCTestCase {
     await fulfillment(of: [restored], timeout: 2)
     XCTAssertEqual(node.messageTypes.filter { $0 == "chrome" }.count, 3)
     await manager.setHostId(UUID().uuidString)
-    await fulfillment(of: [closed], timeout: 2)
+    await fulfillment(of: [detached, closed], timeout: 2, enforceOrder: true)
     await manager.stop()
   }
 
