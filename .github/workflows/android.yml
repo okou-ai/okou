@@ -244,7 +244,7 @@ jobs:
       - name: Run Spotless and module tests
         working-directory: android
         run: bash scripts/check.sh --ci-module-tests --no-daemon --stacktrace
-      - name: Check core and feature JVM test class size
+      - name: Check core JVM test class size
         run: >-
           python3 android/scripts/check-jvm-test-counts.py
           android/core/api/build/test-results/test
@@ -266,17 +266,6 @@ jobs:
           android/core/push/build/test-results/testDebugUnitTest
           android/core/realtime/build/test-results/testDebugUnitTest
           android/core/ui/build/test-results/testDebugUnitTest
-          android/feature/artifacts/build/test-results/testDebugUnitTest
-          android/feature/banking/build/test-results/testDebugUnitTest
-          android/feature/browser/build/test-results/testDebugUnitTest
-          android/feature/chat-list/build/test-results/testDebugUnitTest
-          android/feature/connectors/build/test-results/testDebugUnitTest
-          android/feature/mail/build/test-results/testDebugUnitTest
-          android/feature/play-updates/build/test-results/testDebugUnitTest
-          android/feature/remote-devices/build/test-results/testDebugUnitTest
-          android/feature/settings/build/test-results/testDebugUnitTest
-          android/feature/updates/build/test-results/testDebugUnitTest
-          android/feature/workflows/build/test-results/testDebugUnitTest
       - name: Refresh Android unit-test dependencies in R2
         id: publish-gradle-test
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -288,6 +277,47 @@ jobs:
           GRADLE_INPUTS: ${{ steps.gradle-r2.outputs.test-inputs }}
           GRADLE_TEST_REFRESH: ${{ steps.gradle-r2.outputs.test-refresh }}
           ROBOLECTRIC_REFRESH: ${{ steps.gradle-r2.outputs.robolectric-refresh }}
+        run: python3 -I android/scripts/gradle-cache.py publish-test
+      - *report-r2-gradle-cache
+
+  feature-tests:
+    needs: detect
+    if: needs.detect.outputs.needed == 'true' && needs.detect.outputs.bypass-android-test != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *android-checkout
+      - *android-java
+      - *android-gradle
+      - *restore-android-r2
+      - *start-r2-gradle-cache
+      - *android-complete-history
+      - *android-sdk
+      - name: Run feature module tests
+        working-directory: android
+        run: bash scripts/check.sh --ci-feature-tests --no-daemon --stacktrace
+      - name: Check feature JVM test class size
+        run: >-
+          python3 android/scripts/check-jvm-test-counts.py
+          android/feature/artifacts/build/test-results/testDebugUnitTest
+          android/feature/banking/build/test-results/testDebugUnitTest
+          android/feature/browser/build/test-results/testDebugUnitTest
+          android/feature/chat-list/build/test-results/testDebugUnitTest
+          android/feature/connectors/build/test-results/testDebugUnitTest
+          android/feature/mail/build/test-results/testDebugUnitTest
+          android/feature/play-updates/build/test-results/testDebugUnitTest
+          android/feature/remote-devices/build/test-results/testDebugUnitTest
+          android/feature/settings/build/test-results/testDebugUnitTest
+          android/feature/updates/build/test-results/testDebugUnitTest
+          android/feature/workflows/build/test-results/testDebugUnitTest
+      - name: Refresh Android Robolectric SDKs in R2
+        id: publish-gradle-test
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: python3 -I android/scripts/gradle-cache.py publish-test
       - *report-r2-gradle-cache
 
@@ -818,7 +848,7 @@ jobs:
 
   ci-gate-android:
     needs:
-      [detect, module-tests, lint, app-jvm-tests, node, instrumentation, release-smoke-apk, release-smoke-aab]
+      [detect, module-tests, feature-tests, lint, app-jvm-tests, node, instrumentation, release-smoke-apk, release-smoke-aab]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -834,6 +864,7 @@ jobs:
           NEEDED: ${{ needs.detect.outputs.needed }}
           BYPASS_ANDROID_TEST: ${{ needs.detect.outputs.bypass-android-test }}
           MODULE_TESTS: ${{ needs.module-tests.result }}
+          FEATURE_TESTS: ${{ needs.feature-tests.result }}
           LINT: ${{ needs.lint.result }}
           APP_JVM_TESTS: ${{ needs.app-jvm-tests.result }}
           NODE: ${{ needs.node.result }}
@@ -875,25 +906,25 @@ jobs:
               echo "::error::Invalid Android test bypass: event=$EVENT_NAME, needed=$NEEDED"
               exit 1
             fi
-            case "$MODULE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE_APK:$RELEASE_SMOKE_AAB" in
-              skipped:skipped:skipped:skipped:skipped:skipped:skipped)
-                echo '::warning::CI_BYPASS_ANDROID_TEST is enabled; bypassed Android native checks (module-tests, lint, app-jvm-tests, node, instrumentation, release-smoke-apk, release-smoke-aab) in merge_group.'
+            case "$MODULE_TESTS:$FEATURE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE_APK:$RELEASE_SMOKE_AAB" in
+              skipped:skipped:skipped:skipped:skipped:skipped:skipped:skipped)
+                echo '::warning::CI_BYPASS_ANDROID_TEST is enabled; bypassed Android native checks (module-tests, feature-tests, lint, app-jvm-tests, node, instrumentation, release-smoke-apk, release-smoke-aab) in merge_group.'
                 ;;
               *)
-                echo "::error::Unexpected Android CI results with bypass: needed=$NEEDED, module-tests=$MODULE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke-apk=$RELEASE_SMOKE_APK, release-smoke-aab=$RELEASE_SMOKE_AAB"
+                echo "::error::Unexpected Android CI results with bypass: needed=$NEEDED, module-tests=$MODULE_TESTS, feature-tests=$FEATURE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke-apk=$RELEASE_SMOKE_APK, release-smoke-aab=$RELEASE_SMOKE_AAB"
                 exit 1
                 ;;
             esac
           else
-            case "$NEEDED:$MODULE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE_APK:$RELEASE_SMOKE_AAB" in
-              true:success:success:success:success:success:success:success)
+            case "$NEEDED:$MODULE_TESTS:$FEATURE_TESTS:$LINT:$APP_JVM_TESTS:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE_APK:$RELEASE_SMOKE_AAB" in
+              true:success:success:success:success:success:success:success:success)
                 echo 'All Android jobs succeeded.'
                 ;;
-              false:skipped:skipped:skipped:skipped:skipped:skipped:skipped)
+              false:skipped:skipped:skipped:skipped:skipped:skipped:skipped:skipped)
                 echo 'Android checks were not needed for these changes.'
                 ;;
               *)
-                echo "::error::Unexpected Android CI results: needed=$NEEDED, module-tests=$MODULE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke-apk=$RELEASE_SMOKE_APK, release-smoke-aab=$RELEASE_SMOKE_AAB"
+                echo "::error::Unexpected Android CI results: needed=$NEEDED, module-tests=$MODULE_TESTS, feature-tests=$FEATURE_TESTS, lint=$LINT, app-jvm-tests=$APP_JVM_TESTS, node=$NODE, instrumentation=$INSTRUMENTATION, release-smoke-apk=$RELEASE_SMOKE_APK, release-smoke-aab=$RELEASE_SMOKE_AAB"
                 exit 1
                 ;;
             esac
