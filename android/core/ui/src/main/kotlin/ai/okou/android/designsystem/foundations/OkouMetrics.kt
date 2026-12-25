@@ -84,7 +84,6 @@ object OkouControl {
     val addControl = 32.dp
     val mediaTile = 88.dp
     val selectionMark = 22.dp
-    val selectionMarkStroke = 1.5.dp
     val skeletonBubble = 40.dp
     val skeletonLine = 16.dp
     /** The two placeholder exchanges of a loading chat. */

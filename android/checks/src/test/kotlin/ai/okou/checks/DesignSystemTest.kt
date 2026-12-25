@@ -25,18 +25,11 @@ class DesignSystemTest {
     @Test
     fun everyDesignSystemComponentIsUsedByAScreen() {
         val unused = unusedComponents(mainSources())
-        val missing = unused - UnusedComponents.keys
-        val settled = UnusedComponents.keys - unused.toSet()
         assertTrue(
             "No screen uses these design-system components. Build the screen from them, or remove " +
                 "them; the catalog does not count:\n" +
-                missing.joinToString("\n"),
-            missing.isEmpty(),
-        )
-        assertTrue(
-            "These components are used now, or gone. Remove them from UnusedComponents:\n" +
-                settled.joinToString("\n"),
-            settled.isEmpty(),
+                unused.joinToString("\n"),
+            unused.isEmpty(),
         )
     }
 
@@ -217,18 +210,6 @@ class DesignSystemTest {
     private fun parse(source: String): KtFile = psi.createFile(source.trimIndent())
 
     companion object {
-        /**
-         * Components no screen uses yet, each with the reason it stays. This list only shrinks: a
-         * component that is used, renamed or removed must leave it.
-         */
-        private val UnusedComponents: Map<String, String> =
-            mapOf(
-                "OkouMediaThumbnail" to
-                    "Recent photos in Add to chat, as on iOS; needs the photo permission, which " +
-                        "the app does not request",
-                "OkouSelectionMark" to "The picked state of OkouMediaThumbnail",
-            )
-
         private val COMPONENT_PACKAGES =
             listOf(
                 "ai.okou.android.designsystem.components.",
