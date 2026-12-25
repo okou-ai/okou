@@ -244,3 +244,42 @@ fn hooks_subcommand_reports_installs_and_uninstalls_non_interactively() {
     assert!(stderr.contains("not valid JSON"), "{stderr}");
     assert_eq!(fs::read_to_string(&settings).unwrap(), commented);
 }
+
+/// A Codex CLI that lists Okou's hook as untrusted and cannot save its config.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn hooks_install_reports_codex_as_untrusted_when_trust_cannot_be_saved() {
+    let home = tempfile::tempdir().unwrap();
+    fs::create_dir_all(home.path().join(".codex")).unwrap();
+    let codex = home.path().join("codex");
+    fs::write(
+        &codex,
+        r#"#!/bin/sh
+while read -r line; do
+  id=${line#*\"id\":}
+  id=${id%%[,\}]*}
+  case "$line" in
+    *hooks/list*) printf '{"id":%s,"result":{"data":[{"hooks":[{"command":"%s hook-relay --harness codex","key":"k","currentHash":"h","enabled":true,"trustStatus":"untrusted"}]}]}}\n' "$id" "$NODE" ;;
+    *config/batchWrite*) printf '{"id":%s,"error":{"code":-32603,"message":"read-only config"}}\n' "$id" ;;
+    *) printf '{"id":%s,"result":{}}\n' "$id" ;;
+  esac
+done
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&codex, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let node = env!("CARGO_BIN_EXE_okou-node");
+    let out = Command::new(node)
+        .env_clear()
+        .env("HOME", home.path())
+        .env("PATH", home.path())
+        .env("NODE", node)
+        .args(["hooks", "install", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let result: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(result["health"]["codex"], "untrusted");
+    assert_eq!(result["codexNeedsManualTrust"], true);
+}

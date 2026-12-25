@@ -385,7 +385,8 @@ async fn codex_effective_status(exe: &str, trust: bool) -> Option<Inspection> {
             .map(|hook| (hook.key.clone(), json!({ "trusted_hash": hook.hash })))
             .collect();
         if !state.is_empty() {
-            server
+            // If trust cannot be saved, the hooks stay listed as untrusted.
+            let saved = server
                 .call(
                     "config/batchWrite",
                     json!({
@@ -396,8 +397,12 @@ async fn codex_effective_status(exe: &str, trust: bool) -> Option<Inspection> {
                         }]
                     }),
                 )
-                .await?;
-            hooks = server.okou_hooks(&expected).await?;
+                .await;
+            if saved.is_some()
+                && let Some(updated) = server.okou_hooks(&expected).await
+            {
+                hooks = updated;
+            }
         }
     }
     Some(
