@@ -140,7 +140,7 @@ pause. `NativeTestChecksTest` in `:checks:test` additionally rejects
 via `writeToTestStorage()` or `ScreenCapture` outside failure diagnostics and
 manual capture recipes, rejects raw `wm size`/`wm density`/`font_scale` shell
 commands outside `NativeCaseScope.withDisplayOverrides`, and limits each device
-`@Test` to at most one `withDisplayOverrides` block (multi-size and large-text
+test function or helper to at most one `withDisplayOverrides` block (multi-size and large-text
 matrices belong in Robolectric `@Config(qualifiers = ...)`). Review helper
 calls, lifecycle transitions and clock ownership in context.
 

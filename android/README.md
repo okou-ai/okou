@@ -589,6 +589,14 @@ unless an explicit import binds that name. Use explicit imports to avoid
 ambiguity with local declarations. `By`, `BySelector` and `UiObject2`, including
 `scroll()` and `scrollUntil()`, remain supported.
 
+`NativeTestChecksTest` in `:checks:test` additionally audits `androidTest` sources,
+rejecting `waitForIdle()`, `waitForWindowUpdate()`, and non-capture
+`waitForStableInActiveWindow()`, forbidding `writeToTestStorage()` outside
+`NativeCaseScope.captureFailure` and `ScreenCapture` outside `ScreenCapture.kt`,
+forbidding raw `wm size`/`wm density`/`font_scale` shell commands outside
+`NativeCaseScope.withDisplayOverrides`, and limiting each device test function or
+helper to at most one `withDisplayOverrides` block.
+
 ### Saved-state policy
 
 Reviewed `ai.okou.android.state` boundary files own first-party Bundle metadata and both

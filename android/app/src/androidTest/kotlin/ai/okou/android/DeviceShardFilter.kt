@@ -38,9 +38,11 @@ class DeviceShardFilter(arguments: Bundle) : AbstractFilter() {
                     NativeMediaPlaybackTest::
                             exoPlayerStreamsVideoCachesAcrossSignatureRotationAndPlaysAudioOnApi35
                         .name
-            NativeChatListTest::class.java.name ->
+            NativeShellTest::class.java.name ->
                 description.methodName ==
-                    NativeChatListTest::nativeSearchImeAdaptiveTwoPaneAndSwipeArchiveWithUndo.name
+                    NativeShellTest::
+                            paletteAndLanguageChangesRecreateTheListAndReloadMemberPreferences
+                        .name
             else -> false
         }
 

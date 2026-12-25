@@ -146,7 +146,7 @@ class NativeTestChecksTest {
         )
 
     @Test
-    fun allowsAtMostOneWithDisplayOverridesBlockPerTest() =
+    fun allowsAtMostOneWithDisplayOverridesBlockPerTestOrHelper() =
         checkLines(
             """
             class NativeAdaptiveTest {
@@ -163,12 +163,20 @@ class NativeTestChecksTest {
                     run {
                         withDisplayOverrides(size = "320x800", fontScale = "2.0") {}
                     }
-                    withDisplayOverrides(fontScale = "1.5") {}
+                    fun nestedResize() {
+                        withDisplayOverrides(fontScale = "1.5") {}
+                    }
+                }
+
+                private fun helperWithTwoResizes() {
+                    withDisplayOverrides(size = "1000x1000", density = 160) {}
+                    withDisplayOverrides(fontScale = "2.0") {}
                 }
             }
             """,
             13,
-            15,
+            16,
+            22,
         )
 
     private fun checkLines(source: String, vararg lines: Int, path: String = "NativeExample.kt") {

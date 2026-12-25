@@ -21,8 +21,7 @@ internal class NativeTestEfficiencyVisitor(
     private val isScreenCaptureFile: Boolean,
     private val report: (KtExpression, String) -> Unit,
 ) : KtTreeVisitorVoid() {
-    private var insideTest = false
-    private var displayOverridesInTest = 0
+    private var displayOverridesInFunction = 0
     private val writeToTestStorageNames = mutableSetOf("writeToTestStorage")
 
     override fun visitImportDirective(importDirective: KtImportDirective) {
@@ -45,18 +44,16 @@ internal class NativeTestEfficiencyVisitor(
     }
 
     override fun visitNamedFunction(function: KtNamedFunction) {
-        val isTest = function.annotationEntries.any { it.shortName?.asString() == "Test" }
-        val outerInsideTest = insideTest
-        val outerOverrides = displayOverridesInTest
-        if (isTest) {
-            insideTest = true
-            displayOverridesInTest = 0
+        if (function.getParentOfType<KtNamedFunction>(true) != null) {
+            super.visitNamedFunction(function)
+            return
         }
+        val outerOverrides = displayOverridesInFunction
+        displayOverridesInFunction = 0
         try {
             super.visitNamedFunction(function)
         } finally {
-            insideTest = outerInsideTest
-            displayOverridesInTest = outerOverrides
+            displayOverridesInFunction = outerOverrides
         }
     }
 
@@ -101,11 +98,11 @@ internal class NativeTestEfficiencyVisitor(
                     )
                 }
             "withDisplayOverrides" ->
-                if (insideTest && ++displayOverridesInTest > 1) {
+                if (++displayOverridesInFunction > 1) {
                     report(
                         expression,
-                        "limit each device @Test to at most one withDisplayOverrides block; " +
-                            "test multi-size and large-text matrices in Robolectric",
+                        "limit each device test function to at most one withDisplayOverrides " +
+                            "block; test multi-size and large-text matrices in Robolectric",
                     )
                 }
         }

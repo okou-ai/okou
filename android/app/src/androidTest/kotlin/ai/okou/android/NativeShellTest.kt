@@ -407,13 +407,9 @@ internal class NativeCaseScope(
     private val failures: MutableList<Throwable>,
 ) {
     private val cleanups = mutableListOf<() -> Unit>()
-    private var failureDiagnostic: ((Throwable) -> Unit)? = null
 
     val app: TestOkouApplication
         get() = instrumentation.targetContext.applicationContext as TestOkouApplication
-
-    val failed: Boolean
-        get() = failures.isNotEmpty()
 
     fun onCleanup(action: () -> Unit) {
         cleanups += action
@@ -434,10 +430,6 @@ internal class NativeCaseScope(
         val journal = ComposerJournalStore(app, tempCacheDir(prefix))
         onCleanup { runBlocking { journal.close() } }
         return journal
-    }
-
-    fun onFailure(action: (Throwable) -> Unit) {
-        failureDiagnostic = action
     }
 
     fun preserveAppState(clearPreferences: Boolean = false) {
@@ -711,7 +703,6 @@ internal class NativeCaseScope(
                 error.addSuppressed(diagnostic)
             }
         }
-        failureDiagnostic?.let { action -> runDiagnostic { action(error) } }
         runDiagnostic { takeScreenshot().writeToTestStorage(screenshotName) }
         if (hierarchyName != null)
             runDiagnostic {

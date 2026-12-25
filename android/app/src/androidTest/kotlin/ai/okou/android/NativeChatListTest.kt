@@ -97,7 +97,7 @@ class NativeChatListTest {
         }
 
     @Test
-    fun nativeSearchImeAdaptiveTwoPaneAndSwipeArchiveWithUndo() =
+    fun workspaceSearchImeAndSwipeArchiveWithUndo() =
         runNativeCase("native-chat-list-failure.png") {
             val auth = preserveAuth()
             preserveAppState()
@@ -133,6 +133,30 @@ class NativeChatListTest {
             desc(UiR.string.okou_back).click()
             device.awaitChatList(app)
 
+            val personalChat = app.pkgText("Personal chat")
+            val rowY = text("Personal chat").visibleCenter.y
+            val list = device.awaitChatList(app).visibleBounds
+            val edge = (48 * app.resources.displayMetrics.density).toInt()
+            assertTrue(device.swipe(list.right - edge, rowY, list.left + edge, rowY, 16))
+            device.assertGone(personalChat, "Archived chat stayed in Inbox")
+            text(ChatListR.string.chat_undo_archived)
+            val undo = app.pkgText(ChatListR.string.chat_undo)
+            text(ChatListR.string.chat_undo).click()
+            device.assertGone(undo)
+            text("Personal chat")
+            assertEquals(2, rowEvents.size)
+        }
+
+    @Test
+    fun conversationAdaptiveTwoPaneDisplayOverride() =
+        runNativeCase("native-adaptive-two-pane-failure.png") {
+            val auth = preserveAuth()
+            preserveAppState()
+            val fixture = autoClose(ChatListApiFixture())
+            replace(app::chatService, fixture.service)
+            auth.state.value = testAuthenticationState(user = "two-pane-${UUID.randomUUID()}")
+            launchMainAndTrackReadyJobs()
+
             text("Personal chat").click()
             text("Native history reply")
             // Resize the actual emulator display around the open conversation.
@@ -146,18 +170,5 @@ class NativeChatListTest {
             text("Native history reply")
             desc(UiR.string.okou_back).click()
             device.awaitChatList(app)
-
-            val personalChat = app.pkgText("Personal chat")
-            val rowY = text("Personal chat").visibleCenter.y
-            val list = device.awaitChatList(app).visibleBounds
-            val edge = (48 * app.resources.displayMetrics.density).toInt()
-            assertTrue(device.swipe(list.right - edge, rowY, list.left + edge, rowY, 16))
-            device.assertGone(personalChat, "Archived chat stayed in Inbox")
-            text(ChatListR.string.chat_undo_archived)
-            val undo = app.pkgText(ChatListR.string.chat_undo)
-            text(ChatListR.string.chat_undo).click()
-            device.assertGone(undo)
-            text("Personal chat")
-            assertEquals(2, rowEvents.size)
         }
 }
