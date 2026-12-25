@@ -134,6 +134,151 @@ class BrowserUserActionFormStateTest {
     }
 
     @Test
+    fun browserTemporalSubmissionMatchesChromiumUpperBoundsForCandidatesAndBounds() {
+        fun submit(
+            type: InputType,
+            value: String,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ): BrowserFormSubmission {
+            val field =
+                browserInputField("when", FieldKind.DATE_TIME, type) {
+                    it.copy(min = min, max = max, step = step)
+                }
+            val action = browserInputResponse(field)
+            val form = BrowserInputForm(action, mapOf("when" to BrowserFieldEdit.Text(value)))
+            return form.submission()
+        }
+
+        fun assertAccepted(
+            type: InputType,
+            value: String,
+            wire: String = value,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ) {
+            val result = submit(type, value, min = min, max = max, step = step)
+            assertTrue(result.invalid.isEmpty())
+            assertEquals(listOf(ApplyValue.Scalar("when", wire)), result.body.values)
+        }
+
+        fun assertRejected(
+            type: InputType,
+            value: String,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ) {
+            val result = submit(type, value, min = min, max = max, step = step)
+            assertEquals(setOf("when"), result.invalid)
+            assertTrue(result.body.values.isEmpty())
+        }
+
+        assertAccepted(InputType.DATE, "275760-09-13")
+        assertAccepted(InputType.DATETIME_LOCAL, "275760-09-13T00:00")
+        assertAccepted(
+            InputType.DATETIME_LOCAL,
+            "275760-09-13T00:00:00.000",
+            wire = "275760-09-13T00:00",
+        )
+        assertAccepted(InputType.MONTH, "275760-09")
+        assertAccepted(InputType.WEEK, "275760-W37")
+
+        val rejectedCandidates =
+            listOf(
+                InputType.DATE to "275760-09-14",
+                InputType.DATE to "275761-01-01",
+                InputType.DATETIME_LOCAL to "275760-09-13T00:00:00.001",
+                InputType.DATETIME_LOCAL to "275760-09-13T00:01",
+                InputType.DATETIME_LOCAL to "275761-01-01T00:00",
+                InputType.MONTH to "275760-10",
+                InputType.MONTH to "275761-01",
+                InputType.WEEK to "275760-W38",
+                InputType.WEEK to "275761-W01",
+            )
+        for ((type, value) in rejectedCandidates) {
+            assertRejected(type, value)
+        }
+
+        fun checkCeilingBounds(
+            type: InputType,
+            ordinary: String,
+            belowCeiling: String,
+            atCeiling: String,
+            aboveCeiling: String,
+            nextYear: String,
+        ) {
+            assertRejected(type, ordinary, min = atCeiling, step = "any")
+            assertAccepted(type, ordinary, min = aboveCeiling, step = "any")
+            assertAccepted(type, ordinary, min = nextYear, step = "any")
+            assertRejected(type, atCeiling, max = belowCeiling, step = "any")
+            assertAccepted(type, atCeiling, max = atCeiling, step = "any")
+            assertAccepted(type, atCeiling, max = aboveCeiling, step = "any")
+        }
+
+        checkCeilingBounds(
+            type = InputType.DATE,
+            ordinary = "2026-01-01",
+            belowCeiling = "275760-09-12",
+            atCeiling = "275760-09-13",
+            aboveCeiling = "275760-09-14",
+            nextYear = "275761-01-01",
+        )
+        checkCeilingBounds(
+            type = InputType.DATETIME_LOCAL,
+            ordinary = "2026-01-01T00:00",
+            belowCeiling = "275760-09-12T23:59:59.999",
+            atCeiling = "275760-09-13T00:00",
+            aboveCeiling = "275760-09-13T00:01",
+            nextYear = "275761-01-01T00:00",
+        )
+        assertRejected(
+            InputType.DATETIME_LOCAL,
+            "2026-01-01T00:00",
+            min = "275760-09-13T00:00:00.000",
+            step = "any",
+        )
+        assertAccepted(
+            InputType.DATETIME_LOCAL,
+            "2026-01-01T00:00",
+            min = "275760-09-13T00:00:00.001",
+            step = "any",
+        )
+        checkCeilingBounds(
+            type = InputType.MONTH,
+            ordinary = "2026-01",
+            belowCeiling = "275760-08",
+            atCeiling = "275760-09",
+            aboveCeiling = "275760-10",
+            nextYear = "275761-01",
+        )
+        checkCeilingBounds(
+            type = InputType.WEEK,
+            ordinary = "2026-W01",
+            belowCeiling = "275760-W36",
+            atCeiling = "275760-W37",
+            aboveCeiling = "275760-W38",
+            nextYear = "275761-W01",
+        )
+        assertAccepted(
+            InputType.DATE,
+            "2026-01-01",
+            min = "275760-09-14",
+            max = "2026-12-31",
+            step = "any",
+        )
+        assertRejected(
+            InputType.DATE,
+            "2027-01-01",
+            min = "275760-09-14",
+            max = "2026-12-31",
+            step = "any",
+        )
+    }
+
+    @Test
     fun nativeChoicesUseEveryObservedValueAndResetDriftedEditors() {
         val fields =
             arrayOf(
