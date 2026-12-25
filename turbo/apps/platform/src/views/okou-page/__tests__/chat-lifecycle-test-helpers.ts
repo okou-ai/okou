@@ -1,14 +1,7 @@
 import { vi, type Mock } from "vitest";
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import type { TestContext } from "../../../signals/__tests__/test-helpers.ts";
-import { setupPage as baseSetupPage } from "../../../__tests__/page-helper.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
-
-export function setupPage(
-  options: Parameters<typeof baseSetupPage>[0],
-): Promise<void> {
-  return baseSetupPage(options);
-}
 
 interface PushBrowserMock {
   readonly register: Mock<TestServiceWorkerContainer["register"]>;

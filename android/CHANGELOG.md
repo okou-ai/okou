@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.214.2](https://github.com/okou-ai/okou/compare/android-v0.214.1...android-v0.214.2) (2026-12-25)
+
+
+### Performance Improvements
+
+* **android:** defer workspace search ground animation to draw phase and sync with transition ([#59530](https://github.com/okou-ai/okou/issues/59530)) ([9376c7b](https://github.com/okou-ai/okou/commit/9376c7bcd2723889a85872eebab33c5a8a40a808))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.214.1](https://github.com/okou-ai/okou/compare/android-v0.214.0...android-v0.214.1) (2026-12-24)
 
 

@@ -901,12 +901,14 @@ bash scripts/test-release.sh --format aab
 
 The emulator requires read/write access to `/dev/kvm` and port 5580. CI retains
 the `android-release-smoke-apk-api35-<revision>` and
-`android-release-smoke-aab-api35-<revision>` artifacts for one day. If the
-signature check fails, the emulator has not started yet. To repeat the check
-without an emulator, extract `tested-app.apk` (or `tested-app.aab`) and the
-matching `*-mapping.txt.gz` from the same run, decompress the mapping as
-`mapping.txt` and run `python3 scripts/check-release-api.py tested-app.apk mapping.txt`
-(or `--channel play` for AAB) from `android/`. The artifact also contains the
+`android-release-smoke-aab-api35-<revision>` artifacts for one day, omitting the
+duplicate unsigned package unconditionally and pruning `tested-app.apk` (or
+`tested-app.aab`) when smoke passes (the unsigned package and R8 mapping remain
+in `okou-android-release-<revision>` / `okou-android-play-<revision>`). On
+failure, the smoke artifact retains `tested-app.apk` (or `tested-app.aab`) and
+the matching `*-mapping.txt.gz` for `retrace-failure` and offline signature
+checks (`python3 scripts/check-release-api.py tested-app.apk mapping.txt`, or
+`--channel play` for AAB, from `android/`). The artifact also contains the
 payload verification receipt, `art-verify.txt`, `installed-splits.json` (for AAB),
 and any UI hierarchy and emulator diagnostics captured during the run.
 
@@ -1063,7 +1065,7 @@ published solely by `module-tests` on a successful main push (`publish-test`):
 - `android-gradle-dependencies/unit-test-v1/<os>-<arch>/<wrapper-hash>.tar.zst`:
   `caches/modules-2/files-2.1` delta for JVM unit-test, `:checks`, Spotless, and
   lint dependencies, restored in parallel on `app-jvm-tests`, `module-tests`,
-  `lint`, and `release-smoke-aab` via non-overwriting merge. On a main refresh
+  and `lint` via non-overwriting merge. On a main refresh
   `module-tests` skips unpacking the stale overlay so obsolete versions do not
   accumulate, and only publishes when `dependencies-v2` was restored and
   recorded its baseline file manifest.

@@ -129,8 +129,10 @@ pub async fn run_node_service(
     };
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let _local_agent = {
-        node.local_agent
-            .set_hooks_health(crate::local_agent::hooks::inspect_hooks(&options.home_dir));
+        crate::local_agent::hooks::refresh_health(
+            node.local_agent.clone(),
+            options.home_dir.clone(),
+        );
         match crate::local_agent::server::listen(&options.config_path, node.local_agent.clone()) {
             Ok(task) => Some(tokio_util::task::AbortOnDropHandle::new(task)),
             Err(err) => {

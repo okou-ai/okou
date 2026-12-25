@@ -452,7 +452,7 @@ const denyDraft$ = state<{
   readonly text: string;
 } | null>(null);
 const countdownNow$ = state(now());
-const countdownActive$ = state(false);
+const countdownIntervalMs$ = state<number | null>(null);
 const resetCountdown$ = resetSignal();
 
 export const localAgentPanelState$ = computed((get) => {
@@ -495,25 +495,27 @@ export const setDenyReasonText$ = command(
   },
 );
 
-const syncApprovalCountdown$ = command(
-  ({ get, set }, hasApprovals: boolean, parent: AbortSignal) => {
-    if (!hasApprovals) {
-      if (get(countdownActive$)) {
-        set(countdownActive$, false);
+const syncPanelClock$ = command(
+  ({ get, set }, intervalMs: number | null, parent: AbortSignal) => {
+    if (intervalMs === null) {
+      if (get(countdownIntervalMs$) !== null) {
+        set(countdownIntervalMs$, null);
         set(resetCountdown$);
       }
       return;
     }
     set(countdownNow$, now());
-    if (get(countdownActive$)) {
+    if (get(countdownIntervalMs$) === intervalMs) {
       return;
     }
-    set(countdownActive$, true);
     const loopSignal = set(resetCountdown$, parent);
+    set(countdownIntervalMs$, intervalMs);
     loopSignal.addEventListener(
       "abort",
       () => {
-        set(countdownActive$, false);
+        if (get(countdownIntervalMs$) === intervalMs) {
+          set(countdownIntervalMs$, null);
+        }
       },
       { once: true },
     );
@@ -522,7 +524,7 @@ const syncApprovalCountdown$ = command(
         set(countdownNow$, now());
         return false;
       },
-      1000,
+      intervalMs,
       loopSignal,
     );
   },
@@ -550,7 +552,13 @@ const readPanelLocalAgent$ = command(
         },
         (snapshot) => {
           set(panelAgentState$, { kind: "ready", snapshot });
-          set(syncApprovalCountdown$, snapshot.approvals.length > 0, signal);
+          const clockIntervalMs =
+            snapshot.approvals.length > 0
+              ? 1000
+              : snapshot.sessions.length > 0
+                ? 5000
+                : null;
+          set(syncPanelClock$, clockIntervalMs, signal);
         },
         signal,
       ),
@@ -588,7 +596,7 @@ export const setupLocalAgentPanel$ = command(
           set(panelAgentState$, { kind: "connecting" });
           set(expandedApprovalId$, null);
           set(denyDraft$, null);
-          set(syncApprovalCountdown$, false, signal);
+          set(syncPanelClock$, null, signal);
         }
       },
       { once: true },

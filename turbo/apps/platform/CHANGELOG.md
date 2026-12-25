@@ -14,6 +14,18 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1359.2](https://github.com/okou-ai/okou/compare/app-v0.1359.1...app-v0.1359.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **local-agent:** fix claude, codex and antigravity hooks, status and approvals ([#59512](https://github.com/okou-ai/okou/issues/59512)) ([ec40150](https://github.com/okou-ai/okou/commit/ec4015036d21f2ecf7d1dba4dec064411f671c6e))
+
+
+### Performance Improvements
+
+* **app:** rebalance test-app shards with weighted lpt and file balance ([#59517](https://github.com/okou-ai/okou/issues/59517)) ([6bfd298](https://github.com/okou-ai/okou/commit/6bfd298c05e914b63ea1fac99075e046d912200c))
+
 ## [0.1359.1](https://github.com/okou-ai/okou/compare/app-v0.1359.0...app-v0.1359.1) (2026-12-25)
 
 

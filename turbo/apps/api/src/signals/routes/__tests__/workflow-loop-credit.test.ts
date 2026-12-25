@@ -446,7 +446,7 @@ test("a one-time schedule with expired credits records a single rejection", asyn
 async function recurringSchedule(schedule: WorkflowSchedule) {
   const start = Date.parse("2019-01-01T12:00:00.000Z");
   mockNow(start);
-  const owner = await publicChatActor(context);
+  const owner = await publicChatActor(context, { stripeTransport: "http" });
   const { actor } = owner;
   const workflows = createWorkflowsBddApi(context);
   const runs = createRunsApi(context);

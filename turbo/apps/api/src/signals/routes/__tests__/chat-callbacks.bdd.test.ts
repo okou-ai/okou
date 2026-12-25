@@ -898,7 +898,7 @@ function captureGeneratedText(replies: {
 describe("first-turn chat titles", () => {
   it("keeps 19 visible characters until completion and titles the final answer once", async () => {
     const generated = captureGeneratedText({ title: "Runner handoff delays" });
-    const owner = await publicChatActor(context);
+    const owner = await publicChatActor(context, { stripeTransport: "http" });
     const prompt = "find work API 1234👩‍💻";
     const run = await launch(owner, prompt);
     const read = () => {
@@ -931,7 +931,7 @@ describe("first-turn chat titles", () => {
 
   it("titles 20 characters at launch even before a reply", async () => {
     const generated = captureGeneratedText({ title: "Quarterly sales" });
-    const owner = await publicChatActor(context);
+    const owner = await publicChatActor(context, { stripeTransport: "http" });
     const prompt = "Review sales figures";
     const run = await launch(owner, prompt);
     expect(generated.title).toStrictEqual([prompt]);
@@ -951,7 +951,7 @@ describe("first-turn chat titles", () => {
 
   it("skips title generation when the member renames the provisional title", async () => {
     const generated = captureGeneratedText({ title: "Unwanted rename" });
-    const owner = await publicChatActor(context);
+    const owner = await publicChatActor(context, { stripeTransport: "http" });
     const run = await launch(owner, "find work API");
     await fixture.chat.renameThread(
       owner.actor,
@@ -976,7 +976,7 @@ describe("first-turn chat titles", () => {
   });
 
   it("honors a manual rename even if the member restores the original text during generation", async () => {
-    const owner = await publicChatActor(context);
+    const owner = await publicChatActor(context, { stripeTransport: "http" });
     const prompt = "find work API";
     const run = await launch(owner, prompt);
     const requested = createDeferredPromise<void>(context.signal);
@@ -1014,7 +1014,7 @@ describe("first-turn chat titles", () => {
     "keeps the provisional title after a %s first run",
     async (status) => {
       const generated = captureGeneratedText({});
-      const owner = await publicChatActor(context);
+      const owner = await publicChatActor(context, { stripeTransport: "http" });
       const prompt = "查找 API 问题";
       const run = await launch(owner, prompt);
       if (status === "cancelled") {
@@ -1031,7 +1031,7 @@ describe("first-turn chat titles", () => {
 
   it("does not retry an unavailable first title when the next prompt arrives", async () => {
     const generated = captureGeneratedText({ failAll: true });
-    const owner = await publicChatActor(context);
+    const owner = await publicChatActor(context, { stripeTransport: "http" });
     const { threadId, second } = await completedThenRunning(owner);
     await fixture.completeChatRunOk(second.runId, second.headers);
     await expect(

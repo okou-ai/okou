@@ -6,6 +6,7 @@ a method is missing its typed Response or Call payload.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -134,11 +135,16 @@ def main(apk, mapping, services=None, *, channel="apk"):
 
     analyzer = Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/17093898/bin/apkanalyzer"
     with dex_apk_target(apk) as target:
-        for service in expected_services:
-            code = subprocess.check_output(
+        def inspect_service(service):
+            return subprocess.check_output(
                 [analyzer, "dex", "code", "--class", names[service], target], text=True
             )
-            check_signatures(code, names, service)
+
+        max_workers = max(1, min(4, len(expected_services)))
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = [(service, executor.submit(inspect_service, service)) for service in expected_services]
+            for service, future in futures:
+                check_signatures(future.result(), names, service)
 
 
 def cli(argv=None):

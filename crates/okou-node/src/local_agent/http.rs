@@ -47,7 +47,10 @@ pub(crate) async fn handle(ctx: Arc<NodeContext>, req: Request) -> Response {
                     "Missing path query parameter",
                 );
             };
+            // Held by the stream so blocking approvals know somebody can answer.
+            let viewer = stream.then(|| ctx.local_agent.watch(&target));
             serve_stream_or_json(ctx.local_agent.clone(), stream, move |hub| {
+                let _viewer = &viewer;
                 serde_json::to_value(hub.sessions_snapshot(&target)).unwrap_or(Value::Null)
             })
             .await
@@ -55,8 +58,8 @@ pub(crate) async fn handle(ctx: Arc<NodeContext>, req: Request) -> Response {
         (&Method::GET, "/v1/local-agent/hooks") => {
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             if let Ok(home) = crate::config::home_dir() {
-                let fresh = super::hooks::inspect_hooks(&home);
-                ctx.local_agent.set_hooks_health(fresh);
+                let fresh = super::hooks::inspect_hooks(&home).await;
+                ctx.local_agent.set_hooks_health(fresh.health);
             }
             http::json_response(
                 StatusCode::OK,
