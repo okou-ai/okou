@@ -8,12 +8,13 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatComposerModel
+import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ComposerDraft
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.EmptyChatEvents
@@ -23,6 +24,7 @@ import ai.okou.android.chat.InMemoryChatListCache
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.TestJson
 import ai.okou.android.chat.archiveEvent
+import ai.okou.android.chat.composerSendActions
 import ai.okou.android.chat.listOnlyModel
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.seqId
@@ -50,7 +52,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private class WidgetPushComposerService : TestChatComposerService() {
+private class WidgetPushComposerService : ChatComposerService by TestChatComposerService() {
     val drafts = ConcurrentHashMap<ServerDraftTarget, ComposerDraft>()
 
     override suspend fun composerDraft(target: ServerDraftTarget): ComposerDraft =
