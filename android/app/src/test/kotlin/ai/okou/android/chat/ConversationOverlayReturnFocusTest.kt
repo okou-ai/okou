@@ -194,9 +194,9 @@ internal class ConversationOverlayReturnFocusTest : ConversationActionCardTestFi
         trigger.assertIsNotFocused().performClick()
         tag("overlay-close-busy").assertIsDisplayed().performClick()
         tag("overlay-close-busy").assertDoesNotExist()
-        trigger.assertIsNotFocused()
+        trigger.assertIsNotEnabled().assert(isFocused().not())
         onIdle { mode = InputMode.Keyboard }
-        trigger.assertIsNotFocused()
+        trigger.assertIsNotEnabled().assert(isFocused().not())
         onIdle { busy = false }
         trigger.assertIsFocused()
 
@@ -206,7 +206,7 @@ internal class ConversationOverlayReturnFocusTest : ConversationActionCardTestFi
         tag("overlay-close-busy").assertIsDisplayed().performClick()
         tag("overlay-close-busy").assertDoesNotExist()
         onIdle { mode = InputMode.Touch }
-        trigger.assertIsNotFocused()
+        trigger.assertIsNotEnabled().assert(isFocused().not())
         onIdle { busy = false }
         trigger.assertIsNotFocused()
         onIdle { mode = InputMode.Keyboard }
@@ -218,9 +218,9 @@ internal class ConversationOverlayReturnFocusTest : ConversationActionCardTestFi
         tag("overlay-close-busy").assertIsDisplayed().performClick()
         tag("overlay-close-busy").assertDoesNotExist()
         onIdle { mode = InputMode.Touch }
-        trigger.assertIsNotFocused()
+        trigger.assertIsNotEnabled().assert(isFocused().not())
         onIdle { mode = InputMode.Keyboard }
-        trigger.assertIsNotFocused()
+        trigger.assertIsNotEnabled().assert(isFocused().not())
         onIdle { busy = false }
         trigger.assertIsFocused()
     }

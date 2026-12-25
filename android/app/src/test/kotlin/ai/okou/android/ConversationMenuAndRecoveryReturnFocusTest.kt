@@ -8,6 +8,7 @@ import ai.okou.android.state.SettingsDestination
 import ai.okou.android.workflows.WorkflowModel
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.MotionEvent
+import android.view.View
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,9 +45,9 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : ActivityComposeFixtu
             InputMode.Touch to InputMode.Touch,
         )
 
-    private fun dismissMenu(returnMode: InputMode) {
+    private fun dismissMenu(returnMode: InputMode, existingWindows: Set<View> = emptySet()) {
         onIdle {
-            val window = testPopupWindows().single()
+            val window = (testPopupWindows() - existingWindows).single()
             if (returnMode == InputMode.Keyboard) {
                 for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
                     val event = AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK)
@@ -289,9 +290,10 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : ActivityComposeFixtu
             editor.performClick().assertIsFocused()
             editor.performTextInputSelection(TextRange(2, 7))
             assertEquals(TextRange(2, 7), editor.selectionRange())
+            val selectionPopups = onIdle { testPopupWindows().toSet() }
             actions.performClick()
             waitTag("workspace_popup", 5_000)
-            dismissMenu(InputMode.Touch)
+            dismissMenu(InputMode.Touch, selectionPopups)
             actions.assertIsNotFocused()
             editor.assertIsFocused()
             assertEquals(TextRange(2, 7), editor.selectionRange())
@@ -429,7 +431,7 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : ActivityComposeFixtu
                     // Failed open leaves no stale share return and keeps editor focus/selection.
                     onIdle { mode = InputMode.Touch }
                     awaitLabel("Keep this draft", 5_000)
-                    val editor = tag("message_input")
+                    val editor = node(hasTestTag("message_input") and hasSetTextAction())
                     editor.performClick().assertIsFocused()
                     editor.performTextInputSelection(TextRange(2, 7))
                     assertEquals(TextRange(2, 7), editor.selectionRange())
@@ -466,7 +468,7 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : ActivityComposeFixtu
 
                     // Touch open/dismiss of Manage chat preserves composer focus and selection.
                     onIdle { mode = InputMode.Touch }
-                    val editor = tag("message_input")
+                    val editor = node(hasTestTag("message_input") and hasSetTextAction())
                     editor.performClick().assertIsFocused().performTextInput("Draft note")
                     editor.performTextInputSelection(TextRange(2, 7))
                     assertEquals(TextRange(2, 7), editor.selectionRange())
