@@ -37,6 +37,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -72,20 +73,24 @@ internal class ConversationBoundaryIsolationTest : ComposeRuleFixture {
 
     @After
     fun close() {
-        try {
-            compose.runOnIdle {
-                controlsStore.clear()
-                historyModel?.close()
-                ownerJob.cancel()
-                lease?.close()
-            }
-            compose.waitUntil("isolated conversation owners to finish", 5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                ownerJob.isCompleted
-            }
-        } finally {
-            cache?.let { runBlocking { it.close() } }
-        }
+        val jobs = controlsStore.viewModelScopeJobs() + ownerJob
+        runAllCleanups(
+            {
+                compose.runOnUiThread {
+                    controlsStore.clear()
+                    historyModel?.close()
+                    ownerJob.cancel()
+                    lease?.close()
+                }
+            },
+            {
+                compose.waitUntil("isolated conversation owners to finish", 5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    jobs.all(Job::isCompleted)
+                }
+            },
+            { cache?.let { runBlocking { it.close() } } },
+        )
     }
 
     @Test
