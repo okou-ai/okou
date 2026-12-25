@@ -626,6 +626,7 @@ function prepareRouteSetup(
     } else {
       set(setupPanelHistory$, signal);
       set(setupChatListShortcut$, signal);
+      set(setupProjectActionShortcuts$, signal);
       // The shell survives navigation. Only dismiss its transient controls.
       signal.addEventListener(
         "abort",
@@ -737,7 +738,6 @@ const completeBootstrap$ = command(
       set(setupChatThreadFilterShortcut$, signal),
       set(setupChatThreadPinShortcuts$, signal),
       set(setupGlobalKeyboardShortcuts$, signal),
-      set(setupProjectActionShortcuts$, signal),
       set(setupProjectFoldShortcuts$, signal),
       set(setupProjectOrderShortcuts$, signal),
       set(syncLocalePreference$, signal),

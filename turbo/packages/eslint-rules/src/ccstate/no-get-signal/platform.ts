@@ -16,9 +16,6 @@ export const platformReads = {
   "onboarding/onboarding-sources-first-state.ts": [
     "restoreSourcesFirstDraft$ | rootSignal$ | 02c92c730c350f5e",
   ],
-  "projects/project-action-shortcuts.ts": [
-    "setupProjectActionShortcuts$/run | pageSignal$ | 9afa797cf4da3a49",
-  ],
   "prompt-page/prompt-page-setup.ts": [
     "setupPromptPage$/rootSignal | rootSignal$ | d163f47a32384c5c",
   ],

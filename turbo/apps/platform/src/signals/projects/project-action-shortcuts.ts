@@ -3,7 +3,6 @@ import { GLOBAL_KEYBOARD_SHORTCUTS } from "../../lib/global-keyboard-shortcuts.t
 import { projectActionShortcutId } from "../../lib/list-shortcut-owner.ts";
 import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import { shouldHandleShortcutPress } from "../okou-page/nav.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import { selectedProjectId$ } from "./project-navigation.ts";
 import { openProjectEditor$ } from "./project-ui.ts";
 import { projects$, setProjectArchived$ } from "./projects.ts";
@@ -54,7 +53,7 @@ export const setupProjectActionShortcuts$ = command(
                 setProjectArchived$,
                 project.id,
                 !project.archived,
-                get(pageSignal$),
+                signal,
               );
             }
           },
