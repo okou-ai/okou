@@ -25,10 +25,15 @@ class FakePdfDocumentHandle(
     private val searchHandler: (String, IntRange) -> SparseArray<List<PageMatchBounds>> = { _, _ ->
         SparseArray()
     },
+    private val pageInfoHandler: (Int) -> PdfDocument.PageInfo = { page ->
+        PdfDocument.PageInfo(pageNum = page, height = 800, width = 600)
+    },
 ) {
     val closed = AtomicBoolean(false)
     val closeCount = AtomicInteger(0)
     val searchedRanges = CopyOnWriteArrayList<Pair<String, IntRange>>()
+    val pageInfoRequests = CopyOnWriteArrayList<Int>()
+    val layoutPageInfoRequests = CopyOnWriteArrayList<Int>()
 
     val document: PdfDocument =
         Proxy.newProxyInstance(
@@ -41,12 +46,16 @@ class FakePdfDocumentHandle(
                 "getLinearizationStatus" -> PdfDocument.LINEARIZATION_STATUS_NOT_LINEARIZED
                 "getRenderParams" -> RenderParams(RenderParams.RENDER_MODE_FOR_DISPLAY)
                 "getFormType" -> PdfDocument.PDF_FORM_TYPE_NONE
-                "getPageInfo" ->
-                    PdfDocument.PageInfo(pageNum = args!![0] as Int, height = 800, width = 600)
-                "getPageInfos" ->
-                    (args!![0] as IntRange).map { page ->
-                        PdfDocument.PageInfo(pageNum = page, height = 800, width = 600)
+                "getPageInfo" -> {
+                    val page = args!![0] as Int
+                    if (args.size == 2) {
+                        pageInfoRequests.add(page)
+                    } else {
+                        layoutPageInfoRequests.add(page)
                     }
+                    pageInfoHandler(page)
+                }
+                "getPageInfos" -> (args!![0] as IntRange).map(pageInfoHandler)
                 "getPageLinks" -> PdfDocument.PdfPageLinks(emptyList(), emptyList())
                 "getPageContent",
                 "getSelectionBounds",
