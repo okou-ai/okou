@@ -48,15 +48,38 @@ private data class HomeScreenChatInput(
     val unreadChatIds: Set<String>,
 )
 
-private data class HomeScreenProjectionUpdate(
+private data class HomeScreenConfirmation(
     val confirmedAt: Long,
+    val draftListReadOrder: Long,
+    val confirmationRevision: Long,
+)
+
+private data class HomeScreenChatSnapshot(
+    val input: HomeScreenChatInput,
+    val confirmation: HomeScreenConfirmation,
+)
+
+private data class ProjectedHomeScreenState(
     val projection: PriorityChatProjection,
+    val confirmedDraftIds: Set<String>,
+    val confirmation: HomeScreenConfirmation,
 )
 
 private data class ShortcutPublishTrigger(
     val confirmedAt: Long,
     val projection: PriorityChatProjection,
     val foregroundGeneration: Long,
+)
+
+private data class WidgetPublishInput(
+    val projection: PriorityChatProjection,
+    val draftIds: Set<String>,
+    val confirmation: HomeScreenConfirmation,
+)
+
+private data class HomeScreenPublishInput(
+    val shortcut: ShortcutPublishTrigger,
+    val widget: WidgetPublishInput,
 )
 
 /**
@@ -178,81 +201,147 @@ class HomeScreenSync(
         if (shortcutPublisher == null && snapshotPublisher == null) return
         val projectionLimit =
             if (snapshotPublisher != null) MAX_WIDGET_CHATS else MAX_DYNAMIC_SHORTCUTS
-        val rawProjections = flow {
-            var cachedInput: HomeScreenChatInput? = null
-            var cachedProjection: PriorityChatProjection? = null
+        val chatFlow =
             chats.uiState
                 .mapNotNull { chatState ->
                     val confirmedAt = chatState.confirmedAt ?: return@mapNotNull null
-                    confirmedAt to
-                        HomeScreenChatInput(
-                            threads = chatState.threads,
-                            projects = chatState.projects,
-                            indicators = chatState.indicators?.threads.orEmpty(),
-                            unreadChatIds = chatState.projectUnreadChatIds(),
-                        )
+                    HomeScreenChatSnapshot(
+                        input =
+                            HomeScreenChatInput(
+                                threads = chatState.threads,
+                                projects = chatState.projects,
+                                indicators = chatState.indicators?.threads.orEmpty(),
+                                unreadChatIds = chatState.projectUnreadChatIds(),
+                            ),
+                        confirmation =
+                            HomeScreenConfirmation(
+                                confirmedAt = confirmedAt,
+                                draftListReadOrder = chatState.draftListReadOrder,
+                                confirmationRevision = chatState.confirmationRevision,
+                            ),
+                    )
                 }
                 .distinctUntilChanged()
-                .collect { (confirmedAt, input) ->
-                    val existing = cachedProjection
+        if (snapshotPublisher == null) {
+            val rawShortcutFlow = flow {
+                var lastInput: HomeScreenChatInput? = null
+                var lastProjection: PriorityChatProjection? = null
+                chatFlow.collect { snapshot ->
+                    val cachedProjection = lastProjection
                     val projection =
-                        if (existing != null && input == cachedInput) {
-                            existing
+                        if (cachedProjection != null && snapshot.input == lastInput) {
+                            cachedProjection
                         } else {
-                            projectPriorityChats(
-                                    threads = input.threads,
-                                    projects = input.projects,
-                                    indicators = input.indicators,
-                                    unreadChatIds = input.unreadChatIds,
+                            val next =
+                                projectPriorityChats(
+                                    threads = snapshot.input.threads,
+                                    projects = snapshot.input.projects,
+                                    indicators = snapshot.input.indicators,
+                                    unreadChatIds = snapshot.input.unreadChatIds,
                                     limit = projectionLimit,
                                 )
-                                .also {
-                                    cachedInput = input
-                                    cachedProjection = it
-                                }
+                            lastInput = snapshot.input
+                            lastProjection = next
+                            next
                         }
-                    emit(HomeScreenProjectionUpdate(confirmedAt, projection))
+                    emit(snapshot.confirmation.confirmedAt to projection)
                 }
-        }
-        val projectionFlow = rawProjections.distinctUntilChanged().flowOn(projectionDispatcher)
-        if (snapshotPublisher == null) {
-            combine(projectionFlow, foregroundGeneration) { update, foreground ->
-                    ShortcutPublishTrigger(update.confirmedAt, update.projection, foreground)
+            }
+            val shortcutFlow = rawShortcutFlow.distinctUntilChanged().flowOn(projectionDispatcher)
+            combine(shortcutFlow, foregroundGeneration) { (confirmedAt, projection), fg ->
+                    ShortcutPublishTrigger(confirmedAt, projection, fg)
                 }
                 .distinctUntilChanged()
                 .collect { trigger -> shortcutPublisher?.publish(identity, trigger.projection) }
         } else {
-            val localThreadDraftFlagsFlow =
-                composer.uiState.map { it.listDraftFlags() }.distinctUntilChanged()
-            val confirmedDraftIdsFlow =
-                chats.uiState
-                    .map { it.threads to it.draftListReadOrder }
-                    .distinctUntilChanged()
-                    .map { (threads, order) -> threads.confirmedDraftIds() to order }
-            val draftIdsFlow =
-                combine(confirmedDraftIdsFlow, localThreadDraftFlagsFlow) {
-                        (confirmed, order),
-                        flags ->
-                        draftThreadIdsFromFlags(confirmed, flags, order)
-                    }
-                    .distinctUntilChanged()
-                    .flowOn(projectionDispatcher)
-            var lastShortcutTrigger: ShortcutPublishTrigger? = null
-            var lastWidgetProjection: PriorityChatProjection? = null
-            var lastWidgetDraftIds: Set<String>? = null
-            combine(projectionFlow, foregroundGeneration, draftIdsFlow) { update, fg, draftIds ->
-                    ShortcutPublishTrigger(update.confirmedAt, update.projection, fg) to draftIds
+            val projectedFlow = flow {
+                var lastInput: HomeScreenChatInput? = null
+                var lastProjection: PriorityChatProjection? = null
+                var lastThreads: List<ConfirmedChat>? = null
+                var lastConfirmedDraftIds: Set<String> = emptySet()
+                chatFlow.collect { snapshot ->
+                    val cachedProjection = lastProjection
+                    val projection =
+                        if (cachedProjection != null && snapshot.input == lastInput) {
+                            cachedProjection
+                        } else {
+                            val next =
+                                projectPriorityChats(
+                                    threads = snapshot.input.threads,
+                                    projects = snapshot.input.projects,
+                                    indicators = snapshot.input.indicators,
+                                    unreadChatIds = snapshot.input.unreadChatIds,
+                                    limit = projectionLimit,
+                                )
+                            lastInput = snapshot.input
+                            lastProjection = next
+                            next
+                        }
+                    val confirmedDraftIds =
+                        if (snapshot.input.threads == lastThreads) {
+                            lastConfirmedDraftIds
+                        } else {
+                            val next = snapshot.input.threads.confirmedDraftIds()
+                            lastThreads = snapshot.input.threads
+                            lastConfirmedDraftIds = next
+                            next
+                        }
+                    emit(
+                        ProjectedHomeScreenState(
+                            projection = projection,
+                            confirmedDraftIds = confirmedDraftIds,
+                            confirmation = snapshot.confirmation,
+                        ),
+                    )
                 }
-                .collect { (shortcutTrigger, draftIds) ->
-                    val projection = shortcutTrigger.projection
-                    if (shortcutPublisher != null && shortcutTrigger != lastShortcutTrigger) {
-                        lastShortcutTrigger = shortcutTrigger
-                        shortcutPublisher.publish(identity, projection)
+            }
+            val draftFlagsFlow =
+                composer.uiState.map { it.listDraftFlags() }.distinctUntilChanged()
+            var lastShortcutTrigger: ShortcutPublishTrigger? = null
+            var lastWidgetInput: WidgetPublishInput? = null
+            combine(projectedFlow, foregroundGeneration, draftFlagsFlow) { projected, fg, flags ->
+                    val allDraftIds =
+                        draftThreadIdsFromFlags(
+                            projected.confirmedDraftIds,
+                            flags,
+                            projected.confirmation.draftListReadOrder,
+                        )
+                    val visibleDraftIds =
+                        if (allDraftIds.isEmpty()) {
+                            emptySet()
+                        } else {
+                            buildSet {
+                                for (entry in projected.projection.chats) {
+                                    if (entry.thread.id in allDraftIds) add(entry.thread.id)
+                                }
+                            }
+                        }
+                    val shortcut =
+                        ShortcutPublishTrigger(
+                            confirmedAt = projected.confirmation.confirmedAt,
+                            projection = projected.projection,
+                            foregroundGeneration = fg,
+                        )
+                    val widget =
+                        WidgetPublishInput(
+                            projection = projected.projection,
+                            draftIds = visibleDraftIds,
+                            confirmation = projected.confirmation,
+                        )
+                    HomeScreenPublishInput(shortcut = shortcut, widget = widget)
+                }
+                .distinctUntilChanged()
+                .flowOn(projectionDispatcher)
+                .collect { input ->
+                    val shortcut = input.shortcut
+                    if (shortcutPublisher != null && shortcut != lastShortcutTrigger) {
+                        lastShortcutTrigger = shortcut
+                        shortcutPublisher.publish(identity, shortcut.projection)
                     }
-                    if (projection != lastWidgetProjection || draftIds != lastWidgetDraftIds) {
-                        lastWidgetProjection = projection
-                        lastWidgetDraftIds = draftIds
-                        snapshotPublisher.publish(identity, projection, draftIds)
+                    val widget = input.widget
+                    if (widget != lastWidgetInput) {
+                        lastWidgetInput = widget
+                        snapshotPublisher.publish(identity, widget.projection, widget.draftIds)
                     }
                 }
         }

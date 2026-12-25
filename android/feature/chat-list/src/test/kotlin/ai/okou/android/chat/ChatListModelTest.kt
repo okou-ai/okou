@@ -3905,4 +3905,43 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
             assertNull(model.state.indicatorsRefreshFailureOrder)
         }
     }
+
+    @Test
+    fun confirmationRevisionAdvancesOnEquivalentListAndIndicatorConfirmationsOnly() {
+        var failReads = false
+        refreshedModelTest(
+            setup = {
+                eventsRead = { since ->
+                    if (failReads) throw httpError(400)
+                    if (since == null) page() else EmptyChatEvents
+                }
+                statusRead = {
+                    if (failReads) throw httpError(400)
+                    EmptyIndicators
+                }
+            },
+            wallMillis = { 1_000L },
+        ) { _, model ->
+            val afterInitial = model.state.confirmationRevision
+            assertTrue(afterInitial >= 2L)
+
+            // Equivalent list refresh advances confirmationRevision even with constant wallMillis.
+            refreshList(model)
+            assertEquals(afterInitial + 1L, model.state.confirmationRevision)
+            assertEquals(1_000L, model.state.confirmedAt)
+
+            // Equivalent indicators refresh also advances confirmationRevision independently.
+            refreshIndicators(model)
+            assertEquals(afterInitial + 2L, model.state.confirmationRevision)
+
+            // Filter changes and failed reads leave confirmationRevision unchanged.
+            model.selectFilter(Filter.Archived)
+            assertEquals(afterInitial + 2L, model.state.confirmationRevision)
+
+            failReads = true
+            refreshList(model)
+            refreshIndicators(model)
+            assertEquals(afterInitial + 2L, model.state.confirmationRevision)
+        }
+    }
 }
