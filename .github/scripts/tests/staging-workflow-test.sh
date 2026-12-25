@@ -308,6 +308,38 @@ def ancestors(name):
 assert not set(finalizers) & ancestors('ci-gate-turbo')
 for event in ['pull_request', 'merge_group']:
     gate_checks.append((context(event), True))
+    preview = context(event)
+    # An E2E-only change must run both lanes. Only hosted Checkout waits for
+    # the App and the listener. Runner credentials use the preview API directly.
+    for component in ['api', 'cli', 'platform', 'migration', 'crates', 'ci']:
+        preview[f'needs.preflight.outputs.{component}-changed'] = 'false'
+    gate_checks.append((preview, True))
+    browser = 'cli-e2e-02-playwright'
+    listener = 'deploy-stripe-listener'
+    prepare = 'cli-e2e-03-runner-prepare'
+    for name in ['deploy-api', 'deploy-app', 'deploy-runner-start']:
+        assert condition(jobs[name], preview), (event, name)
+    for name in [listener, browser, *runner_e2e]:
+        assert condition(jobs[name], preview), (event, name)
+        gate_checks.append((preview | {f'needs.{name}.result': 'skipped'}, False))
+    for dependency in ['deploy-app', listener]:
+        unavailable = preview | {f'needs.{dependency}.result': 'failure'}
+        assert dependency in needs(jobs[browser]) and not condition(jobs[browser], unavailable)
+        assert dependency not in ancestors(prepare) and condition(jobs[prepare], unavailable)
+    assert browser not in ancestors('cli-e2e-03-runner')
+    assert not condition(jobs[prepare], preview | {'needs.deploy-api.result': 'failure'})
+    assert not condition(jobs[prepare], preview | {'github.actor': 'dependabot[bot]'})
+    if event == 'pull_request':
+        assert not condition(jobs[prepare], preview | {'github.event.pull_request.head.repo.full_name': 'fork/repo'})
+    # A crates-only change selects Runner without selecting Playwright.
+    crates = preview | {
+        'needs.preflight.outputs.e2e-changed': 'false',
+        'needs.preflight.outputs.crates-changed': 'true',
+        'needs.preflight.outputs.playwright-runner-consumer-needed': 'false',
+        f'needs.{browser}.result': 'skipped',
+    }
+    assert condition(jobs[prepare], crates) and not condition(jobs[browser], crates)
+    gate_checks.append((crates, True))
 for name in ['lint-eslint', 'test-api', 'test-subscription-usage-cli-parity', 'file-size-check']:
     gate_checks.append((context('pull_request') | {f'needs.{name}.result': 'skipped'}, False))
 run_gates_parallel(gate_checks)

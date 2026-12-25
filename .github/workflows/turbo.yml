@@ -221,7 +221,7 @@ jobs:
             fi
           done
 
-          if printf '%s\n' "$CHANGED_FILES" | grep -qE '^turbo/packages/db/(src/(migrations|schema|jsonb-contracts)/|scripts/)'; then
+          if grep -qE '^turbo/packages/db/(src/(migrations|schema|jsonb-contracts)/|scripts/)' <<<"$CHANGED_FILES"; then
             echo "Migration, schema, JSONB contract, or database script changes detected"
             echo "migration-changed=true" >> "$GITHUB_OUTPUT"
           else
@@ -229,7 +229,7 @@ jobs:
             echo "migration-changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if printf '%s\n' "$CHANGED_FILES" | grep -q "^crates/"; then
+          if grep -q "^crates/" <<<"$CHANGED_FILES"; then
             echo "Crates changes detected"
             echo "crates-changed=true" >> "$GITHUB_OUTPUT"
           else
@@ -246,7 +246,7 @@ jobs:
             echo "ci-changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if printf '%s\n' "$CHANGED_FILES" | grep -q "^e2e/"; then
+          if grep -q "^e2e/" <<<"$CHANGED_FILES"; then
             echo "E2E test changes detected"
             echo "e2e-changed=true" >> "$GITHUB_OUTPUT"
           else
@@ -1309,52 +1309,49 @@ jobs:
           REPO_SECRETS_JSON: ${{ toJSON(secrets) }}
           DOPPLER_SECRETS_JSON: ${{ toJSON(steps.doppler-oauth.outputs) }}
 
-      - name: Use Stripe CLI webhook secret for PR API preview
-        # Staging uses its standing Stripe Dashboard webhook endpoint; only PR
-        # previews should trust Stripe CLI webhooks.
-        if: |
-          needs.preflight.outputs.job-ref != 'staging' && (
-            needs.preflight.outputs.api-changed == 'true' ||
-            needs.preflight.outputs.cli-changed == 'true' ||
-            needs.preflight.outputs.platform-changed == 'true' ||
-            needs.preflight.outputs.crates-changed == 'true' ||
-            needs.preflight.outputs.ci-changed == 'true' ||
-            needs.preflight.outputs.e2e-changed == 'true'
-          )
+      # PR previews trust the test account's CLI signing secret. Resolve it
+      # locally in each job so it never crosses a job or artifact boundary.
+      - &preview-stripe-webhook
+        name: Resolve Stripe CLI webhook secret for the isolated preview
+        id: preview-stripe
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        shell: bash
+        env:
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
         run: |
           set -euo pipefail
           python3 .github/scripts/runner/deploy-stripe-listener.py check-test-key
           export PATH="$HOME/.local/bin:$PATH"
           bash e2e/scripts/ensure-stripe-cli.sh
 
-          stripe_webhook_secret="$(stripe listen --api-key "$STRIPE_SECRET_KEY" --print-secret 2>/dev/null)"
-          echo "::add-mask::$stripe_webhook_secret"
-          if [[ "$stripe_webhook_secret" != whsec_* ]]; then
+          stripe_webhook_secret="$(STRIPE_API_KEY="$STRIPE_SECRET_KEY" stripe listen --print-secret 2>/dev/null)"
+          if [[ ! "$stripe_webhook_secret" =~ ^whsec_[a-zA-Z0-9]+$ ]]; then
             echo "Stripe CLI did not return a webhook signing secret" >&2
             exit 1
           fi
+          echo "::add-mask::$stripe_webhook_secret"
+          echo "secret=$stripe_webhook_secret" >> "$GITHUB_OUTPUT"
 
-          if grep -q '^STRIPE_WEBHOOK_SECRET=' "$API_ENV_FILE"; then
-            sed -i "s|^STRIPE_WEBHOOK_SECRET=.*|STRIPE_WEBHOOK_SECRET=${stripe_webhook_secret}|" "$API_ENV_FILE"
-          else
-            printf 'STRIPE_WEBHOOK_SECRET=%s\n' "$stripe_webhook_secret" >> "$API_ENV_FILE"
-          fi
-
-          echo "Configured API preview to trust Stripe CLI webhooks"
-        env:
-          API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
-          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-
-      - name: Configure Clerk fixture delivery for the isolated API preview
+      # Staging keeps its standing Dashboard webhook and Clerk endpoint.
+      - name: Configure Stripe and Clerk webhooks for the isolated API preview
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ steps.preview-stripe.outputs.secret }}
           JOB_REF: ${{ needs.preflight.outputs.job-ref }}
           API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
         run: |
           node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from "node:fs";
           import { configurePreviewClerkWebhook } from "./e2e/scripts/preview-clerk-webhook-key.ts";
-          configurePreviewClerkWebhook(process.env.API_ENV_FILE);
+          const { API_ENV_FILE, STRIPE_WEBHOOK_SECRET } = process.env;
+          const contents = readFileSync(API_ENV_FILE, "utf8");
+          const field = /^STRIPE_WEBHOOK_SECRET=.*$/m;
+          if (!STRIPE_WEBHOOK_SECRET || !field.test(contents)) {
+            throw new Error("Missing Stripe webhook setting for the isolated preview");
+          }
+          writeFileSync(API_ENV_FILE, contents.replace(field, `STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}`));
+          configurePreviewClerkWebhook(API_ENV_FILE);
           JS
 
       # Validate after Stripe and Clerk have populated the preview runtime.
@@ -1911,7 +1908,7 @@ jobs:
   cli-e2e-02-playwright:
     name: cli-e2e-02-playwright
     runs-on: ubuntu-latest
-    # Two four-minute attempts plus setup, account cleanup, and reporting.
+    # Chat smoke, hosted Checkout, account cleanup and reporting.
     timeout-minutes: 20
     concurrency:
       group: cli-e2e-02-playwright-${{ needs.preflight.outputs.job-ref }}
@@ -1921,6 +1918,7 @@ jobs:
       - deploy-api
       - deploy-app
       - deploy-runner-start
+      - deploy-stripe-listener
     if: |
       always() &&
       (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore: release')) &&
@@ -1933,6 +1931,7 @@ jobs:
       ) &&
       needs.deploy-api.result == 'success' &&
       needs.deploy-app.result == 'success' &&
+      (github.event_name == 'push' || needs.deploy-stripe-listener.result == 'success') &&
       (
         (
           needs.preflight.outputs.turbo-runner-consumer-needed != 'true' &&
@@ -1963,14 +1962,18 @@ jobs:
         id: playwright-tests
         shell: bash
         run: |
+          set -euo pipefail
           cd e2e
-          pnpm exec playwright test \
-            --config playwright/playwright.config.ts \
-            --project=chat-smoke
+          projects=(--project=chat-smoke)
+          if [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == merge_group ]]; then
+            projects+=(--project=hosted-checkout)
+          fi
+          pnpm exec playwright test --config playwright/playwright.config.ts "${projects[@]}"
         env:
           E2E_CLERK_RESOURCE_DIR: /tmp/e2e-clerk-playwright
           OKOU_API_BACKEND_URL: ${{ needs.deploy-api.outputs.preview-url }}
           OKOU_APP_URL: ${{ needs.deploy-app.outputs.preview-url }}
+          OKOU_EXPECTED_APP_BUILD_SHA: ${{ needs.deploy-app.outputs.artifact-sha }}
           CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           JOB_REF: ${{ needs.preflight.outputs.job-ref }}
@@ -1989,7 +1992,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-blob-chat-smoke
+          name: playwright-blob-e2e
           path: e2e/playwright/blob-report/
           retention-days: 7
           if-no-files-found: ignore
@@ -2207,7 +2210,8 @@ jobs:
     concurrency:
       group: deploy-runner-start-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
-    needs: [preflight, select-runner-placement, deploy-runner-prepare, deploy-api]
+    needs:
+      [preflight, select-runner-placement, deploy-runner-prepare, deploy-api]
     # Normal starts should finish quickly; failures need enough room for the
     # bounded partial-start cleanup watchdog to run before GitHub kills the job.
     timeout-minutes: 8
@@ -2275,15 +2279,13 @@ jobs:
     concurrency:
       group: cli-e2e-03-runner-prepare-${{ needs.preflight.outputs.job-ref }}
       cancel-in-progress: true
-    needs: [preflight, deploy-api, deploy-app, deploy-stripe-listener]
+    needs: [preflight, deploy-api]
     if: |
-      always() &&
       needs.preflight.outputs.job-ref != '' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
-      needs.preflight.outputs.turbo-runner-consumer-needed == 'true' &&
-      needs.deploy-api.result == 'success' &&
-      needs.deploy-app.result == 'success' &&
-      (github.event_name == 'push' || needs.deploy-stripe-listener.result == 'success')
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name == 'merge_group' ||
+        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) &&
+      needs.preflight.outputs.turbo-runner-consumer-needed == 'true'
     outputs:
       codex-organization-id: ${{ steps.account.outputs.codex-organization-id }}
       mock-claude-organization-id: ${{ steps.account.outputs.mock-claude-organization-id }}
@@ -2323,6 +2325,7 @@ jobs:
             )
           ' <<<"$matrix" >/dev/null
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+      - *preview-stripe-webhook
       - name: Prepare runner E2E accounts
         id: account
         run: cd e2e && pnpm exec tsx playwright/runner-account.ts prepare
@@ -2337,38 +2340,19 @@ jobs:
           path: /tmp/e2e-clerk-runner/*.json
           if-no-files-found: ignore
           retention-days: 1
-      - name: Install Playwright browsers
-        run: cd e2e && pnpm exec playwright install --only-shell chromium
       - name: Generate runner E2E API tokens
         run: cd e2e && pnpm exec tsx playwright/runner-token.ts /tmp
         env:
           OKOU_API_BACKEND_URL: ${{ needs.deploy-api.outputs.preview-url }}
-          OKOU_APP_URL: ${{ needs.deploy-app.outputs.preview-url }}
-          OKOU_EXPECTED_APP_BUILD_SHA: ${{ needs.deploy-app.outputs.artifact-sha }}
-          CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
+          OKOU_APP_URL: ${{ needs.preflight.outputs.app-preview-url }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ steps.preview-stripe.outputs.secret }}
           JOB_REF: ${{ needs.preflight.outputs.job-ref }}
           E2E_RUNNER_CODEX_ORGANIZATION_ID: ${{ steps.account.outputs.codex-organization-id }}
           E2E_RUNNER_MOCK_CLAUDE_ORGANIZATION_ID: ${{ steps.account.outputs.mock-claude-organization-id }}
           E2E_RUNNER_CODEX_BUILT_IN_ORGANIZATION_ID: ${{ steps.account.outputs.codex-built-in-organization-id }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
-      - name: Upload runner E2E sign-in diagnostics
-        if: failure()
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: runner-e2e-sign-in-diagnostics
-          path: /tmp/e2e-runner-sign-in-diagnostics
-          if-no-files-found: ignore
-          retention-days: 1
-      - name: Upload runner E2E Checkout diagnostics
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: runner-e2e-checkout-diagnostics
-          path: /tmp/e2e-runner-checkout-diagnostics
-          if-no-files-found: ignore
-          retention-days: 1
       - name: Upload runner E2E API tokens
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -3033,6 +3017,16 @@ jobs:
             CF_APP_SKIP_ALLOWED="true"
           fi
 
+          PLAYWRIGHT_SKIP_ALLOWED="true"
+          if [ "${{ needs.preflight.outputs.playwright-runner-consumer-needed }}" = "true" ] &&
+            [ -z "$CF_APP_SKIP_ALLOWED" ]; then
+            PLAYWRIGHT_SKIP_ALLOWED=""
+          fi
+          STRIPE_LISTENER_SKIP_ALLOWED="$RUNNER_DEPLOY_SKIP_ALLOWED"
+          if [ "$EVENT_NAME" = "push" ]; then
+            STRIPE_LISTENER_SKIP_ALLOWED="true"
+          fi
+
           CLI_E2E_SKIP_ALLOWED="true"
           if [ "${{ needs.preflight.outputs.cli-e2e-consumer-needed }}" = "true" ] &&
             [ "${{ github.actor == 'dependabot[bot]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}" != "true" ]; then
@@ -3094,10 +3088,10 @@ jobs:
           check_result "test-migrate" "${{ needs.test-migrate.result }}" "true"
           check_result "deploy-api" "${{ needs.deploy-api.result }}" "true"
           check_result "deploy-app" "${{ needs.deploy-app.result }}" "$CF_APP_SKIP_ALLOWED"
-          check_result "deploy-stripe-listener" "${{ needs.deploy-stripe-listener.result }}" "true"
+          check_result "deploy-stripe-listener" "${{ needs.deploy-stripe-listener.result }}" "$STRIPE_LISTENER_SKIP_ALLOWED"
           check_result "prepare-cli" "${{ needs.prepare-cli.result }}" "$CLI_E2E_SKIP_ALLOWED"
           check_result "cli-e2e-02-browser" "${{ needs.cli-e2e-02-browser.result }}" "true"
-          check_result "cli-e2e-02-playwright" "${{ needs.cli-e2e-02-playwright.result }}" "true"
+          check_result "cli-e2e-02-playwright" "${{ needs.cli-e2e-02-playwright.result }}" "$PLAYWRIGHT_SKIP_ALLOWED"
           check_result "cli-e2e-01-serial" "${{ needs.cli-e2e-01-serial.result }}" "$CLI_E2E_SKIP_ALLOWED"
           check_result "cli-e2e-03-runner-prepare" "${{ needs.cli-e2e-03-runner-prepare.result }}" "$RUNNER_E2E_SKIP_ALLOWED"
           check_result "cli-e2e-03-runner-bootstrap" "${{ needs.cli-e2e-03-runner-bootstrap.result }}" "$RUNNER_E2E_SKIP_ALLOWED"
