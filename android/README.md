@@ -1138,7 +1138,12 @@ and `puts`.
 
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
 `setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and
-`main`) and writes entries immutably with `If-None-Match: *`. For Android Capture,
+`main`) and writes entries immutably with `If-None-Match: *`. Gradle `PUT`
+uploads are buffered in a bounded in-memory worker pool (`256 MiB`, 4 workers)
+so slow R2 uploads cannot hit Gradle's HTTP build cache socket timeout; same-session
+`GET` and duplicate `PUT` requests observe in-flight entries immediately, and
+`stop-gradle-proxy` drains pending uploads within a bounded shutdown timeout
+before seed finalization and stats reporting. For Android Capture,
 `GH_TOKEN` is unset before spawning the detached proxy daemon, `r2-ci-cache.py` and
 `.github/scripts/r2_cache_core.py` are fetched from the trusted driver revision, and Gradle disables client-side remote
 cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
