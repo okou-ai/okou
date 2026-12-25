@@ -190,6 +190,195 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     }
 
     @Test
+    fun resyncOnlyRefreshSurvivesDeleteInBothOrdersWithoutAddingOrdinaryDeleteRead() =
+        runHarness { h ->
+            val owned = ownedDevice(id = "dev-a", displayName = "Mac A")
+            val shared = sharedDevice(id = "dev-b", displayName = "Shared B")
+            openWith(h, owned, shared)
+            h.model.setOpen(open = true, catalogOpen = false)
+            h.model.select(owned.id)
+
+            // Resync-only refresh where delete finishes first: coalesce a post-delete replacement
+            // read across the detail-to-catalog transition and ignore the superseded pre-delete
+            // response so A is never restored and stale B disappears.
+            val deleteGate = CompletableDeferred<Unit>()
+            h.service.deleteHandler = { deleteGate.await() }
+            var deleteResult: RemoteDeviceMutationResult? = null
+            runStep { h.model.deleteDevice(owned.id) { deleteResult = it } }
+
+            val resyncRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            val replacementRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            h.service.listDevicesHandler = {
+                if (h.service.listCalls == 2) resyncRead.await() else replacementRead.await()
+            }
+            runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
+            assertEquals(2, h.service.listCalls)
+            assertTrue(h.ui.directoryRefreshing)
+            assertNull(h.ui.directoryConfirmedAt)
+
+            runStep { deleteGate.complete(Unit) }
+            assertEquals(Succeeded, deleteResult)
+            assertEquals(listOf(shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+            assertTrue(h.ui.directoryRefreshing)
+            assertEquals(3, h.service.listCalls)
+
+            h.model.select(null)
+            runStep { h.model.setOpen(open = true, catalogOpen = true) }
+            assertEquals(3, h.service.listCalls)
+            assertTrue(h.ui.directoryRefreshing)
+
+            runStep { resyncRead.complete(listOf(owned, shared)) }
+            assertEquals(listOf(shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+            assertTrue(h.ui.directoryRefreshing)
+
+            runStep { replacementRead.complete(emptyList()) }
+            assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
+            assertNotNull(h.ui.directoryConfirmedAt)
+            assertFalse(h.ui.directoryRefreshing)
+            assertEquals(3, h.service.listCalls)
+
+            // Resync-only refresh where list finishes before delete: list clears B and restores
+            // freshness, then delete removes A locally without starting an extra read.
+            val ownedTwo = ownedDevice(id = "dev-a2", displayName = "Mac A2")
+            val sharedTwo = sharedDevice(id = "dev-b2", displayName = "Shared B2")
+            h.service.listDevicesHandler = { listOf(ownedTwo, sharedTwo) }
+            invalidateDevices(h)
+            val callsBeforeListFirst = h.service.listCalls
+            h.model.setOpen(open = true, catalogOpen = false)
+            h.model.select(ownedTwo.id)
+
+            val listFirstDeleteGate = CompletableDeferred<Unit>()
+            h.service.deleteHandler = { listFirstDeleteGate.await() }
+            var listFirstResult: RemoteDeviceMutationResult? = null
+            runStep { h.model.deleteDevice(ownedTwo.id) { listFirstResult = it } }
+
+            val listFirstRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            h.service.listDevicesHandler = { listFirstRead.await() }
+            runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
+            assertEquals(callsBeforeListFirst + 1, h.service.listCalls)
+
+            runStep { listFirstRead.complete(listOf(ownedTwo)) }
+            assertEquals(listOf(ownedTwo), h.ui.devices)
+            assertNotNull(h.ui.directoryConfirmedAt)
+            assertFalse(h.ui.directoryRefreshing)
+
+            runStep { listFirstDeleteGate.complete(Unit) }
+            assertEquals(Succeeded, listFirstResult)
+            assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
+            assertNotNull(h.ui.directoryConfirmedAt)
+            assertFalse(h.ui.directoryRefreshing)
+            assertEquals(callsBeforeListFirst + 1, h.service.listCalls)
+
+            // Ordinary delete with no outstanding invalidation removes A locally without a read.
+            val ownedThree = ownedDevice(id = "dev-a3", displayName = "Mac A3")
+            val sharedThree = sharedDevice(id = "dev-b3", displayName = "Shared B3")
+            h.service.listDevicesHandler = { listOf(ownedThree, sharedThree) }
+            invalidateDevices(h)
+            val callsBeforeOrdinary = h.service.listCalls
+            h.service.deleteHandler = {}
+
+            assertEquals(Succeeded, deleteAndRun(h, ownedThree.id))
+            assertEquals(listOf(sharedThree), h.ui.devices)
+            assertNotNull(h.ui.directoryConfirmedAt)
+            assertFalse(h.ui.directoryRefreshing)
+            assertEquals(callsBeforeOrdinary, h.service.listCalls)
+        }
+
+    @Test
+    fun repeatedResyncsWhileDeleteIsPendingPreserveRefreshInBothOrders() = runHarness { h ->
+        val owned = ownedDevice(id = "dev-a", displayName = "Mac A")
+        val shared = sharedDevice(id = "dev-b", displayName = "Shared B")
+        openWith(h, owned, shared)
+        h.model.setOpen(open = true, catalogOpen = false)
+        h.model.select(owned.id)
+
+        // Two resyncs arrive while read #2 is held, then delete completes during read #2:
+        // replacement coalesces both resyncs and the delete into one read #3.
+        val firstDeleteGate = CompletableDeferred<Unit>()
+        h.service.deleteHandler = { firstDeleteGate.await() }
+        var firstDeleteResult: RemoteDeviceMutationResult? = null
+        runStep { h.model.deleteDevice(owned.id) { firstDeleteResult = it } }
+
+        val firstResyncRead = CompletableDeferred<List<RemoteDeviceItem>>()
+        val firstReplacementRead = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = {
+            if (h.service.listCalls == 2) firstResyncRead.await() else firstReplacementRead.await()
+        }
+        runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
+        runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
+        assertEquals(2, h.service.listCalls)
+
+        runStep { firstDeleteGate.complete(Unit) }
+        assertEquals(Succeeded, firstDeleteResult)
+        assertEquals(listOf(shared), h.ui.devices)
+        assertNull(h.ui.directoryConfirmedAt)
+        assertTrue(h.ui.directoryRefreshing)
+        assertEquals(3, h.service.listCalls)
+
+        runStep { firstResyncRead.complete(listOf(owned, shared)) }
+        assertEquals(listOf(shared), h.ui.devices)
+        assertNull(h.ui.directoryConfirmedAt)
+
+        runStep { firstReplacementRead.complete(emptyList()) }
+        assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
+        assertNotNull(h.ui.directoryConfirmedAt)
+        assertFalse(h.ui.directoryRefreshing)
+        assertEquals(3, h.service.listCalls)
+
+        // Resync #2 arrives mid-read #1; read #1 completes first (staying unconfirmed) and starts
+        // trailing read #2, then delete completes during trailing read #2 and replaces it.
+        val ownedTwo = ownedDevice(id = "dev-a2", displayName = "Mac A2")
+        val sharedTwo = sharedDevice(id = "dev-b2", displayName = "Shared B2")
+        h.service.listDevicesHandler = { listOf(ownedTwo, sharedTwo) }
+        invalidateDevices(h)
+        val baseCalls = h.service.listCalls
+        h.model.select(ownedTwo.id)
+
+        val secondDeleteGate = CompletableDeferred<Unit>()
+        h.service.deleteHandler = { secondDeleteGate.await() }
+        var secondDeleteResult: RemoteDeviceMutationResult? = null
+        runStep { h.model.deleteDevice(ownedTwo.id) { secondDeleteResult = it } }
+
+        val initialRead = CompletableDeferred<List<RemoteDeviceItem>>()
+        val trailingRead = CompletableDeferred<List<RemoteDeviceItem>>()
+        val postDeleteRead = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = {
+            when (h.service.listCalls) {
+                baseCalls + 1 -> initialRead.await()
+                baseCalls + 2 -> trailingRead.await()
+                else -> postDeleteRead.await()
+            }
+        }
+        runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
+        runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
+        assertEquals(baseCalls + 1, h.service.listCalls)
+
+        runStep { initialRead.complete(listOf(ownedTwo, sharedTwo)) }
+        assertEquals(baseCalls + 2, h.service.listCalls)
+        assertNull(h.ui.directoryConfirmedAt)
+        assertTrue(h.ui.directoryRefreshing)
+
+        runStep { secondDeleteGate.complete(Unit) }
+        assertEquals(Succeeded, secondDeleteResult)
+        assertEquals(listOf(sharedTwo), h.ui.devices)
+        assertNull(h.ui.directoryConfirmedAt)
+        assertTrue(h.ui.directoryRefreshing)
+        assertEquals(baseCalls + 3, h.service.listCalls)
+
+        runStep { trailingRead.complete(listOf(ownedTwo, sharedTwo)) }
+        assertEquals(listOf(sharedTwo), h.ui.devices)
+        assertNull(h.ui.directoryConfirmedAt)
+
+        runStep { postDeleteRead.complete(emptyList()) }
+        assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
+        assertNotNull(h.ui.directoryConfirmedAt)
+        assertFalse(h.ui.directoryRefreshing)
+        assertEquals(baseCalls + 3, h.service.listCalls)
+    }
+
+    @Test
     fun closedDeleteAfterInvalidationPreservesInvalidationUntilReentryWithoutBackgroundRead() =
         runHarness { h ->
             val owned = ownedDevice(id = "dev-a", displayName = "Mac A")

@@ -214,6 +214,56 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         }
 
     @Test
+    fun openBackgroundedResyncInvalidatesWithoutBackgroundReadAndSurvivesDeleteOnResume() =
+        runHarness { h ->
+            val owned = ownedDevice(id = "dev-a", displayName = "Mac A")
+            val shared = sharedDevice(id = "dev-b", displayName = "Shared B")
+            openCatalog(h, listOf(owned, shared))
+            h.model.setOpen(open = true, catalogOpen = false)
+            h.model.select(owned.id)
+
+            val deleteGate = CompletableDeferred<Unit>()
+            h.service.deleteHandler = { deleteGate.await() }
+            var deleteResult: RemoteDeviceMutationResult? = null
+            runStep { h.model.deleteDevice(owned.id) { deleteResult = it } }
+
+            // Mirrors ChatUpdatesModel emitting resync on resume before foregroundChanged(true).
+            runStep { h.model.foregroundChanged(false) }
+            runStep { h.invalidations.emit(Invalidation(resync = true)) }
+            assertEquals(1, h.service.listCalls)
+            assertEquals(listOf(owned, shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+            assertFalse(h.ui.directoryRefreshing)
+
+            val resumeRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            val replacementRead = CompletableDeferred<List<RemoteDeviceItem>>()
+            h.service.listDevicesHandler = {
+                if (h.service.listCalls == 2) resumeRead.await() else replacementRead.await()
+            }
+            runStep { h.model.foregroundChanged(true) }
+            assertEquals(2, h.service.listCalls)
+            assertTrue(h.ui.directoryRefreshing)
+            assertNull(h.ui.directoryConfirmedAt)
+
+            runStep { deleteGate.complete(Unit) }
+            assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
+            assertEquals(listOf(shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+            assertTrue(h.ui.directoryRefreshing)
+            assertEquals(3, h.service.listCalls)
+
+            runStep { resumeRead.complete(listOf(owned, shared)) }
+            assertEquals(listOf(shared), h.ui.devices)
+            assertNull(h.ui.directoryConfirmedAt)
+
+            runStep { replacementRead.complete(emptyList()) }
+            assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
+            assertNotNull(h.ui.directoryConfirmedAt)
+            assertFalse(h.ui.directoryRefreshing)
+            assertEquals(3, h.service.listCalls)
+        }
+
+    @Test
     fun releasesExpireAndRefetchAfterTenMinuteDirectoryTtl() = runHarness { h ->
         var releaseVersion = "1.5.0"
         h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = releaseVersion) }
@@ -277,6 +327,8 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
         assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
         assertNotNull(h.ui.directoryConfirmedAt)
+        assertFalse(h.ui.directoryRefreshing)
+        assertEquals(2, h.service.listCalls)
 
         // Closing cancels an in-flight directory and cloud read; late non-cancellation failures
         // must not publish stale directoryFailure or cloudFailed state.
