@@ -481,8 +481,10 @@ class ConnectorServiceTest {
         ) { _, transport ->
             val service = ConnectorService(transport) {}
 
-            suspend fun failureOf(block: suspend () -> Any?): Throwable? =
-                runCatching { block() }.exceptionOrNull()
+            suspend fun failureOf(block: suspend () -> Any?): Throwable? = runCatching {
+                block()
+            }
+                .exceptionOrNull()
 
             // Case-insensitive ID match preserves integration-managed status for chat lookups.
             val definition = checkNotNull(service.customConnectorById(managedId))
