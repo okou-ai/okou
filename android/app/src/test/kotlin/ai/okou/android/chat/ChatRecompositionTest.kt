@@ -1313,9 +1313,9 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val otherRun = "44444444-4444-4444-8444-000000000001"
         val otherEvents =
             listOf(
-                promptEvent(1, otherRun, "Other prompt"),
-                replyEvent(2, otherRun, "Other reply"),
-                completedEvent(3, otherRun),
+                promptEvent(1, otherRun, "Other prompt", thread = CHAT_IN_PROJECT),
+                replyEvent(2, otherRun, "Other reply", thread = CHAT_IN_PROJECT),
+                completedEvent(3, otherRun, thread = CHAT_IN_PROJECT),
             )
         compose.runOnIdle {
             activeThread.value = CHAT_IN_PROJECT
@@ -1519,25 +1519,44 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
     private fun eventId(sequence: Long) =
         "bbbbbbbb-bbbb-4bbb-8bbb-${sequence.toString().padStart(12, '0')}"
 
-    private fun promptEvent(seq: Long, runId: String, text: String) =
+    private fun promptEvent(
+        seq: Long,
+        runId: String,
+        text: String,
+        thread: String = CHAT_PERSONAL,
+    ) =
         testHistoryEvent(
             eventId(seq),
             seq,
+            thread = thread,
             type = "input.prompt",
             payload = promptPartsPayload("""{"type":"text","text":"$text"}"""),
             run = runId,
         )
 
-    private fun replyEvent(seq: Long, runId: String, text: String) =
+    private fun replyEvent(
+        seq: Long,
+        runId: String,
+        text: String,
+        thread: String = CHAT_PERSONAL,
+    ) =
         testHistoryEvent(
             eventId(seq),
             seq,
+            thread = thread,
             payload = """{"content":${Json.encodeToString(text)}}""",
             run = runId,
         )
 
-    private fun completedEvent(seq: Long, runId: String) =
-        testHistoryEvent(eventId(seq), seq, type = "run.completed", payload = "{}", run = runId)
+    private fun completedEvent(seq: Long, runId: String, thread: String = CHAT_PERSONAL) =
+        testHistoryEvent(
+            eventId(seq),
+            seq,
+            thread = thread,
+            type = "run.completed",
+            payload = "{}",
+            run = runId,
+        )
 }
 
 private class CountingMarkdownFind : MarkdownFind {
