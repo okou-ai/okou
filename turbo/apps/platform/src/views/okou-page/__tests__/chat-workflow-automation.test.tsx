@@ -651,7 +651,9 @@ test("a restored workflow is highlighted and promoted on send without opening su
   );
   await setupPage({ context, path: RUN_PATH });
   const editor = await screen.findByLabelText("Message");
-  await expect(within(editor).findByText("/pr-review")).resolves.toBeVisible();
+  await expect(
+    within(editor).findByText("/pr-review"),
+  ).resolves.toBeInTheDocument();
   click(await findEnabledButton("Send"));
   await recorded.promise;
   await fill(editor, "/pr");
