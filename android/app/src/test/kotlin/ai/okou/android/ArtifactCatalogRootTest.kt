@@ -2836,7 +2836,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 assertEquals(loadingFrame.cy, skeleton.cy, 0.5f)
                 assertEquals(pending.height, loadingFrame.height)
                 assertEquals(pending.width.value, loadingFrame.width.value, 1f)
-                assertEquals(pending.cx, loadingFrame.cx, 0.5f)
+                assertEquals(pending.cy, loadingFrame.cy, 0.5f)
                 compose.mainClock.autoAdvance = true
                 waitDesc("Image actions")
                 assertToolbarButtonSize("Back to artifacts")
