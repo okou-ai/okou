@@ -181,7 +181,7 @@ export function ChristmasOfferDialog({
   );
 }
 
-/** Compact holiday promo pill placed next to the Choose a plan title. */
+/** Compact holiday promo pill placed directly below the Choose a plan title. */
 export function ChristmasOfferPricingBanner() {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);

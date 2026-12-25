@@ -1432,30 +1432,45 @@ export function PricingStepContent({
     }
 )) {
   const { t } = useTranslation();
+  const showChristmasOffer = step === 1 && !title && isChristmasOfferActive();
   return (
     <>
       {/* Mobile titles share the ledger's inset; navigation gets its own row. */}
-      <DialogHeader className="grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[hsl(var(--gray-200))] px-5 py-3 text-left md:flex md:min-h-14 md:flex-row md:gap-3 md:py-2 md:pl-6 md:pr-4">
+      <DialogHeader
+        className={cn(
+          "grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-[hsl(var(--gray-200))] px-5 py-3 text-left md:gap-3 md:pl-6 md:pr-4",
+          showChristmasOffer
+            ? "md:grid-cols-[minmax(0,1fr)_auto_auto] md:gap-y-2.5 md:py-3.5"
+            : "md:flex md:h-14 md:flex-row md:py-0",
+        )}
+      >
         {onBack && <PricingBackButton onBack={onBack} />}
-        <div
+        <DialogTitle
           className={cn(
-            "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 md:flex-1",
-            step !== undefined
-              ? "col-span-3 row-start-2"
-              : onBack
-                ? "col-start-2 row-start-1"
-                : "col-span-2 row-start-1",
+            "min-w-0 text-base font-medium leading-snug md:leading-none",
+            showChristmasOffer
+              ? "col-span-3 row-start-2 md:col-span-1 md:col-start-1 md:row-start-1"
+              : cn(
+                  "md:flex-1",
+                  step !== undefined
+                    ? "col-span-3 row-start-2"
+                    : onBack
+                      ? "col-start-2 row-start-1"
+                      : "col-span-2 row-start-1",
+                ),
           )}
         >
-          <DialogTitle className="shrink-0 text-base font-medium leading-snug md:leading-none">
-            {title ?? (step !== undefined && pricingStepTitle(step))}
-          </DialogTitle>
-          {step === 1 && !title && isChristmasOfferActive() && (
-            <ChristmasOfferPricingBanner />
-          )}
-        </div>
+          {title ?? (step !== undefined && pricingStepTitle(step))}
+        </DialogTitle>
         {step !== undefined && (
-          <div className={cn("min-w-0", !onBack && "col-span-2")}>
+          <div
+            className={cn(
+              "min-w-0",
+              !onBack && "col-span-2",
+              showChristmasOffer &&
+                "md:col-span-1 md:col-start-2 md:row-start-1",
+            )}
+          >
             {total === null ? (
               <Skeleton className="h-5 w-20" />
             ) : (
@@ -1475,6 +1490,11 @@ export function PricingStepContent({
         >
           <X size={20} />
         </DialogClose>
+        {showChristmasOffer && (
+          <div className="col-span-3 row-start-3 justify-self-start md:row-start-2">
+            <ChristmasOfferPricingBanner />
+          </div>
+        )}
       </DialogHeader>
       {/* No bottom inset: a step's action bar sits on the frame's edge. */}
       <DialogBody
