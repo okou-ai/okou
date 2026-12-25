@@ -88,8 +88,7 @@ class VoiceMessageTest {
     fun releaseUsesFinalLocationAndTimeoutAlwaysWins() {
         val origin = Offset(284f, 510f)
         val targets = voiceTargets(origin, IntSize(320, 568), 1f)
-        assertTrue(targets.radius >= 40)
-        assertTrue(targets.text.x < origin.x && targets.send.y < origin.y)
+        assertAllTrue(targets.radius >= 40, targets.text.x < origin.x && targets.send.y < origin.y)
         assertTrue((targets.text - targets.send).getDistance() > 2 * targets.radius)
         assertEquals(VoiceAction.Draft, targets.hit(origin))
         assertEquals(VoiceAction.Text, targets.hit(targets.text))

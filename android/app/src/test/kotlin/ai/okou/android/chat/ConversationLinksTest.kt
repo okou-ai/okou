@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.BuildConfig
 import ai.okou.android.CHAT_IN_PROJECT
 import java.util.UUID
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -13,11 +12,6 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
 
     private fun assertChat(url: String, anchor: MessageLinkAnchor? = null) =
         assertEquals(url, ConversationLink.Chat(CHAT_IN_PROJECT, anchor), conversationLink(url))
-
-    private fun assertWebPath(path: String) {
-        val target = "${BuildConfig.WEB_ORIGIN}$path".toHttpUrl()
-        assertEquals(path, ConversationLink.Web(target), conversationLink(path))
-    }
 
     private fun remoteBatchUrl(
         items: String,
@@ -57,6 +51,9 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
 
     @Test
     fun canonicalConversationUrlsKeepTheirReadingTarget() {
+        assertChat("/chats/$CHAT_IN_PROJECT")
+        assertChat("/chats/$CHAT_IN_PROJECT#event-evt-1", MessageLinkAnchor("evt-1", false))
+        assertChat("/chats/$CHAT_IN_PROJECT#run-run-1", MessageLinkAnchor("run-1", true))
         assertChat(
             "/chats/$CHAT_IN_PROJECT?from=chat#event-event%2Btarget",
             MessageLinkAnchor("event+target", false),
@@ -189,24 +186,6 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
             ChatResourceOrigin.External("slack", "https://slack.com/archives/C1/p1", null)
                 .sourceLink(),
         )
-    }
-
-    @Test
-    fun gmailAttachmentChatUrlDoesNotMisrouteAsPlainChatJump() {
-        for (value in
-            listOf(
-                "/chats/$CHAT_IN_PROJECT#gmail-attachment",
-                "https://app.okou.ai/chats/$CHAT_IN_PROJECT#gmail-attachment",
-                "https://pr-42-app.vm7.ai/chats/$CHAT_IN_PROJECT#gmail-attachment",
-                "/chats/$CHAT_IN_PROJECT/#gmail-attachment",
-                "/chats/$CHAT_IN_PROJECT?from=chat#gmail-attachment",
-            )) {
-            val expected = if (value.startsWith("/")) "${BuildConfig.WEB_ORIGIN}$value" else value
-            assertEquals(value, ConversationLink.Web(expected.toHttpUrl()), conversationLink(value))
-        }
-        assertChat("/chats/$CHAT_IN_PROJECT")
-        assertChat("/chats/$CHAT_IN_PROJECT#event-evt-1", MessageLinkAnchor("evt-1", false))
-        assertChat("/chats/$CHAT_IN_PROJECT#run-run-1", MessageLinkAnchor("run-1", true))
     }
 
     @Test

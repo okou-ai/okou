@@ -1005,8 +1005,7 @@ class ArtifactCatalogKeyedObservationTest {
                 runCurrent()
                 val revoked = checkNotNull(states.last())
                 assertEquals(pDenied, revoked.problem)
-                assertNull(revoked.content)
-                assertNull(revoked.access)
+                assertAllNull(revoked.content, revoked.access)
             }
 
             val cachedId = loadAndRetain("upload-cached", "cached.png", "test-revoked-cached")
@@ -1140,8 +1139,7 @@ class ArtifactCatalogKeyedObservationTest {
                 runCurrent()
                 assertNotSame(mainThread, closeThread)
                 assertSame(mainThread, clearThread)
-                assertNull(previewFlow.value?.content)
-                assertNull(previewFlow.value?.readStartedAt)
+                assertAllNull(previewFlow.value?.content, previewFlow.value?.readStartedAt)
 
                 model.resume()
                 val secondSrc =
@@ -1292,8 +1290,7 @@ class ArtifactCatalogKeyedObservationTest {
             runCurrent()
             renewGate.awaitEntered()
             setUnavailable(chatA)
-            renewGate.release.countDown()
-            assertNull(inFlight.await())
+            renewGate.release.signalAndAwait { assertNull(inFlight.await()) }
             runCurrent()
             assertMissing("art-video")
             model.setActive(false)

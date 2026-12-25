@@ -81,8 +81,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 input.performTextReplacement("Read @docs")
                 assertDisplayed("Searching…")
                 assertMissing("No references available", "No matching files or folders")
-                ready.complete(Unit)
-                waitDesc("Folder, ${folder.path}")
+                ready.signalAndAwait { waitDesc("Folder, ${folder.path}") }
                 desc("File, ${file.path}").assertDoesNotExist()
                 assertMissing("Searching…")
                 input.assertIsFocused().assertTextContains("Read @docs")
@@ -156,16 +155,14 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 input.performTextReplacement("@design")
                 advance(300)
                 waitDesc("Folder, ${folder.path}")
-                pending.complete(Unit)
-                compose.waitForIdle()
+                pending.signalAndAwait { compose.waitForIdle() }
                 desc("File, ${file.path}").assertDoesNotExist()
                 desc("Folder, ${folder.path}").assertIsDisplayed()
                 input.performTextReplacement("@second")
                 advance(300)
                 waitMainIdle { switched.isCompleted }
                 onIdle { model.selectDestination(target, DraftSendDestination()) }
-                next.complete(Unit)
-                compose.waitForIdle()
+                next.signalAndAwait { compose.waitForIdle() }
                 desc("File, ${file.path}").assertDoesNotExist()
                 input.assertIsFocused().assertTextContains("@second")
             } finally {
@@ -311,8 +308,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 val note = tag("composer_quote_note_q")
                 note.performClick().performTextInput("@notes")
                 waitDesc("Folder, ${folder.path}")
-                release.complete(Unit)
-                compose.waitForIdle()
+                release.signalAndAwait { compose.waitForIdle() }
                 desc("File, ${file.path}").assertDoesNotExist()
                 desc("Folder, ${folder.path}").performClick()
                 note.assertIsFocused()

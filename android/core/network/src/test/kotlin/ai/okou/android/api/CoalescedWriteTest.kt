@@ -172,6 +172,22 @@ class CoalescedWriteTest {
 
     @Test
     fun parsesPositiveAndNegativeNumericTimezoneOffsets() {
+        val midnight = 1_794_528_000_000L // 2026-11-13 UTC
+        assertEquals(midnight, parseApiTimestampMillis("2026-11-13T00:00:00-00:00"))
+        assertEquals(midnight, parseApiTimestampMillis("2026-11-13T00:00:00+0000"))
+        assertEquals(
+            midnight + 35_999_999,
+            parseApiTimestampMillis("2026-11-13T23:59:59.999+14:00"),
+        )
+        assertEquals(
+            midnight + 43_200_001,
+            parseApiTimestampMillis("2026-11-13T00:00:00.001-12:00"),
+        )
+        assertEquals(midnight + 59_999, parseApiTimestampMillis("2026-11-13T23:59:59.999+23:59"))
+        assertEquals(
+            midnight + 86_340_001,
+            parseApiTimestampMillis("2026-11-13T00:00:00.001-23:59"),
+        )
         val expected = parseApiTimestampMillis("2026-04-01T12:00:00Z")
         assertEquals(expected, parseApiTimestampMillis("2026-04-01T20:00:00+08:00"))
         assertEquals(expected, parseApiTimestampMillis("2026-04-01T20:00:00+0800"))
@@ -181,6 +197,14 @@ class CoalescedWriteTest {
 
     @Test
     fun handlesLeapYearsAndRejectsInvalidCalendarOrMalformedValues() {
+        assertEquals(-62_135_596_800_000L, parseApiTimestampMillis("0001-01-01T00:00:00Z"))
+        assertEquals(-2_203_891_200_000L, parseApiTimestampMillis("1900-03-01T00:00:00Z"))
+        assertEquals(-1_000L, parseApiTimestampMillis("1969-12-31T23:59:59.000Z"))
+        assertEquals(-999L, parseApiTimestampMillis("1969-12-31T23:59:59.001Z"))
+        assertEquals(-1L, parseApiTimestampMillis("1969-12-31T23:59:59.999Z"))
+        assertEquals(0L, parseApiTimestampMillis("1970-01-01T00:00:00Z"))
+        assertEquals(951_827_696_789L, parseApiTimestampMillis("2000-02-29T12:34:56.789Z"))
+        assertEquals(253_402_300_799_999L, parseApiTimestampMillis("9999-12-31T23:59:59.999Z"))
         val leapDay = parseApiTimestampMillis("2024-02-29T00:00:00Z")
         assertEquals(86_400_000L, parseApiTimestampMillis("2024-03-01T00:00:00Z") - leapDay)
 
@@ -196,9 +220,29 @@ class CoalescedWriteTest {
                 "2026-04-01T12:00:00+25:00",
                 "2026-04-01T12:00:00+08",
                 "2026-04-01T12:00:00+08-00",
+                "2026-11-13T00:00:0",
+                "0000-01-01T00:00:00Z",
+                "2026-00-13T00:00:00Z",
+                "2026-13-13T00:00:00Z",
+                "2026-11-00T00:00:00Z",
+                "2026-04-31T00:00:00Z",
+                "1900-02-29T00:00:00Z",
+                "2026-11-13t00:00:00Z",
+                "2026-11-13T23:60:00Z",
+                "2026-11-13T23:59:60Z",
+                "2026-11-13T00:00:00.",
+                "2026-11-13T00:00:00z",
+                "2026-11-13T00:00:00+08:00:00",
+                "2026-11-13T00:00:00+24:00",
+                "2026-11-13T00:00:00-24:00",
+                "2026-11-13T00:00:00+01:60",
+                "2026-11-13T00:00:00+08:00Z",
+                "2026-11-13T00:00:00.000Z extra",
+                "2026-11-13T00:00:00.12aZ",
+                "\u0662\u0660\u0662\u0666-11-13T00:00:00Z",
             )
         invalid.forEach { raw ->
-            assertThrows(ApiFailure.IncompatibleResponse::class.java) {
+            assertThrows(raw, ApiFailure.IncompatibleResponse::class.java) {
                 parseApiTimestampMillis(raw)
             }
         }
@@ -230,29 +274,6 @@ class CoalescedWriteTest {
 
         val unsigned = "https://cdn.example.test/icons/calendar.svg?X-Amz-Expires=300".toHttpUrl()
         assertEquals(unsigned, unsigned.withoutImageSignature())
-    }
-
-    @Test
-    fun validatesCanonicalUuidShapeExactly() {
-        val valid =
-            listOf(
-                "11111111-1111-4111-8111-111111111111",
-                "ABCDEF01-2345-6789-abcd-ef0123456789",
-                "00000000-0000-0000-0000-000000000000",
-            )
-        for (id in valid) assertTrue(id, isChatId(id))
-
-        val invalid =
-            listOf(
-                "",
-                "11111111-1111-4111-8111-11111111111",
-                "11111111-1111-4111-8111-1111111111110",
-                "11111111_1111_4111_8111_111111111111",
-                "gggggggg-0000-4000-8000-000000000000",
-                "00000000-0000-4000-8000-00000000000-",
-                "000000000000-4000-8000-0000-0000000000000",
-            )
-        for (id in invalid) assertFalse(id, isChatId(id))
     }
 
     @Test

@@ -63,42 +63,10 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun applyingByIdKeepsAnUnavailableSavedProfileAndChangesOnlyTheBinding() {
-        val saved = ComputerChromeProfile(CHAT_EVENT, "Travel")
-        start(listOf(saved))
-        input().assertTextContains("Travel", substring = true)
-        openProfiles()
-        waitExists(hasText("445566"))
-        node(hasText("Unavailable", substring = true) and isToggleable()).assertIsOn()
-        node(hasText("112233") and isToggleable()).assertIsOff()
-        node(hasText("445566") and isToggleable()).performClick()
-        assertEquals(listOf(MentionDeviceId), chrome.hosts)
-        text("Apply").performClick()
-        val selected = listOf(saved, chrome.second)
-        awaitConversation {
-            app.fixture.drafts[path]?.editableContent()?.mentions?.singleOrNull()?.target ==
-                computer.copy(chromeProfiles = selected)
-        }
-        input()
-            .assertTextContains("Travel", substring = true)
-            .assertTextContains("Work", substring = true)
-        sendButton().performClick()
-        awaitConversation { app.fixture.inputs.isNotEmpty() }
-        assertEquals(
-            Json.parseToJsonElement(
-                """{"version":1,"parts":[{"type":"remote_device","deviceId":"$MentionDeviceId","nameSnapshot":"Mac","chromeProfiles":${Json.encodeToJsonElement(selected)}}]}""",
-            ),
-            app.fixture.inputs.values.single().getValue("userMessage"),
-        )
-        assertEquals(listOf(MentionDeviceId), chrome.hosts)
-    }
-
-    @Test
     fun disabledSwitchKeepsTheComputerUsableWithoutListingProfiles() {
         chrome.enabled = false
         start(emptyList())
-        tag("chat-options-button").performClick()
-        waitExists(hasTestTag("connector-sheet"))
+        tag("chat-options-button").clickAndExpect { waitExists(hasTestTag("connector-sheet")) }
         awaitConversation { chrome.switchReads > 0 }
         text("Chrome profiles").assertDoesNotExist()
         assertTrue(chrome.hosts.isEmpty())
@@ -114,8 +82,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         val expected = computer.copy(chromeProfiles = listOf(chrome.work))
         assertEquals(expected, checkNotNull(editor).uiState.value.mentions(target).single().target)
         chrome.discover = { listOf(chrome.work, chrome.second) }
-        text("Try again").performClick()
-        waitExists(hasText("112233"))
+        text("Try again").clickAndExpect { waitExists(hasText("112233")) }
         node(hasText("112233") and isToggleable()).assertIsOn()
         assertTrue(app.fixture.inputs.isEmpty())
     }
@@ -146,17 +113,15 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun replacingTheComputerWhileDiscoveryIsPendingRetiresTheOldPicker() {
-        val started = CompletableDeferred<Unit>()
-        val pending = CompletableDeferred<Unit>()
+        val read = SuspendGate()
         chrome.discover = {
-            started.complete(Unit)
-            pending.await()
+            read.hold()
             listOf(chrome.work)
         }
         start(emptyList())
         openProfiles()
-        try {
-            awaitConversation { started.isCompleted }
+        completeOnExit(read.release) {
+            awaitConversation { read.started.isCompleted }
             val next = computer.copy(deviceId = CHAT_EVENT)
             val model = checkNotNull(editor)
             compose.runOnIdle {
@@ -165,12 +130,10 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
                     content.copy(mentions = listOf(content.mentions.single().copy(target = next)))
                 model.edit(target, updatedContent)
             }
-            pending.complete(Unit)
+            read.release.complete(Unit)
             waitExists(hasText(str(ComposerR.string.composer_chrome_changed)))
             text("Work").assertDoesNotExist()
             assertEquals(next, model.uiState.value.mentions(target).single().target)
-        } finally {
-            pending.complete(Unit)
         }
     }
 
@@ -185,6 +148,7 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         chrome.discover = { listOf(liveWork, sameName) }
 
         start(listOf(missing, savedWork), deviceId = upperDeviceId)
+        input().assertTextContains("Travel", substring = true)
         openProfiles()
         waitExists(hasText("445566"))
         assertEquals(listOf(MentionDeviceId), chrome.hosts)
@@ -195,16 +159,17 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
         node(hasText("DDEEFF · Unavailable") and isToggleable()).assertIsOn()
         node(hasText("AABBCC") and isToggleable()).assertIsOn().performClick()
         node(hasText("AABBCC") and isToggleable()).assertIsOff()
-        node(hasText("445566") and isToggleable()).assertIsOff().performClick()
-        text("Apply").performClick()
+        clickThrough(node(hasText("445566") and isToggleable()).assertIsOff(), text("Apply"))
 
         val selected = listOf(missing, sameName)
         awaitConversation {
             app.fixture.drafts[path]?.editableContent()?.mentions?.singleOrNull()?.target ==
                 computer.copy(deviceId = upperDeviceId, chromeProfiles = selected)
         }
-        sendButton().performClick()
-        awaitConversation { app.fixture.inputs.isNotEmpty() }
+        input()
+            .assertTextContains("Travel", substring = true)
+            .assertTextContains("Work", substring = true)
+        sendButton().clickAndExpect { awaitConversation { app.fixture.inputs.isNotEmpty() } }
         assertEquals(
             Json.parseToJsonElement(
                 """{"version":1,"parts":[{"type":"remote_device","deviceId":"$upperDeviceId","nameSnapshot":"Mac","chromeProfiles":${Json.encodeToJsonElement(selected)}}]}""",

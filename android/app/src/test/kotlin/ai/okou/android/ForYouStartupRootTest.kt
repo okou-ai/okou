@@ -32,8 +32,7 @@ open class ForYouStartupApplication : FreshWorkspaceAccessApplication() {
         forYouService =
             object : ForYouService by feed.service {
                 override suspend fun cards() = run {
-                    cardsRequested.complete(Unit)
-                    cardsResponse.await()
+                    cardsRequested.signalAndAwait { cardsResponse.await() }
                     feed.service.cards()
                 }
             }
@@ -144,8 +143,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     fun leavingTheCachedInboxDismissesTheSwitchFailure() {
         assertEntryAboveChat()
         val failure = showSwitchFailureBeforeAuthorization("chat_list_feedback")
-        entry.performClick()
-        waitDesc(str(R.string.for_you_loading))
+        entry.clickAndExpect { waitDesc(str(R.string.for_you_loading)) }
         text(failure).assertDoesNotExist()
     }
 
@@ -165,8 +163,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
     @Test
     fun authorizingTheDraftKeepsTheSwitchFailureDeadline() {
         assertEntryAboveChat()
-        text("New Message").performClick()
-        waitTag("message_input")
+        text("New Message").clickAndExpect { waitTag("message_input") }
         assertSwitchFailureDeadlineAcrossAuthorization("conversation_feedback")
     }
 
@@ -176,8 +173,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         onIdle { forYouApp.authorizationResponse.complete(Unit) }
         compose.waitUntil(10_000) { forYouApp.listRequested.isCompleted }
         node(hasText(failure) and inTag(hostTag)).assertIsDisplayed()
-        advance(3_500)
-        text(failure).assertDoesNotExist()
+        advanceAndExpect(3_500) { text(failure).assertDoesNotExist() }
     }
 
     @Test
@@ -208,8 +204,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         assertTrue(row.top >= topBar.bottom)
         val retry = text(str(UiR.string.okou_retry)).assertIsDisplayed()
         forYouApp.feed.cardsFailureStatus = null
-        retry.performClick()
-        awaitLabel(FIRST_SUGGESTION_TITLE).assertIsDisplayed()
+        retry.clickAndExpect { awaitLabel(FIRST_SUGGESTION_TITLE).assertIsDisplayed() }
         text(message).assertDoesNotExist()
     }
 
@@ -219,8 +214,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         waitExists(hasText(FIRST_SUGGESTION_TITLE))
         handleLater()
         waitExists(hasText(NEXT_SUGGESTION_TITLE))
-        desc(str(UiR.string.okou_back)).performClick()
-        entry.assertDisplayedAndEnabled()
+        desc(str(UiR.string.okou_back)).clickAndExpect { entry.assertDisplayedAndEnabled() }
         forYouApp.feed.cardsFailureStatus = 400
         entry.performClick()
         val message = str(R.string.for_you_read_failed)
@@ -270,8 +264,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         assertTrue(
             !forYouApp.listResponse.isCompleted && !forYouApp.preferencesResponse.isCompleted,
         )
-        entry.performClick()
-        compose.waitUntil(10_000) { forYouApp.cardsRequested.isCompleted }
+        entry.clickAndExpect { compose.waitUntil(10_000) { forYouApp.cardsRequested.isCompleted } }
     }
 
     @Test
@@ -415,8 +408,7 @@ internal class ForYouStartupRootTest : PendingWorkspaceStartupFixture() {
         openCachedChat()
         authorizeCards()
         val draft = hasTestTag("mail-review-card") and hasText("Restored draft")
-        awaitMatch(draft, 5_000).performClick()
-        tag("mail-review-panel").assertIsDisplayed()
+        awaitMatch(draft, 5_000).clickAndExpect { tag("mail-review-panel").assertIsDisplayed() }
         tapUnavailableWorkspaceNotification()
         val failure = str(R.string.auth_switch_workspace_failed)
         waitExists(hasText(failure) and inTag("mail-review-panel"))

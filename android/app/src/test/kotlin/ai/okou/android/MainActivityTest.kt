@@ -50,10 +50,8 @@ internal class MainActivityTest : MainActivityComposeFixture {
         val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
         val actualColor = unmergedText("Sign out").textLayoutResult().layoutInput.style.color
         assertEquals(destructive, actualColor)
-        signOut.performClick()
-        text("Sign out of Okou?").assertIsDisplayed()
-        text("Cancel").performClick()
-        signOut.assertIsFocused()
+        signOut.clickAndExpect { text("Sign out of Okou?").assertIsDisplayed() }
+        text("Cancel").clickAndExpect { signOut.assertIsFocused() }
         onIdle { assertTrue(auth.state.value.session?.active == true) }
     }
 

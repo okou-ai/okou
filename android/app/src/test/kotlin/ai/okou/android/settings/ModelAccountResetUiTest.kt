@@ -257,8 +257,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         setLifecycle(Lifecycle.State.STARTED)
         creditNowMillis += 6_000L
         compose.mainClock.advanceTimeBy(6_000L)
-        compose.waitForIdle()
-        assertExpiryStyle(colors, warning = false)
+        compose.expectAfterIdle { assertExpiryStyle(colors, warning = false) }
 
         setLifecycle(Lifecycle.State.RESUMED)
         assertExpiryStyle(colors, warning = true)
@@ -267,8 +266,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         setLifecycle(Lifecycle.State.STARTED)
         creditNowMillis += 24.hours.inWholeMilliseconds
         compose.mainClock.advanceTimeBy(60_000L)
-        compose.waitForIdle()
-        partialText("Expires").assertExists()
+        compose.expectAfterIdle { partialText("Expires").assertExists() }
 
         setLifecycle(Lifecycle.State.RESUMED)
         partialText("Expires").assertDoesNotExist()
@@ -300,13 +298,11 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             )
             .assertIsDisplayed()
         assertTrue(activated.isEmpty())
-        text("Cancel").performClick()
-        dialogWarning.assertDoesNotExist()
+        text("Cancel").clickAndExpect { dialogWarning.assertDoesNotExist() }
         assertTrue(resets.isEmpty())
         // Losing eligibility while the dialog is open closes it and clears the armed target so a
         // later refresh restoring positive credits does not reopen the dialog unexpectedly.
-        resetButton.performClick()
-        dialogWarning.assertIsDisplayed()
+        resetButton.clickAndExpect { dialogWarning.assertIsDisplayed() }
         compose.runOnIdle {
             state.value =
                 accountsState(activeCodex, standbyCodex.copy(subscriptionResetCredits = 0L))
@@ -359,8 +355,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val shortQuota = text("5-hour limit")
         val weeklyQuota = text("Weekly limit")
         assertTrue(shortQuota.bounds().bottom <= weeklyQuota.bounds().top)
-        assertTrue(inlineAction.top >= inlineMeta.bottom)
-        assertTrue(inlineAction.height >= 48.dp)
+        assertAllTrue(inlineAction.top >= inlineMeta.bottom, inlineAction.height >= 48.dp)
         compose.runOnIdle {
             width.intValue = 320
             fontScale.floatValue = 2.0f
@@ -375,15 +370,12 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val stackedMeta = textBounds("Resets available")
         val stackedExpiry = textBounds("Expires", substring = true)
         val stackedAction = textBounds("Reset usage", displayed = true)
-        assertTrue(email.bottom <= plan.top)
-        assertTrue(plan.left >= email.left)
+        assertAllTrue(email.bottom <= plan.top, plan.left >= email.left)
         assertEquals(email.left, short.left)
         assertEquals(short.left, weekly.left)
-        assertTrue(shortLabel.bottom <= weeklyLabel.top)
-        assertTrue(weeklyLabel.bottom <= credits.top)
+        assertAllTrue(shortLabel.bottom <= weeklyLabel.top, weeklyLabel.bottom <= credits.top)
         assertTrue(stackedExpiry.top >= stackedMeta.bottom)
-        assertTrue(stackedAction.top >= stackedExpiry.bottom)
-        assertTrue(stackedAction.right <= 296.dp)
+        assertAllTrue(stackedAction.top >= stackedExpiry.bottom, stackedAction.right <= 296.dp)
         assertTrue(stackedAction.height >= 48.dp)
         val dualQuota = weeklyQuota.bounds()
         compose.runOnIdle {
@@ -419,8 +411,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             tabFromAccountToReset()
             // Open confirmation and cancel -> focus remains on Reset usage.
             resetButton.press(Key.Enter)
-            text("Cancel").performClick()
-            resetButton.assertIsFocused()
+            text("Cancel").clickAndExpect { resetButton.assertIsFocused() }
             // Open confirmation and confirm (2 -> 1) -> focus returns to Reset usage.
             resetButton.press(Key.Enter)
             confirmResetDialog()

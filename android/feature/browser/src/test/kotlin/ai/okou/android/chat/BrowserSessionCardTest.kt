@@ -192,8 +192,7 @@ class BrowserSessionCardTest {
         withBrowserApi({
             val first = reads.incrementAndGet() == 1
             if (first) {
-                entered.countDown()
-                assertTrue(release.await(10, TimeUnit.SECONDS))
+                entered.signalAndAwait { assertTrue(release.await(10, TimeUnit.SECONDS)) }
             }
             browserSessionWire(name = if (first) "Old browser" else "Current browser")
                 .toJsonResponse()
@@ -543,8 +542,7 @@ class BrowserSessionCardTest {
         val entered = CountDownLatch(1)
         val release = CountDownLatch(1)
         withBrowserApi({
-            entered.countDown()
-            assertTrue(release.await(10, TimeUnit.SECONDS))
+            entered.signalAndAwait { assertTrue(release.await(10, TimeUnit.SECONDS)) }
             browserSessionWire(name = "Cloud Browser").toJsonResponse()
         }) { api ->
             withBrowserCard(api, release = release, fontScale = 2f) {

@@ -464,8 +464,7 @@ class CustomConnectorConversationModelTest {
             model.activate(reconnectId, reconnectRequest("Reconnect Feishu"))
             awaitPhase(reconnectId, Phase.Unavailable)
             model.deactivate(reconnectId)
-            assertEquals(0, api.connectionsReadCount.get())
-            assertEquals(0, api.listReadCount.get())
+            assertEachCount(0, api.connectionsReadCount.get(), api.listReadCount.get())
             assertEquals(listOf("/api/custom-connectors/$customId"), api.getReadPaths.toList())
 
             val connectId = "feishu-connect"
@@ -535,8 +534,7 @@ class CustomConnectorConversationModelTest {
             customAuth.submitValues(
                 mapOf("api_token" to "secret-1", "base_url" to "https://crm.example"),
             )
-            scope.runCurrent()
-            assertEquals(1, api.valuesWriteBodies.size)
+            scope.expectCurrent { assertEquals(1, api.valuesWriteBodies.size) }
 
             // Reopen and verify transient readback failure keeps sheet non-dismissible.
             model.closeAuthorization()
@@ -549,8 +547,7 @@ class CustomConnectorConversationModelTest {
             )
             val reconciling = awaitReceiptIdle()
             assertTrue(reconciling?.reconciling == true)
-            assertFalse(customAuth.canDismiss)
-            assertFalse(overlay.canDismiss)
+            assertAllFalse(customAuth.canDismiss, overlay.canDismiss)
             model.closeAuthorization()
             assertTrue(model.authorizing.value?.custom == true)
 
@@ -644,14 +641,7 @@ class CustomConnectorConversationModelTest {
             ),
         ) {
             val id = "custom-default-changed"
-            openCustomAuth(id, connectRequest("Continue"))
-            customAuth.pause()
-            api.failConnectionsReadStatus = 503
-            customAuth.submitValues(mapOf("api_token" to "tok"))
-            awaitReceiptIdle()
-            model.hideAuthorizationForNavigation()
-
-            api.failConnectionsReadStatus = null
+            hideAfterUnconfirmedWrite(id)
             api.defaultConnectionId = secondConnectionId
             model.onChatChanges(ChatChanges(connectorSlugs = setOf("_crm")))
             assertEquals(secondConnectionId, awaitPhase(id, Phase.Ready).customAccount?.id)
@@ -672,14 +662,7 @@ class CustomConnectorConversationModelTest {
     fun deniedVerificationCannotReuseADefaultSeenDuringAuthorization() =
         runCustomTest(TestApi()) {
             val id = "custom-verification-denied"
-            openCustomAuth(id, connectRequest("Continue"))
-            customAuth.pause()
-            api.failConnectionsReadStatus = 503
-            customAuth.submitValues(mapOf("api_token" to "tok"))
-            awaitReceiptIdle()
-            model.hideAuthorizationForNavigation()
-
-            api.failConnectionsReadStatus = null
+            hideAfterUnconfirmedWrite(id)
             model.onChatChanges(ChatChanges(connectorSlugs = setOf("_crm")))
             val refreshed = awaitPhase(id, Phase.Ready)
             assertTrue(refreshed.customAccount?.connected == true)
@@ -691,8 +674,7 @@ class CustomConnectorConversationModelTest {
             assertEquals(Phase.Unavailable, settled.phase)
             assertFalse(model.currentCard(id).reuseAccount)
             assertFalse(model.openAuthorization(id, refreshed))
-            scope.runCurrent()
-            assertEquals(1, api.valuesWriteBodies.size)
+            scope.expectCurrent { assertEquals(1, api.valuesWriteBodies.size) }
             assertTrue(sent.isEmpty())
             assertNull(overlay.owner.value)
         }
@@ -867,12 +849,10 @@ class CustomConnectorConversationModelTest {
 
             val readsAfterFailure = api.connectionsReadCount.get()
             scope.advanceTimeBy(35.seconds)
-            scope.runCurrent()
-            assertEquals(readsAfterFailure, api.connectionsReadCount.get())
+            scope.expectCurrent { assertEquals(readsAfterFailure, api.connectionsReadCount.get()) }
 
             model.closeAuthorization()
-            assertNull(model.authorizing.value)
-            assertNull(customAuth.state.value)
+            assertAllNull(model.authorizing.value, customAuth.state.value)
         }
 
     @Test
@@ -910,46 +890,31 @@ class CustomConnectorConversationModelTest {
             model.closeAuthorization()
             assertNull(model.authorizing.value)
 
-            // Missing target (404) during managed verification settles as AuthorizationIncomplete.
+            suspend fun checkStatus(
+                status: Int,
+                expected: ConnectorProblem,
+                verifySession: (() -> Unit)? = null,
+            ) {
+                api.failGetStatus = status
+                assertTrue(model.openAuthorization(id, entry))
+                customAuth.state.first { it != null }
+                customAuth.submitValues(mapOf("api_token" to "secret-value"))
+                val result = customAuth.state.first { it != null && !it.busy && it.problem != null }
+                if (verifySession != null) scope.runCurrent()
+                assertNull("HTTP $status", result?.step)
+                assertEquals("HTTP $status", expected, result?.problem)
+                verifySession?.invoke()
+                assertEquals(listReadsAfterOpen, api.listReadCount.get())
+                model.closeAuthorization()
+                assertNull(model.authorizing.value)
+            }
+
             api.getResponseIdOverride = null
-            api.failGetStatus = 404
-            assertTrue(model.openAuthorization(id, entry))
-            customAuth.state.first { it != null }
-            customAuth.submitValues(mapOf("api_token" to "secret-value"))
-            val incomplete = customAuth.state.first { it != null && !it.busy && it.problem != null }
-            assertNull(incomplete?.step)
-            assertEquals(ConnectorProblem.AuthorizationIncomplete, incomplete?.problem)
-            assertEquals(listReadsAfterOpen, api.listReadCount.get())
-            model.closeAuthorization()
-            assertNull(model.authorizing.value)
-
-            // Denied target (403) clears reconciling as Failed without reporting session failure.
-            api.failGetStatus = 403
-            assertTrue(model.openAuthorization(id, entry))
-            customAuth.state.first { it != null }
-            customAuth.submitValues(mapOf("api_token" to "secret-value"))
-            val denied = customAuth.state.first { it != null && !it.busy && it.problem != null }
-            scope.runCurrent()
-            assertNull(denied?.step)
-            assertEquals(ConnectorProblem.Failed, denied?.problem)
-            assertTrue(sessionFailures.isEmpty())
-            assertEquals(listReadsAfterOpen, api.listReadCount.get())
-            model.closeAuthorization()
-            assertNull(model.authorizing.value)
-
-            // Stronger session failure (401) during managed verification reports session failure.
-            api.failGetStatus = 401
-            assertTrue(model.openAuthorization(id, entry))
-            customAuth.state.first { it != null }
-            customAuth.submitValues(mapOf("api_token" to "secret-value"))
-            val failed = customAuth.state.first { it != null && !it.busy && it.problem != null }
-            scope.runCurrent()
-            assertNull(failed?.step)
-            assertEquals(ConnectorProblem.Failed, failed?.problem)
-            assertEquals(401, (sessionFailures.single() as? ApiFailure.Http)?.status)
-            assertEquals(listReadsAfterOpen, api.listReadCount.get())
-            model.closeAuthorization()
-            assertNull(model.authorizing.value)
+            checkStatus(404, ConnectorProblem.AuthorizationIncomplete)
+            checkStatus(403, ConnectorProblem.Failed) { assertTrue(sessionFailures.isEmpty()) }
+            checkStatus(401, ConnectorProblem.Failed) {
+                assertEquals(401, (sessionFailures.single() as? ApiFailure.Http)?.status)
+            }
         }
     }
 
@@ -1035,14 +1000,23 @@ class CustomConnectorConversationModelTest {
         suspend fun openCustomState(id: String, request: CardRequest) =
             openReady(id, request).let { customAuth.state.first { it != null } }
 
+        suspend fun hideAfterUnconfirmedWrite(id: String) {
+            openCustomAuth(id, connectRequest("Continue"))
+            customAuth.pause()
+            api.failConnectionsReadStatus = 503
+            customAuth.submitValues(mapOf("api_token" to "tok"))
+            awaitReceiptIdle()
+            model.hideAuthorizationForNavigation()
+            api.failConnectionsReadStatus = null
+        }
+
         suspend fun assertReadbackMismatchClearsReconciling() {
             customAuth.submitValues(mapOf("api_token" to "secret-value"))
             val settled = customAuth.state.first { it != null && !it.busy && it.problem != null }
             assertNull(settled?.step)
             assertFalse(settled?.reconciling == true)
             assertEquals(ConnectorProblem.AuthorizationUnconfirmed, settled?.problem)
-            assertTrue(customAuth.canDismiss)
-            assertTrue(overlay.canDismiss)
+            assertAllTrue(customAuth.canDismiss, overlay.canDismiss)
         }
     }
 

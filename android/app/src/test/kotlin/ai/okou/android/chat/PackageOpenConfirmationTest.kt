@@ -46,8 +46,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     private fun triggerOpenPackagePrompt(assertEnabled: Boolean = false) {
         val button = text(openWithLabel)
         if (assertEnabled) button.assertIsEnabled()
-        button.performClick()
-        waitText(packageTitle)
+        button.clickAndExpect { waitText(packageTitle) }
     }
 
     @Test
@@ -62,8 +61,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             triggerOpenPackagePrompt(assertEnabled = true)
             text(str(MediaR.string.artifact_open_package_message, "release.apk"))
                 .assertIsDisplayed()
-            text(cancelLabel).performClick()
-            assertMissing(packageTitle)
+            text(cancelLabel).clickAndExpect { assertMissing(packageTitle) }
             assertNoLaunch()
             // Replacing the backing file at the same display name dismisses the pending prompt.
             triggerOpenPackagePrompt(assertEnabled = true)
@@ -89,8 +87,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             mountChatAttachmentPreview("report.docx", docxFile.length()) {
                 LocalFileState.Ready(docxFile)
             }
-            text(openWithLabel).performClick()
-            assertMissing(packageTitle)
+            text(openWithLabel).clickAndExpect { assertMissing(packageTitle) }
             assertReadOnlyViewIntent(
                 awaitLaunchedIntent(),
                 expectedMime =
@@ -134,8 +131,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             }
             // Cancel aborts without staging or launching ACTION_VIEW.
             openOverflowPackagePrompt()
-            text(cancelLabel).performClick()
-            assertMissing(packageTitle)
+            text(cancelLabel).clickAndExpect { assertMissing(packageTitle) }
             assertNoLaunch()
             assertEquals(beforeCopies, cache.list()?.toSet().orEmpty())
             // Revoking access disables confirmation so the handoff cannot proceed.
@@ -340,8 +336,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 openUploaded = { openedUploaded.add(it) },
                 openLocalPreview = { previewTarget -> openedLocalPdf.add(previewTarget.returnKey) },
             )
-            desc("Remote.pdf").performClick()
-            waitIdle(5_000) { openedUploaded.isNotEmpty() }
+            desc("Remote.pdf").clickAndExpect { waitIdle(5_000) { openedUploaded.isNotEmpty() } }
             assertEquals(listOf(reference), openedUploaded)
             assertTrue(openedLocalPdf.isEmpty())
         }
@@ -383,8 +378,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             waitText("Password required")
             assertEquals(1, visit.selectedIndex)
             tag("artifact_pdf_password_input").performTextInput("pass")
-            text("Unlock").performClick()
-            waitTag("artifact_pdf_surface", 5_000)
+            text("Unlock").clickAndExpect { waitTag("artifact_pdf_surface", 5_000) }
             assertEquals(1, visit.selectedIndex)
             compose.waitUntil("LocalPdf preview content resolved", 5_000) {
                 // Polling StateFlow does not drain Android's main looper when viewModelScope
@@ -461,8 +455,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 attachments = { listOf(unstagedPdf) },
                 openLocalPreview = { error("Unstaged PDF should not open viewer") },
             )
-            desc("HugeDeck.pdf").performClick()
-            waitText("Preview unavailable")
+            desc("HugeDeck.pdf").clickAndExpect { waitText("Preview unavailable") }
             partialText("PDF").assertIsDisplayed()
         }
     }

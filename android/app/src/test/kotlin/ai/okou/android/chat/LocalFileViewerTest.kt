@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.pdf.PdfPasswordException
-import androidx.test.core.app.ApplicationProvider
 import java.io.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -188,8 +187,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             assertDisplayed(text("JSON"), partialText("\"status\": \"ok\""))
             desc(str(UiR.string.conversation_code_copy)).performClick()
             assertClipboardText("{\n  \"status\": \"ok\"\n}")
-            clickBack()
-            compose.waitForIdle()
+            clickBackAndExpect { compose.waitForIdle() }
             // CSV opens structured table reader with Copy table and flips to unavailable when
             // removed.
             tapAttachment("metrics.csv", scroll = true)
@@ -305,14 +303,11 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             assertFalse(expandHost.expanded)
             val expandLabel = str(MediaR.string.artifact_preview_expand)
             val collapseLabel = str(MediaR.string.artifact_preview_collapse)
-            desc(expandLabel).assertDisplayedAndClick()
-            waitDesc(collapseLabel)
+            desc(expandLabel).assertIsDisplayed().clickAndExpect { waitDesc(collapseLabel) }
             assertTrue(expandHost.expanded)
-            desc(collapseLabel).performClick()
-            waitDesc(expandLabel)
+            desc(collapseLabel).clickAndExpect { waitDesc(expandLabel) }
             assertFalse(expandHost.expanded)
-            clickBack()
-            compose.waitForIdle()
+            clickBackAndExpect { compose.waitForIdle() }
             assertNull(model.draftPreviewVisit)
         }
     }
@@ -479,8 +474,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         // Removing the backing file before copy reports share-specific failure via snackbar.
         compose.runOnIdle { allowed.value = true }
         assertTrue(docFile.delete())
-        desc(str(MediaR.string.artifact_share_file)).performClick()
-        waitText(shareFailed)
+        desc(str(MediaR.string.artifact_share_file)).clickAndExpect { waitText(shareFailed) }
         tag("artifact_action_feedback").assertIsDisplayed()
         assertMissing(shareDenied, saveDenied, saveFailed)
     }
@@ -506,8 +500,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         text(shareDenied).assertDoesNotExist()
         performCustomAction(second, str(MediaR.string.artifact_image_previous_page))
         waitImage("first-share.png")
-        compose.waitForIdle()
-        text(shareDenied).assertDoesNotExist()
+        compose.expectAfterIdle { text(shareDenied).assertDoesNotExist() }
     }
 
     @Test
@@ -648,8 +641,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         )
         waitText(str(ArtifactsR.string.artifact_pdf_password_title))
         tag("image_viewer_pager").assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))
-        text("Cancel").performClick()
-        waitTag("artifact_pdf_unlock_button")
+        text("Cancel").clickAndExpect { waitTag("artifact_pdf_unlock_button") }
         tag("image_viewer_pager").assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
     }
 
@@ -660,8 +652,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val unreadableFile =
             object : File(temporary.root, "disappeared-note.txt") {
                 override fun isFile(): Boolean {
-                    checkStarted.countDown()
-                    releaseCheck.await(5, TimeUnit.SECONDS)
+                    checkStarted.signalAndAwait { releaseCheck.await(5, TimeUnit.SECONDS) }
                     return false
                 }
             }
@@ -672,10 +663,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                 docItem("slow-unreadable", "disappeared-note.txt", unreadableFile, size = 32L)
             }
             compose.waitUntil(5_000) { checkStarted.count == 0L }
-            compose.waitForIdle()
-            assertMissing(desc(moreActions), text(previewUnavailable))
-            releaseCheck.countDown()
-            waitText(previewUnavailable)
+            compose.expectAfterIdle { assertMissing(desc(moreActions), text(previewUnavailable)) }
+            releaseCheck.signalAndAwait { waitText(previewUnavailable) }
             desc(moreActions).assertDoesNotExist()
         }
     }
@@ -691,8 +680,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             object : File(backingFile.path) {
                 override fun isFile(): Boolean {
                     if (blockCheck.get()) {
-                        checkStarted.countDown()
-                        releaseCheck.await(5, TimeUnit.SECONDS)
+                        checkStarted.signalAndAwait { releaseCheck.await(5, TimeUnit.SECONDS) }
                     }
                     return super.isFile()
                 }
@@ -753,8 +741,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         expectedVideo: Boolean,
         expectedFile: File?,
     ): FakeMediaPlayer {
-        desc("Play").performClick()
-        waitIdle(5_000) { players.activeCount == 1 }
+        desc("Play").clickAndExpect { waitIdle(5_000) { players.activeCount == 1 } }
         return checkNotNull(compose.runOnIdle { players.current }).also { player ->
             assertEquals(expectedVideo, player.video)
             val expected = Uri.fromFile(checkNotNull(expectedFile)).toString()
@@ -839,17 +826,6 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         setViewerContent(*extraProviders) {
             LocalFileViewer(items = items, wide = false, onBack = {}, canAccess = canAccess)
         }
-
-    private fun withFakeMediaPlayers(block: (FakeMediaPlayerRegistry) -> Unit) {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
-        try {
-            block(players)
-        } finally {
-            app.mediaPlayerFactory = null
-        }
-    }
 
     private fun clickOverflowAction(actionRes: Int, menuRes: Int = UiR.string.chat_more_actions) {
         desc(str(menuRes)).performClick()

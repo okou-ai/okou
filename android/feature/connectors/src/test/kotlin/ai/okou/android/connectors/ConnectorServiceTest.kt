@@ -31,8 +31,7 @@ class ConnectorServiceTest {
                     CONNECTOR_CALENDAR_SECONDARY,
                     ConnectorAccountPolicyChoice.AllowDay,
                 )
-            assertTrue(saved.enabled)
-            assertTrue(saved.expiresAt != null)
+            assertAllTrue(saved.enabled, saved.expiresAt != null)
 
             val accounts = service.accounts(CONNECTOR_CALENDAR)
             assertEquals(saved, accounts.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.policy)

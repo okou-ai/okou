@@ -122,12 +122,10 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                     compose.runOnUiThread { model.resume() }
                     mainLooper.idleFor(250, TimeUnit.MILLISECONDS)
                     checkNotNull(model.uiState.value.matches?.entries?.startedAt)
-                    advance(112)
-                    skeletons.assertCountEquals(0)
+                    advanceAndExpect(112) { skeletons.assertCountEquals(0) }
                     fastReply.countDown()
                     waitMainIdle { model.uiState.value.matches?.entries?.data != null }
-                    advance(64)
-                    node(row).assertIsDisplayed()
+                    advanceAndExpect(64) { node(row).assertIsDisplayed() }
                     skeletons.assertCountEquals(0)
                     fixture.discoveryGate = slowReply
                     search.performTextReplacement("no matching service")
@@ -136,15 +134,12 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                     val pending = checkNotNull(model.uiState.value.matches)
                     assertEquals("no matching service", pending.filter.keyword)
                     checkNotNull(pending.entries.startedAt)
-                    advance(224)
-                    skeletons.assertCountEquals(0)
-                    advance(64)
-                    skeletons.assertCountEquals(3)
+                    advanceAndExpect(224) { skeletons.assertCountEquals(0) }
+                    advanceAndExpect(64) { skeletons.assertCountEquals(3) }
                     assertEquals(searchBounds, searchBar.bounds())
                     assertEquals(filterBounds, filter.bounds())
                     compose.runOnUiThread { model.pause() }
-                    advance(48)
-                    skeletons.assertCountEquals(0)
+                    advanceAndExpect(48) { skeletons.assertCountEquals(0) }
                 }
             }
         }
@@ -171,16 +166,13 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                     advance(64)
                     checkNotNull(model.uiState.value.matches?.entries?.startedAt)
                     skeletons.assertCountEquals(0)
-                    advance(288)
-                    skeletons.assertCountEquals(3)
+                    advanceAndExpect(288) { skeletons.assertCountEquals(3) }
                     category.countDown()
                     waitMainIdle { model.uiState.value.matches?.entries?.data != null }
-                    advance(64)
-                    skeletons.assertCountEquals(3)
+                    advanceAndExpect(64) { skeletons.assertCountEquals(3) }
                     overview.countDown()
                     waitMainIdle { model.uiState.value.connected.data != null }
-                    advance(64)
-                    node(row).assertIsDisplayed()
+                    advanceAndExpect(64) { node(row).assertIsDisplayed() }
                     skeletons.assertCountEquals(0)
                 }
             }
@@ -332,8 +324,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 assertEquals(Intent.ACTION_VIEW, intent.action)
                 assertEquals(CONNECTOR_AUTHORIZATION_URL, intent.dataString)
                 assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
-                poll.countDown()
-                waitIdle { fixture.deviceAccountReadStarted.count == 0L }
+                poll.signalAndAwait { waitIdle { fixture.deviceAccountReadStarted.count == 0L } }
                 assertStableChecking(code to codeBounds, checkingBounds = actionBounds)
                 text("Cancel").assertIsNotEnabled()
             }
@@ -358,11 +349,9 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             fixture.manualReplyGate = grant
             fixture.manualAccountReplyGate = account
             releaseLatches(grant, account) {
-                submit.assertEnabledAndClick()
-                compose.waitText("Checking…")
+                submit.assertIsEnabled().clickAndExpect { compose.waitText("Checking…") }
                 assertStableChecking(field to fieldBounds, checkingBounds = bounds)
-                grant.countDown()
-                waitIdle { fixture.manualAccountReadStarted.count == 0L }
+                grant.signalAndAwait { waitIdle { fixture.manualAccountReadStarted.count == 0L } }
                 assertStableChecking(field to fieldBounds, checkingBounds = bounds)
                 field.assertTextContains("Example workspace")
             }
@@ -468,10 +457,8 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             fixture.failAccountReads = true
             fixture.accountRetryAfterSeconds = 30
             tag(inputTag).performTextReplacement(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
-            text("Confirm code").performClick()
-            compose.waitText("Check authorization")
-            text("Cancel").assertEnabledAndClick()
-            compose.waitGoneTag(sheetTag)
+            text("Confirm code").clickAndExpect { compose.waitText("Check authorization") }
+            text("Cancel").assertIsEnabled().clickAndExpect { compose.waitGoneTag(sheetTag) }
             withAccountsGate(fixture) {
                 clock += 30.seconds
                 restoration.emulateSavedInstanceStateRestore()
@@ -522,8 +509,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
                 unmergedTag("content-read-failure-illustration")
                     .assertWidthIsEqualTo(OkouControl.emptyStateMark)
             assertEquals(16.dp, label.bounds().top - illustration.bounds().bottom)
-            desc("Back").assertEnabledAndClick()
-            assertDisplayed("Permissions")
+            desc("Back").assertIsEnabled().clickAndExpect { assertDisplayed("Permissions") }
         }
 
     @Test
@@ -541,8 +527,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             waitAny(refreshFeedback)
             assertEquals(applyBounds, apply.bounds())
             assertEquals(permissionBounds, permission.bounds())
-            clickBack()
-            assertDisplayed("Permissions")
+            clickBackAndExpect { assertDisplayed("Permissions") }
         }
 
     @Test
@@ -610,8 +595,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             input.performTextReplacement(draft)
             input.performTextInputSelection(selection)
             val saveBounds = save.bounds()
-            save.performClick()
-            compose.waitText(message)
+            save.clickAndExpect { compose.waitText(message) }
             input.assertTextContains(draft).assertError(message).assertSelection(selection)
             save.assertIsEnabled()
             assertEquals(saveBounds, save.bounds())
@@ -644,8 +628,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             assertEquals(saveBounds, save.assertIsEnabled().bounds())
             input.assertTextContains(draft)
             val updatedDraft = "Updated calendar name"
-            input.performTextReplacement(updatedDraft)
-            input.assertTextContains(updatedDraft)
+            input.replaceTextAndExpect(updatedDraft) { input.assertTextContains(updatedDraft) }
             text("Cancel").performClick()
             assertDisplayedWithout(node(rename), node(refreshFeedback))
         }
@@ -679,13 +662,10 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             val footer = cancel.displayedBounds()
             assertEquals(12.dp, panel.bounds().bottom - footer.bottom)
             val save = text("Save").assertIsNotEnabled()
-            input.performTextReplacement("   ")
-            save.assertIsNotEnabled()
-            input.performTextReplacement("Renamed calendar")
-            save.assertIsEnabled()
+            input.replaceTextAndExpect("   ") { save.assertIsNotEnabled() }
+            input.replaceTextAndExpect("Renamed calendar") { save.assertIsEnabled() }
             assertEquals(footer, cancel.bounds())
-            cancel.performClick()
-            node(rename).assertIsDisplayed()
+            cancel.clickAndExpect { node(rename).assertIsDisplayed() }
             assertEquals(0, fixture.renameRequests.get())
         }
 
@@ -720,15 +700,13 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     }
 
     private fun openServiceConnect(query: String, service: String) {
-        tag("chat_search_query").performTextReplacement(query)
-        waitAndClick(service)
+        tag("chat_search_query").replaceTextAndExpect(query) { waitAndClick(service) }
         waitAndClick("Connect")
     }
 
     private fun openExternalCodeForm() {
         openServiceConnect("External code", "External code sample")
-        text("Continue to provider").performClick()
-        compose.waitTag(inputTag)
+        text("Continue to provider").clickAndExpect { compose.waitTag(inputTag) }
     }
 
     private fun selectConnectedOnlyFilter(): SemanticsNodeInteraction {

@@ -41,8 +41,7 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
                 val bounds = queueItem(index).displayedBounds()
                 bounds.bottom - bounds.top
             }
-        assertTrue(single < supporting)
-        assertTrue(supporting < wrapped)
+        assertAllTrue(single < supporting, supporting < wrapped)
 
         val skip = compose.activity.getString(R.string.conversation_skip_automation)
         desc("$skip, $multiline")

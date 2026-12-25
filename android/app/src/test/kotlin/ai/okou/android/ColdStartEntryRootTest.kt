@@ -117,14 +117,12 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         // Nothing to list yet, so the switcher waits for the workspaces.
         val switcher = desc("Switch workspace", substring = true).assertIsNotEnabled()
         completeWorkspace()
-        switcher.assertEnabledAndClick()
-        tag("workspace_popup").assertIsDisplayed()
+        switcher.assertIsEnabled().clickAndExpect { tag("workspace_popup").assertIsDisplayed() }
     }
 
     @Test
     fun projectFormKeepsFocusedInputAndSelectionUntilCreationIsReady() {
-        desc("Filter").assertEnabledAndClick()
-        text("Chats").assertIsNotEnabled()
+        desc("Filter").assertIsEnabled().clickAndExpect { text("Chats").assertIsNotEnabled() }
         text("New project").assertEnabledAndClick()
         val name = desc("Project name")
         name.performClick().performTextInput("Startup project")
@@ -231,8 +229,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
         tag("workspace_search_entry").performClick()
         val query = tag("chat_search_query")
-        query.performTextReplacement("quarterly")
-        compose.waitForIdle()
+        query.replaceTextAndExpect("quarterly") { compose.waitForIdle() }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         compose.waitUntil(10_000) { searchApp.artifactSearchStarted.isCompleted }
         failAccessCheck()
@@ -267,10 +264,8 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         node(failure).assertIsDisplayed()
         advance(2_000)
         completeWorkspace()
-        advance(1_000)
-        node(failure and inPane).assertIsDisplayed()
-        advance(2_500)
-        node(failure).assertDoesNotExist()
+        advanceAndExpect(1_000) { node(failure and inPane).assertIsDisplayed() }
+        advanceAndExpect(2_500) { node(failure).assertDoesNotExist() }
     }
 
     @Test

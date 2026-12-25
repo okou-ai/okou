@@ -199,8 +199,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             list.performScrollToIndex(0)
             compose.waitUntil(5_000) { scroll.value() < initial }
             assertEquals(barBounds, bar.bounds())
-            clickBack()
-            bar.assertDoesNotExist()
+            clickBackAndExpect { bar.assertDoesNotExist() }
             trigger.assertIsFocused()
             compose.runOnIdle { assertTrue(selections.isEmpty()) }
         }
@@ -438,8 +437,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         assertMissing(first, second)
         compose.runOnIdle { interactive.value = true }
         assertDisplayedWithout(first, second)
-        advance(5_300)
-        second.assertIsDisplayed()
+        advanceAndExpect(5_300) { second.assertIsDisplayed() }
         // Exiting the child scope retires displayed and waiting notices while preserving
         // any unrelated orders the parent still retains.
         compose.runOnIdle {
@@ -492,8 +490,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 node(hasText("Model 12") and isSelectable()).assertIsSelected(),
                 text("Chat models"),
             )
-            back.performClick()
-            tag("chat-model-list").assertTextContains("Model 12")
+            back.clickAndExpect { tag("chat-model-list").assertTextContains("Model 12") }
             back.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
             tag("model-picker").assertDoesNotExist()
         }

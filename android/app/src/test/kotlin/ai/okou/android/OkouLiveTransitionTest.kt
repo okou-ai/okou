@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.auth.*
@@ -958,31 +957,17 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
         onMarkRead: () -> Unit = {},
         onFollowup: (() -> ConversationFollowup)? = null,
     ): ConversationHistoryService =
-        object : ConversationHistoryService {
-            override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-            override suspend fun historyArchive(url: String): List<HistoryEvent> =
-                error("No archive")
-
-            override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
-                val decoded = events(threadId)
-                val last = decoded.last()
-                if (cursor.seqId >= last.seqId) return HistoryPage(emptyList(), cursor, false)
-                return HistoryPage(decoded, HistoryCursor(last.id, last.seqId), false)
-            }
-
-            override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
-
-            override suspend fun markRead(threadId: String, throughEventId: String?): ReadState {
+        directHistoryService(
+            onFollowup,
+            onMarkRead = { _, _ ->
                 onMarkRead()
-                return ReadState(CHAT_DATE)
-            }
-
-            override suspend fun suggestFollowup(
-                threadId: String,
-                userEventId: String,
-            ): ConversationFollowup? = onFollowup?.invoke()
+                ReadState(CHAT_DATE)
+            },
+        ) { threadId, cursor ->
+            val decoded = events(threadId)
+            val last = decoded.last()
+            if (cursor.seqId >= last.seqId) HistoryPage(emptyList(), cursor, false)
+            else HistoryPage(decoded, HistoryCursor(last.id, last.seqId), false)
         }
 
     protected fun awaitJobs(jobs: List<Job>) = waitMainIdle(5_000) { jobs.all(Job::isCompleted) }

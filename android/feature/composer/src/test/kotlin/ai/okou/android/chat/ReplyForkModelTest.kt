@@ -27,12 +27,10 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             val target = model.openFork()
             val choice = VisualizationSelection(VisualizationOutput.Spreadsheet)
             model.editVisualization(target) { choice }
-            model.edit(existing, "Source draft")
-            advanceUntilIdle()
+            settleAfter { model.edit(existing, "Source draft") }
             assertTrue(store.journal().visualizations.isEmpty())
             service.firstWrite = { throw httpError(422) }
-            editAndSend(model, target, "Compare")
-            advanceUntilIdle()
+            settleAfter { editAndSend(model, target, "Compare") }
             assertEquals(choice, model.uiState.value.visualization(target))
             val expected = wireMessage(listOf(choice.part(), textDraftPart("Compare")))
             assertEquals(expected, service.firstInputs.single().userMessage)

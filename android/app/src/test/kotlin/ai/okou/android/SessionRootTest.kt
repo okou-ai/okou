@@ -65,8 +65,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
         waitText("Join Invited Team")
         text(R.string.auth_create_workspace).assertIsDisplayed()
 
-        text("Join Invited Team").performClick()
-        waitWorkspaceReady("Invited Team")
+        text("Join Invited Team").clickAndExpect { waitWorkspaceReady("Invited Team") }
     }
 
     @Test
@@ -131,8 +130,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
             text(R.string.auth_checking_workspace).assertExists()
             check.press(Key.Enter)
 
-            response.complete(Unit)
-            waitText(R.string.auth_check_failed)
+            response.signalAndAwait { waitText(R.string.auth_check_failed) }
             check.assertIsFocused().assertIsEnabled()
             assertEquals(bounds, check.bounds())
             assertEquals(1, requests.get())
@@ -171,15 +169,13 @@ internal class SessionRootTest : MainActivityComposeFixture {
             }
             text(R.string.auth_check_workspace).performClick()
             text(R.string.auth_checking_workspace).assertIsDisplayed()
-            text(R.string.auth_sign_out).performClick()
-            confirmation.assertIsDisplayed()
+            text(R.string.auth_sign_out).clickAndExpect { confirmation.assertIsDisplayed() }
 
             updateAuth { state.value = state.value.copy(complete = true) }
             compose.waitUntil(5_000) { restartedCheck.isCompleted }
             confirmation.assertIsDisplayed()
 
-            check.complete(Unit)
-            waitText(R.string.auth_check_failed)
+            check.signalAndAwait { waitText(R.string.auth_check_failed) }
             confirmation.assertIsDisplayed()
 
             updateAuth {
@@ -217,8 +213,7 @@ internal class SessionEntryProgressTest : ComposeRuleFixture {
             val title = text(app.getString(R.string.auth_preparing_workspace))
             val bounds = title.displayedBounds()
 
-            advance(250)
-            title.assertIsDisplayed()
+            advanceAndExpect(250) { title.assertIsDisplayed() }
             assertEquals(bounds, title.bounds())
         }
     }

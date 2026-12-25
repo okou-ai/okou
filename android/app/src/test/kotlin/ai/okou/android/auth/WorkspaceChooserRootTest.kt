@@ -120,8 +120,7 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
                 authentication.pendingInvitationsList = listOf(invitation)
                 authentication.canCreateWorkspaceValue = true
             }
-            avatar.performClick()
-            waitText("Joined Team")
+            avatar.clickAndExpect { waitText("Joined Team") }
             text(label(R.string.auth_join_workspace)).assertIsDisplayed()
             text(label(R.string.auth_create_workspace)).assertIsDisplayed()
             var failJoin = true

@@ -119,8 +119,7 @@ class ChatResourcesRefreshTest {
                 assertEquals(originalStart, catalog.value.relatedChats.readStart)
                 assertTrue(started.tryReceive().isFailure)
 
-                releaseFirst.countDown()
-                started.awaitPaths(paths)
+                releaseFirst.signalAndAwait { started.awaitPaths(paths) }
                 val followUp = catalog.value.relatedChats
                 assertNotEquals(originalStart, followUp.readStart)
                 assertEquals(emptyList<ChatResource>(), followUp.confirmed?.rows())
@@ -227,70 +226,28 @@ class ChatResourcesRefreshTest {
 
     @Test
     fun workflowResources403ClearsMemoryAndPersistedCacheWithoutFabricatingEmptySnapshot() {
-        val savedWorkflows = mutableListOf<ConfirmedWorkflowResources?>()
-        val savedEvents = Channel<ConfirmedWorkflowResources?>(Channel.UNLIMITED)
-        var storedWorkflows: ConfirmedWorkflowResources? = null
-        val cache =
-            object : ArtifactCatalogCache {
-                override suspend fun loadArtifactCatalog(threadId: String) = null
-
-                override suspend fun saveArtifactCatalog(
-                    threadId: String,
-                    snapshot: ConfirmedArtifactCatalog,
-                    appendedTo: ConfirmedArtifactCatalog?,
-                ) = Unit
-
-                override suspend fun deleteArtifactCatalog(threadId: String?) = Unit
-
-                override suspend fun invalidateArtifactCatalogs(ids: Set<String>) = Unit
-
-                override suspend fun loadRelatedResources(threadId: String) = null
-
-                override suspend fun saveRelatedResources(
-                    threadId: String,
-                    data: ConfirmedRelatedChats?,
-                ) = Unit
-
-                override suspend fun loadWorkflowResources(threadId: String) = storedWorkflows
-
-                override suspend fun saveWorkflowResources(
-                    threadId: String,
-                    data: ConfirmedWorkflowResources?,
-                ) {
-                    savedWorkflows += data
-                    storedWorkflows = data
-                    check(savedEvents.trySend(data).isSuccess)
-                }
-
-                override suspend fun deleteRelatedResources(threadId: String?) = Unit
-            }
-        try {
+        RecordingResourceCache(trackRelated = false).use { cache ->
             withArtifactCatalogModel(cache = cache) { api, model, _ ->
                 val query = Query(chatThreadId = TEST_CHAT_PERSONAL)
                 model.relatedWorkflowIds(TEST_CHAT_PERSONAL, setOf("referenced-workflow"))
                 model.setActive(true, query)
                 model.awaitConfirmedResources(query)
-                assertNotNull(savedEvents.receive())
+                assertNotNull(cache.workflowSaved.receive())
                 runCurrent()
-                assertNotNull(storedWorkflows)
-                assertEquals(1, savedWorkflows.size)
-                assertTrue(savedEvents.tryReceive().isFailure)
+                assertNotNull(cache.storedWorkflows)
+                assertTrue(cache.workflowSaved.tryReceive().isFailure)
 
                 api.onPath("/api/workflows") { MockResponse().setResponseCode(403) }
                 model.setActive(false)
                 model.setActive(true, query)
                 val denied = model.observeCatalog(query).first { it.workflows.denied }
-                assertNull(savedEvents.receive())
+                assertNull(cache.workflowSaved.receive())
                 runCurrent()
                 assertNull(denied.workflows.confirmed)
                 assertFalse(denied.workflows.failed)
-                assertNull(storedWorkflows)
-                assertEquals(2, savedWorkflows.size)
-                assertNull(savedWorkflows.last())
-                assertTrue(savedEvents.tryReceive().isFailure)
+                assertNull(cache.storedWorkflows)
+                assertTrue(cache.workflowSaved.tryReceive().isFailure)
             }
-        } finally {
-            savedEvents.close()
         }
     }
 
@@ -416,8 +373,7 @@ class ChatResourcesRefreshTest {
                 assertEquals("old-first", catalog.value.page?.items?.single()?.id)
                 assertTrue(pages.tryReceive().isFailure)
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
-                release.countDown()
-                assertEquals("new-first", pages.receive())
+                release.signalAndAwait { assertEquals("new-first", pages.receive()) }
                 assertEquals(ArtifactCatalogRead.Refreshing, catalog.value.reading)
                 val expectedList = listOf("old-first", "old-second")
                 assertEquals(expectedList, catalog.value.page?.items?.map { it.id })
@@ -426,8 +382,7 @@ class ChatResourcesRefreshTest {
                 assertEquals(listOf("new-first", "new-second"), updated.page?.items?.map { it.id })
                 assertEquals("new-second", pages.receive())
                 runCurrent()
-                assertNull(catalog.value.reading)
-                assertNull(catalog.value.refreshFailure)
+                assertAllNull(catalog.value.reading, catalog.value.refreshFailure)
                 assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 assertTrue(pages.tryReceive().isFailure)
             }

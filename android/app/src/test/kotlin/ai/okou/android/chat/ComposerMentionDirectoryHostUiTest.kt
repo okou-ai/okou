@@ -99,8 +99,7 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
                     listState.value.withUpdates(
                         confirmedThreads = listOf(gammaChat.copy(hidden = true), alphaChat),
                     )
-                desc("Gamma chat, chat").performClick()
-                compose.waitForIdle()
+                desc("Gamma chat, chat").clickAndSettle()
                 assertTrue(model.uiState.value.mentions(target).isEmpty())
 
                 val _ = gate.complete(Unit)

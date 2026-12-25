@@ -184,8 +184,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
         val started = gate()
         refreshedModelTest({
             detailRead = {
-                started.complete(Unit)
-                detail.await()
+                started.signalAndAwait { detail.await() }
             }
         }) { _, chats ->
             val store =
@@ -660,8 +659,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
             val held = deferred<ThreadDetail>()
             detail = {
                 detail = { ThreadDetail(null) }
-                started.complete(Unit)
-                held.await()
+                started.signalAndAwait { held.await() }
             }
             start()
             started.await()

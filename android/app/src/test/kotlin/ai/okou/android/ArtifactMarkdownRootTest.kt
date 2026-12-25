@@ -37,11 +37,9 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         val viewport = tag("artifact_preview_surface")
         val paneWidth = viewport.bounds().width
         val expand = desc("Expand image viewer")
-        expand.performClick()
-        desc("Collapse image viewer").assertIsDisplayed()
+        expand.clickAndExpect { desc("Collapse image viewer").assertIsDisplayed() }
         assertTrue(viewport.bounds().width > paneWidth)
-        back()
-        assertDisplayed(expand, viewer)
+        compose.pressBackAndExpect { assertDisplayed(expand, viewer) }
         assertEquals(paneWidth, viewport.bounds().width)
         PredictiveBackGesture(compose).apply {
             assertSlides(desc("Back to artifact preview"))
@@ -123,16 +121,14 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         awaitSource()
-        desc("Expand preview").performClick()
-        desc("Collapse preview").assertIsDisplayed()
+        desc("Expand preview").clickAndExpect { desc("Collapse preview").assertIsDisplayed() }
         openSource()
         waitTag("conversation")
         tag("chat_search").assertDoesNotExist()
         clickPreviewBack()
         awaitDescription("Collapse preview").assertIsDisplayed()
         clickPreviewBack("Back to artifacts")
-        text(fixture.checklist.title).performClick()
-        waitDesc("Expand preview")
+        text(fixture.checklist.title).clickAndExpect { waitDesc("Expand preview") }
         desc("Collapse preview").assertDoesNotExist()
         clickPreviewBack("Back to artifacts")
         text(fixture.summary.title).performClick()
@@ -276,8 +272,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     ): SemanticsMatcher {
         openDocument(images)
         val image = hasContentDescription("Launch measurement") and hasClickAction()
-        awaitMatch(image).performClick()
-        waitTag("artifact_image_transform")
+        awaitMatch(image).clickAndExpect { waitTag("artifact_image_transform") }
         return image
     }
 
@@ -319,8 +314,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         val bottom = range().maxValue()
         assertTrue(bottom > 0f)
         document.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, bottom)) }
-        compose.waitForIdle()
-        assertEquals(bottom, range().value(), 0f)
+        compose.expectAfterIdle { assertEquals(bottom, range().value(), 0f) }
         val original = end.displayedBounds()
         val pager = tag("image_viewer_pager")
         end.performTouchInput { swipeLeft() }
@@ -418,13 +412,10 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         full.performSemanticsAction(SemanticsActions.SetSelection) {
             assertTrue(it(selection.start, selection.end, false))
         }
-        desc("Expand code viewer").performClick()
-        assertTrue(viewer.bounds().width > pane.width)
-        desc("Collapse code viewer").performClick()
-        assertEquals(pane, viewer.bounds())
+        desc("Expand code viewer").clickAndExpect { assertTrue(viewer.bounds().width > pane.width) }
+        desc("Collapse code viewer").clickAndExpect { assertEquals(pane, viewer.bounds()) }
         assertEquals(selection, full.selectionRange())
-        back()
-        waitExists(hasText("View full code") and isFocused())
+        compose.pressBackAndExpect { waitExists(hasText("View full code") and isFocused()) }
         assertEquals(origin, open.bounds())
     }
 
@@ -433,16 +424,12 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         openDocument(markdown = MERMAID_LR)
         val diagram = hasTestTag("conversation_mermaid_preview")
         waitExists(diagram)
-        node(diagramSource).performClick()
-        partialText("flowchart LR").assertExists()
-        node(openDiagramSource).performClick()
-        partialText("flowchart LR").assertDoesNotExist()
-        node(diagram).performClick()
-        waitTag("artifact_image_transform")
+        node(diagramSource).clickAndExpect { partialText("flowchart LR").assertExists() }
+        node(openDiagramSource).clickAndExpect { partialText("flowchart LR").assertDoesNotExist() }
+        node(diagram).clickAndExpect { waitTag("artifact_image_transform") }
         clickPreviewBack("Back")
         waitExists(diagram and isFocused())
-        node(diagram).performClick()
-        waitTag("artifact_image_transform")
+        node(diagram).clickAndExpect { waitTag("artifact_image_transform") }
         assertPredictiveBack("Back", diagram)
     }
 
@@ -483,8 +470,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         awaitText("Checklist", partial = true)
         val checklist = activateLink("Checklist", 1)
         awaitText("Check the release notes")
-        back()
-        awaitText("Checklist", partial = true)
+        compose.pressBackAndExpect { awaitText("Checklist", partial = true) }
         checklist.assertIsFocused()
         val paragraph = partialText("same chat").performScrollTo()
         val original = paragraph.bounds()
@@ -579,8 +565,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             assertTrue(range().maxValue() > 0f)
             // Inward drag scrolls the block and stays on the document.
             scroll.performTouchInput { swipeLeft() }
-            compose.waitForIdle()
-            assertDisplayed("Swipe here")
+            compose.expectAfterIdle { assertDisplayed("Swipe here") }
             assertTrue(range().value() > 0f)
             // Dragging/flinging across the far edge and start edge stays on the document.
             assertEdgeSwipeStays(range().maxValue() - 20f, range().maxValue()) {
@@ -633,8 +618,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
             MockResponse().setBody("[Missing run](/chats/$CHAT_PERSONAL#run-missing)")
         }
         awaitSourceChat(fixture.sourceTitle)
-        text(fixture.sourceTitle).performClick()
-        waitTag("conversation")
+        text(fixture.sourceTitle).clickAndExpect { waitTag("conversation") }
         openArtifactsHub()
         clickAfter(fixture.summary.title)
         openLink("Missing run", partial = true)

@@ -35,12 +35,10 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
             val diagnostic = "Expected exiting blue page on release frame, saw $releaseCenter"
             assertTrue(diagnostic, releaseCenter.blue > 0.75f)
 
-            advance(272)
-            assertRed(pixel(0.5f))
+            advanceAndExpect(272) { assertRed(pixel(0.5f)) }
             assertEquals(Color.Blue, pixel(0.85f))
 
-            advance(240)
-            assertEquals(Color.Red, pixel(0.5f))
+            advanceAndExpect(240) { assertEquals(Color.Red, pixel(0.5f)) }
             assertEquals(Color.Red, pixel(0.85f))
         }
     }
@@ -61,8 +59,7 @@ internal class WorkspacePagePredictiveBackTest : ActivityComposeFixture() {
             assertEquals(Color.Blue, pixel(0.06f))
             compose.runOnIdle { back.backCancelled() }
         }
-        compose.waitForIdle()
-        assertEquals(Color.Blue, pixel(0.02f))
+        compose.expectAfterIdle { assertEquals(Color.Blue, pixel(0.02f)) }
         tag("page-1").assertIsDisplayed()
     }
 

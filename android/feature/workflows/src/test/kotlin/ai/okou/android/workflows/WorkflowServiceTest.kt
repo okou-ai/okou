@@ -227,9 +227,7 @@ class WorkflowServiceTest {
         assertEquals(base, same)
         assertEquals(base.hashCode(), same.hashCode())
         assertTrue(base.catalogRefreshing)
-        assertFalse(base.hasDetail)
-        assertFalse(base.isEditing)
-        assertFalse(base.hasUnsavedEdits)
+        assertAllFalse(base.hasDetail, base.isEditing, base.hasUnsavedEdits)
 
         val detail =
             testWorkflowDetail(
@@ -446,8 +444,7 @@ class WorkflowServiceTest {
             val edit = WorkflowEdit.Rule("existing", RuleFields(preset), RuleFields(custom))
             assertEquals(edit.original.updateRequest(), edit.value.updateRequest())
             assertEquals(edit.original.createRequest(), edit.value.createRequest())
-            assertFalse(edit.changed)
-            assertFalse(edit.canSave)
+            assertAllFalse(edit.changed, edit.canSave)
 
             assertTrue(edit.withSchedule(custom.copy(timezone = "UTC")).canSave)
             assertTrue(edit.withSchedule(custom.copy(expression = "0 12 * * *")).canSave)
@@ -539,14 +536,12 @@ class WorkflowServiceTest {
         val initial = checkNotNull(detail("primary").automations.single().editableRule("UTC"))
         val session = WorkflowEditSession.Rule(initial)
         session.calendarId.edit { replace(0, length, "  primary  ") }
-        assertFalse(session.draft.changed)
-        assertFalse(session.draft.canSave)
+        assertAllFalse(session.draft.changed, session.draft.canSave)
 
         assertTrue(session.receiveConfirmed(detail("team@group.calendar.google.com")))
         assertEquals("  primary  ", session.calendarId.text.toString())
         assertEquals("team@group.calendar.google.com", session.draft.original.calendarId)
-        assertTrue(session.draft.changed)
-        assertTrue(session.draft.canSave)
+        assertAllTrue(session.draft.changed, session.draft.canSave)
 
         session.calendarId.edit { replace(0, length, "team@group.calendar.google.com") }
 

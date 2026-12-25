@@ -158,8 +158,7 @@ class GmailAttachmentTest {
                         transport,
                         enabled = { enabled },
                         authorize = {
-                            opened.complete(Unit)
-                            receipt.await()
+                            opened.signalAndAwait { receipt.await() }
                         },
                     )
                 repeat(2) { server.enqueueJson(add) }
@@ -191,8 +190,7 @@ class GmailAttachmentTest {
                         this,
                         { true },
                         {
-                            opened.complete(Unit)
-                            result.await()
+                            opened.signalAndAwait { result.await() }
                         },
                         { error("Unexpected local submission") },
                         { throw it },

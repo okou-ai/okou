@@ -106,12 +106,10 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 assertMissing(node(hasText(revokeNotice) and onSheet))
 
                 // Sequence 1: select Only me, return to Can view, then follow remote Can edit.
-                onlyMe.performClick()
-                onlyMe.assertIsSelected()
+                onlyMe.clickAndExpect { onlyMe.assertIsSelected() }
                 node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
                 saveButton.assertIsEnabled()
-                canView.performClick()
-                canView.assertIsSelected()
+                canView.clickAndExpect { canView.assertIsSelected() }
                 assertMissing(node(hasText(revokeNotice) and onSheet))
                 saveButton.assertIsNotEnabled()
                 deliverAccessMode("editor", CustomConnectorAccessMode.Editor)
@@ -125,8 +123,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 deliverAccessMode("viewer", CustomConnectorAccessMode.Viewer)
                 canView.assertIsSelected()
                 saveButton.assertIsNotEnabled()
-                onlyMe.performClick()
-                onlyMe.assertIsSelected()
+                onlyMe.clickAndExpect { onlyMe.assertIsSelected() }
                 node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
                 saveButton.assertIsEnabled()
                 deliverAccessMode("private", CustomConnectorAccessMode.Private)
@@ -143,8 +140,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 // Sequence 3: from Can view, select Only me, receive Can edit directly, keep edit.
                 deliverAccessMode("viewer", CustomConnectorAccessMode.Viewer)
                 canView.assertIsSelected()
-                onlyMe.performClick()
-                onlyMe.assertIsSelected()
+                onlyMe.clickAndExpect { onlyMe.assertIsSelected() }
                 node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
                 saveButton.assertIsEnabled()
                 deliverAccessMode("editor", CustomConnectorAccessMode.Editor)
@@ -166,8 +162,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
 
                 // Retrying succeeds, closes sheet, updates access label, and restores More focus.
                 fixture.customShareStatus = null
-                saveButton.performClick()
-                compose.waitGoneTag("connector-share-sheet")
+                saveButton.clickAndExpect { compose.waitGoneTag("connector-share-sheet") }
                 compose.waitText("Only me")
                 val expected =
                     listOf(MGMT_OWNER_HTTP_ID to "private", MGMT_OWNER_HTTP_ID to "private")
@@ -191,8 +186,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 waitAny(hasText("Couldn’t delete this custom connector. Try again.") and inDialog)
                 // Confirmed deletion closes detail, removes Billing API, and focuses Docs MCP.
                 fixture.customDeleteStatus = null
-                confirmDelete.performClick()
-                compose.waitGoneTag("connector-detail")
+                confirmDelete.clickAndExpect { compose.waitGoneTag("connector-detail") }
                 compose.waitGoneTag(billingTag)
                 tag(docsTag).assertDisplayedAndFocused()
                 val expected = listOf(MGMT_OWNER_HTTP_ID, MGMT_OWNER_HTTP_ID)
@@ -208,7 +202,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     fun phoneDeleteLastCustomConnectorRestoresFallbackFocusInEmptyCustomScope() =
         compose.withKeyboardInput {
             compose.withConnectorHub(
-                configure = { it.addCustomConnector(mcpConnector(MGMT_OWNER_MCP_ID)) },
+                configure = { it.addCustomConnector(docsMcpConnector(MGMT_OWNER_MCP_ID)) },
             ) { _, _ ->
                 openCustomDeleteDialog(Target.Custom(MGMT_OWNER_MCP_ID).rowKey).performClick()
                 compose.waitText("No custom connectors yet")
@@ -314,10 +308,8 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             text("No matching connectors").assertDoesNotExist()
             tag("connector-new-custom").assertIsEnabled()
 
-            tag("chat_search_query").performTextReplacement("Billing")
-            compose.waitTag(billing)
-            tag(billing).assertIsDisplayed()
-            text("Couldn’t load connectors.").assertDoesNotExist()
+            tag("chat_search_query").replaceTextAndExpect("Billing") { compose.waitTag(billing) }
+            assertDisplayedWithout(tag(billing), text("Couldn’t load connectors."))
         }
 
     @Test
@@ -337,8 +329,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitText("Google Calendar")
             compose.selectPopupOption("connector_filter", "Custom")
             compose.waitText("No custom connectors yet")
-            text("Discover connectors").performClick()
-            compose.waitText("Google Calendar")
+            text("Discover connectors").clickAndExpect { compose.waitText("Google Calendar") }
         }
 
     @Test
@@ -435,8 +426,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             val actual = singleArrayField(createdPayload, "headerInjections", "valueTemplate")
             assertEquals("Bearer {{secrets.secret}}", actual)
             assertEquals("env", singleArrayField(createdPayload, "queryInjections", "name"))
-            clickBack()
-            compose.waitText("Billing API")
+            clickBackAndExpect { compose.waitText("Billing API") }
         }
     }
 
@@ -446,8 +436,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitTag("connector-new-custom")
             // Start with an active search keyword that matches Gmail; creating Docs MCP clears the
             // stale query so the created connector remains visible in the catalog.
-            tag("chat_search_query").performTextReplacement("Gmail")
-            waitGone(hasText("Slack"))
+            tag("chat_search_query").replaceTextAndExpect("Gmail") { waitGone(hasText("Slack")) }
             openNewCustomEditor()
             // Switch type to MCP -> Automatic authentication defaults automatically.
             compose.selectPopupOption("custom-connector-kind", "MCP · Streamable HTTP")
@@ -496,8 +485,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitGoneTag("custom-connector-editor")
             assertEquals(2, fixture.customUpdateWrites.size)
             // Returning to the catalog shows the created connector (stale search query cleared).
-            clickBack()
-            compose.waitText("Docs MCP")
+            clickBackAndExpect { compose.waitText("Docs MCP") }
         }
 
     @Test
@@ -653,8 +641,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             saveButton.assertIsNotEnabled()
             val optionsToggle = tag("custom-connector-oauth-options-toggle")
             val toggleBounds = optionsToggle.performScrollTo().displayedBounds()
-            assertTrue(toggleBounds.width >= 48.dp)
-            assertTrue(toggleBounds.height >= 48.dp)
+            assertAllTrue(toggleBounds.width >= 48.dp, toggleBounds.height >= 48.dp)
             // Over-limit optional OAuth param error persists across collapsing/re-expanding.
             optionsToggle.performClick()
             replaceEditorField("custom-connector-oauth-resource", "x".repeat(2049))
@@ -677,20 +664,17 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     fun automaticOAuthErrorDisplaysActionableCopyAndRemainsRetryableInSheet() =
         compose.withConnectorHub({ fixture ->
             fixture.addCustomConnector(
-                mcpConnector(
+                automaticMcpConnector(
                     EDITOR_OTHER_ID,
-                    slug = "_mcp_auto_ui",
-                    displayName = "Auto MCP",
-                    endpoint = "https://mcp.example.com/mcp",
-                    authMode = "automatic",
+                    "_mcp_auto_ui",
+                    "https://mcp.example.com/mcp",
                 ),
             )
         }) { fixture, _ ->
             openCustomRow(EDITOR_OTHER_ID)
             compose.waitTag("connector-detail")
             compose.waitText("Connect")
-            text("Connect").performClick()
-            compose.waitTag("connector-sheet")
+            text("Connect").clickAndExpect { compose.waitTag("connector-sheet") }
             val continueButton = authorizationAction("Continue to provider")
             fixture.customOAuthStartError = 502 to "MCP_OAUTH_PROVIDER_UNAVAILABLE"
             continueButton.assertEnabledAndClick()
@@ -784,7 +768,6 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     private fun httpConnector(
         id: String,
         displayName: String,
-        slug: String = "_${displayName.lowercase().replace(' ', '_')}",
         prefix: String = "https://${displayName.substringBefore(' ').lowercase()}.internal/v1",
         authMode: String = "none",
         accessMode: String = "private",
@@ -797,7 +780,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     ) =
         FixtureCustomConnector(
             id,
-            slug,
+            "_${displayName.lowercase().replace(' ', '_')}",
             displayName,
             prefixTemplates = listOf(prefix),
             authMode = authMode,
@@ -806,24 +789,6 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             fields = fields,
             headerInjections = headerInjections,
             oauthConfig = oauthConfig,
-        )
-
-    private fun mcpConnector(
-        id: String,
-        slug: String = "_docs_mcp",
-        displayName: String = "Docs MCP",
-        endpoint: String = "https://mcp.internal/sse",
-        authMode: String = "none",
-    ) =
-        FixtureCustomConnector(
-            id,
-            slug,
-            displayName,
-            kind = "mcp",
-            endpoint = endpoint,
-            prefixTemplates = emptyList(),
-            authMode = authMode,
-            fields = emptyList(),
         )
 
     private fun seedOwnershipFixture(fixture: ConnectorApiFixture) {
@@ -851,7 +816,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             name = "Prod Billing",
             email = "billing@internal.example",
         )
-        fixture.addCustomConnector(mcpConnector(MGMT_OWNER_MCP_ID))
+        fixture.addCustomConnector(docsMcpConnector(MGMT_OWNER_MCP_ID))
     }
 
     private fun seedCustomFixture(fixture: ConnectorApiFixture) {
@@ -873,7 +838,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             email = "billing@internal.example",
             configuredFieldKeys = listOf("api_key"),
         )
-        fixture.addCustomConnector(mcpConnector(UI_CUSTOM_MCP_ID))
+        fixture.addCustomConnector(docsMcpConnector(UI_CUSTOM_MCP_ID))
         val customConnector =
             FixtureCustomConnector(
                 id = UI_CUSTOM_FEISHU_ID,

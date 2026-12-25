@@ -43,11 +43,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -197,6 +198,14 @@ internal interface ComposeRuleFixture {
         assertMissing(*absent)
     }
 
+    fun assertMissingThenDisplayed(
+        absent: SemanticsNodeInteraction,
+        visible: SemanticsNodeInteraction,
+    ) {
+        absent.assertDoesNotExist()
+        visible.assertIsDisplayed()
+    }
+
     fun SemanticsNodeInteraction.clickAndSettle() {
         performClick()
         compose.waitForIdle()
@@ -282,6 +291,35 @@ internal interface ComposeRuleFixture {
     ) = compose.waitUntil(description, timeoutMillis) { compose.runOnIdle(condition) }
 }
 
+internal inline fun <T> ComposeRuleFixture.advanceAndExpect(millis: Long, expectation: () -> T): T {
+    advance(millis)
+    return expectation()
+}
+
+internal inline fun <T> ComposeRuleFixture.clickBackAndExpect(expectation: () -> T): T {
+    clickBack()
+    return expectation()
+}
+
+internal inline fun <T> AndroidComposeTestRule<*, *>.pressBackAndExpect(expectation: () -> T): T {
+    pressSystemBack()
+    return expectation()
+}
+
+/** Keep the observation on the calling test thread after Compose settles. */
+internal inline fun <T> ComposeTestRule.expectAfterIdle(expectation: () -> T): T {
+    waitForIdle()
+    return expectation()
+}
+
+internal inline fun <T> SemanticsNodeInteraction.replaceTextAndExpect(
+    text: String,
+    expectation: () -> T,
+): T {
+    performTextReplacement(text)
+    return expectation()
+}
+
 // Cache reads resume on Android's paused main looper, outside the Compose test clock.
 internal fun ComposeRuleFixture.waitMainIdle(
     timeoutMillis: Long = 10_000,
@@ -315,6 +353,31 @@ internal abstract class ActivityComposeFixture : ComposeRuleFixture {
 @RunWith(RobolectricTestRunner::class)
 internal abstract class MainActivityFixture : MainActivityComposeFixture {
     @get:Rule override val compose = createAndroidComposeRule<MainActivity>()
+}
+
+abstract class SettingsTestApplication : TestOkouApplication() {
+    internal val transport = ChatListApiFixture()
+    internal val settings = SettingsApiFixture(transport)
+    internal val fixtureReady = CountDownLatch(1)
+
+    override fun onCreate() {
+        // MainActivity can warm history and read settings before the test method runs.
+        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
+        chatService = transport.service
+        recoveryService = transport.service
+        super.onCreate()
+    }
+}
+
+internal abstract class SettingsRootFixture : MainActivityFixture() {
+    protected abstract val app: SettingsTestApplication
+
+    @After
+    fun closeTransport() {
+        val application = app
+        application.fixtureReady.countDown()
+        application.transport.use { compose.activityRule.scenario.close() }
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -542,14 +605,7 @@ internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int
     var matches = 0
     for (y in 0 until height) {
         for (x in 0 until width) {
-            val pixel = this[x, y]
-            if (
-                abs(pixel.red - expected.red) <= tolerance &&
-                    abs(pixel.green - expected.green) <= tolerance &&
-                    abs(pixel.blue - expected.blue) <= tolerance &&
-                    abs(pixel.alpha - expected.alpha) <= tolerance
-            )
-                matches++
+            if (isColorClose(this[x, y], expected, tolerance)) matches++
         }
     }
     return matches
@@ -572,6 +628,12 @@ internal fun SemanticsNodeInteraction.copyTable() {
 }
 
 private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
+
+/** Resolve the expected node or state after dispatching the click. */
+internal inline fun <T> SemanticsNodeInteraction.clickAndExpect(expectation: () -> T): T {
+    performClick()
+    return expectation()
+}
 
 internal fun SemanticsNodeInteraction.scrollAndClick() = performScrollTo().performClick()
 
@@ -784,16 +846,6 @@ internal fun dispatchImeInsets(
 
 internal fun Context.clipboardManager(): ClipboardManager =
     checkNotNull(getSystemService(ClipboardManager::class.java))
-
-internal fun isColorClose(
-    actual: Color,
-    expected: Color,
-    tolerance: Float = FOCUS_OUTLINE_COLOR_TOLERANCE,
-): Boolean =
-    abs(expected.red - actual.red) <= tolerance &&
-        abs(expected.green - actual.green) <= tolerance &&
-        abs(expected.blue - actual.blue) <= tolerance &&
-        abs(expected.alpha - actual.alpha) <= tolerance
 
 internal fun assertColorClose(
     actual: Color,

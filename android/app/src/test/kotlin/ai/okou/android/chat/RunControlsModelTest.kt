@@ -828,10 +828,7 @@ internal class RunControlsPeerModelTest : RunControlsModelTestFixture() {
                 peer.controls.check(CHAT_PERSONAL)
                 val settled = peer.controls.uiState.first { it.pending == listOf(b) }
                 assertFalse(a.id in settled.phases)
-                assertEquals(
-                    listOf(b),
-                    f.controls.uiState.first { it.pending == listOf(b) }.pending,
-                )
+                f.controls.uiState.first { it.pending == listOf(b) }
                 f.assertPosts(2)
             }
         }

@@ -227,27 +227,33 @@ class ChatRunningWaveComposeTest {
 
     @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
 
+    private lateinit var frame: LongState
+
+    @Composable
+    private fun RunningRows(idleFirst: Boolean) {
+        val list = rememberLazyListState()
+        frame = rememberRunningWaveFrame(list, setOf("running"))
+        LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
+            if (idleFirst) item(key = "idle") { Spacer(Modifier.height(52.dp)) }
+            item(key = "running") { Spacer(Modifier.height(52.dp)) }
+        }
+    }
+
+    private fun sample(): Long {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(80)
+        return compose.runOnIdle { frame.longValue }
+    }
+
     @Test
     fun sharedFrameAdvancesOnlyForVisibleRunningRowsWithMotionEnabled() {
         compose.runWithManualClock {
             lateinit var lifecycle: TestLifecycleOwner
-            lateinit var frame: LongState
             compose.setContent {
                 lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
                 CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                    val list = rememberLazyListState()
-                    frame = rememberRunningWaveFrame(list, setOf("running"))
-                    LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
-                        item(key = "idle") { Spacer(Modifier.height(52.dp)) }
-                        item(key = "running") { Spacer(Modifier.height(52.dp)) }
-                    }
+                    RunningRows(idleFirst = true)
                 }
-            }
-
-            fun sample(): Long {
-                compose.waitForIdle()
-                compose.mainClock.advanceTimeBy(80)
-                return compose.runOnIdle { frame.longValue }
             }
 
             assertEquals(STATIC_RUNNING_FRAME, sample())
@@ -275,25 +281,14 @@ class ChatRunningWaveComposeTest {
     fun sharedFramePausesWhenDestinationIsNotInteractiveAndResumesOnReturn() {
         compose.runWithManualClock {
             var interactive by mutableStateOf(true)
-            lateinit var frame: LongState
             compose.setContent {
                 val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides lifecycle,
                     LocalDestinationInteractive provides interactive,
                 ) {
-                    val list = rememberLazyListState()
-                    frame = rememberRunningWaveFrame(list, setOf("running"))
-                    LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
-                        item(key = "running") { Spacer(Modifier.height(52.dp)) }
-                    }
+                    RunningRows(idleFirst = false)
                 }
-            }
-
-            fun sample(): Long {
-                compose.waitForIdle()
-                compose.mainClock.advanceTimeBy(80)
-                return compose.runOnIdle { frame.longValue }
             }
 
             fun nextFrame(): Long {

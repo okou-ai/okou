@@ -119,8 +119,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     )
             awaitNode(matcher)
             assertEquals(oldPosition, anchor.bounds())
-            advance(224)
-            assertEquals(oldPosition, anchor.bounds())
+            advanceAndExpect(224) { assertEquals(oldPosition, anchor.bounds()) }
         }
     }
 
@@ -136,8 +135,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             holdControls(true)
             publish(2)
             advanceFrame()
-            row(2).assertDoesNotExist()
-            working.assertIsDisplayed()
+            assertMissingThenDisplayed(row(2), working)
             assertEquals(bounds, avatar().displayedBounds())
 
             holdControls(false)
@@ -196,8 +194,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             val body = text(opening)
             val enteringTop = body.bounds().top
             val firstStatus = footer.bounds()
-            advance(224)
-            assertTrue(enteringTop > body.bounds().top)
+            advanceAndExpect(224) { assertTrue(enteringTop > body.bounds().top) }
             assertEquals(firstStatus, footer.bounds())
 
             val reply = row(2)
@@ -342,44 +339,33 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             advanceAndSettle(100)
             assertTrue(playback.elapsedNanos > beforeHandoff)
 
-            // Active scroll pauses ticks and resumes where it left off.
+            fun ReplyAvatarPlayback.checkPause(reason: String, resume: () -> Unit): Long {
+                val paused = elapsedNanos
+                advanceAndSettle(1_000)
+                assertEquals("Playback advanced during $reason", paused, elapsedNanos)
+                updateState(resume)
+                advanceAndSettle(100)
+                assertTrue(
+                    "Expected resume after $reason: $paused -> $elapsedNanos",
+                    elapsedNanos > paused,
+                )
+                return paused
+            }
+
             updateState { scrolling.value = true }
-            val pausedScroll = playback.elapsedNanos
-            advanceAndSettle(1_000)
-            assertEquals(pausedScroll, playback.elapsedNanos)
-            updateState { scrolling.value = false }
-            advanceAndSettle(100)
-            val message = "Expected scroll resume: $pausedScroll -> ${playback.elapsedNanos}"
-            assertTrue(message, playback.elapsedNanos > pausedScroll)
+            val pausedScroll = playback.checkPause("scroll") { scrolling.value = false }
             assertTrue(playback.elapsedNanos < pausedScroll + 500_000_000L)
 
-            // Activity stop (CREATED) pauses ticks and resumes on STARTED.
             updateState { lifecycle.currentState = Lifecycle.State.CREATED }
-            val pausedStop = playback.elapsedNanos
-            advanceAndSettle(1_000)
-            assertEquals(pausedStop, playback.elapsedNanos)
-            updateState { lifecycle.currentState = Lifecycle.State.STARTED }
-            advanceAndSettle(100)
-            assertTrue(playback.elapsedNanos > pausedStop)
+            playback.checkPause("stop") { lifecycle.currentState = Lifecycle.State.STARTED }
 
-            // Removing all visible hosts pauses ticks and resumes when visible again.
             updateState { showReplacement.value = false }
-            val pausedOffscreen = playback.elapsedNanos
-            advanceAndSettle(1_000)
-            assertEquals(pausedOffscreen, playback.elapsedNanos)
-            updateState { showPrimary.value = true }
-            advanceAndSettle(100)
-            assertTrue(playback.elapsedNanos > pausedOffscreen)
+            playback.checkPause("offscreen") { showPrimary.value = true }
 
-            // Back-stacked NavDisplay underlays pause even while lifecycle remains STARTED.
+            // Back-stacked underlays pause even while the lifecycle remains STARTED.
             updateState { interactive.value = false }
-            val pausedUnderlay = greetingPlayback.elapsedNanos
-            assertTrue(pausedUnderlay > 0L)
-            advanceAndSettle(1_000)
-            assertEquals(pausedUnderlay, greetingPlayback.elapsedNanos)
-            updateState { interactive.value = true }
-            advanceAndSettle(100)
-            assertTrue(greetingPlayback.elapsedNanos > pausedUnderlay)
+            assertTrue(greetingPlayback.elapsedNanos > 0L)
+            greetingPlayback.checkPause("underlay") { interactive.value = true }
 
             // Reduced motion resets playback to the rest pose and stops ticking.
             updateState { reduced.value = true }
@@ -503,8 +489,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             return settled
         }
 
-        advance(300)
-        assertEquals(255, darkestPixel())
+        advanceAndExpect(300) { assertEquals(255, darkestPixel()) }
         compose.runWithManualClock {
             val settled = assertFadeIn("cold")
 
@@ -694,8 +679,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 assertFading("Reversal", stripPixels())
             }
             // Let Compose settle the interrupted transition before comparing the final frame.
-            compose.waitForIdle()
-            assertArrayEquals(shown, stripPixels())
+            compose.expectAfterIdle { assertArrayEquals(shown, stripPixels()) }
             toggle()
             assertArrayEquals(hidden, stripPixels())
 
@@ -733,8 +717,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 waitExists(loading, 8_000)
 
                 compose.runWithManualClock {
-                    releaseThumbnail.countDown()
-                    awaitLoadedByFrame(loaded)
+                    releaseThumbnail.signalAndAwait { awaitLoadedByFrame(loaded) }
                     val firstFrame = container.pixels().buffer.copyOf()
                     advanceAndSettle(300)
                     val settledFrame = container.pixels().buffer
@@ -859,8 +842,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         publish(sequence, realtime = realtime)
         val node = appear(sequence)
         val initial = node.bounds()
-        advance(224)
-        assertEquals(initial, node.bounds())
+        advanceAndExpect(224) { assertEquals(initial, node.bounds()) }
     }
 
     private fun avatarImageViewCount() = compose.runOnIdle {

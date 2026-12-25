@@ -2,7 +2,6 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.rememberPagerSettlement
-import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -77,19 +76,20 @@ class ImageViewerPanRecompositionTest {
         val pager: PagerState,
         private val zoomRef: () -> ZoomState,
     ) {
+        val offset: Offset
+            get() = zoom.zoomable.transform.offset
+
         val zoom: ZoomState
             get() = zoomRef()
     }
 
-    private fun renderViewer(
+    private fun TestBitmaps.renderViewer(
         pageCount: Int,
-        keepNeighbors: Boolean,
         animationScale: Float = 1f,
-        bitmapProvider: () -> Bitmap,
     ): ViewerHarness {
         motionScale.floatValue = 1f
         val pager = PagerState(currentPage = 0) { pageCount }
-        val bitmaps = List(pageCount) { bitmapProvider() }
+        val bitmaps = List(pageCount) { solid(360, 360, Color.BLUE) }
         lateinit var activeZoom: ZoomState
         compose.setContent {
             MaterialTheme {
@@ -100,7 +100,7 @@ class ImageViewerPanRecompositionTest {
                             pager = pager,
                             wide = false,
                             activeUnavailable = false,
-                            keepNeighbors = keepNeighbors,
+                            keepNeighbors = pageCount > 1,
                             settlement = settlement,
                             toolbar = { _, _ -> },
                         ) { index, zoom, viewer, pagingActions, modifier, _ ->
@@ -135,20 +135,18 @@ class ImageViewerPanRecompositionTest {
             hasTestTag("artifact_image_transform") and hasContentDescription(description),
         )
 
-    private fun imageConfig(description: String = "Photo 1"): SemanticsConfiguration =
-        imageNode(description).fetchSemanticsNode().config
+    private fun imageConfig(): SemanticsConfiguration = imageNode().fetchSemanticsNode().config
 
     private fun pagerConfig(): SemanticsConfiguration =
         compose.onNodeWithTag("image_viewer_pager").fetchSemanticsNode().config
 
-    private fun stateDescription(description: String = "Photo 1"): String? =
-        imageConfig(description).getOrNull(SemanticsProperties.StateDescription)
+    private fun stateDescription(): String? =
+        imageConfig().getOrNull(SemanticsProperties.StateDescription)
 
-    private fun customActions(description: String = "Photo 1"): List<CustomAccessibilityAction> =
-        imageConfig(description).getOrNull(SemanticsActions.CustomActions).orEmpty()
+    private fun customActions(): List<CustomAccessibilityAction> =
+        imageConfig().getOrNull(SemanticsActions.CustomActions).orEmpty()
 
-    private fun actionLabels(description: String = "Photo 1"): Set<String> =
-        customActions(description).map { it.label }.toSet()
+    private fun actionLabels(): Set<String> = customActions().map { it.label }.toSet()
 
     private fun settleAtTwoX(harness: ViewerHarness) {
         compose.runOnIdle {
@@ -174,58 +172,70 @@ class ImageViewerPanRecompositionTest {
         compose.waitForIdle()
     }
 
-    @Test
-    fun singleImageFixedScalePanAndFlingAvoidsRecompositionAndFormatting() = withTestBitmaps {
-        val harness =
-            renderViewer(pageCount = 1, keepNeighbors = false) { solid(360, 360, Color.BLUE) }
-        settleAtTwoX(harness)
-
-        val beforeOffset = harness.zoom.zoomable.transform.offset
-        val beforeConfig = imageConfig()
-        val beforeScaleDescription = stateDescription()
-
-        slowDrag(deltaX = -48f, deltaY = -32f)
-        val afterDragOffset = harness.zoom.zoomable.transform.offset
-        assertTrue(afterDragOffset.x < beforeOffset.x - 10f)
-        assertTrue(afterDragOffset.y < beforeOffset.y - 10f)
-        assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
-
-        val offsetAtRelease: Offset
+    private fun ViewerHarness.swipeAndRelease(
+        horizontal: Boolean = false,
+        settleMillis: Long = 0L,
+    ): Offset {
+        val atRelease: Offset
         compose.mainClock.autoAdvance = false
         try {
             imageNode().performTouchInput {
-                swipe(start = Offset(140f, 140f), end = Offset(190f, 170f), durationMillis = 80L)
+                val start = if (horizontal) Offset(140f, 180f) else Offset(140f, 140f)
+                val end = if (horizontal) Offset(190f, 180f) else Offset(190f, 170f)
+                swipe(start, end, durationMillis = 80L)
             }
             compose.mainClock.advanceTimeByFrame()
-            offsetAtRelease = harness.zoom.zoomable.transform.offset
+            atRelease = offset
+            if (settleMillis > 0) compose.mainClock.advanceTimeBy(settleMillis)
         } finally {
             compose.mainClock.autoAdvance = true
         }
         compose.waitForIdle()
-        val afterFlingOffset = harness.zoom.zoomable.transform.offset
+        return atRelease
+    }
+
+    private fun ViewerHarness.assertScaleAndFit(scale: String?, before: SemanticsConfiguration) {
+        assertEquals("200%", stateDescription())
+        assertSame(scale, stateDescription())
+        val fit = customActions().single { it.label == "Fit image" }
+        compose.runOnIdle { assertTrue(fit.action()) }
+        compose.waitForIdle()
+        assertFalse(zoom.zoomable.isZoomed)
+        assertEquals("Fitted to screen", stateDescription())
+        assertNotSame(before, imageConfig())
+    }
+
+    @Test
+    fun singleImageFixedScalePanAndFlingAvoidsRecompositionAndFormatting() = withTestBitmaps {
+        val harness = renderViewer(pageCount = 1)
+        settleAtTwoX(harness)
+
+        val beforeOffset = harness.offset
+        val beforeConfig = imageConfig()
+        val beforeScaleDescription = stateDescription()
+
+        slowDrag(deltaX = -48f, deltaY = -32f)
+        val afterDragOffset = harness.offset
+        assertTrue(afterDragOffset.x < beforeOffset.x - 10f)
+        assertTrue(afterDragOffset.y < beforeOffset.y - 10f)
+        assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
+
+        val offsetAtRelease = harness.swipeAndRelease()
+        val afterFlingOffset = harness.offset
         assertTrue(afterFlingOffset.x > offsetAtRelease.x + 5f)
         assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
 
         assertSame(beforeConfig, imageConfig())
-        assertEquals("200%", stateDescription())
-        assertSame(beforeScaleDescription, stateDescription())
-
-        val fitAction = customActions().single { it.label == "Fit image" }
-        compose.runOnIdle { assertTrue(fitAction.action()) }
-        compose.waitForIdle()
-        assertFalse(harness.zoom.zoomable.isZoomed)
-        assertEquals("Fitted to screen", stateDescription())
-        assertNotSame(beforeConfig, imageConfig())
+        harness.assertScaleAndFit(beforeScaleDescription, beforeConfig)
     }
 
     @Test
     fun multiPageFixedScalePanAndFlingKeepsPagerLockedWithoutRebuildingPagingActions() =
         withTestBitmaps {
-            val harness =
-                renderViewer(pageCount = 2, keepNeighbors = true) { solid(360, 360, Color.BLUE) }
+            val harness = renderViewer(pageCount = 2)
             settleAtTwoX(harness)
 
-            val beforeOffset = harness.zoom.zoomable.transform.offset
+            val beforeOffset = harness.offset
             val beforeConfig = imageConfig()
             val beforePagerConfig = pagerConfig()
             val beforeScaleDescription = stateDescription()
@@ -233,27 +243,12 @@ class ImageViewerPanRecompositionTest {
             assertNull(beforePagerConfig.getOrNull(SemanticsActions.PageRight))
 
             slowDrag(deltaX = -56f, deltaY = -24f)
-            val afterDragOffset = harness.zoom.zoomable.transform.offset
+            val afterDragOffset = harness.offset
             assertTrue(afterDragOffset.x < beforeOffset.x - 10f)
             assertEquals(0, harness.pager.currentPage)
 
-            val offsetAtRelease: Offset
-            compose.mainClock.autoAdvance = false
-            try {
-                imageNode().performTouchInput {
-                    swipe(
-                        start = Offset(140f, 180f),
-                        end = Offset(190f, 180f),
-                        durationMillis = 80L,
-                    )
-                }
-                compose.mainClock.advanceTimeByFrame()
-                offsetAtRelease = harness.zoom.zoomable.transform.offset
-            } finally {
-                compose.mainClock.autoAdvance = true
-            }
-            compose.waitForIdle()
-            val afterFlingOffset = harness.zoom.zoomable.transform.offset
+            val offsetAtRelease = harness.swipeAndRelease(horizontal = true)
+            val afterFlingOffset = harness.offset
             assertTrue(afterFlingOffset.x > offsetAtRelease.x + 5f)
             assertEquals(0, harness.pager.currentPage)
             assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
@@ -261,15 +256,7 @@ class ImageViewerPanRecompositionTest {
             assertSame(beforeConfig, imageConfig())
             assertSame(beforePagerConfig, pagerConfig())
             assertSame(beforeNextAction, customActions().single { it.label == "Next image" })
-            assertEquals("200%", stateDescription())
-            assertSame(beforeScaleDescription, stateDescription())
-
-            val fitAction = customActions().single { it.label == "Fit image" }
-            compose.runOnIdle { assertTrue(fitAction.action()) }
-            compose.waitForIdle()
-            assertFalse(harness.zoom.zoomable.isZoomed)
-            assertEquals("Fitted to screen", stateDescription())
-            assertNotSame(beforeConfig, imageConfig())
+            harness.assertScaleAndFit(beforeScaleDescription, beforeConfig)
             val afterFitPagerConfig = pagerConfig()
             assertNotSame(beforePagerConfig, afterFitPagerConfig)
             assertNotNull(afterFitPagerConfig.getOrNull(SemanticsActions.PageRight))
@@ -283,8 +270,7 @@ class ImageViewerPanRecompositionTest {
     @Test
     fun fixedScalePanUpdatesEdgeAccessibilityActionsWithoutReformattingOrLockRecomposition() =
         withTestBitmaps {
-            val harness =
-                renderViewer(pageCount = 2, keepNeighbors = true) { solid(360, 360, Color.BLUE) }
+            val harness = renderViewer(pageCount = 2)
             settleAtTwoX(harness)
 
             val beforeConfig = imageConfig()
@@ -341,8 +327,7 @@ class ImageViewerPanRecompositionTest {
 
     @Test
     fun pinchDoubleTapAndKeyboardZoomUpdateScaleActionsAndLocks() = withTestBitmaps {
-        val harness =
-            renderViewer(pageCount = 2, keepNeighbors = true) { solid(360, 360, Color.BLUE) }
+        val harness = renderViewer(pageCount = 2)
         imageNode().assertIsFocused()
         assertEquals("Fitted to screen", stateDescription())
         assertTrue("Zoom in" in actionLabels())
@@ -397,11 +382,11 @@ class ImageViewerPanRecompositionTest {
         assertFalse("Zoom in" in actionLabels())
         assertTrue("Zoom out" in actionLabels())
 
-        val offsetBeforeArrow = harness.zoom.zoomable.transform.offset
+        val offsetBeforeArrow = harness.offset
         imageNode().performKeyInput { pressKey(Key.DirectionLeft) }
         compose.waitForIdle()
         assertEquals(0, harness.pager.currentPage)
-        assertNotEquals(offsetBeforeArrow, harness.zoom.zoomable.transform.offset)
+        assertNotEquals(offsetBeforeArrow, harness.offset)
 
         imageNode().performKeyInput { pressKey(Key.Minus) }
         compose.waitForIdle()
@@ -424,48 +409,21 @@ class ImageViewerPanRecompositionTest {
     @Test
     fun reducedMotionFixedScaleDragMovesImageWithoutFlingOrRedundantRecomposition() =
         withTestBitmaps {
-            val harness =
-                renderViewer(pageCount = 1, keepNeighbors = false, animationScale = 0f) {
-                    solid(360, 360, Color.BLUE)
-                }
+            val harness = renderViewer(pageCount = 1, animationScale = 0f)
             settleAtTwoX(harness)
 
-            val beforeOffset = harness.zoom.zoomable.transform.offset
+            val beforeOffset = harness.offset
             val beforeConfig = imageConfig()
             val beforeScaleDescription = stateDescription()
 
-            val offsetAtRelease: Offset
-            compose.mainClock.autoAdvance = false
-            try {
-                imageNode().performTouchInput {
-                    swipe(
-                        start = Offset(140f, 140f),
-                        end = Offset(190f, 170f),
-                        durationMillis = 80L,
-                    )
-                }
-                compose.mainClock.advanceTimeByFrame()
-                offsetAtRelease = harness.zoom.zoomable.transform.offset
-                compose.mainClock.advanceTimeBy(500L)
-            } finally {
-                compose.mainClock.autoAdvance = true
-            }
-            compose.waitForIdle()
-            val afterAdvanceOffset = harness.zoom.zoomable.transform.offset
+            val offsetAtRelease = harness.swipeAndRelease(settleMillis = 500L)
+            val afterAdvanceOffset = harness.offset
             assertTrue(offsetAtRelease.x > beforeOffset.x + 10f)
             assertTrue(abs(afterAdvanceOffset.x - offsetAtRelease.x) < 0.5f)
             assertTrue(abs(afterAdvanceOffset.y - offsetAtRelease.y) < 0.5f)
             assertEquals(ScrollEdge(Edge.NONE, Edge.NONE), harness.zoom.zoomable.scrollEdge)
 
             assertSame(beforeConfig, imageConfig())
-            assertEquals("200%", stateDescription())
-            assertSame(beforeScaleDescription, stateDescription())
-
-            val fitAction = customActions().single { it.label == "Fit image" }
-            compose.runOnIdle { assertTrue(fitAction.action()) }
-            compose.waitForIdle()
-            assertFalse(harness.zoom.zoomable.isZoomed)
-            assertEquals("Fitted to screen", stateDescription())
-            assertNotSame(beforeConfig, imageConfig())
+            harness.assertScaleAndFit(beforeScaleDescription, beforeConfig)
         }
 }

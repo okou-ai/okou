@@ -174,31 +174,11 @@ class BrowserUserActionFormStateTest {
 
     @Test
     fun browserTemporalSubmissionMatchesChromiumUpperBoundsForCandidatesAndBounds() {
-        assertValid(InputType.DATE, "275760-09-13")
-        assertValid(InputType.DATETIME_LOCAL, "275760-09-13T00:00")
-        assertValid(
-            InputType.DATETIME_LOCAL,
-            "275760-09-13T00:00:00.000",
-            wire = "275760-09-13T00:00",
-        )
-        assertValid(InputType.MONTH, "275760-09")
-        assertValid(InputType.WEEK, "275760-W37")
-
-        val rejectedCandidates =
-            listOf(
-                InputType.DATE to "275760-09-14",
-                InputType.DATE to "275761-01-01",
-                InputType.DATETIME_LOCAL to "275760-09-13T00:00:00.001",
-                InputType.DATETIME_LOCAL to "275760-09-13T00:01",
-                InputType.DATETIME_LOCAL to "275761-01-01T00:00",
-                InputType.MONTH to "275760-10",
-                InputType.MONTH to "275761-01",
-                InputType.WEEK to "275760-W38",
-                InputType.WEEK to "275761-W01",
-            )
-        for ((type, value) in rejectedCandidates) {
-            assertInvalid(type, value)
-        }
+        val local = InputType.DATETIME_LOCAL
+        val lastMillis = "275760-09-13T00:00:00.000"
+        val overflow = "275760-09-13T00:00:00.001"
+        assertValid(local, lastMillis, wire = "275760-09-13T00:00")
+        assertInvalid(local, overflow)
 
         fun checkCeilingBounds(
             type: InputType,
@@ -208,6 +188,9 @@ class BrowserUserActionFormStateTest {
             aboveCeiling: String,
             nextYear: String,
         ) {
+            assertValid(type, atCeiling)
+            assertInvalid(type, aboveCeiling)
+            assertInvalid(type, nextYear)
             assertInvalid(type, ordinary, min = atCeiling, step = "any")
             assertValid(type, ordinary, min = aboveCeiling, step = "any")
             assertValid(type, ordinary, min = nextYear, step = "any")
@@ -232,18 +215,8 @@ class BrowserUserActionFormStateTest {
             aboveCeiling = "275760-09-13T00:01",
             nextYear = "275761-01-01T00:00",
         )
-        assertInvalid(
-            InputType.DATETIME_LOCAL,
-            "2026-01-01T00:00",
-            min = "275760-09-13T00:00:00.000",
-            step = "any",
-        )
-        assertValid(
-            InputType.DATETIME_LOCAL,
-            "2026-01-01T00:00",
-            min = "275760-09-13T00:00:00.001",
-            step = "any",
-        )
+        assertInvalid(local, "2026-01-01T00:00", min = lastMillis, step = "any")
+        assertValid(local, "2026-01-01T00:00", min = overflow, step = "any")
         checkCeilingBounds(
             type = InputType.MONTH,
             ordinary = "2026-01",
@@ -260,20 +233,10 @@ class BrowserUserActionFormStateTest {
             aboveCeiling = "275760-W38",
             nextYear = "275761-W01",
         )
-        assertValid(
-            InputType.DATE,
-            "2026-01-01",
-            min = "275760-09-14",
-            max = "2026-12-31",
-            step = "any",
-        )
-        assertInvalid(
-            InputType.DATE,
-            "2027-01-01",
-            min = "275760-09-14",
-            max = "2026-12-31",
-            step = "any",
-        )
+        val invalidMin = "275760-09-14"
+        val max = "2026-12-31"
+        assertValid(InputType.DATE, "2026-01-01", min = invalidMin, max = max, step = "any")
+        assertInvalid(InputType.DATE, "2027-01-01", min = invalidMin, max = max, step = "any")
     }
 
     @Test
@@ -281,17 +244,18 @@ class BrowserUserActionFormStateTest {
         val local = InputType.DATETIME_LOCAL
         val start = "2026-03-01T10:00"
         // Issue #59598 reproduction cases: false rejections and false acceptances.
-        assertValid(InputType.DATE, "2026-01-03", min = "2026-01-01", step = "1.5")
-        assertInvalid(InputType.DATE, "2026-01-02", min = "2026-01-01", step = "1.5")
-        assertInvalid(InputType.DATE, "2026-01-04", min = "2026-01-01", step = "1.5")
-
-        assertValid(InputType.MONTH, "2026-03", min = "2026-01", step = "1.5")
-        assertInvalid(InputType.MONTH, "2026-02", min = "2026-01", step = "1.5")
-        assertInvalid(InputType.MONTH, "2026-04", min = "2026-01", step = "1.5")
-
-        assertValid(InputType.WEEK, "2026-W03", min = "2026-W01", step = "1.5")
-        assertInvalid(InputType.WEEK, "2026-W02", min = "2026-W01", step = "1.5")
-        assertInvalid(InputType.WEEK, "2026-W04", min = "2026-W01", step = "1.5")
+        for ((type, prefix) in
+            listOf(
+                InputType.DATE to "2026-01-",
+                InputType.MONTH to "2026-",
+                InputType.WEEK to "2026-W",
+            )) {
+            val first = prefix + "01"
+            assertValid(type, prefix + "03", min = first, step = "1.5")
+            assertInvalid(type, prefix + "02", min = first, step = "1.5")
+            assertInvalid(type, prefix + "04", min = first, step = "1.5")
+            assertValid(type, prefix + "02", min = first, step = "0.4")
+        }
 
         assertValid(InputType.TIME, "09:00:01", min = "09:00", step = "1.0001")
         assertInvalid(InputType.TIME, "09:00:01.001", min = "09:00", step = "1.0001")
@@ -312,9 +276,6 @@ class BrowserUserActionFormStateTest {
         assertInvalid(local, "2026-03-01T10:00:01", min = start, step = "1.0005")
 
         // Sub-unit positive steps clamp to 1 unit (not default step); weeks round in whole weeks.
-        assertValid(InputType.DATE, "2026-01-02", min = "2026-01-01", step = "0.4")
-        assertValid(InputType.MONTH, "2026-02", min = "2026-01", step = "0.4")
-        assertValid(InputType.WEEK, "2026-W02", min = "2026-W01", step = "0.4")
         assertValid(InputType.WEEK, "2026-W02", min = "2026-W01", step = "1.1428571428571428")
         assertValid(InputType.TIME, "09:00:00.001", min = "09:00", step = "0.0004")
         assertValid(local, "2026-03-01T10:00:00.001", min = start, step = "0.0004")

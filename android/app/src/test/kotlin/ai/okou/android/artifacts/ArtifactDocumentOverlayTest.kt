@@ -58,20 +58,6 @@ internal fun CatalogModel.pauseAndResume() {
     resume()
 }
 
-internal inline fun withFakeMediaPlayers(
-    app: TestOkouApplication,
-    block: (FakeMediaPlayerRegistry) -> Unit,
-) {
-    val previousFactory = app.mediaPlayerFactory
-    val players = FakeMediaPlayerRegistry()
-    app.mediaPlayerFactory = players.factory()
-    try {
-        block(players)
-    } finally {
-        app.mediaPlayerFactory = previousFactory
-    }
-}
-
 private fun documentVisit(id: String, threadId: String? = null): ArtifactPreviewVisit =
     ArtifactPreviewVisit(
         threadId,
@@ -196,8 +182,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             }
             compose.runOnIdle {
                 val actions = checkNotNull(captured)
-                assertNull(actions.media.openPreview)
-                assertNull(actions.media.openInlineImage)
+                assertAllNull(actions.media.openPreview, actions.media.openInlineImage)
                 assertNull(actions.media.openInlineVideo)
                 assertFalse(actions.media.canOpenInlineMedia)
                 assertNull(actions.code.open)
@@ -290,8 +275,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             unmergedNode(clickableImage).assertIsNotFocused()
             unmergedNode(clickableImage).performClick()
             text("Checklist").performFirstLinkClick()
-            compose.waitForIdle()
-            assertNull(model.overlay)
+            compose.expectAfterIdle { assertNull(model.overlay) }
         }
     }
 
@@ -457,8 +441,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         setInteractiveContent(interactive = { interactive.value }, lifecycle = lifecycle) {
             observed = rememberReadableFileState(fileState.value)
         }
-        compose.waitForIdle()
-        assertNull(observed)
+        compose.expectAfterIdle { assertNull(observed) }
         // Neighbor pages and STARTED windows still resolve local readability off-main-thread.
         compose.runOnIdle { fileState.value = existing }
         waitIdle(5_000) { observed == LocalFileState.Ready(existing) }
@@ -513,14 +496,12 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             hasBrowserUrl.value = true
             focus.consume()
         }
-        assertFalse(focus.returned)
-        assertFalse(focus.restorePending)
+        assertAllFalse(focus.returned, focus.restorePending)
         // Switching to a different resetKey clears stale pending return.
         launch()
         assertTrue(focus.restorePending)
         updateAndSettle { resetKey.value = "slides-2" }
-        assertFalse(focus.restorePending)
-        assertFalse(focus.returned)
+        assertAllFalse(focus.restorePending, focus.returned)
         // Disabling clears pending return.
         launch()
         assertTrue(focus.restorePending)
@@ -531,8 +512,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         var failures = 0
         withCheckedActivities(compose.activity.application) {
             launch { failures++ }
-            compose.waitForIdle()
-            assertEquals(1, failures)
+            compose.expectAfterIdle { assertEquals(1, failures) }
             assertFalse(focus.restorePending)
         }
     }
@@ -545,7 +525,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         val failSession: (Exception) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
         }
-        withFakeMediaPlayers(compose.activity.application as TestOkouApplication) { players ->
+        withFakeMediaPlayers { players ->
             withOverlayFixture(
                 includeVideo = true,
                 sessionFailure = failSession,
@@ -596,8 +576,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                         }
                     }
                     waitTag("artifact_audio_player")
-                    desc("Play").performClick()
-                    waitIdle { players.current != null }
+                    desc("Play").clickAndExpect { waitIdle { players.current != null } }
                     val initial = checkNotNull(compose.runOnIdle { players.current })
                     updateAndSettle {
                         initial.pause()
@@ -617,8 +596,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                     }
                     tag("artifact_audio_player").assertDoesNotExist()
                     assertTrue(initial.released)
-                    audioGate.countDown()
-                    waitTag("artifact_audio_player")
+                    audioGate.signalAndAwait { waitTag("artifact_audio_player") }
                     waitIdle { players.current != null }
                     assertEquals(4_500L, compose.runOnIdle { players.current?.currentPosition })
                 }
@@ -648,8 +626,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
             val skeleton = tag("artifact_image_loading_skeleton")
             advance(ContentReadFeedbackDelayMillis + 48)
             compose.waitUntil(5_000) { !hasAny(hasTestTag("artifact_image_loading_skeleton")) }
-            advance(ContentReadFeedbackDelayMillis + 48)
-            skeleton.assertDoesNotExist()
+            advanceAndExpect(ContentReadFeedbackDelayMillis + 48) { skeleton.assertDoesNotExist() }
             compose.runWithManualClock {
                 fun updateReadStart(readStartedAt: TimeMark) {
                     compose.runOnIdle {
@@ -736,8 +713,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
     private fun showsText(label: String) = hasAny(hasText(label))
 
     private fun startOverflowCopy(clipboard: PendingClipboard) {
-        desc("More actions").performClick()
-        compose.waitUntil(5_000) { showsText("Copy link") }
+        desc("More actions").clickAndExpect { compose.waitUntil(5_000) { showsText("Copy link") } }
         text("Copy link").performClick()
         compose.waitUntil(5_000) { clipboard.started.isCompleted }
     }
@@ -970,8 +946,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             assertNotNull(model.overlay)
             // Selecting another root clears both overlay and document return.
             model.select(fixture.checklist.id)
-            assertNull(model.overlay)
-            assertNull(model.docReturn)
+            assertAllNull(model.overlay, model.docReturn)
         }
 
     @Test
@@ -1045,8 +1020,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
                 model.saveResult.value == (fixture.checklist.id to ArtifactSaveResult.Saved)
             }
             model.closeOverlay()
-            assertNull(model.overlay)
-            assertNull(model.saveResult.value)
+            assertAllNull(model.overlay, model.saveResult.value)
             assertTrue(model.hasText(fixture.summary.id))
             // Closing an overlay that viewed the same ID as the root keeps the root preview intact.
             model.openAndSelectOverlay(

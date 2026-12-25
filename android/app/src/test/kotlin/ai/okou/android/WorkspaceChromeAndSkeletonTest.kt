@@ -366,8 +366,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             state.value = ComposerWorkflowState(CatalogSnapshot(listOf(updated), emptyList()))
             skills = ComposerSkills.Loaded(listOf(skill))
         }
-        compose.waitForIdle()
-        assertDisplayed("/deploy-alpha", "Alpha workflow")
+        compose.expectAfterIdle { assertDisplayed("/deploy-alpha", "Alpha workflow") }
         assertMissing("Updated workflow")
         // Outside a sheet, only one row fits. Check the second row in the viewport.
         val results = node(hasScrollToIndexAction())
@@ -388,8 +387,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 ComposerWorkflowState(CatalogSnapshot(listOf(unrelated, latest), emptyList()))
             skills = ComposerSkills.Loaded(listOf(skill.copy(description = "New detail")))
         }
-        compose.waitForIdle()
-        assertDisplayedWithout("Updated workflow", "Latest workflow")
+        compose.expectAfterIdle { assertDisplayedWithout("Updated workflow", "Latest workflow") }
         results.performScrollToIndex(1)
         assertDisplayedWithout("/deploy-now", "New detail")
         compose.runOnIdle { assertTrue(remountedConnection.commitText("deploy-", 1)) }
@@ -451,14 +449,12 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             assertEquals("Release", search.savedQuery().text)
         }
         tag("search_type_Connectors").scrollAndClick()
-        desc("Clear search").performClick()
-        workspaceField.assertIsFocused()
+        desc("Clear search").clickAndExpect { workspaceField.assertIsFocused() }
         editViaIme(committed = "Calendar", composing = " ri")
         compose.runOnIdle { focusManager.clearFocus() }
         workspaceField.assertTextEquals("Calendar")
         tag("search_type_Artifacts").scrollAndClick()
-        desc("Clear search").performClick()
-        workspaceField.assertIsFocused()
+        desc("Clear search").clickAndExpect { workspaceField.assertIsFocused() }
         editViaIme(committed = "Launch", composing = "bu")
         restoration.emulateSavedInstanceStateRestore()
         workspaceField.assertTextEquals("Launch")
@@ -720,8 +716,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             waitMainIdle(5_000) { model.state.value.catalog.value != null }
             val more = desc(compose.activity.getString(UiR.string.chat_more_actions))
             more.focus(assertSuccess = false).assertIsFocused()
-            more.performClick()
-            text("Reset all").assertIsDisplayed().press(Key.Escape)
+            more.clickAndExpect { text("Reset all").assertIsDisplayed().press(Key.Escape) }
             compose.waitForIdle()
             more.assertIsFocused().performClick()
             text("Reset all").assertDisplayedAndClick()
@@ -729,8 +724,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             compose.runOnIdle { focusManager.clearFocus(force = true) }
             more.assertIsNotFocused()
             text("Cancel").clickAndSettle()
-            more.assertIsFocused().performClick()
-            assertDisplayed("Reset all")
+            more.assertIsFocused().clickAndExpect { assertDisplayed("Reset all") }
             updateAndSettle { activeModel = nextModel }
             assertMissing("Reset all")
         }

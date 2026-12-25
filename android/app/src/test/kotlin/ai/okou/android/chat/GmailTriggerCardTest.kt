@@ -82,8 +82,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
         text("Create trigger").assertIsNotEnabled()
         text("personal@example.org").performClick()
         text("Connect and create trigger").assertIsEnabled()
-        text("work@example.org").performClick()
-        text("Create trigger").assertIsEnabled()
+        text("work@example.org").clickAndExpect { text("Create trigger").assertIsEnabled() }
         text("Cancel").performClick()
         assertDisplayedWithout("Request canceled", "Create trigger")
         assertEquals(1, server.requestCount)
@@ -129,14 +128,11 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             text("Create trigger").performClick()
             compose.waitForCardText("Choose the Gmail account requested for this trigger.")
             assertMissing("Check status", "Create trigger")
-            text("Review again").performClick()
-            compose.waitForCardText("Create trigger")
+            text("Review again").clickAndExpect { compose.waitForCardText("Create trigger") }
             assertEquals(3, server.requestCount)
-            text("Create trigger").performClick()
-            compose.waitForCardText("Check status")
+            text("Create trigger").clickAndExpect { compose.waitForCardText("Check status") }
             assertMissing("Review again", "Create trigger")
-            text("Check status").performClick()
-            compose.waitForCardText("Continue")
+            text("Check status").clickAndExpect { compose.waitForCardText("Continue") }
             assertMissing("Check status", "Create trigger")
             assertEquals(5, server.requestCount)
             val expected = listOf("GET", "POST", "GET", "POST", "GET")
@@ -170,8 +166,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             server.enqueue("""{"id":"$id"}""".toJsonResponse(201))
             render(transport)
             compose.waitForCardText("work@example.org")
-            text("Create trigger").performClick()
-            compose.waitForCardText("Follow-up sent")
+            text("Create trigger").clickAndExpect { compose.waitForCardText("Follow-up sent") }
             compose.reenterForeground()
             text("Gmail trigger created").assertIsDisplayed()
             history.value = historyWithInput(thread, id, FollowupDelivery.Rejected)
@@ -200,8 +195,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             assertDisplayed("Gmail label applied", "Receipts")
             assertMissing("Create trigger")
             assertTrue(composer.writes.isEmpty())
-            text("Continue").performClick()
-            compose.waitForCardText("Follow-up sent")
+            text("Continue").clickAndExpect { compose.waitForCardText("Follow-up sent") }
             assertEquals(1, server.requestCount)
             assertEquals(id, composer.writes.single().clientEventId)
         }

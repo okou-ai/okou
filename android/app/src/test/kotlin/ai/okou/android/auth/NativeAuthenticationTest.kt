@@ -79,8 +79,7 @@ internal class NativeAuthenticationTest : ContentComposeFixture() {
         compose.onNodeWithText("Please wait…").assertIsNotEnabled()
         compose.onNodeWithText("Continue with Apple").assertIsNotEnabled()
         answer.complete(NativeAuthResult.Cancelled)
-        compose.waitForIdle()
-        compose.onNodeWithText("Continue with Google").assertIsEnabled()
+        compose.expectAfterIdle { compose.onNodeWithText("Continue with Google").assertIsEnabled() }
         assertEquals(null, model.error)
     }
 

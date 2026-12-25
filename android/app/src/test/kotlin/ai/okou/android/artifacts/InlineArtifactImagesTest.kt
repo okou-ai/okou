@@ -95,7 +95,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         request: InlineImageRequest,
         cached: StateFlow<InlineImageState?>,
     ) {
-        assertNull(cached.first { it == null })
+        cached.first { it == null }
         assertNull(images.get(request))
         assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
     }
@@ -144,35 +144,42 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             size = onePixelPng.size.toLong(),
         ) to File(temporary.root, "staged-$filename").apply { writeBytes(onePixelPng) }
 
+    private class UploadResolver(@Volatile var gate: RequestGate?, @Volatile var denied: Boolean) {
+        val resolves = AtomicInteger()
+        val downloads = AtomicInteger()
+    }
+
     private fun ChatApi.stubUploadResolver(
         attachmentId: String,
         uploadPath: String? = null,
-        denied: AtomicBoolean = AtomicBoolean(false),
-        resolveCount: AtomicInteger? = null,
-        downloadCount: AtomicInteger? = null,
-        beforeResolve: () -> Unit = {},
-    ): Unit = interceptCommand { request ->
-        val url = checkNotNull(request.requestUrl)
-        when {
-            url.encodedPath == "/api/web/file-url" &&
-                url.queryParameter("file_id") == attachmentId -> {
-                resolveCount?.incrementAndGet()
-                beforeResolve()
-                if (denied.get()) {
-                    MockResponse().setResponseCode(403)
-                } else {
-                    val fileUrl = server.url("${checkNotNull(uploadPath)}?X-Amz-Signature=s1")
-                    """{"url":"$fileUrl","downloadUrl":"$fileUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
-                        .toJsonResponse()
+        gate: RequestGate? = null,
+        denied: Boolean = false,
+    ) =
+        UploadResolver(gate, denied).also { resolver ->
+            interceptCommand { request ->
+                val url = checkNotNull(request.requestUrl)
+                when {
+                    url.encodedPath == "/api/web/file-url" &&
+                        url.queryParameter("file_id") == attachmentId -> {
+                        resolver.resolves.incrementAndGet()
+                        resolver.gate?.blockOnce()
+                        if (resolver.denied) {
+                            MockResponse().setResponseCode(403)
+                        } else {
+                            val fileUrl =
+                                server.url("${checkNotNull(uploadPath)}?X-Amz-Signature=s1")
+                            """{"url":"$fileUrl","downloadUrl":"$fileUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                                .toJsonResponse()
+                        }
+                    }
+                    uploadPath != null && url.encodedPath == uploadPath -> {
+                        resolver.downloads.incrementAndGet()
+                        MockResponse().setResponseCode(500)
+                    }
+                    else -> null
                 }
             }
-            uploadPath != null && url.encodedPath == uploadPath -> {
-                downloadCount?.incrementAndGet()
-                MockResponse().setResponseCode(500)
-            }
-            else -> null
         }
-    }
 
     @Test
     fun reopeningADocumentRechecksAnImageDeniedInAnotherChat() = withCatalogFixture { api, model ->
@@ -285,18 +292,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         withCatalogFixture { api, model ->
             val attachment = api.cacheUploadedPng("uploaded-img-1", "photo.png")
             val gate = RequestGate()
-            val beforeResolve = AtomicReference<() -> Unit>(gate::blockOnce)
-            val resolveCount = AtomicInteger()
-            val downloadCount = AtomicInteger()
-            val denied = AtomicBoolean(false)
-            api.stubUploadResolver(
-                attachment.id,
-                uploadPath = "/chat-upload/photo.png",
-                denied = denied,
-                resolveCount = resolveCount,
-                downloadCount = downloadCount,
-                beforeResolve = { beforeResolve.get().invoke() },
-            )
+            val resolver = api.stubUploadResolver(attachment.id, "/chat-upload/photo.png", gate)
 
             val images = model.inlineImages
             val request = attachment.imageRequest()
@@ -312,12 +308,12 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             }
 
             assertNotNull(observed.awaitReady().bitmap)
-            assertEquals(1, resolveCount.get())
-            assertEquals(0, downloadCount.get())
+            assertEquals(1, resolver.resolves.get())
+            assertEquals(0, resolver.downloads.get())
             assertTrue(emissions.none { it == null || it.bitmap == null })
 
             // Revocation hides the image immediately and blocks local preview on retry.
-            denied.set(true)
+            resolver.denied = true
             runStep { images.revisit(CHAT_PERSONAL) }
             assertNull(observed.awaitUnavailable().bitmap)
             assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
@@ -325,12 +321,12 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             // Even after invalidation clears denied, a previously revoked upload must wait
             // for fresh server authorization before displaying any cached bytes again.
             val retryGate = RequestGate()
-            beforeResolve.set(retryGate::blockOnce)
-            denied.set(false)
+            resolver.gate = retryGate
+            resolver.denied = false
             images.invalidate(setOf(CHAT_PERSONAL), discardActive = false)
             whileBlocked(retryGate) { assertNull(images.get(request)?.bitmap) }
             assertNotNull(observed.awaitReady().bitmap)
-            assertEquals(0, downloadCount.get())
+            assertEquals(0, resolver.downloads.get())
             collector.cancel()
         }
 
@@ -339,15 +335,13 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         withCatalogFixture { api, model ->
             val (attachment, staged) = stagedPngAttachment("uploaded-restart-1", "restart.png")
             val gate = RequestGate()
-            val downloadCount = AtomicInteger()
-            val denied = AtomicBoolean(true)
-            api.stubUploadResolver(
-                attachment.id,
-                uploadPath = "/chat-upload/restart.png",
-                denied = denied,
-                downloadCount = downloadCount,
-                beforeResolve = gate::blockOnce,
-            )
+            val resolver =
+                api.stubUploadResolver(
+                    attachment.id,
+                    "/chat-upload/restart.png",
+                    gate,
+                    denied = true,
+                )
 
             // Retain bytes in the app-scoped Coil cache without recording a current-session
             // upload on ArtifactService (simulates app restart / sign-out / workspace
@@ -377,10 +371,10 @@ class InlineArtifactImagesTest : AppFilesFixture() {
 
             // Once the server grants access, persistent disk bytes are still reused without
             // downloading over the network.
-            denied.set(false)
+            resolver.denied = false
             runStep { images.revisit(CHAT_PERSONAL) }
             assertNotNull(observed.awaitReady().bitmap)
-            assertEquals(0, downloadCount.get())
+            assertEquals(0, resolver.downloads.get())
             collector.cancel()
         }
 
@@ -389,11 +383,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         withCatalogFixture { api, model ->
             val attachment = api.cacheUploadedPng("uploaded-denied-1", "pending.png")
             val gate = RequestGate()
-            api.stubUploadResolver(
-                attachment.id,
-                denied = AtomicBoolean(true),
-                beforeResolve = gate::blockOnce,
-            )
+            api.stubUploadResolver(attachment.id, gate = gate, denied = true)
 
             val images = model.inlineImages
             val request = attachment.imageRequest()
@@ -409,7 +399,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             // authorization.
             val observed = observeEagerly(images, request)
             whileBlocked(gate) { assertNull(images.get(request)?.bitmap) }
-            assertEquals(InlineImageStatus.Unavailable, observed.awaitUnavailable().status)
+            observed.awaitUnavailable()
         }
 
     @Test
@@ -432,11 +422,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             val attachment =
                 api.cacheUploadedPng("uploaded-disk-preview-revoke-1", "disk-preview.png")
             val gate = RequestGate()
-            api.stubUploadResolver(
-                attachment.id,
-                denied = AtomicBoolean(true),
-                beforeResolve = gate::blockOnce,
-            )
+            api.stubUploadResolver(attachment.id, gate = gate, denied = true)
 
             val uploadedKey = uploadedAttachmentImageKey(attachment.id)
             // Simulate memory pressure evicting the warmed upload key before observe()
@@ -452,12 +438,12 @@ class InlineArtifactImagesTest : AppFilesFixture() {
 
                 runStep { images.revoke(attachment.authenticatedLink()) }
 
-                assertNull(observed.first { it != null && it.bitmap == null }?.bitmap)
+                observed.first { it != null && it.bitmap == null }
                 assertNull(images.get(request)?.bitmap)
                 assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
                 assertNull(api.service.artifacts.images.cachedBitmap(uploadedKey, 240))
             }
-            assertEquals(InlineImageStatus.Unavailable, observed.awaitUnavailable().status)
+            observed.awaitUnavailable()
         }
 
     @Test
@@ -510,20 +496,13 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     fun artifactImageViewerReusesRetainedUploadedOriginalWithoutDownloading() =
         withCatalogFixture { api, model ->
             val attachment = api.cacheUploadedPng("viewer-img-1", "fullsize.png")
-            val resolveCalls = AtomicInteger()
-            val imageDownloads = AtomicInteger()
-            api.stubUploadResolver(
-                attachment.id,
-                uploadPath = "/uploaded/fullsize.png",
-                resolveCount = resolveCalls,
-                downloadCount = imageDownloads,
-            )
+            val resolver = api.stubUploadResolver(attachment.id, "/uploaded/fullsize.png")
 
             val bytes =
                 awaitOriginalPreview(model, attachment.attachmentPreviewId(), attachment.filename)
             assertArrayEquals(onePixelPng, bytes)
-            assertEquals(1, resolveCalls.get())
-            assertEquals(0, imageDownloads.get())
+            assertEquals(1, resolver.resolves.get())
+            assertEquals(0, resolver.downloads.get())
         }
 
     @Test

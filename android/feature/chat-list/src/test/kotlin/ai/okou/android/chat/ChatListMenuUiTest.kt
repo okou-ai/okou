@@ -15,7 +15,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelStore
-import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import org.junit.*
 import org.junit.Assert.*
@@ -392,10 +391,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
         val actual = chosen[8, chosen.height / 2]
         assertTrue(
             "selected row ground expected $expected, got $actual",
-            abs(actual.red - expected.red) <= COLOR_TOLERANCE &&
-                abs(actual.green - expected.green) <= COLOR_TOLERANCE &&
-                abs(actual.blue - expected.blue) <= COLOR_TOLERANCE &&
-                abs(actual.alpha - expected.alpha) <= COLOR_TOLERANCE,
+            isColorClose(actual, expected, COLOR_TOLERANCE),
         )
     }
 

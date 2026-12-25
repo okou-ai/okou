@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.core.ui.R as UiR
@@ -215,8 +214,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 visible = visible.value,
             )
         }
-        advance(300)
-        desc(R.string.history_loading).assertDoesNotExist()
+        advanceAndExpect(300) { desc(R.string.history_loading).assertDoesNotExist() }
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         awaitReadAcknowledgment(model, 1)
         partialText("Native history").assertIsDisplayed()
@@ -224,8 +222,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         fixture.setHistoryEvents(CHAT_IN_PROJECT, rows)
         onIdle { h.refresh() }
         waitIdle { h.uiState.value.confirmation?.cursor?.seqId == 39L }
-        compose.waitForIdle()
-        assertEquals(1, fixture.readRequests.get())
+        compose.expectAfterIdle { assertEquals(1, fixture.readRequests.get()) }
         onIdle {
             val threads = model.list.uiState.value.threads
             h.open(threads.single { it.id == CHAT_PERSONAL })
@@ -237,8 +234,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         setVisible(false)
         onIdle { h.refresh() }
         waitHistoryPhase(model, HistoryPhase.Ready)
-        compose.waitForIdle()
-        assertEquals(2, fixture.readRequests.get())
+        compose.expectAfterIdle { assertEquals(2, fixture.readRequests.get()) }
         setVisible(true)
         awaitReads(3, confirmed = true)
         val beforeBackground = checkNotNull(h.uiState.value.confirmation).revision
@@ -562,8 +558,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         assertEquals(24f, (fade.bottom - fade.top).value, 1f)
         val actual = (tag("conversation_feedback").bounds().top - jump.bounds().bottom).value
         assertEquals(8f, actual, 1f)
-        jump.performClick()
-        assertDisplayed("The first reply")
+        jump.clickAndExpect { assertDisplayed("The first reply") }
         conversation.assertIsNotFocused()
         tag("conversation_reading_fade").assertDoesNotExist()
         awaitReadAcknowledgment(model, readCount + 1)
@@ -613,8 +608,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val readCountBeforeReply = fixture.readRequests.get()
         received.incrementAndGet()
         onIdle { model.history.refresh() }
-        awaitLabel("The first reply").assertIsDisplayed()
-        node(jump).assertDoesNotExist()
+        assertDisplayedWithout(awaitLabel("The first reply"), node(jump))
         awaitReadAcknowledgment(model, readCountBeforeReply + 1)
         val newReply = jump and hasDesc(R.string.conversation_new_reply)
         tag("conversation").performScrollToIndex(7)
@@ -718,8 +712,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             fixture.historyDetail = { httpStatusResponse(403) }
             onIdle { model.history.invalidateDetail(CHAT_IN_PROJECT) }
             waitHistoryPhase(model, HistoryPhase.Missing, 5_000)
-            text(str(UiR.string.history_missing)).assertIsDisplayed()
-            working.assertDoesNotExist()
+            assertDisplayedWithout(text(str(UiR.string.history_missing)), working)
         }
     }
 
@@ -738,8 +731,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             trigger = { model.history.invalidate(CHAT_IN_PROJECT) },
             awaitDescription = "the history recheck has reached the server",
         ) {
-            node(missing).assertIsDisplayed()
-            node(lastMessage).assertDoesNotExist()
+            assertDisplayedWithout(node(missing), node(lastMessage))
         }
         waitExists(lastMessage, 5_000)
         node(missing).assertDoesNotExist()
@@ -868,8 +860,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         } else {
             val previous = fixture.historyRows
             fixture.historyRows = { request ->
-                requestGate.started.countDown()
-                requestGate.release.await()
+                requestGate.started.signalAndAwait { requestGate.release.await() }
                 previous(request)
             }
         }
@@ -1097,26 +1088,6 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             }
         }
     }
-
-    private fun directHistoryService(
-        onMarkRead: suspend (String, String?) -> ReadState = { _, _ -> ReadState(CHAT_DATE) },
-        rows: suspend (String, HistoryCursor) -> HistoryPage,
-    ) =
-        object : ConversationHistoryService {
-            override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
-
-            override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-                throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
-
-            override suspend fun historyArchive(url: String): List<HistoryEvent> =
-                error("No archive for this fixture")
-
-            override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
-                rows(threadId, cursor)
-
-            override suspend fun markRead(threadId: String, throughEventId: String?) =
-                onMarkRead(threadId, throughEventId)
-        }
 }
 
 private fun ConversationRouteTest.desc(@StringRes resId: Int) =

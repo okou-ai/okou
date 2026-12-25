@@ -183,8 +183,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
                 val staged = draftComposer.awaitAttachment { it.staged }.attachments(home).single()
                 advanceUntilIdle()
                 assertTrue(staged.staged)
-                assertNull(staged.reference)
-                assertNull(staged.failure)
+                assertAllNull(staged.reference, staged.failure)
                 assertEquals("image/jpeg", staged.contentType)
                 assertEquals(filename, staged.filename)
                 assertTrue(draftComposer.attachmentFile(staged.key).isFile)
@@ -285,8 +284,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
             openIdle(create, home)
             assertFalse(staleDir.exists())
-            assertTrue(recentDir.isDirectory)
-            assertTrue(recentFile.isFile)
+            assertAllTrue(recentDir.isDirectory, recentFile.isFile)
         }
     }
 
@@ -353,8 +351,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             fun assertRejected() {
                 assertFalse(retired.addCapturedPhoto(DraftInput("new:"), tempFile, filename))
                 advanceUntilIdle()
-                assertTrue(tempDir.isDirectory)
-                assertTrue(tempFile.isFile)
+                assertAllTrue(tempDir.isDirectory, tempFile.isFile)
             }
             assertRejected()
             assertTrue(retired.attachments(home).isEmpty())

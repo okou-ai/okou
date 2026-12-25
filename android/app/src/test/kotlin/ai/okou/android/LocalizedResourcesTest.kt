@@ -195,28 +195,31 @@ class LocalizedResourcesTest {
     }
 
     @Test
-    fun previewFindStringsAndPluralsResolveAcrossAllSupportedLocales() {
+    fun previewFindAndBrowserActionsResolveAcrossAllSupportedLocales() {
+        data class Labels(val tag: String, val find: String, val hint: String, val browser: String)
+
         val cases =
             listOf(
-                Triple("en-US", "Find", "Find in preview"),
-                Triple("zh-Hans", "查找", "在预览中查找"),
-                Triple("zh-Hant", "尋找", "在預覽中尋找"),
-                Triple("de-DE", "Suchen", "In Vorschau suchen"),
-                Triple("es-ES", "Buscar", "Buscar en la vista previa"),
-                Triple("fr-FR", "Rechercher", "Rechercher dans l’aperçu"),
-                Triple("hi-IN", "खोजें", "प्रीव्यू में खोजें"),
-                Triple("id-ID", "Cari", "Cari di pratinjau"),
-                Triple("it-IT", "Cerca", "Cerca nell’anteprima"),
-                Triple("ja-JP", "検索", "プレビュー内を検索"),
-                Triple("ko-KR", "찾기", "미리보기에서 찾기"),
-                Triple("pt-BR", "Buscar", "Buscar na visualização"),
+                Labels("en-US", "Find", "Find in preview", "Open browser"),
+                Labels("zh-Hans", "查找", "在预览中查找", "打开浏览器"),
+                Labels("zh-Hant", "尋找", "在預覽中尋找", "開啟瀏覽器"),
+                Labels("de-DE", "Suchen", "In Vorschau suchen", "Browser öffnen"),
+                Labels("es-ES", "Buscar", "Buscar en la vista previa", "Abrir navegador"),
+                Labels("fr-FR", "Rechercher", "Rechercher dans l’aperçu", "Ouvrir le navigateur"),
+                Labels("hi-IN", "खोजें", "प्रीव्यू में खोजें", "ब्राउज़र खोलें"),
+                Labels("id-ID", "Cari", "Cari di pratinjau", "Buka browser"),
+                Labels("it-IT", "Cerca", "Cerca nell’anteprima", "Apri il browser"),
+                Labels("ja-JP", "検索", "プレビュー内を検索", "ブラウザを開く"),
+                Labels("ko-KR", "찾기", "미리보기에서 찾기", "브라우저 열기"),
+                Labels("pt-BR", "Buscar", "Buscar na visualização", "Abrir navegador"),
             )
-        for ((tag, expectedFind, expectedHint) in cases) {
+        for ((tag, expectedFind, expectedHint, browser) in cases) {
             val resources = resourcesFor(tag)
             val find = resources.getString(MediaR.string.artifact_find)
             val hint = resources.getString(ArtifactsR.string.artifact_find_hint)
             assertEquals(tag, expectedFind, find)
             assertEquals(tag, expectedHint, hint)
+            assertEquals(tag, browser, resources.getString(R.string.conversation_open_browser))
             for (id in
                 listOf(
                     ArtifactsR.string.artifact_find_no_matching_files,
@@ -227,29 +230,6 @@ class LocalizedResourcesTest {
                     ArtifactsR.plurals.artifact_find_filtered_files,
                     ArtifactsR.plurals.artifact_find_filtered_rows,
                 )) assertTrue(tag, resources.getQuantityString(id, 3, 1, 3).isNotBlank())
-        }
-    }
-
-    @Test
-    fun conversationOpenBrowserResolvesAcrossAllSupportedLocales() {
-        val cases =
-            listOf(
-                "en-US" to "Open browser",
-                "zh-Hans" to "打开浏览器",
-                "zh-Hant" to "開啟瀏覽器",
-                "de-DE" to "Browser öffnen",
-                "es-ES" to "Abrir navegador",
-                "fr-FR" to "Ouvrir le navigateur",
-                "hi-IN" to "ब्राउज़र खोलें",
-                "id-ID" to "Buka browser",
-                "it-IT" to "Apri il browser",
-                "ja-JP" to "ブラウザを開く",
-                "ko-KR" to "브라우저 열기",
-                "pt-BR" to "Abrir navegador",
-            )
-        for ((tag, expected) in cases) {
-            val actual = resourcesFor(tag).getString(R.string.conversation_open_browser)
-            assertEquals(tag, expected, actual)
         }
     }
 }

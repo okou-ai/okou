@@ -6,7 +6,6 @@ import ai.okou.android.api.generated.OrganizationRole
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.test.*
-import java.util.concurrent.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
@@ -15,10 +14,7 @@ import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-class AuthenticatedWebRoutingApplication : TestOkouApplication() {
-    internal val transport = ChatListApiFixture()
-    internal val settings = SettingsApiFixture(transport)
-    internal val fixtureReady = CountDownLatch(1)
+class AuthenticatedWebRoutingApplication : SettingsTestApplication() {
     internal var inAppAuthWebSupported = true
     override val authenticatedWebSupported: Boolean
         get() = inAppAuthWebSupported
@@ -26,7 +22,6 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
     override fun onCreate() {
         workspaceRole = OrganizationRole.ADMIN
         workspaceComputerLimit = 5L
-        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         transport.interceptCommandPath("/api/remote-devices/directory") {
             """{"devices":[]}""".toJsonResponse()
         }
@@ -34,8 +29,6 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
             """{"concurrency":{"tier":"team","limit":5,"active":1,"available":4,"memberUsage":[{"userId":"user-a","displayName":"You","active":1}]},"runningTasks":[]}"""
                 .toJsonResponse()
         }
-        chatService = transport.service
-        recoveryService = transport.service
         remoteDeviceDirectoryService = transport.service.remoteDeviceDirectory
         super.onCreate()
     }
@@ -47,20 +40,12 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
     qualifiers = "en-rUS-w412dp-h780dp",
     application = AuthenticatedWebRoutingApplication::class,
 )
-internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
-    private val app
+internal class AuthenticatedWebRoutingTest : SettingsRootFixture() {
+    override val app
         get() = compose.activity.application as AuthenticatedWebRoutingApplication
 
-    @After
-    fun closeTransport() {
-        val application = app
-        application.fixtureReady.countDown()
-        application.transport.use { compose.activityRule.scenario.close() }
-    }
-
     private fun awaitChatList(expectedChat: String = "Personal chat") {
-        app.fixtureReady.countDown()
-        waitExists(hasText(expectedChat))
+        app.fixtureReady.signalAndAwait { waitExists(hasText(expectedChat)) }
     }
 
     @Test
@@ -74,8 +59,7 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
             BuildConfig.WEB_ORIGIN.toHttpUrl().newBuilder().addPathSegment("computers").build()
         assertAuthenticatedWebLaunched(expectedUrl, "Okou Cloud Computers")
         app.inAppAuthWebSupported = false
-        tag("cloud-manage-limit").performClick()
-        assertCustomTabLaunched(expectedUrl.toString())
+        tag("cloud-manage-limit").clickAndExpect { assertCustomTabLaunched(expectedUrl.toString()) }
     }
 
     @Test

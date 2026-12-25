@@ -52,8 +52,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         fun assertBackIgnored() {
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             input.backCompleted()
-            assertEquals(0, backCalls)
-            assertEquals(0, dismissCalls)
+            assertEachCount(0, backCalls, dismissCalls)
         }
         val lifecycle = mountScoped {
             SettingsModal({ dismissCalls++ }, fullScreen = true, onBack = { backCalls++ }) {
@@ -156,8 +155,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             assertEquals(Lifecycle.State.STARTED, lifecycles[passive])
             assertEquals(false, interactives[passive])
         }
-        compose.waitForIdle()
-        assertActivePage(0)
+        compose.expectAfterIdle { assertActivePage(0) }
         updateAndSettle { runBlocking { pager.scrollToPage(1) } }
         assertActivePage(1)
     }
@@ -170,8 +168,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             InlineImageRequest(CHAT_PERSONAL, "/artifacts/${inlineFixture.readyReference}", 240)
         val lifecycle = mountScoped(ScopedTheme.None) { images.visibleImageState(request) }
         lifecycle.onIdleThenResume {
-            assertEquals(0, inlineFixture.references.size)
-            assertEquals(0, inlineFixture.thumbnails.size)
+            assertEachCount(0, inlineFixture.references.size, inlineFixture.thumbnails.size)
         }
         awaitCondition { inlineFixture.references.isNotEmpty() }
     }
@@ -343,8 +340,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 }
             }
             lifecycle.onIdleThenResume {
-                assertEquals(0, draftReads.get())
-                assertEquals(0, partReads.get())
+                assertEachCount(0, draftReads.get(), partReads.get())
             }
             awaitCondition { draftReads.get() == 1 && partReads.get() == 1 }
             compose.waitUntilAtLeastOneExists(hasContentDescription("Inline chart"), 5_000)
@@ -486,8 +482,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         fun mountedWebView(): WebView? = compose.runOnIdle {
             compose.activity.window.decorView.allViews.filterIsInstance<WebView>().singleOrNull()
         }
-        compose.waitForIdle()
-        assertNull(mountedWebView())
+        compose.expectAfterIdle { assertNull(mountedWebView()) }
         lifecycle.resume()
         compose.waitUntil(5_000) { mountedWebView() != null }
         val mounted = checkNotNull(mountedWebView())
@@ -604,8 +599,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             showMenu = false
             showDialog = true
         }
-        compose.waitForIdle()
-        dialog.assertIsDisplayed()
+        compose.expectAfterIdle { dialog.assertIsDisplayed() }
         updateAndSettle {
             assertEquals(2, dialogMountCount)
             lifecycle.maxState = Lifecycle.State.STARTED
@@ -658,8 +652,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
                 }
             }
         lifecycle.onIdleThenResume {
-            assertEquals(0, toolsReads.get())
-            assertEquals(0, fixture.labReads.get())
+            assertEachCount(0, toolsReads.get(), fixture.labReads.get())
             assertTrue(fixture.modelUsageReads.isEmpty())
             assertNull(modelUsage.state.value.timezone)
         }
@@ -788,11 +781,9 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         }
         copied.assertIsDisplayed()
         lifecycle.pauseAndWait()
-        advance(6_000)
-        copied.assertIsDisplayed()
+        advanceAndExpect(6_000) { copied.assertIsDisplayed() }
         lifecycle.resumeAndWait()
-        advance(5_500)
-        copied.assertDoesNotExist()
+        advanceAndExpect(5_500) { copied.assertDoesNotExist() }
         compose.runOnIdle { assertNull(resultReceipt) }
     }
 
@@ -829,8 +820,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
         lifecycle.onIdleThenResume {
             assertEquals(3, checkingCount())
             assertEquals("row-1", returnFocus.pending?.rowKey)
-            assertNull(renameFinished)
-            assertNull(focusedChoice.value)
+            assertAllNull(renameFinished, focusedChoice.value)
         }
         awaitCondition { checkingCount() == 0 }
         compose.runOnIdle {

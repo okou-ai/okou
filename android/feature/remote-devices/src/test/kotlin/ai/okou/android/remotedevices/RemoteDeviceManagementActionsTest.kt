@@ -80,13 +80,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         openWith(h, device)
         assertTrue(h.ui.presenceByHostId.containsKey("host-1"))
 
-        val staleRead = CompletableDeferred<List<RemoteDeviceItem>>()
-        val replacementRead = CompletableDeferred<List<RemoteDeviceItem>>()
-        h.service.listDevicesHandler = {
-            if (h.service.listCalls == 2) staleRead.await() else replacementRead.await()
-        }
-        invalidateDevices(h)
-        assertTrue(h.ui.directoryRefreshing)
+        val (staleRead, replacementRead) = startInvalidatedRead(h)
 
         val deleteResult = deleteAndRun(h, device.id)
 
@@ -117,23 +111,12 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             h.model.setOpen(open = true, catalogOpen = false)
             h.model.select(owned.id)
 
-            val deleteGate = CompletableDeferred<Unit>()
-            h.service.deleteHandler = { deleteGate.await() }
-            var deleteResult: RemoteDeviceMutationResult? = null
-            runStep { h.model.deleteDevice(owned.id) { deleteResult = it } }
-
-            val invalidatedRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            val replacementRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = {
-                if (h.service.listCalls == 2) invalidatedRead.await() else replacementRead.await()
-            }
-            invalidateDevices(h)
-            assertTrue(h.ui.directoryRefreshing)
+            val finishDelete = startDelete(h, owned.id)
+            val (invalidatedRead, replacementRead) = startInvalidatedRead(h)
             assertNull(h.ui.directoryConfirmedAt)
             assertEquals(2, h.service.listCalls)
 
-            runStep { deleteGate.complete(Unit) }
-            assertEquals(Succeeded, deleteResult)
+            finishDelete()
             assertEquals(listOf(shared), h.ui.devices)
             assertNull(h.ui.directoryConfirmedAt)
             assertTrue(h.ui.directoryRefreshing)
@@ -157,6 +140,55 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             assertFalse(h.ui.directoryRefreshing)
         }
 
+    private fun TestScope.startDelete(h: Harness, id: String): () -> Unit {
+        val gate = CompletableDeferred<Unit>()
+        h.service.deleteHandler = { gate.await() }
+        var result: RemoteDeviceMutationResult? = null
+        runStep { h.model.deleteDevice(id) { result = it } }
+        return {
+            runStep { gate.complete(Unit) }
+            assertEquals(Succeeded, result)
+        }
+    }
+
+    private suspend fun TestScope.startInvalidatedRead(h: Harness) = run {
+        val stale = CompletableDeferred<List<RemoteDeviceItem>>()
+        val replacement = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = {
+            if (h.service.listCalls == 2) stale.await() else replacement.await()
+        }
+        invalidateDevices(h)
+        assertTrue(h.ui.directoryRefreshing)
+        stale to replacement
+    }
+
+    private suspend fun TestScope.invalidateWhileClosed(h: Harness, previousCalls: Int) {
+        h.model.setOpen(open = false)
+        invalidateDevices(h)
+        assertNull(h.ui.directoryConfirmedAt)
+        assertEquals(previousCalls, h.service.listCalls)
+    }
+
+    private fun TestScope.assertFreshOnReentry(
+        h: Harness,
+        previousCalls: Int,
+        vararg updated: RemoteDeviceItem,
+    ) {
+        val pending = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { pending.await() }
+        runStep { h.model.setOpen(open = true, catalogOpen = true) }
+        assertNull(h.ui.devices)
+        assertNull(h.ui.directoryConfirmedAt)
+        assertTrue(h.ui.directoryRefreshing)
+        assertEquals(previousCalls + 1, h.service.listCalls)
+
+        val devices = updated.toList()
+        runStep { pending.complete(devices) }
+        assertEquals(devices, h.ui.devices)
+        assertNotNull(h.ui.directoryConfirmedAt)
+        assertFalse(h.ui.directoryRefreshing)
+    }
+
     @Test
     fun closedDeleteAfterInvalidationPreservesInvalidationUntilReentryWithoutBackgroundRead() =
         runHarness { h ->
@@ -165,34 +197,15 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             openWith(h, owned, shared)
             val callsBeforeMutation = h.service.listCalls
 
-            val deleteGate = CompletableDeferred<Unit>()
-            h.service.deleteHandler = { deleteGate.await() }
-            var deleteResult: RemoteDeviceMutationResult? = null
-            runStep { h.model.deleteDevice(owned.id) { deleteResult = it } }
-
-            h.model.setOpen(open = false)
-            invalidateDevices(h)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertEquals(callsBeforeMutation, h.service.listCalls)
-
-            runStep { deleteGate.complete(Unit) }
-            assertEquals(Succeeded, deleteResult)
+            val finishDelete = startDelete(h, owned.id)
+            invalidateWhileClosed(h, callsBeforeMutation)
+            finishDelete()
             assertEquals(listOf(shared), h.ui.devices)
             assertNull(h.ui.directoryConfirmedAt)
             assertFalse(h.ui.directoryRefreshing)
             assertEquals(callsBeforeMutation, h.service.listCalls)
 
-            val reentryRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = { reentryRead.await() }
-            runStep { h.model.setOpen(open = true, catalogOpen = true) }
-            assertNull(h.ui.devices)
-            assertTrue(h.ui.directoryRefreshing)
-            assertEquals(callsBeforeMutation + 1, h.service.listCalls)
-
-            runStep { reentryRead.complete(emptyList()) }
-            assertEquals(emptyList<RemoteDeviceItem>(), h.ui.devices)
-            assertNotNull(h.ui.directoryConfirmedAt)
-            assertFalse(h.ui.directoryRefreshing)
+            assertFreshOnReentry(h, callsBeforeMutation)
         }
 
     @Test
@@ -323,10 +336,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             var renameResult: RemoteDeviceMutationResult? = null
             runStep { h.model.renameDevice(owned.id, "New Mac") { renameResult = it } }
 
-            h.model.setOpen(open = false)
-            invalidateDevices(h)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertEquals(callsBeforeMutation, h.service.listCalls)
+            invalidateWhileClosed(h, callsBeforeMutation)
 
             runStep { renameGate.complete("New Mac") }
             assertEquals(Succeeded, renameResult)
@@ -334,19 +344,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             assertNull(h.ui.directoryConfirmedAt)
             assertEquals(callsBeforeMutation, h.service.listCalls)
 
-            val reentryRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = { reentryRead.await() }
-            runStep { h.model.setOpen(open = true, catalogOpen = true) }
-            assertNull(h.ui.devices)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertTrue(h.ui.directoryRefreshing)
-            assertEquals(callsBeforeMutation + 1, h.service.listCalls)
-
-            val renamed = owned.copy(displayName = "New Mac")
-            runStep { reentryRead.complete(listOf(renamed)) }
-            assertEquals(listOf(renamed), h.ui.devices)
-            assertNotNull(h.ui.directoryConfirmedAt)
-            assertFalse(h.ui.directoryRefreshing)
+            assertFreshOnReentry(h, callsBeforeMutation, owned.copy(displayName = "New Mac"))
         }
 
     @Test
@@ -385,10 +383,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             h.service.setSharingHandler = { _, _ -> invalidatedGate.await() }
             var invalidatedResult: RemoteDeviceMutationResult? = null
             runStep { h.model.saveSharing(owned.id, Private) { invalidatedResult = it } }
-            h.model.setOpen(open = false)
-            invalidateDevices(h)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertEquals(callsBeforeInvalidated, h.service.listCalls)
+            invalidateWhileClosed(h, callsBeforeInvalidated)
 
             runStep { invalidatedGate.complete(Unit) }
             assertEquals(Succeeded, invalidatedResult)
@@ -396,19 +391,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
             assertNull(h.ui.directoryConfirmedAt)
             assertEquals(callsBeforeInvalidated, h.service.listCalls)
 
-            val invalidatedReentryRead = CompletableDeferred<List<RemoteDeviceItem>>()
-            h.service.listDevicesHandler = { invalidatedReentryRead.await() }
-            runStep { h.model.setOpen(open = true, catalogOpen = true) }
-            assertNull(h.ui.devices)
-            assertNull(h.ui.directoryConfirmedAt)
-            assertTrue(h.ui.directoryRefreshing)
-            assertEquals(callsBeforeInvalidated + 1, h.service.listCalls)
-
-            val privateOwned = owned.copy(sharing = Private)
-            runStep { invalidatedReentryRead.complete(listOf(privateOwned)) }
-            assertEquals(listOf(privateOwned), h.ui.devices)
-            assertNotNull(h.ui.directoryConfirmedAt)
-            assertFalse(h.ui.directoryRefreshing)
+            assertFreshOnReentry(h, callsBeforeInvalidated, owned.copy(sharing = Private))
         }
 
     @Test

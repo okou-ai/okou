@@ -37,18 +37,14 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
         text("Bonus credits").assertTextEquals("Bonus credits", "60")
         text("Workspace balance").performScrollTo().assertIsDisplayed()
         assertTeamPlanRow(stacked = false)
-        text("Pro plan", substring = true).performScrollTo().assertIsDisplayed()
-        text("Leftover credits from previous plan", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        text("Paused", substring = true).performScrollTo().assertIsDisplayed()
-        text("Paused after consecutive payment failures.", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        text("Never expires", substring = true).performScrollTo().assertIsDisplayed()
-        text("25 credits covered a previous overdraft.", substring = true)
-            .performScrollTo()
-            .assertIsDisplayed()
+        assertScrollableDetails(
+            "Pro plan",
+            "Leftover credits from previous plan",
+            "Paused",
+            "Paused after consecutive payment failures.",
+            "Never expires",
+            "25 credits covered a previous overdraft.",
+        )
 
         compose
             .onNode(hasClickAction())
@@ -59,12 +55,15 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
         assertTrue(openedMemberBalances)
     }
 
+    private fun assertScrollableDetails(vararg labels: String) {
+        for (label in labels) text(label, substring = true).performScrollTo().assertIsDisplayed()
+    }
+
     @Test
     fun memberBalancesShowsZeroCreditMemberAndExpandsAdditionsWithoutDuplicateHeading() {
         compose.setScaledContent { MemberBalances() }
 
-        text("Alex Chen", substring = true).performScrollTo().assertIsDisplayed()
-        text("林 明", substring = true).performScrollTo().assertIsDisplayed()
+        assertScrollableDetails("Alex Chen", "林 明")
         text("No active usage pack credits").performScrollTo().assertIsDisplayed()
         text("Credit additions (1)")
             .performScrollTo()

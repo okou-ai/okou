@@ -34,15 +34,12 @@ class ArtifactPresentationLogicTest {
             assertEquals("$avatarId@$updatedAt", info.item.catalogImageIdentity)
 
             val preview = ArtifactPreviewState(avatarId, info.item, info = info)
-            assertTrue(preview.isVideo)
-            assertTrue(preview.isFullScreenMedia)
-            assertFalse(preview.isImage)
-            assertFalse(preview.isHosted)
+            assertAllTrue(preview.isVideo, preview.isFullScreenMedia)
+            assertAllFalse(preview.isImage, preview.isHosted)
 
             val entry = ArtifactPreviewEntry(avatarId, info.item.title, item = info.item)
             assertTrue(entry.isVideo)
-            assertFalse(entry.isImage)
-            assertFalse(entry.isHosted)
+            assertAllFalse(entry.isImage, entry.isHosted)
         }
     }
 

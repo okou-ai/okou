@@ -847,8 +847,7 @@ class MailDraftBulkModelTest {
                 assertTrue(model.batchReviews.value[mailBatchId]?.checkingGmailReview == true)
             model.deactivateBatch(mailBatchId)
             step { deactivate(firstMailId, secondMailId) }
-            assertTrue(mailBatchId in model.batches.value)
-            assertTrue(firstMailId in model.state.value)
+            assertAllTrue(mailBatchId in model.batches.value, firstMailId in model.state.value)
             idle { requestGate.release.complete(Unit) }
             assertEquals(listOf(listOf(firstMailId)), fixture.batchSends)
             assertEquals(1, batchResult().sent)
@@ -1017,8 +1016,7 @@ class MailDraftBulkModelTest {
             step { switchGate.release.complete(Unit) }
             // Gmail member A is skipped without review/write; Outlook sibling B sends directly
             // without fetching full details.
-            assertTrue(fixture.reviewActions.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
+            assertAllTrue(fixture.reviewActions.isEmpty(), fixture.sends.isEmpty())
             assertTrue(fixture.reads.isEmpty())
             assertEquals(listOf(listOf(secondMailId)), fixture.batchSends)
             batchResult()
@@ -1072,8 +1070,7 @@ class MailDraftBulkModelTest {
         assertEquals(listOf(firstMailId, firstMailId), reviewedIds)
         assertTrue(secondMailId !in fixture.reads)
         assertTrue(fixture.reads.all { it == firstMailId })
-        assertTrue(fixture.sends.isEmpty())
-        assertTrue(fixture.batchSends.isEmpty())
+        assertAllTrue(fixture.sends.isEmpty(), fixture.batchSends.isEmpty())
         batchResult()
             .assertFields(sent = 1, skipped = 1, clearedIds = setOf(firstMailId, secondMailId))
 
@@ -1200,8 +1197,7 @@ class MailDraftBulkModelTest {
             step { fixture.changes.emit(ChatChanges(resync = true)) }
 
             step { sendGetGate.release.complete(Unit) }
-            assertTrue(fixture.reviewActions.isEmpty())
-            assertTrue(fixture.sends.isEmpty())
+            assertAllTrue(fixture.reviewActions.isEmpty(), fixture.sends.isEmpty())
             batchResult().assertFields(skipped = 1, clearedIds = setOf(firstMailId))
             assertNull(model.batchMemberReviews.value[mailBatchId]?.get(firstMailId)?.error)
         }
@@ -1232,8 +1228,7 @@ class MailDraftBulkModelTest {
             step { fixture.changes.emit(ChatChanges(resync = true)) }
 
             step { trashGetGate.release.complete(Unit) }
-            assertTrue(fixture.reviewActions.isEmpty())
-            assertTrue(fixture.deletes.isEmpty())
+            assertAllTrue(fixture.reviewActions.isEmpty(), fixture.deletes.isEmpty())
             batchResult().assertFields(skipped = 1, clearedIds = setOf(secondMailId))
             assertNull(model.batchMemberReviews.value[mailBatchId]?.get(secondMailId)?.error)
         }
@@ -1269,6 +1264,24 @@ internal class MailTestScope(
     suspend fun idle(action: suspend () -> Unit) {
         action()
         scope.advanceUntilIdle()
+    }
+
+    suspend fun withHeldRead(
+        start: suspend () -> Unit,
+        settle: Boolean = true,
+        whileHeld: suspend () -> Unit,
+    ) {
+        val (started, release) = fixture.holdReadGate()
+        try {
+            step(start)
+            started.await()
+            whileHeld()
+            fixture.beforeRead = {}
+            if (settle) idle { release.complete(Unit) }
+        } finally {
+            fixture.beforeRead = {}
+            release.complete(Unit)
+        }
     }
 
     suspend fun activate(vararg ids: String) = step { model.activate(ids.toList()) }
@@ -1358,8 +1371,7 @@ internal class MailTestScope(
         if (status != null) assertEquals(status, entry.draft?.status)
         if (error != null) assertEquals(error, entry.error)
         if (noError) assertNull(entry.error)
-        assertFalse(entry.canSend)
-        assertFalse(entry.canDelete)
+        assertAllFalse(entry.canSend, entry.canDelete)
     }
 
     fun assertSendLocked(id: String, status: MailDraftStatus? = null) {
@@ -1373,14 +1385,14 @@ internal class MailTestScope(
         val entry = entryOf(id)
         if (draft != null) assertEquals(draft, entry.draft)
         assertNull(entry.error)
-        assertTrue(entry.canSend)
-        assertTrue(entry.canDelete)
+        assertAllTrue(entry.canSend, entry.canDelete)
     }
 
     fun assertReconnect(id: String, noError: Boolean = false) {
         val entry = entryOf(id)
         assertTrue(entry.draft?.needsReconnect == true)
         if (noError) assertNull(entry.error)
+        assertFalse(entry.canSend)
     }
 }
 

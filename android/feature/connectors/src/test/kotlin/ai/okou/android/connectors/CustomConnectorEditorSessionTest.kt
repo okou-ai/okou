@@ -77,8 +77,7 @@ internal class CustomConnectorEditorSessionTest {
         val session = CustomConnectorEditorSession.forCreate()
         assertEquals(CustomConnectorKind.Http, session.kind)
         assertNull(session.authMode)
-        assertFalse(session.isDirty)
-        assertFalse(session.canSubmit)
+        assertAllFalse(session.isDirty, session.canSubmit)
 
         session.selectKind(CustomConnectorKind.Mcp)
         assertEquals(CustomConnectorKind.Mcp, session.kind)
@@ -184,12 +183,10 @@ internal class CustomConnectorEditorSessionTest {
 
         val session = CustomConnectorEditorSession.forEdit(advanced)
         assertTrue(session.advancedApiPreserved)
-        assertFalse(session.isDirty)
-        assertFalse(session.canSubmit)
+        assertAllFalse(session.isDirty, session.canSubmit)
 
         session.displayName.setTextAndPlaceCursorAtEnd("Billing Renamed")
-        assertTrue(session.isDirty)
-        assertTrue(session.canSubmit)
+        assertAllTrue(session.isDirty, session.canSubmit)
 
         val preserved = session.buildWriteInput()
         assertEquals(advanced.fields, preserved.fields)
@@ -199,8 +196,7 @@ internal class CustomConnectorEditorSessionTest {
         session.selectAuthMode(CustomConnectorAuthMode.None)
         assertFalse(session.advancedApiPreserved)
         val switched = session.buildWriteInput()
-        assertTrue(switched.fields.isEmpty())
-        assertTrue(switched.headerInjections.isEmpty())
+        assertAllTrue(switched.fields.isEmpty(), switched.headerInjections.isEmpty())
         assertTrue(switched.queryInjections.isEmpty())
     }
 
@@ -208,9 +204,7 @@ internal class CustomConnectorEditorSessionTest {
     fun oauthSessionTracksStoredSecretRetentionUnknownParamsPublicPkceAndBreakingEdits() {
         val session = CustomConnectorEditorSession.forEdit(oauthConnector())
         assertTrue(session.canKeepStoredClientSecret)
-        assertFalse(session.requiresClientSecretReentry)
-        assertFalse(session.isDirty)
-        assertFalse(session.canSubmit)
+        assertAllFalse(session.requiresClientSecretReentry, session.isDirty, session.canSubmit)
 
         // Duplicate scopes deduplicate in order and match canonical baseline cleanly.
         session.oauthScopesRaw.setTextAndPlaceCursorAtEnd("read write read\nwrite")

@@ -38,14 +38,10 @@ class BoundedReadRetryTest {
                 }
             }
         }
-        runCurrent()
-        assertEquals(listOf(2), observedRemaining)
-        advanceAndRun(999)
-        assertEquals(listOf(2), observedRemaining)
-        advanceAndRun(1)
-        assertEquals(listOf(2, 1), observedRemaining)
-        advanceAndRun(3_000)
-        assertEquals("ok", result.await())
+        expectCurrent { assertEquals(listOf(2), observedRemaining) }
+        expectAfter(999) { assertEquals(listOf(2), observedRemaining) }
+        expectAfter(1) { assertEquals(listOf(2, 1), observedRemaining) }
+        expectAfter(3_000) { assertEquals("ok", result.await()) }
         assertEquals(listOf(2, 1, 0), observedRemaining)
         assertEquals(listOf(0L, 1_000L, 4_000L), times)
     }
@@ -58,8 +54,7 @@ class BoundedReadRetryTest {
             wait.await(10_000L) { waiting = true }
             testScheduler.currentTime
         }
-        runCurrent()
-        assertTrue(waiting)
+        expectCurrent { assertTrue(waiting) }
         advanceTimeBy(500)
         assertTrue(wait.advance())
         assertFalse(wait.advance())
@@ -87,8 +82,7 @@ class BoundedReadRetryTest {
                 listOf(1_000L, 3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L, 48_000L)
             var elapsed = 0L
             for ((index, wait) in expectedWaits.withIndex()) {
-                advanceAndRun(wait - 1)
-                assertEquals(index + 1, times.size)
+                expectAfter(wait - 1) { assertEquals(index + 1, times.size) }
                 advanceAndRun(1)
                 elapsed += wait
                 assertEquals(index + 2, times.size)
@@ -116,8 +110,7 @@ class BoundedReadRetryTest {
             }
             runCurrent()
             // Advance exponential backoff past 3s, 3s so the next normal wait would be 6s.
-            advanceAndRun(6_000)
-            assertEquals(listOf(0L, 3_000L, 6_000L), times)
+            expectAfter(6_000) { assertEquals(listOf(0L, 3_000L, 6_000L), times) }
 
             // Background during the 5s Retry-After, then return before 5s elapses:
             // Retry-After is still honored until t=11_000ms, and backoff resets to 3s afterward.
@@ -127,14 +120,11 @@ class BoundedReadRetryTest {
             runStep { foreground.value = true }
             assertEquals(3, times.size)
 
-            advanceAndRun(2_999)
-            assertEquals(3, times.size)
-            advanceAndRun(1)
-            assertEquals(listOf(0L, 3_000L, 6_000L, 11_000L), times)
+            expectAfter(2_999) { assertEquals(3, times.size) }
+            expectAfter(1) { assertEquals(listOf(0L, 3_000L, 6_000L, 11_000L), times) }
 
             // Backoff was reset to 3s (not 6s).
-            advanceAndRun(3_000)
-            assertEquals("done", result.await())
+            expectAfter(3_000) { assertEquals("done", result.await()) }
             assertEquals(listOf(0L, 3_000L, 6_000L, 11_000L, 14_000L), times)
         }
 
@@ -158,11 +148,9 @@ class BoundedReadRetryTest {
                     "resumed"
                 }
             }
-            runCurrent()
-            assertEquals(1, bgAttempts)
+            expectCurrent { assertEquals(1, bgAttempts) }
             runStep { foreground.value = false }
-            advanceAndRun(10_000)
-            assertEquals(1, bgAttempts)
+            expectAfter(10_000) { assertEquals(1, bgAttempts) }
             runStep { foreground.value = true }
             assertEquals("resumed", resumed.await())
             assertEquals(2, bgAttempts)
@@ -180,8 +168,7 @@ class BoundedReadRetryTest {
                 }
             }
         }
-        runCurrent()
-        assertEquals(1, attempts)
+        expectCurrent { assertEquals(1, attempts) }
         allowRetry = false
         advanceAndRun(3_000)
         val failure = job.await().exceptionOrNull()
@@ -200,8 +187,7 @@ class BoundedReadRetryTest {
                 throw failure
             }
         }
-        runCurrent()
-        assertEquals(1, attempts)
+        expectCurrent { assertEquals(1, attempts) }
 
         job.cancel()
         advanceTimeBy(1_000)
@@ -231,16 +217,12 @@ class BoundedReadRetryTest {
                 }
             }
         }
-        runCurrent()
-        assertEquals(listOf(0L), attempts)
-        advanceAndRun(999)
-        assertEquals(listOf(0L), attempts)
-        advanceAndRun(1)
-        assertEquals(listOf(0L, 1_000L), attempts)
+        expectCurrent { assertEquals(listOf(0L), attempts) }
+        expectAfter(999) { assertEquals(listOf(0L), attempts) }
+        expectAfter(1) { assertEquals(listOf(0L, 1_000L), attempts) }
 
         canRead = false
-        advanceAndRun(1_000)
-        assertEquals(listOf(0L, 1_000L), attempts)
+        expectAfter(1_000) { assertEquals(listOf(0L, 1_000L), attempts) }
         assertTrue(job.await().exceptionOrNull() is CancellationException)
     }
 

@@ -30,8 +30,7 @@ class ChatCommandBindingsTest {
         val expected = JsonObject(fixture.wire("createDefaults").jsonObject + ("model" to JsonNull))
         assertEquals(expected, json.encodeToJsonElement(explicitAuto))
         val created = json.decodeFromJsonElement<CreatedThread>(fixture.wire("created"))
-        assertNull(created.selectedModel)
-        assertNull(created.serviceTier)
+        assertAllNull(created.selectedModel, created.serviceTier)
         assertEquals(fixture.wire("created"), json.encodeToJsonElement(created))
     }
 

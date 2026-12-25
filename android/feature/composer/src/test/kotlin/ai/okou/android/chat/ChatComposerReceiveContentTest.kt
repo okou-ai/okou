@@ -33,8 +33,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
@@ -424,14 +422,12 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
             withTestMain(dispatcher) {
                 try {
                     val model = createComposerModel(owners, store, withAttachments = true)
-                    model.open(target)
-                    advanceUntilIdle()
+                    settleAfter { model.open(target) }
                     assertNotNull(model.uiState.value.journal)
                     test(model)
                 } finally {
                     try {
-                        owners.clear()
-                        runCurrent()
+                        runStep { owners.clear() }
                     } finally {
                         withContext(NonCancellable) { store.close() }
                     }

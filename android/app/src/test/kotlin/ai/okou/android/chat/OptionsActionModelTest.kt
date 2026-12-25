@@ -238,8 +238,7 @@ class OptionsActionModelTest {
 
         activateAndRun()
         val settled = card()
-        assertTrue(api.observations.isEmpty())
-        assertTrue(settled.isSettled)
+        assertAllTrue(api.observations.isEmpty(), settled.isSettled)
         assertEquals(FollowupState.Sent, settled.followup)
         assertEquals("warm", settled.selectedOption.id)
         assertEquals("Warm intro", settled.confirmedLabel)
@@ -311,8 +310,7 @@ class OptionsActionModelTest {
                 promptRow(parts = "$metadata,$answer"),
                 revokeRow("ffffffff-ffff-4fff-8fff-ffffffffffff", 2L, request.requestId),
             )
-        assertTrue(transcript.optionsSelections.isEmpty())
-        assertTrue(transcript.messages.isEmpty())
+        assertAllTrue(transcript.optionsSelections.isEmpty(), transcript.messages.isEmpty())
 
         activateAndRun()
         val revoked = card()

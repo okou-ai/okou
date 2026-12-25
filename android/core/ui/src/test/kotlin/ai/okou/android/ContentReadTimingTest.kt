@@ -185,17 +185,23 @@ class ContentReadTimingTest : CoreUiContentFixture() {
     fun rememberExpiryClockTicksAtOneMinuteThenRemainingDurationAndStopsAfterExpiry() {
         var fakeNow = Instant.fromEpochSeconds(1_000L)
         val expiry = Instant.fromEpochSeconds(1_090L)
+        var reads = 0
         val observed = mutableListOf<Instant>()
         fun advanceClock(seconds: Int) {
             fakeNow += seconds.seconds
             compose.advanceAndSettle(seconds * 1_000L)
         }
         compose.setContent {
-            val current = rememberExpiryClock(listOf(expiry), now = { fakeNow })
+            val current =
+                rememberExpiryClock(listOf(expiry)) {
+                    reads++
+                    fakeNow
+                }
             if (observed.lastOrNull() != current) observed += current
         }
         compose.waitForIdle()
         assertEquals(listOf(Instant.fromEpochSeconds(1_000L)), observed)
+        assertEquals(1, reads)
 
         // First wake is capped at 1 minute (60s < 90s remaining).
         advanceClock(59)
@@ -352,6 +358,12 @@ class ContentReadTimingTest : CoreUiContentFixture() {
         compose.updateAndSettle { expiries.value = listOf(fakeNow + 10.minutes) }
         assertEquals(Instant.fromEpochSeconds(3_030L), observed)
         assertEquals(2, reads)
+
+        // Replacing an active schedule after its deadline must also read exactly once.
+        fakeNow += 15.minutes
+        compose.updateAndSettle { expiries.value = listOf(fakeNow + 60.minutes) }
+        assertEquals(Instant.fromEpochSeconds(3_930L), observed)
+        assertEquals(3, reads)
     }
 
     @Test

@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -170,8 +169,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             assertDisplayedWithout(text(html), tag(preview))
             compose.runOnIdle { host = MarkdownHtmlPreviewHost { CompletableDeferred(false) } }
             waitTag("conversation_code_card")
-            partialText(html).assertIsDisplayed()
-            tag(preview).assertDoesNotExist()
+            assertDisplayedWithout(partialText(html), tag(preview))
         }
     }
 
@@ -550,9 +548,7 @@ internal class ConversationShareMessageTest : ContentComposeFixture() {
             val tolerance = 1.01f / 255f
             assertTrue(
                 "Expected focus outline $expected, saw $actual",
-                abs(actual.red - expected.red) <= tolerance &&
-                    abs(actual.green - expected.green) <= tolerance &&
-                    abs(actual.blue - expected.blue) <= tolerance,
+                isRgbClose(actual, expected, tolerance),
             )
         }
         row.focus(assertSuccess = false).assertIsFocused()

@@ -492,8 +492,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
             { localSource(file) },
             "Dispose Race PDF",
             opener = { _, _ ->
-                started.complete(Unit)
-                gate.await()
+                started.signalAndAwait { gate.await() }
             },
             visible = { mounted.value },
         )
@@ -590,8 +589,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     fun largePdfDisablesPdfViewSavedStateAndStaysWithinActivityBudget() {
         val _ = openReadyPdf("large.pdf", pages = 2_500)
         val pdfView = compose.requirePdfView()
-        assertFalse(pdfView.isSaveEnabled)
-        assertFalse(pdfView.isSaveFromParentEnabled)
+        assertAllFalse(pdfView.isSaveEnabled, pdfView.isSaveFromParentEnabled)
 
         val savedState = Bundle()
         compose.runOnIdle {

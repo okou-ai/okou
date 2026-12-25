@@ -435,8 +435,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
             val staged = state.attachments(target).single()
             assertEquals(uri.lastPathSegment, staged.filename)
             if (sharedText == null) assertEquals("image/png", staged.contentType)
-            assertNull(staged.reference)
-            assertNull(staged.failure)
+            assertAllNull(staged.reference, staged.failure)
             assertTrue(preparing.attachmentFile(staged.key).isFile)
             assertTrue(uploaded.isEmpty())
 
@@ -968,8 +967,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertNull(model.sendPreset(rejectedTarget))
             val reusedThreadId = service.creates.single().clientThreadId
             val afterRejection = model.entry(rejectedTarget)
-            assertNull(afterRejection.pending)
-            assertNull(afterRejection.suggestionOption)
+            assertAllNull(afterRejection.pending, afterRejection.suggestionOption)
             assertEquals(reusedThreadId, afterRejection.createdThreadId)
             assertEquals(Disposition.Accepted, model.sendPreset(rejectedTarget)?.disposition)
             assertEquals(1, service.creates.size)
@@ -983,8 +981,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertNull(model.sendPreset(updateTarget))
             assertEquals(1, service.requests.size)
             val afterUpdate = model.entry(updateTarget)
-            assertNull(afterUpdate.pending)
-            assertNull(afterUpdate.suggestionOption)
+            assertAllNull(afterUpdate.pending, afterUpdate.suggestionOption)
             assertEquals(service.creates.single().clientThreadId, afterUpdate.createdThreadId)
             val update = failures.single() as ApiFailure.UpdateRequired
             assertEquals("0.3.0", update.requirement.minimumSupportedVersion)
@@ -1378,8 +1375,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             assertNotNull(model.entry().pending)
             assertEquals(other, model.markers(other, deletion))
 
-            delivery.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { delivery.complete(Unit) }
             assertEquals(Disposition.Accepted, model.entry().receipt?.disposition)
             assertEquals(other, model.markers(other, deletion))
             assertTrue(service.saves.isEmpty())
@@ -1430,8 +1426,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
             assertEquals(marked, model.markers(other))
             assertEquals(marked, model.markers(readOrder = ChatDraftOrder.current()))
 
-            delivery.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { delivery.complete(Unit) }
             if (retry) {
                 val rejected = checkNotNull(model.entry().receipt)
                 assertEquals(Disposition.Rejected, rejected.disposition)
@@ -1460,8 +1455,7 @@ internal class ChatSentDraftMarkerTest : ChatComposerModelTestFixture() {
         runStep { model.send(existing) }
         model.edit(existing, "New draft")
         assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
-        delivery.complete(Unit)
-        advanceUntilIdle()
+        settleAfter { delivery.complete(Unit) }
         assertEquals("New draft", service.draftText())
         assertEquals(marked, model.markers(setOf(CHAT_IN_PROJECT)))
     }
@@ -1619,8 +1613,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertEquals(ComposerSync.Loading, model.sync())
 
             model.edit(existing, "Still typing")
-            read.complete(Unit)
-            advanceUntilIdle()
+            settleAfter { read.complete(Unit) }
             assertEquals("Still typing", model.entry().text)
             assertEquals("Still typing", service.draftText())
             assertFalse(store.journal().drafts.getValue(existing.key).dirty)
@@ -2150,8 +2143,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
             first.send(projectTarget)
             second.send(projectTarget)
             runStep { first.edit(projectTarget, "Newer input stays editable") }
-            assertTrue(service.creates.isEmpty())
-            assertTrue(service.requests.isEmpty())
+            assertAllTrue(service.creates.isEmpty(), service.requests.isEmpty())
             val request = service.firstInputs.single()
             val preview = second.messages(request.clientThreadId).single()
             assertTrue(preview.sending)

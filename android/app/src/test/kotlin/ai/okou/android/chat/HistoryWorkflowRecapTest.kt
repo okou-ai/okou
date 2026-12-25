@@ -66,8 +66,7 @@ class HistoryWorkflowRecapTest {
         val anonymous =
             decodedRecap(fence(Snapshot.replace(IdField, "").replace("\"Morning digest\"", "null")))
         assertEquals("daily-digest", anonymous?.title)
-        assertNull(anonymous?.subtitle)
-        assertNull(anonymous?.workflowId)
+        assertAllNull(anonymous?.subtitle, anonymous?.workflowId)
     }
 
     @Test

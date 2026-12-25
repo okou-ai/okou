@@ -462,8 +462,7 @@ internal class ChatRowSwipeTest : ContentComposeFixture() {
             showRow.value = false
         }
         compose.runOnIdle {
-            assertNull(group.open)
-            assertNull(group.openRow)
+            assertAllNull(group.open, group.openRow)
         }
     }
 

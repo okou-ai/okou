@@ -7,6 +7,7 @@ import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.*
 import androidx.compose.foundation.rememberScrollState
@@ -295,36 +296,28 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         val initialOwnerWidth = ownerHeader.getUnclippedBoundsInRoot().width
         val initialScoreWidth = scoreHeader.getUnclippedBoundsInRoot().width
 
-        // 1st click on Score: ascending (-5, 2, 10, blank last).
-        scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            bobTop < adaTop && adaTop < caraTop && caraTop < danTop
+        fun SemanticsNodeInteraction.sortAndCheck(@StringRes state: Int, vararg names: String) {
+            performClick()
+            compose.waitUntil(5_000) {
+                val tops = names.map { text(it).getUnclippedBoundsInRoot().top }
+                tops.zipWithNext().all { (a, b) -> a < b }
+            }
+            assert(hasStateDescription(compose.activity.getString(state)))
         }
-        scoreHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_ascending),
-            ),
+
+        val ascending = R.string.artifact_table_sorted_ascending
+        scoreHeader.sortAndCheck(ascending, "Bob", "Ada", "Cara", "Dan")
+        ownerHeader.assert(
+            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
         )
         assertEquals(initialOwnerWidth, ownerHeader.getUnclippedBoundsInRoot().width)
         assertEquals(initialScoreWidth, scoreHeader.getUnclippedBoundsInRoot().width)
-
-        // 2nd click on Score: descending (10, 2, -5, blank still last).
-        scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            caraTop < adaTop && adaTop < bobTop && bobTop < danTop
-        }
-        scoreHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_descending),
-            ),
+        scoreHeader.sortAndCheck(
+            R.string.artifact_table_sorted_descending,
+            "Cara",
+            "Ada",
+            "Bob",
+            "Dan",
         )
 
         // Copy table while sorted still copies full table in original order.
@@ -332,32 +325,8 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         compose.waitUntil(5_000) { clipboard() != null }
         assertEquals("Owner\tScore\nCara\t10\nDan\t\nAda\t2\nBob\t-5", clipboard())
 
-        // 3rd click on Score: clears sort back to original order (Cara, Dan, Ada, Bob).
-        scoreHeader.performClick()
-        compose.waitUntil(5_000) {
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            caraTop < danTop && danTop < adaTop
-        }
-        scoreHeader.assert(
-            hasStateDescription(compose.activity.getString(R.string.artifact_table_not_sorted)),
-        )
-
-        // Clicking a different column starts immediately at ascending.
-        ownerHeader.performClick()
-        compose.waitUntil(5_000) {
-            val adaTop = text("Ada").getUnclippedBoundsInRoot().top
-            val bobTop = text("Bob").getUnclippedBoundsInRoot().top
-            val caraTop = text("Cara").getUnclippedBoundsInRoot().top
-            val danTop = text("Dan").getUnclippedBoundsInRoot().top
-            adaTop < bobTop && bobTop < caraTop && caraTop < danTop
-        }
-        ownerHeader.assert(
-            hasStateDescription(
-                compose.activity.getString(R.string.artifact_table_sorted_ascending),
-            ),
-        )
+        scoreHeader.sortAndCheck(R.string.artifact_table_not_sorted, "Cara", "Dan", "Ada", "Bob")
+        ownerHeader.sortAndCheck(ascending, "Ada", "Bob", "Cara", "Dan")
     }
 
     @Test

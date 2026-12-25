@@ -400,8 +400,7 @@ class ConversationActionCardsTest {
             assertTrue(cards.showMailReview(mailReview))
             assertTrue(overlays.show(Overlay.MailAuthorization))
             cards.dismissOverlays()
-            assertNull(cards.activeOverlay)
-            assertNull(cards.overlayState.value.suspendedMailReview)
+            assertAllNull(cards.activeOverlay, cards.overlayState.value.suspendedMailReview)
             assertNull(cards.overlayState.value.focusReturnTarget)
             assertFalse(cards.isMailReviewActive(mailReview))
 
@@ -487,10 +486,8 @@ class ConversationActionCardsTest {
             }
 
             connectorModel.entries.first { it[cardId]?.phase == Phase.Applied }
-            assertNull(connectorModel.authorizing.value)
-            assertNull(overlay.owner.value)
-            assertNull(sharedConnector.uiState.value.slug)
-            assertNull(sharedConnector.uiState.value.action)
+            assertAllNull(connectorModel.authorizing.value, overlay.owner.value)
+            assertAllNull(sharedConnector.uiState.value.slug, sharedConnector.uiState.value.action)
             assertFalse(mailModel.isOverlayOccupiedByOtherOwner())
             assertEquals(CONNECTOR_CALENDAR, directory.uiState.value.slug)
 
@@ -674,8 +671,7 @@ class ConversationActionCardsTest {
             val id = "30000000-0000-4000-8000-000000000023"
             val _ = model.openGmail(id)
             connector.startAndHoldGmailVerification(fixture) {
-                history.value = historyWithInput(threadId, id, Delivery.Revoked)
-                runCurrent()
+                runStep { history.value = historyWithInput(threadId, id, Delivery.Revoked) }
                 model.hideAuthorizationForNavigation()
                 assertEquals(false, model.authorizing.value?.presented)
                 model.deactivate(id)
@@ -688,8 +684,7 @@ class ConversationActionCardsTest {
             assertEquals(CONNECTOR_GMAIL_ACCOUNT, settled.verifiedConnectionId)
             assertEquals(FollowupState.Revoked, settled.followup)
             assertTrue(composer.writes.isEmpty())
-            assertNull(model.authorizing.value)
-            assertNull(overlay.owner.value)
+            assertAllNull(model.authorizing.value, overlay.owner.value)
         }
 
     @Test
@@ -722,8 +717,7 @@ class ConversationActionCardsTest {
             }
 
             mailModel.reconnect.first { it == null }
-            assertNull(overlay.owner.value)
-            assertNull(sharedConnector.uiState.value.slug)
+            assertAllNull(overlay.owner.value, sharedConnector.uiState.value.slug)
             connectorModel.observe(cardId, request).first { it.canOpenAuthorization }
             connectorModel.openAuthorization(cardId, ready.entry)
             connectorModel.authorizing.first { it?.presented == true }
@@ -755,8 +749,7 @@ class ConversationActionCardsTest {
             runCurrent()
             assertEquals(beforeUnrelated, emissions.size)
 
-            history.value = historyWithInput(otherThreadId, cardA, Delivery.Revoked)
-            runCurrent()
+            runStep { history.value = historyWithInput(otherThreadId, cardA, Delivery.Revoked) }
             assertEquals(beforeUnrelated, emissions.size)
             assertEquals(FollowupState.Idle, model.currentCard(cardA).entry?.followup)
 

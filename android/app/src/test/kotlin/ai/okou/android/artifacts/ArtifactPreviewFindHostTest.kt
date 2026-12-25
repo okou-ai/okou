@@ -170,8 +170,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     private fun mountAttachments(item: LocalFilePreviewItem) = mountAttachments(listOf(item))
 
     private fun openPopupItem(label: String): SemanticsNodeInteraction {
-        desc("More actions").performClick()
-        waitTag("workspace_popup", 5_000)
+        desc("More actions").clickAndExpect { waitTag("workspace_popup", 5_000) }
         return popupItem(label)
     }
 
@@ -229,8 +228,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         )
 
     private fun openArchiveMenu() {
-        toolbarMore().performClick()
-        waitText(str(MediaR.string.artifact_save))
+        toolbarMore().clickAndExpect { waitText(str(MediaR.string.artifact_save)) }
         desc(str(MediaR.string.artifact_share_file)).assertExists()
     }
 
@@ -264,10 +262,8 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         copy.performClick()
         compose.waitUntil(5_000) { clipboardText() == "INFO ready\nERROR boom" }
         // The Markdown page gets a fresh Find action after switching from the log.
-        openPopupItem("Find").performClick()
-        waitTag("artifact_find_bar", 5_000)
-        desc("Close find").performClick()
-        waitTag("artifact_image_toolbar", 5_000)
+        openPopupItem("Find").clickAndExpect { waitTag("artifact_find_bar", 5_000) }
+        desc("Close find").clickAndExpect { waitTag("artifact_image_toolbar", 5_000) }
         tag("image_viewer_pager").performTouchInput { swipeLeft() }
         waitText("Heading")
         assertTrue(openPopupItem("Find").bounds().top < popupItem("Save file").bounds().top)
@@ -300,8 +296,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     fun markdownArchiveEntryFindSearchesItsOwnDocument() {
         val zip = writeFile("docs.zip", textZip("Guide.md" to "# Steps\n\n- Step one\n- Step two"))
         mountAttachments(localItem("docs", Kind.Zip, zip, "application/zip"))
-        awaitTagNode("artifact_zip_entry_0", 5_000).performClick()
-        waitText("Steps")
+        awaitTagNode("artifact_zip_entry_0", 5_000).clickAndExpect { waitText("Steps") }
         openPopupItem("Copy content").performClick()
         compose.waitUntil(5_000) { clipboardText() == "# Steps\n\n- Step one\n- Step two" }
         openFindAndSearch("step")
@@ -432,8 +427,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             }
         }
         waitTag("artifact_plain_text_source", 5_000)
-        openPopupItem("Find").performClick()
-        waitTag("artifact_find_bar", 5_000)
+        openPopupItem("Find").clickAndExpect { waitTag("artifact_find_bar", 5_000) }
         // First System Back on the modal Dialog closes Find without dismissing the modal.
         pressDialogBack()
         waitTag("artifact_image_toolbar", 5_000)
@@ -473,10 +467,8 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             openEntry("hello.txt")
             waitText("Inside ZIP inside TarGz")
             val backToArchive = str(ArtifactsR.string.artifact_zip_back)
-            desc(backToArchive).performClick()
-            waitText("hello.txt")
-            desc(backToArchive).performClick()
-            waitTag("artifact_zip_dir_nested", 5_000)
+            desc(backToArchive).clickAndExpect { waitText("hello.txt") }
+            desc(backToArchive).clickAndExpect { waitTag("artifact_zip_dir_nested", 5_000) }
         }
     }
 
@@ -488,10 +480,8 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             writeFile("outer.zip", buildZipBytes("bundles/nested.tar.gz" to innerTarGz))
         showLocalArchive("local-outer-zip", "outer.zip", "application/zip", outerZipFile)
         waitTag("artifact_zip_dir_bundles", 5_000)
-        text("nested.tar.gz").performClick()
-        waitTag("artifact_zip_dir_src", 5_000)
-        text("leaf.txt").performClick()
-        waitText("Inside TarGz inside ZIP")
+        text("nested.tar.gz").clickAndExpect { waitTag("artifact_zip_dir_src", 5_000) }
+        text("leaf.txt").clickAndExpect { waitText("Inside TarGz inside ZIP") }
     }
 
     @Test
@@ -534,13 +524,11 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
             waitText("readme.txt")
             val openWith = str(MediaR.string.artifact_open_with)
             openArchiveMenu()
-            text(openWith).performClick()
-            waitText(str(MediaR.string.artifact_open_denied))
+            text(openWith).clickAndExpect { waitText(str(MediaR.string.artifact_open_denied)) }
             assertNull(shadowOf(compose.activity).nextStartedActivity)
             download.set(safe)
             openArchiveMenu()
-            text(openWith).performClick()
-            awaitViewIntent()
+            text(openWith).clickAndExpect { awaitViewIntent() }
         }
     }
 
@@ -625,8 +613,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         openEntry("service.log.gz")
         openEntry("service.log")
         waitText("Inside GZ inside ZIP")
-        desc(backToArchive).performClick()
-        waitText("service.log")
+        desc(backToArchive).clickAndExpect { waitText("service.log") }
         desc(backToArchive).performClick()
         openEntry("demo.jar")
         openEntry("README.txt")

@@ -7,7 +7,6 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.*
 import org.junit.Assert.*
@@ -15,10 +14,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
-class ConversationRunDebugApplication : TestOkouApplication() {
-    internal val transport = ChatListApiFixture()
-    internal val settings = SettingsApiFixture(transport)
-    internal val fixtureReady = CountDownLatch(1)
+class ConversationRunDebugApplication : SettingsTestApplication() {
     internal var inAppAuthWebSupported = true
     internal val capabilityChecks = AtomicInteger(0)
     override val authenticatedWebSupported: Boolean
@@ -26,14 +22,6 @@ class ConversationRunDebugApplication : TestOkouApplication() {
             capabilityChecks.incrementAndGet()
             return inAppAuthWebSupported
         }
-
-    override fun onCreate() {
-        // MainActivity can warm history and read switches before the test method runs.
-        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
-        chatService = transport.service
-        recoveryService = transport.service
-        super.onCreate()
-    }
 }
 
 @Config(
@@ -42,20 +30,13 @@ class ConversationRunDebugApplication : TestOkouApplication() {
     application = ConversationRunDebugApplication::class,
 )
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ConversationRunDebugRootTest : MainActivityFixture() {
-    private val app
+internal class ConversationRunDebugRootTest : SettingsRootFixture() {
+    override val app
         get() = compose.activity.application as ConversationRunDebugApplication
 
     // The occasional actions of a turn, the run logs among them, sit in its More menu.
     private val moreButtonMatcher = hasContentDescription("More reply actions") and hasClickAction()
     private val copyButtonMatcher = hasContentDescription("Copy reply") and hasClickAction()
-
-    @After
-    fun closeTransport() {
-        val application = app
-        application.fixtureReady.countDown()
-        application.transport.use { compose.activityRule.scenario.close() }
-    }
 
     private fun eventId(n: Int) = "51385000-0000-4000-8000-${n.toString().padStart(12, '0')}"
 
@@ -98,8 +79,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     }
 
     private fun openRunLogs(more: SemanticsNodeInteraction) {
-        more.performClick()
-        text("View run logs").performClick()
+        clickThrough(more, text("View run logs"))
     }
 
     private fun openDebugChat(
@@ -231,8 +211,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         clickBeforeNextFrame(bad, more, share, usage)
         form.assertIsDisplayed()
         assertMissing(forkTitle, sharePanel, usagePanel)
-        text("Cancel").performClick()
-        assertMissing(form)
+        text("Cancel").clickAndExpect { assertMissing(form) }
         more.performClick()
         clickBeforeNextFrame(text("Fork from here"), share, usage, bad)
         forkTitle.assertIsDisplayed()
@@ -247,11 +226,9 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         clickThrough(desc("Chat actions"), text("Share chat"))
         waitExists(hasText("Select all"))
         assertMissing(tag("conversation_reply_actions"), more)
-        desc("Close").performClick()
-        waitExists(moreButtonMatcher)
+        desc("Close").clickAndExpect { waitExists(moreButtonMatcher) }
         // Turning off _debug in Developer options -> Feature switches updates the conversation.
-        clickBack()
-        waitDesc("Settings")
+        clickBackAndExpect { waitDesc("Settings") }
         compose.openChatListSettings()
         awaitAndClickText("Developer options", scroll = true)
         awaitAndClickText("Feature switches", scroll = true)
@@ -264,8 +241,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         clickBack()
         openPersonalChat(hasText("Native history reply"))
         waitExists(moreButtonMatcher)
-        more.performClick()
-        assertDisplayedWithout("Fork from here", "View run logs")
+        more.clickAndExpect { assertDisplayedWithout("Fork from here", "View run logs") }
     }
 
     @Test
@@ -353,8 +329,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         val processing = text(str(R.string.conversation_processing)).bounds()
         assertEquals(24f, (earlierHeader.top - silentPrompt.bottom).value, 1f)
         assertEquals(8f, (earlierActions.top - earlierHeader.bottom).value, 1f)
-        assertTrue(earlierActions.bottom <= firstSteer.top)
-        assertTrue(liveHeader.top >= secondSteer.bottom)
+        assertAllTrue(earlierActions.bottom <= firstSteer.top, liveHeader.top >= secondSteer.bottom)
         assertEquals(8f, (liveActions.top - liveHeader.bottom).value, 1f)
         assertEquals(16f, (processing.top - liveActions.bottom).value, 1f)
         openRunLogs(debugButtons[0])
@@ -385,8 +360,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         app.inAppAuthWebSupported = true
         openPersonalChat(hasText("Native history reply"))
         assertEquals(0, app.capabilityChecks.get())
-        desc("Chat actions").performClick()
-        waitExists(hasText("Open browser"))
+        desc("Chat actions").clickAndExpect { waitExists(hasText("Open browser")) }
         assertEquals(0, app.capabilityChecks.get())
         // iOS keeps sharing first, then the open chat's own tools.
         listOf("Share chat", "Manage chat", "Find messages", "Chat resources", "Open browser")
@@ -395,8 +369,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
             .forEach { (above, below) -> assertTrue(above < below) }
         assertMissing("Rename", "Delete chat")
 
-        text("Open browser").performClick()
-        assertEquals(1, app.capabilityChecks.get())
+        text("Open browser").clickAndExpect { assertEquals(1, app.capabilityChecks.get()) }
         assertMissing("Open browser")
         val expectedUrl = conversationBrowserSessionUrl(CHAT_PERSONAL)
         assertAuthenticatedWebLaunched(expectedUrl, "Cloud Browser")
@@ -406,8 +379,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     fun unsupportedDeviceFallsBackToCustomTabsFromOverflowMenu() {
         app.inAppAuthWebSupported = false
         openPersonalChat(hasText("Native history reply"))
-        desc("Chat actions").performClick()
-        awaitAndClickText("Open browser")
+        desc("Chat actions").clickAndExpect { awaitAndClickText("Open browser") }
         assertEquals(1, app.capabilityChecks.get())
         assertCustomTabLaunched(conversationBrowserSessionUrl(CHAT_PERSONAL).toString())
     }
@@ -431,8 +403,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         }
 
     private fun openPersonalChat(expected: SemanticsMatcher) {
-        app.fixtureReady.countDown()
-        awaitAndClickText("Personal chat")
+        app.fixtureReady.signalAndAwait { awaitAndClickText("Personal chat") }
         waitExists(expected)
     }
 

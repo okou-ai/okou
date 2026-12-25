@@ -698,8 +698,7 @@ internal class ProjectMutationIsolationModelTest : ChatListTestFixture() {
             advanceTimeBy(10_000L)
             runCurrent()
             assertEquals(1, service.requests.size)
-            assertNull(model.confirmedChat.serviceTier)
-            assertNull(model.edits)
+            assertAllNull(model.confirmedChat.serviceTier, model.edits)
 
             // Toggle Fast on -> uncertain timeout while reverted to Standard -> sends follow-up.
             service.requests.clear()

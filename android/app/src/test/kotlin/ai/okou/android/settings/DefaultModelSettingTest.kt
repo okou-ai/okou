@@ -171,8 +171,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                 assertEquals(JsonNull, fixture.writes.single()["selectedModel"])
                 assertEquals(JsonNull, fixture.writes.single()["serviceTier"])
                 row.assertTextContains("Okou").assertIsFocused()
-                clickBack()
-                entry.assertDoesNotExist()
+                clickBackAndExpect { entry.assertDoesNotExist() }
                 text("Subscriptions").assertIsFocused()
             }
         }
@@ -226,8 +225,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
                 row.assertIsDisplayed().assertHasNoClickAction()
                 awaitState { record != null }
                 row.assertTextEquals("Default model")
-                initialCatalog.complete(Unit)
-                awaitState { options != null }
+                initialCatalog.signalAndAwait { awaitState { options != null } }
                 row.assertTextEquals("Default model", "GPT 5.6 Sol")
                 clickThrough(row, tag("chat-model-list"))
                 val gpt = selectable("GPT 5.6 Sol")
@@ -345,8 +343,7 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
             failed.assertIsDisplayed()
             assertEquals(before, row.bounds())
             assertTrue(notices.isEmpty())
-            advance(5_400)
-            failed.assertDoesNotExist()
+            advanceAndExpect(5_400) { failed.assertDoesNotExist() }
             row.assertIsOff().assertIsEnabled()
         }
 
@@ -575,7 +572,6 @@ internal class DefaultModelSettingTest : ActivityFileFixture() {
     private fun chooseValue(row: String, option: String) {
         tag(row).performClick()
         val item = hasText(option) and hasAnyAncestor(isPopup())
-        awaitAnyMatch(item, 5_000).performClick()
-        waitGone(item, 5_000)
+        awaitAnyMatch(item, 5_000).clickAndExpect { waitGone(item, 5_000) }
     }
 }

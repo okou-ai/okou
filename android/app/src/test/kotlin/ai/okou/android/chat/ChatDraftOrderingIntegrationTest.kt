@@ -160,8 +160,7 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                     }
                 homeSync.update(this, HomeScreenSource.Active(identity, chats, composer))
                 chats.refresh()
-                composer.open(target)
-                advanceUntilIdle()
+                settleAfter { composer.open(target) }
                 assertEquals(true, widgetStore.peekCached()?.chats?.single()?.hasDraft)
 
                 // In-flight list read started before send cannot resurrect the sent draft.
@@ -169,11 +168,9 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                 val rebaseAfterSend = deferred<ChatSnapshot>()
                 listService.holdReadBeforeSend(composerService, staleSync)
                 listService.chatSnapshotRead = { rebaseAfterSend.await() }
-                chats.refreshList()
-                runCurrent()
+                runStep { chats.refreshList() }
 
-                composer.send(target)
-                advanceUntilIdle()
+                settleAfter { composer.send(target) }
                 assertEquals(false, widgetStore.peekCached()?.chats?.single()?.hasDraft)
 
                 complete(staleSync, draftTailEvents(18L..118L), settle = false)
@@ -202,14 +199,11 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                     secondRebaseStarted = true
                     rebaseDuringClear.await()
                 }
-                chats.refreshList()
-                runCurrent()
+                runStep { chats.refreshList() }
                 assertEquals(true, secondRebaseStarted)
 
-                composer.draftChanged(CHAT_PERSONAL)
-                advanceUntilIdle()
-                composer.edit(target, "")
-                advanceUntilIdle()
+                settleAfter { composer.draftChanged(CHAT_PERSONAL) }
+                settleAfter { composer.edit(target, "") }
                 assertEquals("", composerService.savedTexts.last())
                 assertEquals(false, widgetStore.peekCached()?.chats?.single()?.hasDraft)
 
@@ -227,14 +221,12 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
 
                 // A fresh list sync started after the clear reveals another device's replacement.
                 listService.eventsRead = { EmptyChatEvents }
-                chats.refreshList()
-                advanceUntilIdle()
+                settleAfter { chats.refreshList() }
                 assertEquals(true, widgetStore.peekCached()?.chats?.single()?.hasDraft)
             } finally {
                 homeSync.close()
                 syncScope.cancel()
-                store.clear()
-                runCurrent()
+                runStep { store.clear() }
                 journalStore.close()
             }
         }
@@ -310,8 +302,7 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                 syncStarted.complete(Unit)
             }
             listService.chatSnapshotRead = {
-                rebaseStarted.complete(Unit)
-                rebaseAfterSend.await()
+                rebaseStarted.signalAndAwait { rebaseAfterSend.await() }
             }
             compose.runOnUiThread { chats.refreshList() }
             waitMainIdle("in-flight sync started") { syncStarted.isCompleted }
@@ -351,8 +342,7 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
             val rebaseDuringClear = CompletableDeferred<ChatSnapshot>()
             listService.prepareClearRebase()
             listService.chatSnapshotRead = {
-                secondRebaseStarted.complete(Unit)
-                rebaseDuringClear.await()
+                secondRebaseStarted.signalAndAwait { rebaseDuringClear.await() }
             }
             compose.runOnUiThread { chats.refreshList() }
             waitMainIdle("second rebase started") { secondRebaseStarted.isCompleted }
