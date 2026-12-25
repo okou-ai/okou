@@ -461,6 +461,32 @@ async function sendWorkflow(editor: HTMLElement, name: string) {
   });
 }
 
+test("Enter keeps the draft until the slash search can select a recent workflow", async () => {
+  const id = installWorkflows();
+  context.mocks.data.userPreferences({ sendMode: "enter" });
+  const history = context.mocks.deferred<void>();
+  context.mocks.api(workflowsCollectionContract.recent, async ({ respond }) => {
+    await history.promise;
+    return respond(200, { workflowIds: [id("zulu")] });
+  });
+  const editor = await openPage();
+  try {
+    await fill(editor, "Draft /qz");
+    await screen.findByText("Loading workflows...");
+    await waitFor(() => {
+      expect(button("Send")).toBeEnabled();
+    });
+    await userEvent.keyboard("{Enter}");
+    expect(editor.textContent).toBe("Draft /qz");
+  } finally {
+    history.resolve();
+  }
+
+  await slashChoice("qz-zulu");
+  await userEvent.keyboard("{Enter}");
+  expect(editor).toHaveTextContent("Draft /qz-zulu");
+});
+
 test("A failed sync reads only the current workspace's saved history", async () => {
   const id = installWorkflows();
   mockCache({
@@ -628,7 +654,7 @@ test("Accepted sending completes while initialization waits, and the new use win
     },
   );
   const editor = await openPage();
-  await fill(editor, "Draft");
+  await fill(editor, "Draft /");
   await reading.promise;
   await sendWorkflow(editor, "delta");
   // The accepted send and next draft are usable before optional HTTP settles.
@@ -735,7 +761,7 @@ test("A workspace switch during token acquisition cannot send the old workflow u
     },
   );
   const editor = await openPage();
-  await fill(editor, "Draft");
+  await fill(editor, "Draft /");
   await reading.promise;
   await sendWorkflow(editor, "delta");
   const tokenRequested = context.mocks.deferred<void>();
@@ -773,7 +799,7 @@ test("A late read from a disposed session cannot overwrite the current session's
     await response.promise;
     return respond(200, { workflowIds: [id("zulu")] });
   });
-  await fill(await openPage(firstPage), "Draft");
+  await fill(await openPage(firstPage), "Draft /");
   await reading.promise;
   disposeFirstPage();
   mockRemote([id("echo")]);

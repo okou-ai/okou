@@ -14,6 +14,49 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1362.0](https://github.com/okou-ai/okou/compare/app-v0.1361.1...app-v0.1362.0) (2026-12-25)
+
+
+### Features
+
+* **app:** add color swatch preview trigger on presentation templates ([#59715](https://github.com/okou-ai/okou/issues/59715)) ([5002b22](https://github.com/okou-ai/okou/commit/5002b2254977f3601f4476ca634c885e8dc44c75))
+* **app:** add thumbnail strip to chat image preview panel ([#59720](https://github.com/okou-ai/okou/issues/59720)) ([c362894](https://github.com/okou-ai/okou/commit/c362894a0536a27a9591cc871e8cb60677dfad5e))
+* **platform:** add hover copy card for external links in chat replies ([#59731](https://github.com/okou-ai/okou/issues/59731)) ([402f84c](https://github.com/okou-ai/okou/commit/402f84c09a5521a68327c663fa5a6a33318401be))
+
+
+### Bug Fixes
+
+* **app:** show only the project icon in narrow chat composers ([#59699](https://github.com/okou-ai/okou/issues/59699)) ([3844b4f](https://github.com/okou-ai/okou/commit/3844b4ff937e83d91548b6490af2045ee2d64ca1))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1035.0
+    * @okouai/ui bumped to 1.37.0
+
+## [0.1361.1](https://github.com/okou-ai/okou/compare/app-v0.1361.0...app-v0.1361.1) (2026-12-25)
+
+
+### Performance Improvements
+
+* **app:** defer composer workflow reads until slash suggestions or token use ([#59479](https://github.com/okou-ai/okou/issues/59479)) ([83c636a](https://github.com/okou-ai/okou/commit/83c636a94a5fe2b5390d9a21bba51eeabc10e8fd))
+
+## [0.1361.0](https://github.com/okou-ai/okou/compare/app-v0.1360.2...app-v0.1361.0) (2026-12-25)
+
+
+### Features
+
+* **app:** add a split button and use it for google approvals ([#59665](https://github.com/okou-ai/okou/issues/59665)) ([b68eb3e](https://github.com/okou-ai/okou/commit/b68eb3e0efab4accc98c8dd922648f855c5f0d62))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/ui bumped to 1.36.0
+
 ## [0.1360.2](https://github.com/okou-ai/okou/compare/app-v0.1360.1...app-v0.1360.2) (2026-12-25)
 
 

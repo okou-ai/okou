@@ -1269,6 +1269,7 @@
       "continue": "Continuer",
       "copied": "Copié !",
       "copy": "Copier",
+      "copyLinkManually": "Copie automatique impossible. Copiez le lien sélectionné manuellement.",
       "copyMessage": "Copier le message",
       "delete": "Supprimer",
       "downloadPdf": "Télécharger le PDF",
@@ -1992,11 +1993,6 @@
       "wrongMailbox": "Sélectionnez le compte Gmail indiqué et réessayez."
     },
     "holidayTemplates": {
-      "aurora": {
-        "description": "Orientez les miroirs pour allumer les lanternes.",
-        "sample": "Crée un jeu de miroirs pour enfants. À chaque lanterne allumée, fais apparaître un animal différent.",
-        "title": "Miroirs polaires"
-      },
       "booth": {
         "description": "Transformez quatre photos en une bande rétro.",
         "sample": "Crée un photomaton de mariage pour laisser un mot aux mariés et télécharger une bande de photos datée.",
@@ -2037,6 +2033,11 @@
       "reference": "Crée un site inspiré de {{title}} ({{url}}).",
       "request": "Votre demande",
       "summary": "Cartes et sites de Noël",
+      "tinsel": {
+        "description": "Orientez les miroirs pour allumer les lanternes.",
+        "sample": "Crée un jeu de miroirs pour enfants. À chaque lanterne allumée, fais apparaître un animal différent.",
+        "title": "Miroirs scintillants"
+      },
       "title": "Atelier de Noël",
       "together": {
         "description": "Écrivez dans la neige et illuminez le sapin à deux.",

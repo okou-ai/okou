@@ -229,12 +229,13 @@ describe("CHAT-02: generation templates and attachments", () => {
       const userInfoIdx = deckSystem.indexOf("# Current User Info");
       const integrationIdx = deckSystem.indexOf("# Current Integration");
       const imageModelIdx = deckSystem.indexOf("# Built-in image model");
-      const restrictedIdx = deckSystem.indexOf("# Restricted Explicit Content");
+      const restrictedHeading = "# Restricted Explicit Content";
+      const restrictedIdx = deckSystem.indexOf(restrictedHeading);
       expect(userInfoIdx).toBeGreaterThanOrEqual(0);
       expect(integrationIdx).toBeGreaterThan(userInfoIdx);
       expect(imageModelIdx).toBeGreaterThan(integrationIdx);
       expect(restrictedIdx).toBeGreaterThan(imageModelIdx);
-      expect(deckSystem.trimEnd().endsWith("alternative.")).toBeTruthy();
+      expect(deckSystem.match(/^# .+$/gm)?.at(-1)).toBe(restrictedHeading);
       expect(deckSystem).not.toContain("# Inline Templates");
       expect(deckSystem).toContain("okou host screenshot");
       expect(deckSystem).toContain("--preview");

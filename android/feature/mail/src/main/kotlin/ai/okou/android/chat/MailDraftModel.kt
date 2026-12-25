@@ -282,6 +282,7 @@ class MailDraftModel(
     private val reviewedSend = GmailReviewedSend(service::get, ::submitReviewed)
     internal val gmailReviews = reviewedSend.reviews
     private val pendingReads = mutableSetOf<String>()
+    private val pendingReadConnectorSlugs = mutableMapOf<String, MutableSet<String>>()
     private val openReviews = mutableSetOf<String>()
     private val batchReservations = mutableSetOf<String>()
     private var checkpoint: GmailBatchSelection? = null
@@ -361,8 +362,12 @@ class MailDraftModel(
                 changes.resync ||
                     id in changes.mailDraftIds ||
                     provider != null && provider in changes.mailConnectorSlugs
-            )
+            ) {
                 refresh(id)
+            } else if (provider == null && changes.mailConnectorSlugs.isNotEmpty()) {
+                // The first detail response will tell us which provider owns this draft.
+                pendingReadConnectorSlugs[id]?.addAll(changes.mailConnectorSlugs)
+            }
         }
     }
 
@@ -1293,6 +1298,7 @@ class MailDraftModel(
             resumedDrafts.leave(id)
             if (id in resumedDrafts.keys) continue
             if (drafts.isVisible(id)) pausedDrafts += id
+            pendingReadConnectorSlugs.remove(id)
             drafts.cancel(id)
             clearChecking(id)
             clearRetrying(id)
@@ -1303,6 +1309,7 @@ class MailDraftModel(
         for (id in ids) {
             if (!drafts.deactivate(id)) continue
             pausedDrafts.remove(id)
+            pendingReadConnectorSlugs.remove(id)
             drafts.cancel(id)
             clearChecking(id)
             clearRetrying(id)
@@ -1359,14 +1366,15 @@ class MailDraftModel(
             },
         ) {
             try {
-                val draft =
+                val (draft, connectorChanged) =
                     readWithBoundedRetry({
                         isActive && drafts.isVisible(id) && id !in pausedDrafts
                     }) {
-                        permits.withPermit { service.get(id) }
+                        permits.withPermit { readDraft(id) }
                     }
                 ensureActive()
                 acceptRead(id, draft)
+                if (connectorChanged) drafts.requestPending(id)
             } catch (error: ApiFailure) {
                 ensureActive()
                 readFailure(id, error)
@@ -1374,8 +1382,26 @@ class MailDraftModel(
         }
     }
 
+    private suspend fun readDraft(id: String): Pair<MailDraft, Boolean> {
+        val slugs =
+            if (mutable.value[id]?.draft == null) {
+                mutableSetOf<String>().also { pendingReadConnectorSlugs[id] = it }
+            } else {
+                null
+            }
+        return try {
+            val loaded = service.get(id)
+            loaded to (slugs != null && loaded.provider.connectorSlug in slugs)
+        } finally {
+            if (slugs != null && pendingReadConnectorSlugs[id] === slugs) {
+                pendingReadConnectorSlugs.remove(id)
+            }
+        }
+    }
+
     private fun cancelRead(id: String) {
         // Keep queued invalidations so writes can still trigger a trailing refresh.
+        pendingReadConnectorSlugs.remove(id)
         drafts.cancel(id, clearPending = false)
         clearChecking(id)
         clearRetrying(id)

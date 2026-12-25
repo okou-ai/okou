@@ -1257,6 +1257,7 @@
       "continue": "继续",
       "copied": "已复制！",
       "copy": "复制",
+      "copyLinkManually": "无法自动复制，请手动复制选中的网址。",
       "copyMessage": "复制消息",
       "delete": "删除",
       "downloadPdf": "下载 PDF",
@@ -1970,11 +1971,6 @@
       "wrongMailbox": "请用卡片上的 Gmail 邮箱授权后重试。"
     },
     "holidayTemplates": {
-      "aurora": {
-        "description": "转动镜子，让光线点亮所有灯笼。",
-        "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
-        "title": "极光魔镜"
-      },
       "booth": {
         "description": "给四连拍加上圣诞贴纸，印出复古大头贴。",
         "sample": "做一个婚礼拍照亭，让宾客拍完照后给新人留言，再下载印有婚礼日期的照片条。",
@@ -2015,6 +2011,11 @@
       "reference": "参考《{{title}}》制作网站（{{url}}）。",
       "request": "你的需求",
       "summary": "圣诞贺卡与网页",
+      "tinsel": {
+        "description": "转动镜子，让光线点亮所有灯笼。",
+        "sample": "做一个给小朋友玩的反射解谜游戏，每点亮一盏灯笼，就出现一只不同的小动物。",
+        "title": "彩带魔镜"
+      },
       "title": "圣诞创作工厂",
       "together": {
         "description": "在雪地写下留言，和朋友一起点亮圣诞树。",

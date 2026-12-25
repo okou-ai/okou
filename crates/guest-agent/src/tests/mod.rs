@@ -118,8 +118,7 @@ fn test_guest_paths() -> paths::GuestPaths {
 
 fn run_scoped_cleanup_paths(paths: &paths::GuestPaths) -> Vec<String> {
     vec![
-        paths.finalization_error_file().to_string(),
-        paths.failure_diagnostic_file().to_string(),
+        paths.failure_report_file().to_string(),
         paths.sandbox_ops_file().to_string(),
         paths.telemetry_system_log_pos_file().to_string(),
         paths.telemetry_metrics_pos_file().to_string(),
@@ -767,14 +766,18 @@ async fn complete_after_workload_resource_limit(
     .await;
     telemetry.shutdown().await;
 
-    let error_path = std::path::Path::new(guest_paths.finalization_error_file());
-    let written_error = error_path
-        .exists()
-        .then(|| std::fs::read_to_string(error_path).unwrap());
-    let diagnostic_path = std::path::Path::new(guest_paths.failure_diagnostic_file());
-    let written_diagnostic = diagnostic_path
-        .exists()
-        .then(|| serde_json::from_slice(&std::fs::read(diagnostic_path).unwrap()).unwrap());
+    let report_path = std::path::Path::new(guest_paths.failure_report_file());
+    let written_report = report_path.exists().then(|| {
+        guest_contracts::failure_report::GuestFailureReport::decode(
+            &std::fs::read(report_path).unwrap(),
+            &runtime.config.run_id,
+        )
+        .unwrap()
+    });
+    let written_error = written_report
+        .as_ref()
+        .and_then(|report| report.error_message.clone());
+    let written_diagnostic = written_report.and_then(|report| report.diagnostic);
 
     for path in cleanup_paths {
         let _ = std::fs::remove_file(path);
@@ -1020,11 +1023,14 @@ async fn complete_execution_writes_finalization_failure_diagnostic_inner() {
     telemetry.shutdown().await;
 
     assert_eq!(exit_code, 1);
-    let error = std::fs::read_to_string(guest_paths.finalization_error_file()).unwrap();
+    let report = guest_contracts::failure_report::GuestFailureReport::decode(
+        &std::fs::read(guest_paths.failure_report_file()).unwrap(),
+        &runtime.config.run_id,
+    )
+    .unwrap();
+    let error = report.error_message.unwrap();
     assert!(error.contains("Finalization failed"), "got: {error}");
-    let diagnostic: FailureDiagnostic =
-        serde_json::from_slice(&std::fs::read(guest_paths.failure_diagnostic_file()).unwrap())
-            .unwrap();
+    let diagnostic = report.diagnostic.unwrap();
     assert_eq!(diagnostic.failure_class, FailureClass::FinalizationFailed);
     assert_eq!(diagnostic.cli_exit_code, Some(0));
     assert_eq!(
@@ -1079,7 +1085,12 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
 
     assert_eq!(exit_code, 1);
     complete_mock.assert_calls_async(3).await;
-    let error = std::fs::read_to_string(guest_paths.finalization_error_file()).unwrap();
+    let report = guest_contracts::failure_report::GuestFailureReport::decode(
+        &std::fs::read(guest_paths.failure_report_file()).unwrap(),
+        &runtime.config.run_id,
+    )
+    .unwrap();
+    let error = report.error_message.unwrap();
     assert_eq!(
         error,
         format!(
@@ -1087,9 +1098,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
             server.base_url()
         )
     );
-    let diagnostic: FailureDiagnostic =
-        serde_json::from_slice(&std::fs::read(guest_paths.failure_diagnostic_file()).unwrap())
-            .unwrap();
+    let diagnostic = report.diagnostic.unwrap();
     assert_eq!(diagnostic.failure_class, FailureClass::FinalizationFailed);
     assert_eq!(diagnostic.cli_exit_code, Some(0));
 
@@ -1223,14 +1232,13 @@ async fn complete_execution_after_cli_failure_inner(
     telemetry.shutdown().await;
 
     assert_eq!(exit_code, failure_exit_code);
-    assert_eq!(
-        std::fs::read_to_string(guest_paths.finalization_error_file()).unwrap(),
-        failure_message
-    );
-    let diagnostic: FailureDiagnostic =
-        serde_json::from_slice(&std::fs::read(guest_paths.failure_diagnostic_file()).unwrap())
-            .unwrap();
-    assert_eq!(diagnostic, failure_diagnostic);
+    let report = guest_contracts::failure_report::GuestFailureReport::decode(
+        &std::fs::read(guest_paths.failure_report_file()).unwrap(),
+        &runtime.config.run_id,
+    )
+    .unwrap();
+    assert_eq!(report.error_message.as_deref(), Some(failure_message));
+    assert_eq!(report.diagnostic, Some(failure_diagnostic));
 
     complete_mock
         .assert_calls_async(expected_completion_calls)

@@ -131,6 +131,9 @@ private const val MaxRemoteBatchItems = 20
 private const val MaxReasonLength = 500
 private const val MaxBrowserCallbackPromptLength = 200
 
+private fun isValidRemoteReason(reason: String): Boolean =
+    reason.isNotBlank() && reason.hasAtMostCodePoints(MaxReasonLength)
+
 internal fun mailReviewLink(value: String): MailReviewLink? =
     mailReviewLink(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
 
@@ -299,7 +302,7 @@ internal fun classifyConversationActionUrl(
                 chatActionIdMatches(threadId, context.threadId) &&
                 isStrictUuid(deviceId) &&
                 isStrictUuid(actionId) &&
-                reason.length in 1..MaxReasonLength &&
+                isValidRemoteReason(reason) &&
                 isValidOptionalCallback(searchUrl, context.threadId)
         if (!valid) return invalid
         return ConversationActionBlock.RemoteDevice(
@@ -379,8 +382,7 @@ private fun remoteItems(raw: String): List<RemoteBatchItem>? {
         if (
             obj.size != 4 ||
                 !isStrictUuid(id) ||
-                reason.isBlank() ||
-                reason.length > MaxReasonLength ||
+                !isValidRemoteReason(reason) ||
                 !seen.add(id to service) ||
                 operations.isEmpty() ||
                 operations.distinct().size != operations.size

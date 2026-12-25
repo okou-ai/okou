@@ -279,8 +279,7 @@ impl MockCallObserver {
 
 fn cleanup_session_finalization_files() {
     let paths = shared_guest_paths();
-    let _ = std::fs::remove_file(paths.finalization_error_file());
-    let _ = std::fs::remove_file(paths.failure_diagnostic_file());
+    let _ = std::fs::remove_file(paths.failure_report_file());
 }
 
 pub(crate) struct SessionFinalizationFilesGuard;

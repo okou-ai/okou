@@ -1269,6 +1269,7 @@
       "continue": "Continuar",
       "copied": "¡Copiado!",
       "copy": "Copiar",
+      "copyLinkManually": "No se pudo copiar automáticamente. Copia el enlace seleccionado de forma manual.",
       "copyMessage": "Copiar mensaje",
       "delete": "Eliminar",
       "downloadPdf": "Descargar PDF",
@@ -1992,11 +1993,6 @@
       "wrongMailbox": "Elige la cuenta de Gmail indicada e inténtalo de nuevo."
     },
     "holidayTemplates": {
-      "aurora": {
-        "description": "Gira los espejos para encender los faroles.",
-        "sample": "Crea un juego de espejos para niños. Al encender cada farol, muestra un animal distinto.",
-        "title": "Espejos de aurora"
-      },
       "booth": {
         "description": "Convierte cuatro fotos en una tira vintage.",
         "sample": "Crea un fotomatón de boda para dejar mensajes a los novios y descargar tiras con la fecha.",
@@ -2037,6 +2033,11 @@
       "reference": "Crea un sitio web basado en {{title}} ({{url}}).",
       "request": "Tu petición",
       "summary": "Tarjetas y sitios navideños",
+      "tinsel": {
+        "description": "Gira los espejos para encender los faroles.",
+        "sample": "Crea un juego de espejos para niños. Al encender cada farol, muestra un animal distinto.",
+        "title": "Espejos de espumillón"
+      },
       "title": "Taller de Navidad",
       "together": {
         "description": "Escribid en la nieve y encended el árbol juntos.",

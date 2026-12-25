@@ -152,6 +152,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ImagePanelThumbnails]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Select images from a thumbnail strip in the chat preview panel.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -224,6 +231,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show third-party logos on replies and model names beside the timer during and after each run.",
     enabled: true,
   },
+  [FeatureSwitchKey.ChatExternalLinkCopy]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Copy the destination of an external link in a chat reply on hover or keyboard focus.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.CollapseLongUserMessages]: {
     maintainer: "bingjie@okou.ai",
     description:
@@ -256,6 +270,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Open Create as a full page above the composer. Click a template to preview it or use the corner button to apply it.",
     enabled: false,
     enabledUserHashes: ["4b458f22"],
+  },
+  [FeatureSwitchKey.PresentationColorSwatches]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Preview a presentation template by clicking its color swatches.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.AuditPermissions]: {
     maintainer: "tongx@okou.ai",

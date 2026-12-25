@@ -17,6 +17,15 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1035.0](https://github.com/okou-ai/okou/compare/core-v8.1034.0...core-v8.1035.0) (2026-12-25)
+
+
+### Features
+
+* **app:** add color swatch preview trigger on presentation templates ([#59715](https://github.com/okou-ai/okou/issues/59715)) ([5002b22](https://github.com/okou-ai/okou/commit/5002b2254977f3601f4476ca634c885e8dc44c75))
+* **app:** add thumbnail strip to chat image preview panel ([#59720](https://github.com/okou-ai/okou/issues/59720)) ([c362894](https://github.com/okou-ai/okou/commit/c362894a0536a27a9591cc871e8cb60677dfad5e))
+* **platform:** add hover copy card for external links in chat replies ([#59731](https://github.com/okou-ai/okou/issues/59731)) ([402f84c](https://github.com/okou-ai/okou/commit/402f84c09a5521a68327c663fa5a6a33318401be))
+
 ## [8.1034.0](https://github.com/okou-ai/okou/compare/core-v8.1033.5...core-v8.1034.0) (2026-12-25)
 
 

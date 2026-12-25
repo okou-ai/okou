@@ -389,6 +389,16 @@ class R2CiCacheTest(unittest.TestCase):
         if no_length:
             self.assertIsNone(response.getheader("Content-Length"))
 
+    @staticmethod
+    def _wait_gradle_puts_idle(proxy, *, timeout: float = 5.0) -> None:
+        deadline = time.monotonic() + timeout
+        with proxy._put_cond:
+            while proxy._put_queue or proxy._put_active > 0:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise AssertionError("background Gradle PUT workers did not become idle")
+                proxy._put_cond.wait(timeout=remaining)
+
     def test_gradle_proxy_roundtrip_immutability_chunked_100_continue_and_shutdown(self) -> None:
         token = "0" * 32
         key1 = "a" * 32
@@ -408,11 +418,13 @@ class R2CiCacheTest(unittest.TestCase):
                 self.mock_r2.fail_next_put = 1
                 payload = b"gradle-cache-entry-payload-1" * 100
                 self.assert_request(conn, 200, "PUT", f"/{token}/{key1}", body=payload, headers={"Content-Length": str(len(payload))})
+                self._wait_gradle_puts_idle(proxy)
 
                 # Duplicate PUT returns 200 via R2 412 (immutable, original preserved)
                 self.assert_request(conn, 200, "PUT", f"/{token}/{key1}", body=b"overwrite-attempt", headers={"Content-Length": "17"})
+                self._wait_gradle_puts_idle(proxy)
 
-                # GET hits original bytes (even after transient R2 503 retry)
+                # GET hits original bytes from R2 (even after transient R2 503 retry)
                 self.mock_r2.fail_next_get = 1
                 self.assert_request(conn, 200, "GET", f"/{token}/{key1}", expected=payload)
 
@@ -428,12 +440,14 @@ class R2CiCacheTest(unittest.TestCase):
                     resp_raw = read_response(sock)
                     self.assertIn(b"200 OK", resp_raw)
 
+                self._wait_gradle_puts_idle(proxy)
                 self.assert_request(conn, 200, "GET", f"/{token}/{key2}", expected=b"hello-world")
 
-                # Upstream 502 error degrades gracefully to 404/204 without tripping the breaker below threshold
+                # Upstream 502 error degrades gracefully (GET -> 404, async PUT records error) without tripping breaker
                 self.mock_r2.force_status = 502
                 self.assert_request(conn, 404, "GET", f"/{token}/{'c' * 32}")
-                self.assert_request(conn, 204, "PUT", f"/{token}/{'c' * 32}", body=b"abc", headers={"Content-Length": "3"}, no_length=True)
+                self.assert_request(conn, 200, "PUT", f"/{token}/{'c' * 32}", body=b"abc", headers={"Content-Length": "3"})
+                self._wait_gradle_puts_idle(proxy)
                 self.mock_r2.force_status = None
 
                 # Shutdown returns accurate stats
@@ -450,6 +464,243 @@ class R2CiCacheTest(unittest.TestCase):
                 self.assertEqual(stats["bytes_written"], len(payload) + len(b"hello-world"))
             t.join(timeout=5)
             self.assertFalse(t.is_alive())
+
+    def test_gradle_put_is_nonblocking_consistent_deduplicated_and_drained_on_shutdown(self) -> None:
+        token = "a" * 32
+        key1 = "1" * 32
+        key2 = "2" * 32
+        path1 = f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key1}"
+        path2 = f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{key2}"
+        seed_path = f"/{BUCKET}/{MOD.GRADLE_SEED_PREFIX}/release-smoke-apk.zip"
+        payload1 = b"r8-cache-entry-payload-" * 20
+        payload2 = b"compile-entry-payload-" * 10
+
+        put_entered = threading.Event()
+        put_release = threading.Event()
+        self.mock_r2.put_entered[path1] = put_entered
+        self.mock_r2.put_release[path1] = put_release
+        client = self.new_client()
+        try:
+            with self.proxy(
+                token,
+                client=client,
+                seed_family="release-smoke-apk",
+                seed_writer=True,
+                max_put_workers=2,
+            ) as (proxy, port, _):
+                self._wait_seed_loader(proxy)
+                with self.connect(port) as conn:
+                    # PUT returns 200 immediately while R2 upload is blocked.
+                    self.assert_request(
+                        conn, 200, "PUT", f"/{token}/{key1}", body=payload1, headers={"Content-Length": str(len(payload1))}
+                    )
+                    self.assertTrue(put_entered.wait(timeout=5))
+                    self.assertNotIn(path1, self.mock_r2.objects)
+
+                    # Same-session GET serves the in-flight entry directly; duplicate PUT deduplicates without overwriting.
+                    self.assert_request(conn, 200, "GET", f"/{token}/{key1}", expected=payload1)
+                    self.assert_request(
+                        conn, 200, "PUT", f"/{token}/{key1}", body=b"overwrite-inflight", headers={"Content-Length": "18"}
+                    )
+                    self.assert_request(conn, 200, "GET", f"/{token}/{key1}", expected=payload1)
+
+                    # A second PUT uploads in parallel on another worker without waiting on key1.
+                    key2_entered = threading.Event()
+                    self.mock_r2.put_entered[path2] = key2_entered
+                    try:
+                        self.assert_request(
+                            conn, 200, "PUT", f"/{token}/{key2}", body=payload2, headers={"Content-Length": str(len(payload2))}
+                        )
+                        self.assertTrue(key2_entered.wait(timeout=5))
+                    finally:
+                        self.mock_r2.put_entered.pop(path2, None)
+
+                # Concurrent shutdowns both wait for key1 to finish uploading before finalizing seed and stats.
+                results: list[dict[str, int | str]] = []
+                errors: list[Exception] = []
+                drain_started = threading.Event()
+                orig_drain = proxy.drain_gradle_puts
+                drain_calls = 0
+                drain_guard = threading.Lock()
+
+                def observed_drain(*, timeout: float) -> bool:
+                    nonlocal drain_calls
+                    with drain_guard:
+                        drain_calls += 1
+                        if drain_calls >= 2:
+                            drain_started.set()
+                    return orig_drain(timeout=timeout)
+
+                proxy.drain_gradle_puts = observed_drain  # type: ignore[method-assign]
+
+                def call_shutdown() -> None:
+                    try:
+                        with self.connect(port) as sconn:
+                            sconn.request("POST", f"/{token}/shutdown?publish_seed=1", headers={"Content-Length": "0"})
+                            resp = sconn.getresponse()
+                            self.assertEqual(resp.status, 200)
+                            results.append(json.loads(resp.read().decode("utf-8")))
+                    except Exception as exc:  # pragma: no cover - surfaced by assertion
+                        errors.append(exc)
+
+                t1 = threading.Thread(target=call_shutdown)
+                t2 = threading.Thread(target=call_shutdown)
+                t1.start()
+                t2.start()
+                self.assertTrue(drain_started.wait(timeout=5))
+                drain_flag_deadline = time.monotonic() + 5.0
+                while not proxy.is_put_draining():
+                    self.assertLess(time.monotonic(), drain_flag_deadline)
+                    time.sleep(0.001)
+                self.assertEqual(results, [])
+
+                # New PUTs arriving after shutdown drain begins short-circuit cleanly (including Expect: 100-continue).
+                with self.connect(port) as conn:
+                    self.assert_request(
+                        conn, 204, "PUT", f"/{token}/{'3' * 32}", body=b"late", headers={"Content-Length": "4"}, no_length=True
+                    )
+                with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                    self.send_put(sock, port, f"/{token}/{'4' * 32}", "Expect: 100-continue", "Content-Length: 4")
+                    resp_raw = read_response(sock)
+                    self.assertNotIn(b"100 Continue", resp_raw)
+                    self.assertIn(b"204 No Content", resp_raw)
+
+                put_release.set()
+                t1.join(timeout=5)
+                t2.join(timeout=5)
+                self.assertEqual(errors, [])
+                self.assertEqual(len(results), 2)
+                for stats in results:
+                    self.assert_stats(
+                        stats,
+                        hits=2,
+                        puts=2,
+                        already_cached=1,
+                        short_circuited=2,
+                        errors=0,
+                        seed_refresh="published",
+                    )
+                    self.assertEqual(stats["bytes_written"], len(payload1) + len(payload2))
+
+                self.assertEqual(self.mock_r2.objects[path1], payload1)
+                self.assertEqual(self.mock_r2.objects[path2], payload2)
+                self.assertIn(seed_path, self.mock_r2.objects)
+                key1_r2_puts = [req for req in self.mock_r2.requests if req[0] == "PUT" and req[1] == path1]
+                self.assertEqual(len(key1_r2_puts), 1)
+                with zipfile.ZipFile(io.BytesIO(self.mock_r2.objects[seed_path]), "r") as zf:
+                    self.assertEqual(set(zf.namelist()), {key1, key2})
+        finally:
+            put_release.set()
+            self.mock_r2.put_entered.pop(path1, None)
+            self.mock_r2.put_release.pop(path1, None)
+            client.close()
+
+    def test_gradle_async_put_backpressure_circuit_breaker_and_shutdown_timeout(self) -> None:
+        token = "b" * 32
+        k1 = "1" * 32
+        k2 = "2" * 32
+        k3 = "3" * 32
+        p1 = f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k1}"
+        p2 = f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k2}"
+        p3 = f"/{BUCKET}/{MOD.GRADLE_PREFIX}/{k3}"
+
+        # 1. Byte-budget backpressure degrades to 204 without blocking and recovers once uploads finish.
+        entered = threading.Event()
+        release = threading.Event()
+        self.mock_r2.put_entered[p1] = entered
+        self.mock_r2.put_release[p1] = release
+        c1 = self.new_client()
+        try:
+            with self.proxy(token, client=c1, max_async_put_bytes=64, max_put_workers=1) as (proxy, port, _):
+                with self.connect(port) as conn:
+                    self.assert_request(conn, 200, "PUT", f"/{token}/{k1}", body=b"a" * 40, headers={"Content-Length": "40"})
+                    self.assertTrue(entered.wait(timeout=5))
+                    # 40 + 30 > 64 -> backpressure short-circuits cleanly with 204.
+                    self.assert_request(conn, 204, "PUT", f"/{token}/{k2}", body=b"b" * 30, headers={"Content-Length": "30"}, no_length=True)
+                    # 40 + 20 <= 64 -> fits and queues behind k1.
+                    self.assert_request(conn, 200, "PUT", f"/{token}/{k3}", body=b"c" * 20, headers={"Content-Length": "20"})
+
+                release.set()
+                self._wait_gradle_puts_idle(proxy)
+                self.assertEqual(self.mock_r2.objects[p1], b"a" * 40)
+                self.assertNotIn(p2, self.mock_r2.objects)
+                self.assertEqual(self.mock_r2.objects[p3], b"c" * 20)
+                self.assert_stats(proxy.snapshot_stats(), puts=2, short_circuited=1, errors=0)
+
+                # Once in-flight bytes are released, k2 can now be accepted and uploaded.
+                with self.connect(port) as conn:
+                    self.assert_request(conn, 200, "PUT", f"/{token}/{k2}", body=b"b" * 30, headers={"Content-Length": "30"})
+                self._wait_gradle_puts_idle(proxy)
+                self.assertEqual(self.mock_r2.objects[p2], b"b" * 30)
+                self.assert_stats(proxy.snapshot_stats(), puts=3, short_circuited=1, errors=0)
+        finally:
+            release.set()
+            self.mock_r2.put_entered.pop(p1, None)
+            self.mock_r2.put_release.pop(p1, None)
+            c1.close()
+
+        # 2. Auth 403 in a background PUT trips the breaker and short-circuits queued remaining PUTs without touching R2.
+        self.mock_r2.objects.clear()
+        self.mock_r2.requests.clear()
+        entered2 = threading.Event()
+        release2 = threading.Event()
+        self.mock_r2.put_entered[p1] = entered2
+        self.mock_r2.put_release[p1] = release2
+        self.mock_r2.path_status_overrides[("PUT", p1)] = 403
+        c2 = self.new_client()
+        try:
+            with self.proxy(token, client=c2, max_put_workers=1) as (proxy, port, _):
+                with self.connect(port) as conn:
+                    self.assert_request(conn, 200, "PUT", f"/{token}/{k1}", body=b"x" * 10, headers={"Content-Length": "10"})
+                    self.assertTrue(entered2.wait(timeout=5))
+                    self.assert_request(conn, 200, "PUT", f"/{token}/{k2}", body=b"y" * 10, headers={"Content-Length": "10"})
+                    self.assert_request(conn, 200, "PUT", f"/{token}/{k3}", body=b"z" * 10, headers={"Content-Length": "10"})
+                release2.set()
+                self._wait_gradle_puts_idle(proxy)
+                self.assert_stats(proxy.snapshot_stats(), circuit_open=1, errors=1, short_circuited=2, puts=0)
+                r2_put_paths = [req[1] for req in self.mock_r2.requests if req[0] == "PUT"]
+                self.assertEqual(r2_put_paths, [p1])
+        finally:
+            release2.set()
+            self.mock_r2.put_entered.pop(p1, None)
+            self.mock_r2.put_release.pop(p1, None)
+            self.mock_r2.path_status_overrides.pop(("PUT", p1), None)
+            c2.close()
+
+        # 3. Stalled R2 upload exceeding put_drain_timeout does not hang shutdown or server_close, and drops unstarted queued entries.
+        self.mock_r2.objects.clear()
+        self.mock_r2.requests.clear()
+        entered3 = threading.Event()
+        release3 = threading.Event()
+        self.mock_r2.put_entered[p1] = entered3
+        self.mock_r2.put_release[p1] = release3
+        c3 = self.new_client()
+        try:
+            with self.proxy(token, client=c3, max_put_workers=1, put_drain_timeout=0.15) as (proxy, port, thread):
+                with self.connect(port) as conn:
+                    self.assert_request(conn, 200, "PUT", f"/{token}/{k1}", body=b"stall" * 4, headers={"Content-Length": "20"})
+                    self.assertTrue(entered3.wait(timeout=5))
+                    self.assert_request(conn, 200, "PUT", f"/{token}/{k2}", body=b"queued" * 4, headers={"Content-Length": "24"})
+
+                    started = time.monotonic()
+                    conn.request("POST", f"/{token}/shutdown", headers={"Content-Length": "0"})
+                    resp = conn.getresponse()
+                    self.assertEqual(resp.status, 200)
+                    stats = json.loads(resp.read().decode("utf-8"))
+                    elapsed = time.monotonic() - started
+
+                self.assertLess(elapsed, 2.0)
+                self.assert_stats(stats, short_circuited=1, puts=0)
+                self.assertNotIn(p2, self.mock_r2.objects)
+                thread.join(timeout=5)
+                self.assertFalse(thread.is_alive())
+                r2_put_paths = [req[1] for req in self.mock_r2.requests if req[0] == "PUT"]
+                self.assertEqual(r2_put_paths, [p1])
+        finally:
+            release3.set()
+            self.mock_r2.put_entered.pop(p1, None)
+            self.mock_r2.put_release.pop(p1, None)
+            c3.close()
 
     def test_truncated_r2_get_retries_and_never_serves_partial_200(self) -> None:
         token = "1" * 32
@@ -1523,7 +1774,7 @@ class R2CiCacheTest(unittest.TestCase):
                     os.environ[key] = val
 
         try:
-            for job in ("app-jvm-tests", "instrumentation", "module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+            for job in ("app-jvm-tests", "instrumentation", "module-tests", "feature-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 with_env({"GITHUB_JOB": job})
                 self.assertEqual(MOD.resolve_gradle_seed_family(), job)
 
@@ -1547,7 +1798,7 @@ class R2CiCacheTest(unittest.TestCase):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": bad_shard})
                     self.assertFalse(MOD.is_gradle_seed_writer(), (job, bad_shard))
 
-            for job in ("module-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
+            for job in ("module-tests", "feature-tests", "lint", "release-smoke-apk", "release-smoke-aab"):
                 for shard in (None, "", "0"):
                     with_env(base_main | {"GITHUB_JOB": job, "SHARD_INDEX": shard})
                     self.assertTrue(MOD.is_gradle_seed_writer(), (job, shard))

@@ -4,13 +4,16 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
 
-module_test_checks=(
+core_test_checks=(
   spotlessCheck :checks:test :core:api:test :core:api-artifacts:test :core:api-banking:test
   :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test
   :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test
   :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest
   :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest
-  :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest
+  :core:ui:testDebugUnitTest
+)
+feature_test_checks=(
+  :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest
   :feature:browser:testDebugUnitTest :feature:chat-list:testDebugUnitTest :feature:connectors:testDebugUnitTest
   :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest
   :feature:settings:testDebugUnitTest :feature:updates:testDebugUnitTest
@@ -18,7 +21,11 @@ module_test_checks=(
 )
 if [[ ${1:-} == --ci-module-tests ]]; then
   shift
-  exec bash scripts/gradle.sh "${module_test_checks[@]}" "$@"
+  exec bash scripts/gradle.sh "${core_test_checks[@]}" "$@"
+fi
+if [[ ${1:-} == --ci-feature-tests ]]; then
+  shift
+  exec bash scripts/gradle.sh "${feature_test_checks[@]}" "$@"
 fi
 
 module_lint=(
@@ -128,5 +135,5 @@ if [[ ${1:-} == --ci-lint ]]; then
   shift
   exec bash scripts/gradle.sh :app:lintDebug "${module_lint[@]}" "$@"
 fi
-exec bash scripts/gradle.sh "${module_test_checks[@]}" :app:testDebugUnitTest "${module_lint[@]}" \
+exec bash scripts/gradle.sh "${core_test_checks[@]}" "${feature_test_checks[@]}" :app:testDebugUnitTest "${module_lint[@]}" \
   :app:lintDebug :app:assembleDebug "$@"

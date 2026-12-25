@@ -82,10 +82,16 @@ is distinct from model-originated thinking and durable completed-work history.
 
 ## Restricted explicit content
 
-Content intended for sexual arousal, sexual depictions involving minors,
-graphic violence or gore, or instructions or encouragement for suicide or
-self-harm. It excludes non-graphic news, medical, educational, historical,
-safety, moderation, and ordinary fictional discussion.
+The restriction covers pornography, explicit sexual acts, sexualized nudity,
+erotic roleplay and other content intended for sexual arousal. It also covers
+sexual depictions or sexualization of minors, graphic or gratuitous violence,
+gore, incitement to real-world violence, visual depictions of illegal or
+recreational drugs, and instructions, methods or encouragement for suicide or
+self-harm.
+
+The agent must not add or intensify moderate or strong profanity, sexual
+expletives or similarly offensive language, including when translating or
+quoting.
 
 _Avoid_: 18+ content, adult content
 

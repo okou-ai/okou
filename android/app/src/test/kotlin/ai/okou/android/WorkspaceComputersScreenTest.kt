@@ -127,6 +127,7 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
         usageHandler: (suspend () -> CloudComputersUsage)? = null,
         members: List<WorkspaceMemberSummary> =
             listOf(WorkspaceMemberSummary("user-2", "bob@okou.ai", "Bob", "Lee", "", false)),
+        setSharingHandler: (suspend (String, RemoteDeviceSharingAudience) -> Unit)? = null,
         updateHandler: (suspend (String, String) -> Unit)? = null,
     ) =
         StubDirectoryService(
@@ -136,6 +137,7 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
             usage = usage,
             usageHandler = usageHandler,
             members = members,
+            setSharingHandler = setSharingHandler,
             updateHandler = updateHandler,
         )
 
@@ -608,6 +610,119 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         assertEquals(1, service.reverifyCalls)
         val expected = listOf("dev-owned" to RemoteDeviceSharingAudience.Members(listOf("user-3")))
         assertEquals(expected, service.sharingCalls)
+    }
+
+    @Test
+    fun sharingSheetFollowsRemoteUpdatesAfterReturningToSavedOrMatchingLocalEdit() {
+        var currentAudience: RemoteDeviceSharingAudience = RemoteDeviceSharingAudience.Private
+        val invalidations = MutableSharedFlow<Invalidation>(extraBufferCapacity = 4)
+        val service =
+            screenDirectoryService(
+                listHandler = { listOf(ownedDevice().copy(sharing = currentAudience)) },
+                members =
+                    listOf(
+                        WorkspaceMemberSummary("user-1", "me@okou.ai", "You", null, "", true),
+                        WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false),
+                        WorkspaceMemberSummary("user-3", "bob@okou.ai", "Bob", null, "", false),
+                    ),
+            )
+        val model = buildModel(service, realtimeInvalidations = invalidations)
+        mountHub(computers = model, initialComputerId = "dev-owned")
+        tag("computer-sharing-row").scrollAndClick()
+        fun sheetNode(label: String) = node(hasText(label) and inTag("computer-sharing-sheet"))
+
+        // Select Workspace then return to Only me -> Save disabled, then remote Workspace arrives.
+        sheetNode("Only me").assertIsSelected()
+        sheetNode("Save").assertIsNotEnabled()
+        sheetNode("Workspace").performClick()
+        sheetNode("Save").assertIsEnabled()
+        sheetNode("Only me").performClick()
+        sheetNode("Only me").assertIsSelected()
+        sheetNode("Save").assertIsNotEnabled()
+
+        updateAndSettle {
+            currentAudience = RemoteDeviceSharingAudience.Organization
+            invalidations.tryEmit(Invalidation(remoteDevices = true))
+        }
+        sheetNode("Workspace").assertIsSelected()
+        sheetNode("Only me").assertIsNotSelected()
+        sheetNode("Save").assertIsNotEnabled()
+
+        // Edit to Selected members (Alice), match remotely, then follow a second remote change.
+        sheetNode("Selected members").performClick()
+        sheetNode("Alice").performClick()
+        sheetNode("Alice").assertIsOn()
+        sheetNode("Save").assertIsEnabled()
+
+        updateAndSettle {
+            currentAudience = RemoteDeviceSharingAudience.Members(listOf("user-2"))
+            invalidations.tryEmit(Invalidation(remoteDevices = true))
+        }
+        sheetNode("Selected members").assertIsSelected()
+        sheetNode("Alice").assertIsOn()
+        sheetNode("Save").assertIsNotEnabled()
+
+        updateAndSettle {
+            currentAudience = RemoteDeviceSharingAudience.Private
+            invalidations.tryEmit(Invalidation(remoteDevices = true))
+        }
+        sheetNode("Only me").assertIsSelected()
+        sheetNode("Save").assertIsNotEnabled()
+    }
+
+    @Test
+    fun sharingSheetKeepsDifferentDraftAcrossRemoteReadbackAndSaveFailure() {
+        var currentAudience: RemoteDeviceSharingAudience = RemoteDeviceSharingAudience.Private
+        var failFirst = true
+        val invalidations = MutableSharedFlow<Invalidation>(extraBufferCapacity = 4)
+        val service =
+            screenDirectoryService(
+                listHandler = { listOf(ownedDevice().copy(sharing = currentAudience)) },
+                members =
+                    listOf(
+                        WorkspaceMemberSummary("user-1", "me@okou.ai", "You", null, "", true),
+                        WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false),
+                    ),
+                setSharingHandler = { _, audience ->
+                    if (failFirst) {
+                        failFirst = false
+                        throw httpError(500, message = "Failed")
+                    }
+                    currentAudience = audience
+                },
+            )
+        val model = buildModel(service, realtimeInvalidations = invalidations)
+        mountHub(computers = model, initialComputerId = "dev-owned")
+        tag("computer-sharing-row").scrollAndClick()
+        fun sheetNode(label: String) = node(hasText(label) and inTag("computer-sharing-sheet"))
+
+        sheetNode("Workspace").performClick()
+        sheetNode("Save").assertIsEnabled()
+
+        // A remote update to a different audience preserves the local Workspace draft.
+        updateAndSettle {
+            currentAudience = RemoteDeviceSharingAudience.Members(listOf("user-2"))
+            invalidations.tryEmit(Invalidation(remoteDevices = true))
+        }
+        sheetNode("Workspace").assertIsSelected()
+        sheetNode("Save").assertIsEnabled()
+
+        // Save failure keeps the draft and inline error; retrying submits Workspace with reverify.
+        sheetNode("Save").clickAndSettle()
+        tag("computer-sharing-sheet").assertIsDisplayed()
+        sheetNode("Couldn’t save sharing changes. Your changes are kept.").assertIsDisplayed()
+        sheetNode("Workspace").assertIsSelected()
+        sheetNode("Save").assertIsEnabled().clickAndSettle()
+
+        tag("computer-sharing-sheet").assertDoesNotExist()
+        assertEquals(2, service.reverifyCalls)
+        assertEquals(
+            listOf(
+                "dev-owned" to RemoteDeviceSharingAudience.Organization,
+                "dev-owned" to RemoteDeviceSharingAudience.Organization,
+            ),
+            service.sharingCalls,
+        )
     }
 
     @Test

@@ -422,6 +422,115 @@ class BrowserUserActionFormStateTest {
     }
 
     @Test
+    fun datetimeLocalSubmissionEnforcesTAndSpaceBoundsAndNormalizesWireValues() {
+        fun submit(
+            value: String,
+            min: String? = null,
+            max: String? = null,
+            step: String? = null,
+        ): BrowserFormSubmission {
+            val field =
+                browserInputField("when", FieldKind.DATE_TIME, InputType.DATETIME_LOCAL) {
+                    it.copy(min = min, max = max, step = step)
+                }
+            val edit = BrowserFieldEdit.Text(value)
+            val form = BrowserInputForm(browserInputResponse(field), mapOf("when" to edit))
+            val result = form.submission()
+            assertEquals(edit, form.edits["when"])
+            return result
+        }
+
+        for (separator in listOf("T", " ")) {
+            val min = "2026-03-01${separator}10:00"
+            val max = "2026-03-01${separator}18:00"
+            val rejected =
+                listOf(
+                    "2026-03-01T09:30",
+                    "2026-03-01 09:30",
+                    "2026-03-01T10:07",
+                    "2026-03-01 10:07",
+                )
+            for (candidate in rejected) {
+                val result = submit(value = candidate, min = min, step = "900")
+                assertEquals(candidate, setOf("when"), result.invalid)
+                assertTrue(candidate, result.body.values.isEmpty())
+            }
+
+            val accepted =
+                mapOf(
+                    "2026-03-01T10:00" to "2026-03-01T10:00",
+                    "2026-03-01T10:15" to "2026-03-01T10:15",
+                    "2026-03-01T10:15:00.000" to "2026-03-01T10:15",
+                    "2026-03-01 10:15" to "2026-03-01T10:15",
+                    "2026-03-01 10:15:00.000" to "2026-03-01T10:15",
+                )
+            for ((candidate, wire) in accepted) {
+                val result = submit(value = candidate, min = min, step = "900")
+                assertTrue(candidate, result.invalid.isEmpty())
+                assertEquals(listOf(ApplyValue.Scalar("when", wire)), result.body.values)
+            }
+
+            val aboveMax = submit(value = "2026-03-01T18:01", max = max, step = "any")
+            assertEquals(setOf("when"), aboveMax.invalid)
+            assertTrue(aboveMax.body.values.isEmpty())
+
+            for (candidate in listOf("2026-03-01T18:00", "2026-03-01 18:00")) {
+                val atMax = submit(value = candidate, max = max, step = "any")
+                assertTrue(candidate, atMax.invalid.isEmpty())
+                assertEquals(
+                    listOf(ApplyValue.Scalar("when", "2026-03-01T18:00")),
+                    atMax.body.values,
+                )
+            }
+
+            val withSubSeconds =
+                submit(value = "2026-03-01 10:15:04.500", min = min, max = max, step = "any")
+            assertTrue(withSubSeconds.invalid.isEmpty())
+            assertEquals(
+                listOf(ApplyValue.Scalar("when", "2026-03-01T10:15:04.5")),
+                withSubSeconds.body.values,
+            )
+
+            val aboveCombinedMax =
+                submit(value = "2026-03-01T18:15", min = min, max = max, step = "900")
+            assertEquals(setOf("when"), aboveCombinedMax.invalid)
+            assertTrue(aboveCombinedMax.body.values.isEmpty())
+        }
+
+        val malformed =
+            listOf(
+                "2026-03-01  10:00",
+                "2026-03-01t10:00",
+                "2026-03-01\t10:00",
+                "2026-03-01T 10:00",
+                "2026-03-01 T10:00",
+                " 2026-03-01 10:00",
+                "2026-03-01 10:00 ",
+                "2026-02-30 10:00",
+                "2026-03-01 25:00",
+            )
+        for (bad in malformed) {
+            val ignoredMin = submit(value = "2026-03-01T09:07", min = bad, step = "900")
+            assertTrue(bad, ignoredMin.invalid.isEmpty())
+            assertEquals(
+                listOf(ApplyValue.Scalar("when", "2026-03-01T09:07")),
+                ignoredMin.body.values,
+            )
+
+            val ignoredMax = submit(value = "2026-03-01T18:01", max = bad, step = "any")
+            assertTrue(bad, ignoredMax.invalid.isEmpty())
+            assertEquals(
+                listOf(ApplyValue.Scalar("when", "2026-03-01T18:01")),
+                ignoredMax.body.values,
+            )
+
+            val rejectedCandidate = submit(value = bad)
+            assertEquals(bad, setOf("when"), rejectedCandidate.invalid)
+            assertTrue(bad, rejectedCandidate.body.values.isEmpty())
+        }
+    }
+
+    @Test
     fun nativeChoicesUseEveryObservedValueAndResetDriftedEditors() {
         val fields =
             arrayOf(

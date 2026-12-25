@@ -23,6 +23,7 @@ import {
   captureTemplateSubmission,
   deck,
 } from "./template-submission-fixtures.ts";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
 import { HttpResponse } from "msw";
 
@@ -134,6 +135,43 @@ test("opening a template preview stops active hover clips and reopens with the s
   ).resolves.toHaveAttribute("aria-pressed", "true");
 });
 
+test.each([false, true])(
+  "color swatches open the existing preview without applying the template (template page: %s)",
+  async (page) => {
+    await setupPage({
+      context,
+      path: "/",
+      host: "app.okou.ai",
+      featureSwitches: {
+        [FeatureSwitchKey.PresentationColorSwatches]: true,
+        [FeatureSwitchKey.PresentationTemplatePage]: page,
+      },
+    });
+    const editor = await screen.findByLabelText("Message");
+    click(await findAction("button", "Presentation"));
+    const colors = await findAction("button", "Color Play · " + deck.title);
+    expect(queryAction("button", "Color Play · Chalkboard")).toBeNull();
+    colors.focus();
+    await userEvent.keyboard("{Enter}");
+    const preview = await screen.findByRole("dialog");
+    await findAction("button", "Deep dive", preview);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(colors).toHaveFocus();
+    });
+    expect(editor).not.toHaveTextContent(deck.title);
+
+    click(getAction("tab", "Color Play"));
+    click(await findAction("button", "Color Play · " + deck.title));
+    const reopened = await screen.findByRole("dialog");
+    click(await findAction("button", "Deep dive", reopened));
+    click(getAction("button", "Use this template", reopened));
+    await waitFor(() => {
+      expect(editor).toHaveTextContent(deck.title);
+    });
+  },
+);
+
 test("presentation tabs filter the available designs and keep import in All", async () => {
   await setupPage({
     context,
@@ -203,6 +241,7 @@ test("presentation tabs filter the available designs and keep import in All", as
   expect(queryAction("button", deck.title, tray)).toBeNull();
   click(getAction("tab", "Color Play", tray));
   await findAction("button", deck.title, tray);
+  expect(queryAction("button", "Color Play · " + deck.title, tray)).toBeNull();
   expect(queryAction("button", "Tide", tray)).toBeNull();
   expect(queryAction("button", "Chalkboard", tray)).toBeNull();
   expect(queryAction("button", "Mediterranean", tray)).toBeNull();

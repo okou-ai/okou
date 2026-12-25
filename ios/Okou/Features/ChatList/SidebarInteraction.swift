@@ -7,7 +7,38 @@ enum WorkspacePage {
 
 @MainActor @Observable
 final class SidebarInteraction {
-  /// The chat list is the root of every path.
+  enum Layout {
+    case stack, columns, book
+  }
+
+  private(set) var layout = Layout.stack
+  private var prefersDetailOnly = false
+
+  /// Resizing never selects a row or starts a new feedback visit.
+  var hasListColumn: Bool {
+    layout == .book || (layout == .columns && (!prefersDetailOnly || isOpen))
+  }
+
+  var visiblePages: [WorkspacePage] {
+    hasListColumn && isOpen ? [.chat] : path
+  }
+
+  func arrange(_ next: Layout) {
+    if layout != next { layout = next }
+  }
+
+  func toggleList() {
+    switch layout {
+    case .stack: setOpen(true)
+    case .columns:
+      let hide = hasListColumn
+      if isOpen { setOpen(false) }
+      prefersDetailOnly = hide
+    case .book: break
+    }
+  }
+
+  /// The list is the root of the compact path, even when visible alongside its detail.
   var path: [WorkspacePage] = [] {
     didSet {
       if oldValue != path { beginVisit() }
@@ -19,7 +50,7 @@ final class SidebarInteraction {
   func beginVisit() { visit = UUID() }
 
   var isOpen: Bool { path.isEmpty }
-  var showsChat: Bool { path.last == .chat }
+  var showsChat: Bool { visiblePages.last == .chat }
   private(set) var isTransitioning = false
 
   func openForYou() { path = [.forYou] }

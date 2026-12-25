@@ -94,6 +94,58 @@ class HistoryProjectionContractTest {
     }
 
     @Test
+    fun chromeProfileNamesRespect80CodePointBoundaryInHistoryBodyAndNote() {
+        val deviceId = "12345678-1234-4234-8234-123456789abc"
+        val firstId = "22345678-1234-4234-8234-123456789abc"
+        val secondId = "32345678-1234-4234-8234-123456789abc"
+        val rocket = "\uD83D\uDE80"
+        val mixed = "a".repeat(MaxComputerChromeProfileNameCodePoints - 1) + rocket
+        val emoji = rocket.repeat(MaxComputerChromeProfileNameCodePoints)
+        val profiles =
+            listOf(ComputerChromeProfile(firstId, mixed), ComputerChromeProfile(secondId, emoji))
+        val validPart =
+            """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":${Json.encodeToJsonElement(profiles)}}"""
+        val validDoc =
+            Json.parseToJsonElement(
+                """{"version":1,"parts":[$validPart,{"type":"feedback","quote":"Quote","note":[$validPart]}]}""",
+            )
+        val validBlocks = projectUserMessageBlocks(validDoc)
+        val bodyBlock = validBlocks.first()
+        val noteBlock = checkNotNull(validBlocks.last().feedback).note.single()
+        val expectedRef = HistoryInlineReference.Computer(deviceId, profiles)
+        val expectedSummary = "Mac · $mixed · $emoji"
+        assertEquals(HistoryBlockKind.Reference, bodyBlock.kind)
+        assertEquals(HistoryBlockKind.Reference, noteBlock.kind)
+        assertEquals(expectedRef, bodyBlock.inlineReference)
+        assertEquals(expectedRef, noteBlock.inlineReference)
+        assertEquals(expectedSummary, listOf(bodyBlock).userSummaryText())
+        assertEquals(expectedSummary, listOf(noteBlock).userSummaryText())
+
+        val invalidNames =
+            listOf(
+                """${"a".repeat(80)}\uD83D\uDE80""",
+                "",
+                """a\u0000b""",
+                """${"a".repeat(79)}\uD800""",
+            )
+        val invalidParts =
+            invalidNames.joinToString(",") { name ->
+                """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Mac","chromeProfiles":[{"profileId":"$firstId","name":"$name"}]}"""
+            }
+        val invalidDoc =
+            Json.parseToJsonElement(
+                """{"version":1,"parts":[$invalidParts,{"type":"feedback","quote":"Quote","note":[$invalidParts]}]}""",
+            )
+        val invalidBlocks = projectUserMessageBlocks(invalidDoc)
+        val invalidNote = checkNotNull(invalidBlocks.last().feedback).note
+        val expectedUnsupported = List(invalidNames.size) { HistoryBlockKind.Unsupported }
+        assertEquals(expectedUnsupported, invalidBlocks.dropLast(1).map { it.kind })
+        assertEquals(expectedUnsupported, invalidNote.map { it.kind })
+        assertEquals("", invalidBlocks.dropLast(1).userSummaryText())
+        assertEquals("", invalidNote.userSummaryText())
+    }
+
+    @Test
     fun everyHistoryPrefixConformsToTheActualWebSemantics() {
         val fixture =
             parseJsonObject(

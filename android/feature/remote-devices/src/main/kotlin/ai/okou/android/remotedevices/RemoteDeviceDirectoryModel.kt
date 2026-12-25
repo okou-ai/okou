@@ -285,6 +285,7 @@ class RemoteDeviceDirectoryModel(
                         orgMembersFailed = false,
                     )
                 }
+                reconcileSharingEditor()
             },
             onFailure = { _, denied -> onOrgMembersFailed(denied) },
             onFinish = {
@@ -600,7 +601,10 @@ class RemoteDeviceDirectoryModel(
             updatePending = {
                 copy(pendingSharingDeviceIds = pendingSharingDeviceIds.withPending(deviceId, it))
             },
-            onResult = onResult,
+            onResult = { result ->
+                reconcileSharingEditor(deviceId)
+                onResult(result)
+            },
             onFailure = { error ->
                 val http = error as? ApiFailure.Http
                 when {
@@ -978,6 +982,20 @@ class RemoteDeviceDirectoryModel(
                 updatingDeviceVersions = retainedUpdating,
             )
         }
+        reconcileSharingEditor()
+    }
+
+    private fun reconcileSharingEditor(deviceId: String? = null) {
+        val sharingEditor = editor as? ComputerEditor.Sharing ?: return
+        if (deviceId != null && sharingEditor.deviceId != deviceId) return
+        val state = mutableState.value
+        if (sharingEditor.deviceId in state.pendingSharingDeviceIds) return
+        val confirmed = state.deviceById(sharingEditor.deviceId)?.sharing ?: return
+        sharingEditor.reconcile(
+            confirmed = confirmed,
+            visibleMemberIds =
+                visibleSharingMemberIds(state.orgMembers, sharingEditor.currentUserId),
+        )
     }
 
     private fun refreshOwnedHostPresences(devices: List<RemoteDeviceItem>) {
@@ -1141,6 +1159,7 @@ class RemoteDeviceDirectoryModel(
                 orgMembersFailed = true,
             )
         }
+        reconcileSharingEditor()
     }
 
     private fun launchDeviceMutation(

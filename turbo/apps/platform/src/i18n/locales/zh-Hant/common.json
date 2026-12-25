@@ -1257,6 +1257,7 @@
       "continue": "繼續",
       "copied": "已複製！",
       "copy": "複製",
+      "copyLinkManually": "無法自動複製，請手動複製已選取的網址。",
       "copyMessage": "複製訊息",
       "delete": "刪除",
       "downloadPdf": "下載 PDF",
@@ -1970,11 +1971,6 @@
       "wrongMailbox": "請使用卡片上的 Gmail 信箱授權後重試。"
     },
     "holidayTemplates": {
-      "aurora": {
-        "description": "轉動鏡子，讓光線點亮所有燈籠。",
-        "sample": "做一個給小朋友玩的反射解謎遊戲，每點亮一盞燈籠，就出現一隻不同的小動物。",
-        "title": "極光魔鏡"
-      },
       "booth": {
         "description": "為四連拍加上聖誕貼紙，印出復古大頭貼。",
         "sample": "製作婚禮拍照亭，讓賓客拍完照後給新人留言，再下載印有婚禮日期的照片條。",
@@ -2015,6 +2011,11 @@
       "reference": "參考《{{title}}》製作網站（{{url}}）。",
       "request": "你的需求",
       "summary": "聖誕賀卡與網頁",
+      "tinsel": {
+        "description": "轉動鏡子，讓光線點亮所有燈籠。",
+        "sample": "做一個給小朋友玩的反射解謎遊戲，每點亮一盞燈籠，就出現一隻不同的小動物。",
+        "title": "彩帶魔鏡"
+      },
       "title": "聖誕創作工廠",
       "together": {
         "description": "在雪地留言，和朋友一起點亮聖誕樹。",

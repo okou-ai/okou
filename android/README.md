@@ -450,10 +450,10 @@ release lint and R8 runs without lint contention, while `check.sh --ci-lint` enf
 lint with `warningsAsErrors = true` across every Android module), and also verifies generated
 palettes using the pinned Node and pnpm toolchain. Only the `release-smoke-apk` and `release-smoke-aab`
 validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
-and local builds keep their default collector. CI runs `check.sh --ci-module-tests` and
-`check.sh --ci-lint` on separate runners, each with its own four workers and heap, so Debug lint
-analysis runs alongside module tests. The default local `check.sh` still runs the full suite in
-one Gradle invocation.
+and local builds keep their default collector. CI runs `check.sh --ci-module-tests`,
+`check.sh --ci-feature-tests`, and `check.sh --ci-lint` on separate runners, each with its own
+four workers and heap, so core tests, feature tests, and Debug lint analysis run in parallel.
+The default local `check.sh` still runs the full suite in one Gradle invocation.
 
 If no Android SDK is installed locally, do not install it just to run local checks: skip
 `check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as
@@ -794,13 +794,17 @@ The `module-tests` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`
 `:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
 `:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
 `:core:chat:test`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
-`:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:artifacts:testDebugUnitTest`,
-`:feature:banking:testDebugUnitTest`, `:feature:browser:testDebugUnitTest`, `:feature:chat-list:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`, `:feature:mail:testDebugUnitTest`, `:feature:play-updates:testDebugUnitTest`, `:feature:remote-devices:testDebugUnitTest`,
-`:feature:settings:testDebugUnitTest`, `:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`. The parallel `lint`
-job verifies the generated palette with pinned Node and pnpm, runs the parallel source checks
-with JDK 21 and the Android SDK, then runs Debug lint for the app and all Android libraries.
-Dependency discovery and the core and feature test-count checks stay in `module-tests`.
-Both jobs must pass when Android checks are selected.
+`:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest` and `:core:ui:testDebugUnitTest`,
+along with dependency discovery and the core test-count checks. The parallel `feature-tests` job
+runs `:feature:artifacts:testDebugUnitTest`, `:feature:banking:testDebugUnitTest`,
+`:feature:browser:testDebugUnitTest`, `:feature:chat-list:testDebugUnitTest`,
+`:feature:connectors:testDebugUnitTest`, `:feature:mail:testDebugUnitTest`,
+`:feature:play-updates:testDebugUnitTest`, `:feature:remote-devices:testDebugUnitTest`,
+`:feature:settings:testDebugUnitTest`, `:feature:updates:testDebugUnitTest` and
+`:feature:workflows:testDebugUnitTest`, along with the feature test-count checks. The parallel
+`lint` job verifies the generated palette with pinned Node and pnpm, runs the parallel source
+checks with JDK 21 and the Android SDK, then runs Debug lint for the app and all Android libraries.
+All three jobs must pass when Android checks are selected.
 CI also runs six `app-jvm-tests` shards on separate runners with two test JVMs each.
 All six run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
@@ -1061,22 +1065,24 @@ validates the archive with the same checks as readers before uploading it with
 To avoid repeated per-file unit-test and Robolectric SDK downloads without
 bloating `dependencies-v2` for device or release jobs, `gradle-cache.py` also
 manages two supplemental overlays under the same 14-day lifecycle prefix,
-published solely by `module-tests` on a successful main push (`publish-test`):
+published on a successful main push (`publish-test`):
 
 - `android-gradle-dependencies/unit-test-v1/<os>-<arch>/<wrapper-hash>.tar.zst`:
   `caches/modules-2/files-2.1` delta for JVM unit-test, `:checks`, Spotless, and
-  lint dependencies, restored in parallel on `app-jvm-tests`, `module-tests`,
-  and `lint` via non-overwriting merge. On a main refresh
-  `module-tests` skips unpacking the stale overlay so obsolete versions do not
-  accumulate, and only publishes when `dependencies-v2` was restored and
-  recorded its baseline file manifest.
+  lint dependencies, published solely by `module-tests` and restored in parallel
+  on `app-jvm-tests`, `module-tests`, `feature-tests`, and `lint` via
+  non-overwriting merge. On a main refresh `module-tests` skips unpacking the
+  stale overlay so obsolete versions do not accumulate, and only publishes when
+  `dependencies-v2` was restored and recorded its baseline file manifest.
 - `android-gradle-dependencies/robolectric-v1/<os>-<arch>/<robolectric-version>.tar.zst`:
   preinstrumented Robolectric Android SDK JARs unpacked into `~/.m2/repository`
   (keyed by the `robolectric` version in `android/gradle/libs.versions.toml`),
-  restored in parallel on `app-jvm-tests` and `module-tests`. Republished on
-  main when missing, aging (>= 7d), or when `module-tests` resolves an
-  additional SDK JAR. Any unseeded SDK or version bump falls back transparently
-  through `robolectric.dependency.repo.url`.
+  restored in parallel on `app-jvm-tests`, `module-tests`, and `feature-tests`.
+  `module-tests` owns cold and aging (>= 7d) refreshes on main, and both
+  `module-tests` and `feature-tests` republish on main when they resolve an
+  additional SDK JAR (such as API 32 used by `:feature:artifacts` and `:app`).
+  Any unseeded SDK or version bump falls back transparently through
+  `robolectric.dependency.repo.url`.
 
 Readers download the wrapper-scoped seed from R2 and validate every
 tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
@@ -1110,14 +1116,14 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 
 [Android](../.github/workflows/android.yml) and
 [Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
-Build Cache artifacts across `module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
+Build Cache artifacts across `module-tests`, `feature-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
 `release-smoke-apk`, `release-smoke-aab`, and `capture` in the development R2 bucket at
 `android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the
 14-day lifecycle prefix, fronted by a fail-open per-job-family `ZIP_STORED` L1
 hot-entry seed at `android-gradle-dependencies/gradle-cache-seed-v1/<job-family>.zip`.
 
 `start-gradle-proxy` returns immediately while the daemon downloads the job's
-L1 seed archive (`module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
+L1 seed archive (`module-tests`, `feature-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
 `release-smoke-apk`, or `release-smoke-aab`; `capture` reads `instrumentation.zip`
 read-only) in the background during Git history fetch and SDK setup. After
 validating `ZIP_STORED` Local File Header offsets and full-archive CRC32, `GET`
@@ -1138,7 +1144,12 @@ and `puts`.
 
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
 `setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and
-`main`) and writes entries immutably with `If-None-Match: *`. For Android Capture,
+`main`) and writes entries immutably with `If-None-Match: *`. Gradle `PUT`
+uploads are buffered in a bounded in-memory worker pool (`256 MiB`, 4 workers)
+so slow R2 uploads cannot hit Gradle's HTTP build cache socket timeout; same-session
+`GET` and duplicate `PUT` requests observe in-flight entries immediately, and
+`stop-gradle-proxy` drains pending uploads within a bounded shutdown timeout
+before seed finalization and stats reporting. For Android Capture,
 `GH_TOKEN` is unset before spawning the detached proxy daemon, `r2-ci-cache.py` and
 `.github/scripts/r2_cache_core.py` are fetched from the trusted driver revision, and Gradle disables client-side remote
 cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after

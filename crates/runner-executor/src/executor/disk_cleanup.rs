@@ -52,6 +52,7 @@ pub(super) async fn recover(
         sandbox.id(),
         reuse_result,
         1,
+        false,
     )
     .await;
     let Some(usage) = diagnostics.as_ref() else {

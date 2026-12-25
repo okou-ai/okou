@@ -7,6 +7,7 @@ import ai.okou.android.api.httpError
 import ai.okou.android.auth.*
 import ai.okou.android.remotedevices.*
 import androidx.lifecycle.ViewModelStore
+import java.util.Locale
 import java.util.concurrent.atomic.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -55,27 +56,30 @@ internal class ComposerChromeProfileAdapterTest {
     }
 
     private fun allowedDevice(
+        id: String = MentionDeviceId,
+        host: String = id,
         expiresAt: String? = null,
         sharedWithMe: Boolean = false,
+        action: RemoteDevicePolicyAction = RemoteDevicePolicyAction.ALLOW,
     ): RemoteDeviceItem =
         RemoteDeviceItem(
-            id = MentionDeviceId,
+            id = id,
             displayName = "Mac",
-            accessAllowed = true,
+            accessAllowed = action == RemoteDevicePolicyAction.ALLOW,
             sharedWithMe = sharedWithMe,
             supportsTunnelV3 = true,
             services =
                 listOf(
                     RemoteDeviceServicePolicy(
                         RemoteDevicePolicyService.DESKTOP,
-                        RemoteDevicePolicyAction.ALLOW,
+                        action,
                         expiresAt,
                     ),
                 ),
             connections =
                 listOf(
                     RemoteDeviceConnectionInfo(
-                        id = MentionDeviceId,
+                        id = host,
                         displayName = "Mac",
                         lastSeenAt = null,
                         supportsRemoteDesktop = true,
@@ -99,10 +103,11 @@ internal class ComposerChromeProfileAdapterTest {
 
     private fun TestScope.observeProfiles(
         adapter: ComposerChromeProfiles,
+        deviceId: String = MentionDeviceId,
         check: (List<ComposerChromeProfileRead>, Job) -> Unit,
     ) {
         val states = mutableListOf<ComposerChromeProfileRead>()
-        val job = launch { adapter.observeProfiles(MentionDeviceId).collect(states::add) }
+        val job = launch { adapter.observeProfiles(deviceId).collect(states::add) }
         try {
             runCurrent()
             check(states, job)
@@ -471,6 +476,85 @@ internal class ComposerChromeProfileAdapterTest {
                 cancelledStates,
             )
             assertEquals(1, discoveryCalls.get())
+        }
+    }
+
+    @Test
+    fun mixedCaseDeviceIdMatchesDirectoryGrantEnforcesExpiryAndDeduplicatesProfiles() {
+        val upperDeviceId = MentionDeviceId.uppercase(Locale.ROOT)
+        val lowerHost = "99887766-5544-4333-8222-111111111111"
+        val upperWork = ComputerChromeProfile("AABBCCDD-1111-4444-A888-000000000001", "Work")
+        val lowerWork =
+            ComputerChromeProfile("aabbccdd-1111-4444-a888-000000000001", "Work duplicate")
+        val sameName = ComputerChromeProfile("ddeeff00-2222-4444-b888-000000000002", "Work")
+        val expiry = (epoch + 30.seconds).toString()
+        val dialedHosts = mutableListOf<String>()
+        var currentDevices =
+            listOf(allowedDevice(id = MentionDeviceId, host = lowerHost, expiresAt = expiry))
+        withAdapter(
+            devices = { currentDevices },
+            discover = { host, checkOwner ->
+                dialedHosts += host
+                checkOwner()
+                listOf(upperWork, lowerWork, sameName)
+            },
+        ) { adapter, _, _, _ ->
+            adapter.ensureEnabled()
+            observeProfiles(adapter, deviceId = upperDeviceId) { states, job ->
+                val available = states.last() as ComposerChromeProfileRead.Available
+                assertEquals(listOf(lowerHost), dialedHosts)
+                assertEquals(listOf(upperWork, sameName), available.profiles)
+                assertTrue(available.isCurrent())
+
+                advanceTimeBy(30_000)
+                runCurrent()
+                assertFalse(available.isCurrent())
+                assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
+                assertTrue(job.isCompleted)
+            }
+
+            // Lowercase request also matches an uppercase directory device entry.
+            currentDevices = listOf(allowedDevice(id = upperDeviceId, host = lowerHost))
+            observeProfiles(adapter, deviceId = MentionDeviceId) { states, _ ->
+                val available = states.last() as ComposerChromeProfileRead.Available
+                assertEquals(listOf(lowerHost, lowerHost), dialedHosts)
+                assertEquals(listOf(upperWork, sameName), available.profiles)
+                assertTrue(available.isCurrent())
+            }
+        }
+    }
+
+    @Test
+    fun mixedCaseDeniedDeviceFailsClosedWithZeroDiscoveryCalls() {
+        val upperDeviceId = MentionDeviceId.uppercase(Locale.ROOT)
+        val discoveryCalls = AtomicInteger()
+        var currentDevices =
+            listOf(allowedDevice(id = MentionDeviceId, action = RemoteDevicePolicyAction.ASK))
+        withAdapter(
+            devices = { currentDevices },
+            discover = { _, _ ->
+                discoveryCalls.incrementAndGet()
+                listOf(work)
+            },
+        ) { adapter, _, _, _ ->
+            adapter.ensureEnabled()
+
+            val askStates = mutableListOf<ComposerChromeProfileRead>()
+            adapter.observeProfiles(upperDeviceId).collect(askStates::add)
+            assertEquals(0, discoveryCalls.get())
+            assertEquals(
+                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable),
+                askStates,
+            )
+
+            currentDevices = listOf(allowedDevice(id = MentionDeviceId, sharedWithMe = true))
+            val sharedStates = mutableListOf<ComposerChromeProfileRead>()
+            adapter.observeProfiles(upperDeviceId).collect(sharedStates::add)
+            assertEquals(0, discoveryCalls.get())
+            assertEquals(
+                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable),
+                sharedStates,
+            )
         }
     }
 }

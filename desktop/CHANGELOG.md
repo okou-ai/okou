@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.56.0](https://github.com/okou-ai/okou/compare/desktop-v1.55.3...desktop-v1.56.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** add privacy screens to remote mac sessions ([#59630](https://github.com/okou-ai/okou/issues/59630)) ([9741e50](https://github.com/okou-ai/okou/commit/9741e50feb0be3040e0348cd41d36cb0e2be0632))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.55.3](https://github.com/okou-ai/okou/compare/desktop-v1.55.2...desktop-v1.55.3) (2026-12-25)
+
+
+### Performance Improvements
+
+* **desktop:** remove the 30-second Chrome feature switch poll ([#59668](https://github.com/okou-ai/okou/issues/59668)) ([47452c4](https://github.com/okou-ai/okou/commit/47452c4cbf712d6cb2a4265bf55dc6521893ff2b))
+
 ## [1.55.2](https://github.com/okou-ai/okou/compare/desktop-v1.55.1...desktop-v1.55.2) (2026-12-25)
 
 

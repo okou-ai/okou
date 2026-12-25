@@ -31,24 +31,29 @@ const studioSites = [
   { slug: "train" },
   { slug: "fireworks", iframeAllow: gesturePermissions },
   { slug: "booth", iframeAllow: "camera 'src'" },
-  { slug: "aurora" },
+  { slug: "tinsel" },
   { slug: "together", iframeAllow: "clipboard-write 'src'" },
 ] as const;
 
 // Each WebP is the first decoded frame of the same clip. Playground calls
-// Snow Together "snow" and features a different game in place of Aurora.
+// Snow Together "snow" and features a different game in place of Tinsel Mirrors.
 function studioPreview(slug: (typeof studioSites)[number]["slug"]) {
+  if (slug === "tinsel") {
+    const base = platformStaticAssetUrl(
+      "views/okou-page/assets/christmas-tinsel-mirrors-cc79cc769dcb",
+    );
+    return {
+      previewUrl: `${base}/index.html`,
+      previewImageUrl: `${base}/tinsel.webp`,
+      previewVideoUrl: `${base}/tinsel.mp4`,
+    };
+  }
   const previewUrl = holidayAsset(`${slug}/index.html`);
   const name = slug === "together" ? "snow" : slug;
-  const base =
-    slug === "aurora"
-      ? platformStaticAssetUrl(
-          "views/okou-page/assets/christmas-aurora-691cd539dd66/aurora",
-        )
-      : new URL(
-          `/web/assets/christmas/playground-373236ac6646/${name}`,
-          previewUrl,
-        ).href;
+  const base = new URL(
+    `/web/assets/christmas/playground-373236ac6646/${name}`,
+    previewUrl,
+  ).href;
   return {
     previewUrl,
     previewImageUrl: `${base}.webp`,
