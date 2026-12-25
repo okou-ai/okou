@@ -81,9 +81,10 @@ owns the viewport. Share selection mode switches to opaque chrome.
     and keyboard leave too little room to show it whole.
 - **iOS:**
   - **Titleless glass header:** Floats over a `.soft` top scroll-edge blur with
-    no inline title bar: a leading `44pt` Liquid Glass `menu` button (carrying
-    the unread dot when unread chats exist, or `chevron-left` when opened from
-    For You) and a trailing `44pt` Liquid Glass `…` overflow menu titled with
+    no inline title bar. Show the leading `44pt` Liquid Glass `menu` button
+    (`Open sidebar`, with the unread dot when needed) only when the list is
+    hidden. Chats opened from For You keep their `chevron-left` back action.
+    Keep the trailing `44pt` Liquid Glass `…` overflow menu titled with
     the chat name (`Pin chat`/`Unpin chat`, `Share chat`, `Rename`, `Move to
     project`, `Status` submenu, `Mute chat`/`Unmute chat`, `Mark as unread` when
     unmuted, `Archive chat`/`Unarchive chat`; pin reordering via `Move up`/

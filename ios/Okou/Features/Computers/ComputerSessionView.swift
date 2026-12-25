@@ -7,6 +7,7 @@ struct ComputerSessionView: View {
   let resources: RemoteDeviceResources
   let selection: ComputerSelection
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.verticalSizeClass) private var verticalSizeClass
   @State private var mode: ChatComputer.Mode
   @State private var stream: ComputerStream
   private var input: ComputerInput { stream.input }
@@ -41,6 +42,7 @@ struct ComputerSessionView: View {
   }
 
   private var computer: ChatComputer { selection.computer }
+  private var canRotate: Bool { !hasDisplayFold && !ComputerOrientation.followsSystemRotation }
 
   var body: some View {
     @Bindable var pip = stream.pip
@@ -115,7 +117,10 @@ struct ComputerSessionView: View {
 
   private var viewer: some View {
     GeometryReader { proxy in
-      let wide = proxy.size.width > proxy.size.height && mode == .desktop
+      // Keep the connection picker available in regular-height tablet windows.
+      let wide =
+        mode == .desktop && proxy.size.width > proxy.size.height
+        && (verticalSizeClass == .compact || hasDisplayFold)
       VStack(spacing: OkouSpace.sm) {
         if !wide {
           header
@@ -193,7 +198,7 @@ struct ComputerSessionView: View {
         }
         centerButton
         pictureButton
-        if !hasDisplayFold {
+        if canRotate {
           icon("maximize-2", computerText("Portrait")) { rotate(false) }
         }
         icon("x", computerText("Close")) { dismiss() }
@@ -342,7 +347,7 @@ struct ComputerSessionView: View {
         input.send("zoom")
       }
       keyboardButton(wide: false)
-      if !hasDisplayFold {
+      if canRotate {
         tool("maximize-2", computerText("Landscape")) { rotate(true) }
       }
       tool(controlSymbol, controlTitle, action: toggleControl)

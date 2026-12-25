@@ -134,14 +134,18 @@ zoom; `Take control` (`monitor`) resumes input.
     long-press-drag, and two-finger scroll) and **Direct touch**, plus a
     temporary **`Pan desktop`** mode entered from Zoom controls (exited via the
     header `Stop panning` hand control).
-  - **Portrait tool row & Landscape rotation:** Directly under the picture sit
+  - **iPhone rotation and tools:** Directly under the picture sit
     `Zoom` / `Fit`, `Keyboard` (tap to open system keyboard; touch and hold to
     open standalone `Shortcuts`), **`Landscape`** (explicitly rotates to
     landscape), and `View only` / `Take control`. In landscape, the top header,
     mode switch, and bottom tools hide in favor of a collapsible top-trailing
     translucent capsule (`Show controls` / `Hide controls` chevron, pointer
     mode, keyboard, control toggle, `Control Center`, Picture in Picture,
-    `Portrait`, and `Close`).
+    `Portrait`, and `Close`). Omit both rotation actions on a folding display.
+  - **iPad:** Follow system rotation without a manual orientation button or
+    a rotation lock on exit. Keep the header, available connection modes, and
+    bottom tools visible in regular-height windows in both orientations.
+    Short landscape windows use the floating controls.
   - **Keyboard & Mac modifier capsule:** Dark capsule accessory bar above the
     IME (also shown standalone without the IME via long-press `Keyboard` or
     Control Center `Shortcuts`): `Esc`, `Tab`, and on Mac hosts `⌘` (`Command`),

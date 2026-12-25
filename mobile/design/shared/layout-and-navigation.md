@@ -34,11 +34,12 @@ with input controls and navigation transitions.
   - Phones, tablets, split-screen, and continuous foldable windows follow these
     same size rules.
 - **iOS:**
-  - Compact windows keep the list and conversation on one navigation stack.
+  - iPad follows all four system orientations. Use the current window's
+    available space throughout rotation and resizing. Compact windows keep
+    the list and conversation on one navigation stack.
     Regular windows with room for a 320pt list and at least 420pt of chat
     after safe areas and controls show them side by side. Titles in the
-    list column wrap to two lines. The menu button hides or restores the
-    column without leaving the chat. Accessibility text sizes prefer a stack.
+    list column wrap to two lines. Accessibility text sizes prefer a stack.
   - A vertical fold separates the list and detail at the system division.
     A horizontal fold keeps the transcript above the fold and editing below.
     Resizing preserves the current selection. Never select an unread row
