@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1361.1](https://github.com/okou-ai/okou/compare/app-v0.1361.0...app-v0.1361.1) (2026-12-25)
+
+
+### Performance Improvements
+
+* **app:** defer composer workflow reads until slash suggestions or token use ([#59479](https://github.com/okou-ai/okou/issues/59479)) ([83c636a](https://github.com/okou-ai/okou/commit/83c636a94a5fe2b5390d9a21bba51eeabc10e8fd))
+
 ## [0.1361.0](https://github.com/okou-ai/okou/compare/app-v0.1360.2...app-v0.1361.0) (2026-12-25)
 
 
