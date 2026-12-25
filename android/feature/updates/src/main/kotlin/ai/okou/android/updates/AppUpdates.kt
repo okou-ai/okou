@@ -319,17 +319,16 @@ class AppUpdates(
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
                 val failure = classify(error, UpdateProblem.Storage)
-                val previous =
-                    mutable.getAndUpdate {
-                        val selected = it.selectedRelease
-                        when {
-                            target != null && selected != target ->
-                                it.copy(transfer = UpdateTransfer.Idle).withRejectedCandidate()
-                            selected == null || failure == UpdateProblem.Storage ->
-                                it.copy(transfer = UpdateTransfer.Failed, problem = failure)
-                            else -> it.withDownloadFailure(selected, failure)
-                        }
+                val previous = mutable.getAndUpdate {
+                    val selected = it.selectedRelease
+                    when {
+                        target != null && selected != target ->
+                            it.copy(transfer = UpdateTransfer.Idle).withRejectedCandidate()
+                        selected == null || failure == UpdateProblem.Storage ->
+                            it.copy(transfer = UpdateTransfer.Failed, problem = failure)
+                        else -> it.withDownloadFailure(selected, failure)
                     }
+                }
                 if (
                     failure == UpdateProblem.Identity &&
                         target != null &&
@@ -610,10 +609,9 @@ class AppUpdates(
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
             val failure = classify(error, UpdateProblem.Download)
-            val previous =
-                mutable.getAndUpdate {
-                    if (it.transfer == selected) it.withDownloadFailure(release, failure) else it
-                }
+            val previous = mutable.getAndUpdate {
+                if (it.transfer == selected) it.withDownloadFailure(release, failure) else it
+            }
             if (failure == UpdateProblem.Identity && previous.transfer == selected) {
                 scope.launch { persistBestEffort() }.join()
             }
