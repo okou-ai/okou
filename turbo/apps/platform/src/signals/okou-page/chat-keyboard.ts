@@ -5,8 +5,8 @@ import { setupGlobalShortcut } from "../../lib/setup-global-shortcut.ts";
 import {
   FOR_YOU_ENTRY_KEY,
   NEW_CHAT_ENTRY_KEY,
-  navigateChatList$,
 } from "../chat-page/chat-list-navigation.ts";
+import { chatListBindings$ } from "../chat-page/chat-list-bindings.ts";
 import { projectRowKey } from "../chat-page/chat-thread-list-rows.ts";
 
 /**
@@ -16,10 +16,11 @@ import { projectRowKey } from "../chat-page/chat-thread-list-rows.ts";
  * enters the list downward.
  */
 const setupChatListNavigationShortcuts$ = command(
-  ({ set }, currentKey: string | null, signal: AbortSignal) => {
+  ({ get, set }, currentKey: string | null, signal: AbortSignal) => {
+    const { navigate$ } = get(chatListBindings$);
     function navigate(direction: "prev" | "next") {
       return set(
-        navigateChatList$,
+        navigate$,
         { currentKey, direction, pane: "main", excludedThreadId: null },
         signal,
       );

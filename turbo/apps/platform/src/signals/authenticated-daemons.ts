@@ -7,7 +7,10 @@ import {
   startChatEventWarming$,
 } from "./chat-database/realtime.ts";
 import { chatDatabaseReady$ } from "./chat-database/signals.ts";
-import { initializeChatThreadEventSource$ } from "./chat-page/chat-thread-event-sourcing.ts";
+import {
+  initializeChatThreadEventSource$,
+  prepareChatThreadEventSource$,
+} from "./chat-page/chat-thread-event-sourcing.ts";
 import { refreshBuiltinTemplateCatalog$ } from "./external/builtin-template-catalog.ts";
 import {
   invalidateUserModels$,
@@ -88,6 +91,7 @@ const initializeAuthenticatedRealtime$ = command(
 /** Run user-scoped application realtime services for the root lifecycle. */
 export const setupAuthenticatedRealtime$ = command(
   ({ set }, signal: AbortSignal): void => {
+    set(prepareChatThreadEventSource$, signal);
     set(closeNodeTunnelsOnExit$, signal);
     const initialization = set(initializeAuthenticatedRealtime$, signal);
     // Claim readiness before authentication or realtime setup settles, so

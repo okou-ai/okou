@@ -31,6 +31,7 @@ import {
   type ArtifactDeletionSession,
   type ArtifactDeletionSourceKind,
 } from "../../signals/artifact-deletion.ts";
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import {
   artifactDeletionSurface,
@@ -39,6 +40,7 @@ import {
   type ArtifactDeletionOrigin,
   type ArtifactDeletionConfirmationOrigin,
 } from "../../signals/artifact-deletion-origin.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ArtifactActionTooltip } from "./artifact-actions.tsx";
 import {
@@ -228,6 +230,11 @@ export function ArtifactDeleteDialog({
   readonly origin: ArtifactDeletionConfirmationOrigin;
 }) {
   const viewSignal = useViewSignal();
+  // The lightbox can stay open over a different page. Sidebar focus belongs
+  // to the page that displayed the confirmation.
+  const surfaceSignal = useGet(
+    origin.kind === "preview-dialog" ? rootSignal$ : pageSignal$,
+  );
   const target = useGet(session.target$);
   const close = useSet(closeArtifactDeletion$);
   const finalFocus = useSet(session.finalFocus$);
@@ -242,7 +249,7 @@ export function ArtifactDeleteDialog({
       }}
       onConfirm={() => {
         detach(
-          confirm(origin, session, viewSignal),
+          confirm(origin, session, surfaceSignal, viewSignal),
           Reason.DomCallback,
           "delete preview artifact",
         );

@@ -12,6 +12,12 @@ import { AuthorizationWindowDialog } from "./components/authorization-window-dia
 import { FeatureGuideDialog } from "./components/feature-guide-dialog.tsx";
 import type { BootstrapView } from "../signals/bootstrap.ts";
 import { AuthV1LoadError } from "./auth-v1/auth-v1-load-error.tsx";
+import { closeLightboxImmediately$ } from "../signals/okou-page/attachment-chips.ts";
+import { installChatListBindings$ } from "../signals/chat-page/chat-list-bindings.ts";
+import { createChatKeyboardScrollRoot } from "../signals/chat-page/chat-keyboard.ts";
+import { createSidebarChatThreadLayoutRef } from "../signals/chat-page/chat-list-layout.ts";
+import { createChatListNavigation } from "../signals/chat-page/chat-list-navigation.ts";
+import { createSidebarChatThreadItemSignalsRegistry } from "../signals/chat-page/sidebar-chat-thread-item.ts";
 import { rootSignal$ } from "../signals/root-signal.ts";
 import { theme$ } from "../signals/theme.ts";
 import { handleAppToasterReady$ } from "../signals/bootstrap/toaster-redirects.ts";
@@ -60,7 +66,26 @@ export const setupRouter = (
   }
 
   const signal = store.get(rootSignal$);
+  // Bind the chat list once per app shell so its onRef commands stay stable
+  // across page changes and retain the root that owns their follow-ups.
+  const navigate$ = createChatListNavigation(signal);
+  store.set(installChatListBindings$, {
+    navigate$,
+    keyboardRoot$: createChatKeyboardScrollRoot(navigate$, signal),
+    layoutRef$: createSidebarChatThreadLayoutRef(signal),
+    items: createSidebarChatThreadItemSignalsRegistry(signal),
+  });
   setupViewportPinchPrevention(signal);
+  // Pinned previews belong to this shell even if their source page leaves.
+  signal.addEventListener(
+    "abort",
+    () => {
+      if (store.get(rootSignal$) === signal) {
+        store.set(closeLightboxImmediately$);
+      }
+    },
+    { once: true },
+  );
   if (isStandalonePwa()) {
     const cleanupKeyboardDismissGesture = setupKeyboardDismissGesture();
     signal.addEventListener("abort", cleanupKeyboardDismissGesture, {

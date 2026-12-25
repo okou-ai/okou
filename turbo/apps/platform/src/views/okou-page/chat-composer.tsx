@@ -2945,6 +2945,7 @@ function ComposerInputSlot({
   const pasteMessage = useSet(signals.draft.pasteMessage$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const focusEditor = useSet(signals.editor.focus$);
   const handlePaste = (event: ComposerPasteEvent) => {
     const payload = chatClipboardPayload(event);
@@ -2962,7 +2963,11 @@ function ComposerInputSlot({
       return;
     }
     const text = clipboard.getData("text/plain") || clipboard.getData("text");
-    const transfer = transferFiles({ kind: "paste", files, text }, viewSignal);
+    const transfer = transferFiles(
+      { kind: "paste", files, text },
+      rootSignal,
+      viewSignal,
+    );
     if (transfer || files.length) {
       event.preventDefault();
     }
@@ -3468,6 +3473,7 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   const setFileInput = useSet(signals.draft.setComposerFileInput$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
 
   return (
     <input
@@ -3484,6 +3490,7 @@ function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
           detach(
             transferFiles(
               { kind: "select", files: Array.from(files) },
+              rootSignal,
               viewSignal,
             ),
             Reason.DomCallback,
@@ -3756,6 +3763,7 @@ function ComposerCard({
   const setDragOver = useSet(signals.draft.setDragOver$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const layoutHeightClassNames = composerLayoutHeightClassNames(
     signals.editor,
     hasTemplateAttachment,
@@ -3781,7 +3789,7 @@ function ComposerCard({
         event.preventDefault();
         const { files } = readComposerTransfer(event.dataTransfer);
         detach(
-          transferFiles({ kind: "drop", files }, viewSignal),
+          transferFiles({ kind: "drop", files }, rootSignal, viewSignal),
           Reason.DomCallback,
         );
       }}

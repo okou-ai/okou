@@ -1,3 +1,4 @@
+import { useClosePanel } from "./use-panel-actions.ts";
 import { ArtifactCatalogSidebar } from "../artifacts-page/artifact-catalog-sidebar.tsx";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
 import {
@@ -369,7 +370,7 @@ function useWorkspacePanel(): WorkspacePanel {
 
   const node = useGet(remotePanel$);
   const git = useGet(gitProjectId$);
-  const close = useSet(closeWorkspacePanel$);
+  const close = useClosePanel(closeWorkspacePanel$);
 
   const chat = useGet(sideChatVisible$);
   const queue = useGet(queuePanelOpen$);

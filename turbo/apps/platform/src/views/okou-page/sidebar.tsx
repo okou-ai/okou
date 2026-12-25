@@ -1,3 +1,4 @@
+import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ProjectCreateButton } from "../projects/project-row.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import { useGet, useSet } from "ccstate-react";
@@ -266,13 +267,14 @@ function ThreeColumnChatListToggle({
   hidden: boolean;
 }) {
   const onToggle = useSet(toggleSidebarOff$);
+  const page = useGet(pageSignal$);
 
   return (
     <Button
       {...props}
       type="button"
       onClick={() => {
-        onToggle();
+        onToggle(page);
       }}
       aria-keyshortcuts={
         GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.ariaKeyShortcuts

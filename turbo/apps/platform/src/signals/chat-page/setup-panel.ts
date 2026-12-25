@@ -151,13 +151,6 @@ const setupPanel$ = command(({ get, set }, signal: AbortSignal) => {
       },
       signal,
     );
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(artifactCatalogSidebar.close$);
-      },
-      { once: true },
-    );
     detach(
       set(artifactCatalogSidebar.openArtifact$, libraryId, signal),
       Reason.Daemon,
@@ -214,10 +207,18 @@ export const syncPanel$ = command(({ get, set }, parent: AbortSignal) => {
   const signal = changed ? set(resetPanelSignal$, parent) : previous.signal;
   set(session$, { key, signal, selection });
   if (changed) {
+    const libraryId = get(libraryArtifactId$);
     signal.addEventListener(
       "abort",
       () => {
+        if (get(session$)?.signal !== signal) {
+          return;
+        }
         set(session$, null);
+        if (libraryId) {
+          // The panel is already aborting. Its workspace owns the reveal.
+          set(artifactCatalogSidebar.close$, parent);
+        }
       },
       { once: true },
     );
