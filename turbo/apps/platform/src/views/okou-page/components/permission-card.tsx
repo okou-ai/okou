@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
   IconButton,
+  SplitButton,
 } from "@okouai/ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -103,6 +104,7 @@ export function PermissionDecisionButtons({
   deny,
   allow,
   allowLabel,
+  allowMenu,
   denyLabel,
 }: {
   readonly disabled: boolean;
@@ -110,6 +112,8 @@ export function PermissionDecisionButtons({
   readonly deny: () => void;
   readonly allow: () => void;
   readonly allowLabel?: string;
+  /** Broader permissions, each granted as soon as it is picked. */
+  readonly allowMenu?: ReactNode;
   readonly denyLabel?: string;
 }) {
   const { t } = useTranslation();
@@ -134,27 +138,42 @@ export function PermissionDecisionButtons({
             return $.chat.permissions.deny;
           })}
       </Button>
-      <Button
-        type="button"
-        size="sm"
-        variant="neutral"
-        aria-label={label}
-        className="h-9 min-w-0 px-3 @max-sm:px-2"
-        disabled={disabled}
-        pending={pending === "allow"}
-        onClick={allow}
-      >
-        {allowLabel ?? (
-          <>
-            <span className="hidden @sm:inline">{label}</span>
-            <span className="@sm:hidden">
-              {t(($) => {
-                return $.chat.permissions.allow;
-              })}
-            </span>
-          </>
-        )}
-      </Button>
+      {allowMenu ? (
+        <SplitButton
+          variant="neutral"
+          menuLabel={t(($) => {
+            return $.chat.elicitation.more;
+          })}
+          menu={allowMenu}
+          disabled={disabled}
+          pending={pending === "allow"}
+          onClick={allow}
+        >
+          {label}
+        </SplitButton>
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          variant="neutral"
+          aria-label={label}
+          className="h-9 min-w-0 px-3 @max-sm:px-2"
+          disabled={disabled}
+          pending={pending === "allow"}
+          onClick={allow}
+        >
+          {allowLabel ?? (
+            <>
+              <span className="hidden @sm:inline">{label}</span>
+              <span className="@sm:hidden">
+                {t(($) => {
+                  return $.chat.permissions.allow;
+                })}
+              </span>
+            </>
+          )}
+        </Button>
+      )}
     </div>
   );
 }

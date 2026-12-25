@@ -1821,6 +1821,7 @@
       "notifyRefusalFailed": "거부 결정을 저장했지만 채팅에 전송하지 못했습니다.",
       "openConversation": "대화 열기",
       "previous": "이전",
+      "savedApprovalNote": "90일 후 만료되며 Google에서 언제든지 취소할 수 있습니다.",
       "selectPlaceholder": "옵션 선택",
       "skip": "이 질문 건너뛰기",
       "skipForm": "모두 건너뛰기",
@@ -2331,9 +2332,7 @@
       "expiresInHours_other": "{{count}}시간 후 만료",
       "loadFailed": "권한 상태를 불러올 수 없습니다",
       "memberNotFound": "워크스페이스 멤버를 찾을 수 없습니다.",
-      "once": "이번만",
       "otherEndpoints": "기타 엔드포인트",
-      "scope": "권한 범위",
       "unknown": "알 수 없는 권한",
       "updated": "권한이 업데이트되었습니다",
       "updateFailed": "권한을 업데이트할 수 없습니다"

@@ -1826,6 +1826,7 @@
       "notifyRefusalFailed": "Ablehnung gespeichert, aber nicht an den Chat gesendet.",
       "openConversation": "Unterhaltung öffnen",
       "previous": "Zurück",
+      "savedApprovalNote": "Läuft nach 90 Tagen ab. Du kannst sie jederzeit in Google widerrufen.",
       "selectPlaceholder": "Option auswählen",
       "skip": "Frage überspringen",
       "skipForm": "Alle überspringen",
@@ -2347,9 +2348,7 @@
       "expiresInHours_other": "Läuft in {{count}} Stunden ab",
       "loadFailed": "Berechtigungsstatus konnte nicht geladen werden",
       "memberNotFound": "Workspace-Mitglied nicht verfügbar.",
-      "once": "Einmal",
       "otherEndpoints": "andere Endpunkte",
-      "scope": "Berechtigungsumfang",
       "unknown": "Unbekannte Berechtigung",
       "updated": "Berechtigungen aktualisiert",
       "updateFailed": "Berechtigungen konnten nicht aktualisiert werden"
