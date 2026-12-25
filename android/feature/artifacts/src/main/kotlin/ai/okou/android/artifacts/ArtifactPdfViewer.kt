@@ -512,13 +512,16 @@ fun PdfViewerPage(
     LaunchedEffect(readyDocument, activeFind, findQuery) {
         if (activeFind == null || readyDocument == null || findQuery.isBlank()) {
             pdfFindState = PdfFindState("", PdfSearchResults.Empty)
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            if (activeFind != null && activeFind.isOpen && activeFind.debouncedQuery.isBlank()) {
+                activeFind.updateStatus(PreviewFindStatus.Idle)
+            }
             return@LaunchedEffect
         }
+        fun isCurrent(): Boolean = activeFind.isOpen && activeFind.debouncedQuery == findQuery
+        if (!isCurrent()) return@LaunchedEffect
         pdfFindState = PdfFindState("", PdfSearchResults.Empty)
         activeFind.updateStatus(PreviewFindStatus.Searching)
         val resultsBuilder = PdfSearchResultsBuilder()
-        fun isCurrent(): Boolean = activeFind.isOpen && activeFind.debouncedQuery == findQuery
         fun publishFinal() {
             if (!isCurrent()) return
             val finalResults = resultsBuilder.snapshot()
