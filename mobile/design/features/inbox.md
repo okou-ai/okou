@@ -392,8 +392,9 @@ present; run, mute, and unread indicators remain independent.
 ## Reads and local state
 
 Show scoped cached chats, Projects, and unread snapshots immediately on entry or
-resume regardless of age, syncing list and indicators independently with
-[ongoing backoff](../shared/state-and-feedback.md#automatic-retries) and
+resume regardless of age, syncing list and indicators independently under each
+platform's [automatic retry policy](../shared/state-and-feedback.md#automatic-retries)
+(ongoing backoff on Android; bounded `1s`/`3s` read recovery on iOS) and
 [list refresh priority](../shared/state-and-feedback.md#refresh-priority).
 Persist Project expansion and scroll positions locally per account and workspace
 (defaulting to `Chats` with collapsed Projects); local persistence errors stay

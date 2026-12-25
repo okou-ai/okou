@@ -128,8 +128,10 @@ titles: `Join` already tells them apart.
 
 Once local recovery identifies the account and active workspace, show workspace
 navigation immediately while access verification and initialization complete in
-the background. Render matching cached content right away (or use the shared
-`250ms` skeleton when uncached), and wait for confirmed emptiness before showing
+the background. Render matching cached content right away (or use the
+[platform-delayed skeleton](../shared/state-and-feedback.md#skeleton-and-progress-geometry)—`250ms`
+on Android, `100ms` for iOS chat first loads—when uncached), and wait for
+confirmed emptiness before showing
 empty states. Keep `Sign out` reachable if startup hits an interrupted session
 or terminal preparation failure.
 

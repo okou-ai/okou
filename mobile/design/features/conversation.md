@@ -30,8 +30,9 @@ owns the viewport. Share selection mode switches to opaque chrome.
   calm, a send in progress shows a leading circular spinner before the user
   bubble (on Android, `14dp` in a `16dp` slot `8dp` before the bubble centered
   on its first line). A send whose delivery failed or could not be confirmed
-  displays a failed-delivery caption beneath the bubble (`Not sent` on Android,
-  `Delivery not confirmed` on iOS) with `Check and retry`.
+  displays a failed-delivery caption beneath the bubble (`Not sent` on Android;
+  `Message not sent. <reason>` on client rejection or `Delivery not confirmed`
+  on unconfirmed outcomes on iOS) with `Check and retry`.
 - **Day labels:** Name a new calendar day on a centered `serif` italic label
   between two horizontal rules above its first message. Name `Today` only after
   a visible `Yesterday`; a chat that begins today shows no date.
@@ -285,8 +286,9 @@ type so redactions survive viewing, copying, and sharing.
 
 - **Cache-first & access revocation:** Show local history immediately (including
   background-saved replies while foreground refresh is pending), using loading
-  skeletons on cold uncached opens and
-  [ongoing retry](../shared/state-and-feedback.md#automatic-retries). Sync
+  skeletons on cold uncached opens and each platform's
+  [automatic retry policy](../shared/state-and-feedback.md#automatic-retries)
+  (ongoing backoff on Android; bounded `1s`/`3s` read recovery on iOS). Sync
   validated snapshots and forward incremental updates while holding the visible
   anchor. Confirmed deletion or access denial immediately clears history and any
   saved position (never overridden by stale saves or list omissions of hidden

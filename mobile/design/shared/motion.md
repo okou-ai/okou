@@ -37,12 +37,13 @@ parallel animations with the same duration still drift apart.
   spinners turn in phase on one shared clock.
 - **Running indicator dot:** `2.4s` breathing cycle (`0.64×`/`34%` to
   `0.88×`/`52%` with a `1.56×` ring spread) on one shared clock.
-- **Skeleton shimmer:** Every skeleton block reads one clock and draws one soft
-  band of the page's ground (`40%` width, `60%` lift), slanted `12°`, in window
-  coordinates so separate blocks shimmer as one every `1.6s`.
+- **Skeleton shimmer:** A soft band of the page's ground (`40%` width, `60%`
+  lift), slanted `12°`, sweeps across skeleton blocks every `1.6s` (on Android,
+  blocks read one shared clock in window coordinates so separate blocks shimmer
+  as one; on iOS, each skeleton group runs a `1.6s` masked linear sweep).
 - **Utility intervals:** Dictation waveform samples every `50ms`; animated
-  Okou avatar steps at `30 fps` on a shared clock; routine sync banners wait
-  `2.5s` before appearing; "Copied" confirmations hold for `1.5s`.
+  Okou avatar steps at `30 fps` on iOS (native display frame rate on Android
+  over a conversation-owned `8s` cycle); "Copied" confirmations hold for `1.5s`.
 
 ### Continuity and reduced motion
 
@@ -67,10 +68,11 @@ parallel animations with the same duration still drift apart.
 
 - **Android:** Adds platform-specific motion tokens for Android navigation and
   overlays:
-  - `page`: `360ms`, `(0.35, 0, 0.1, 1)` for full-width page slide-over.
+  - `page`: `360ms`, `(0.35, 0, 0.1, 1)` for full-width page slide-over and
+    bottom-rise previews.
   - `page chrome`: `250ms` (titles and panel levels `200ms`) with standard
     easing `(0.2, 0, 0, 1)`, decelerating entry `(0, 0, 0, 1)`, and
-    accelerating exit `(0.3, 0, 1, 1)` for previews, in-place header search,
+    accelerating exit `(0.3, 0, 1, 1)` for in-place header search,
     title crossfade, and sheet levels.
   - `hold reveal`: `400ms` for the hold-to-talk panel opening from its button.
 - **iOS:** Navigation pushes/pops, interactive edge-swipe back, and sheet
@@ -110,9 +112,9 @@ parallel animations with the same duration still drift apart.
     current progress; on cancel, rewind smoothly to rest. Edge-free Back
     presses (such as 3-button navigation) and Back started during a settling
     transition skip predictive drag and run the standard `360ms` slide-over
-    pop. The slide starts once the entering page has drawn two frames and then
-    advances by at most `24ms` per drawn frame, so a heavy page arrives a
-    little later instead of skipping its motion.
+    pop. The slide starts once the entering page has composed and drawn two
+    off-screen settle frames, then runs on standard wall-clock transition
+    timing.
 - **iOS:** Page pushes, pops, and interactive edge-swipe back use native
   UIKit/SwiftUI navigation transitions and native gesture arbitration.
 
@@ -156,12 +158,12 @@ follows the growth directly without its own animation.
   native animated scrolling (jumping immediately under Reduce Motion).
 - **Share chrome, workflow tabs, and search categories (Android):** `150ms`
   opacity transition with stable layout (decelerating entry / accelerating exit
-  for share chrome; standard easing for tabs and categories; departing share
-  chrome yields input/focus immediately). Same-category search typing updates
-  directly.
-- **Previews (Android):** Every preview rises from the bottom over `250ms` with
-  standard easing, leaves the same way, and can be pulled down to dismiss; the
-  system back swipe still moves it sideways. Levels inside a preview (an
+  for share chrome, where departing chrome yields input/focus immediately;
+  `press` ease-out fading incoming content from `70%` to `100%` for workflow
+  tabs and search categories). Same-category search typing updates directly.
+- **Previews (Android):** Every preview rises from the bottom over `360ms`
+  (`page`, `(0.35, 0, 0.1, 1)`), leaves the same way, and can be pulled down to
+  dismiss; the system back swipe still moves it sideways. Levels inside a preview (an
   archive entry, a database table, the full code) use the page slide-over.
   Details are in [Artifacts and viewers](../features/artifacts.md).
   Wide search detail selection and wide-pane expand/collapse update directly in
@@ -179,8 +181,8 @@ follows the growth directly without its own animation.
   Back, and accessibility immediately on dismissal, and drop immediately if the
   screen leaves the foreground. (iOS uses system menus.)
 - **Composer suggestion popups (`/` workflows and `@` mentions, Android):**
-  Share one non-focusable popup host animating over `150ms` (decelerating
-  entry, accelerating exit): `0%` ↔ `100%` fade, `96%` ↔ `100%` scale around
+  Share one non-focusable popup host animating over `150ms` (`press` ease-out
+  for both entry and exit): `0%` ↔ `100%` fade, `96%` ↔ `100%` scale around
   bottom center, and `6dp` upward lift within the `8dp` gap above the composer.
   Query updates and `/` ↔ `@` switches replace rows in place; dismissal drops
   interaction/accessibility immediately and reverses cleanly if reopened.

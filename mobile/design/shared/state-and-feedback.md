@@ -131,7 +131,8 @@ or [inline reset
 cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)).
 [For You custom
 directions](../features/for-you.md#directions-and-send-outcomes)
-use shared ongoing backoff while unresolved and restore editing + `Send` with
+use shared ongoing backoff while unresolved on Android (iOS runs a single
+deduplicated attempt without ongoing backoff) and restore editing + `Send` with
 an actionless feedback bar on definitive failure.
 
 ### Platform differences (Automatic retries)
@@ -198,10 +199,11 @@ centered spinner over the video and adjacent image-pager stages.
   `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `44dp`
   tool tile placeholders (`27%` corners, `12dp` gap) and `24dp` detail title
   bars.
-- **Shimmer (shared):** Every skeleton block on screen shimmers as one: a soft
-  band of the page's `Background` (`40%` width, `60%` lift), slanted `12°`,
-  crosses all blocks together every `1.6s`, aligned so separate blocks share
-  one band. With reduced motion nothing travels: on Android blocks stay static
+- **Shimmer (shared):** A soft band of the page's `Background` (`40%` width,
+  `60%` lift), slanted `12°`, sweeps across skeleton blocks every `1.6s` (on
+  Android, separate blocks read one shared clock in window coordinates so they
+  share one band; on iOS, each skeleton group runs a `1.6s` masked linear
+  sweep). With reduced motion nothing travels: on Android blocks stay static
   with no shimmer band or opacity pulse (on iOS they breathe between `100%` and
   `70%` opacity over `2s`).
 - **Platform differences (Loading and progress):**
@@ -288,7 +290,7 @@ safe-reconciliation exceptions:
 | [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                               | Original OAuth or device-code attempt and confirmed account receipt.                                                               |
 | [Cloud Browser input requests](../features/conversation-cards.md#cloud-browser-input-requests)                                                                                                                                                   | Keep `Check status` while server-reported `Applying` continues.                                                                    |
 | [Mail draft send and delete](../features/mail-review.md)                                                                                                                                                                                         | Reconcile with `Check status` while Send/Delete remain locked; confirm Outlook deletes via post-delete readback.                   |
-| [For You custom directions](../features/for-you.md#directions-and-send-outcomes)                                                                                                                                                                 | Reconcile original destination/message under ongoing backoff while locked; resend only while identifiers still prevent duplicates. |
+| [For You custom directions](../features/for-you.md#directions-and-send-outcomes)                                                                                                                                                                 | Reconcile original destination/message while locked (under ongoing backoff on Android; single deduplicated attempt on iOS); resend only while identifiers still prevent duplicates. |
 
 Ordinary [conversation action
 cards](../features/conversation-cards.md#conversation-action-cards)

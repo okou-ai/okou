@@ -695,12 +695,14 @@ cold starts.
 Only the active editor can start a send, including retrying a rejected message
 or triggering `Try again` / `Continue` on a failed reply. On `Send`,
 freeze target, body, and attachments into a pending end-aligned user bubble
-while freeing the composer immediately for the next draft. Reconcile unknown
-outcomes with
+while freeing the composer immediately for the next draft. On Android,
+reconcile unknown outcomes with
 [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries) in
 process memory using original deduplication IDs until accepted, definitively
-rejected, access-lost, or process exit. Acceptance removes the pending
-indicator immediately and merges seamlessly when history syncs.
+rejected, access-lost, or process exit; on iOS, persist pending sends locally
+with original deduplication IDs and offer manual retry on failure. Acceptance
+removes the pending indicator immediately and merges seamlessly when history
+syncs.
 
 - **Android:**
   - **Modal send lock:** Chat management, project dialogs, conversation card
@@ -742,22 +744,32 @@ indicator immediately and merges seamlessly when history syncs.
     previous sent draft can still be cleared.
 - **iOS:**
   - Delays the pending-send spinner by `2s` before showing it beside the user
-    bubble (matching Android). On rejection or unconfirmed outcome, shows
-    `Delivery not confirmed` below the bubble with `Check and retry` while
-    keeping the composer ready for follow-up edits.
+    bubble (matching Android). Runs a single send attempt per tap without
+    ongoing `3..48s` backoff, persisting pending sends across restarts. Shows
+    `Message not sent. <reason>` on client rejections (`4xx` other than
+    timeout/conflict) and `Delivery not confirmed` on unconfirmed or restored
+    failures, both with manual `Check and retry` below the bubble while keeping
+    the composer ready for follow-up edits.
 
 ### First-send confirmation
 
-Applies the same in-memory retry lifecycle across `Outside projects`, existing
-Projects, and (on Android) pending new Projects, locking the destination until
-settled. On definitive rejection, restore the New Chat editor with the
-submitted draft, attachments, destination, and any follow-up edits.
+Locks the destination across `Outside projects`, existing Projects, and (on
+Android) pending new Projects until settled. On definitive rejection, restore
+the New Chat editor with the submitted draft, attachments, destination, and any
+follow-up edits.
 
-- **Android:** Shows one Snackbar `8dp` above `Send to`: `Couldn’t send. Your
-  draft is kept.` or `This Project is unavailable. Choose another destination.`
-  and reverses the `Send to` chip dismissal.
-- **iOS:** Shows `Delivery not confirmed` with recovery options while keeping
-  the draft intact in New Chat.
+- **Android:** Applies the same in-memory
+  [shared ongoing backoff](../shared/state-and-feedback.md#automatic-retries)
+  retry lifecycle. On definitive rejection, shows one Snackbar `8dp` above
+  `Send to`: `Couldn’t send. Your draft is kept.` or `This Project is
+  unavailable. Choose another destination.` and reverses the `Send to` chip
+  dismissal.
+- **iOS:** Persists the first-send attempt before submission and checks status
+  passively on startup without ongoing backoff. While unconfirmed, disables the
+  New Chat composer and displays `Delivery not confirmed` with `Keep editing`
+  (guarded by a duplicate-chat confirmation alert: `"Sending again may create a
+  duplicate chat."`) and `Check and retry` (or `Check status` on conflict-only
+  recovery).
 
 ### Queue and Stop
 
