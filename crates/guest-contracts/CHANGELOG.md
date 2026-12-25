@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.52.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.3...guest-contracts-v0.52.4) (2026-12-25)
+
+
+### Bug Fixes
+
+* **runner:** preserve guest failure diagnostics off home and align terminal logs ([#59669](https://github.com/okou-ai/okou/issues/59669)) ([a637d1f](https://github.com/okou-ai/okou/commit/a637d1f79b641711c700048cd35bc234c704d9a7))
+
 ## [0.52.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.2...guest-contracts-v0.52.3) (2026-12-24)
 
 ## [0.52.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.52.1...guest-contracts-v0.52.2) (2026-12-23)
