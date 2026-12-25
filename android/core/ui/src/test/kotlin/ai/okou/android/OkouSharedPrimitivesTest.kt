@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
@@ -144,6 +145,83 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         val midY = pixels.height / 2
         assertEquals(expectedIndicator, pixels[pixels.width * 15 / 100, midY])
         assertEquals(expectedTrack, pixels[pixels.width * 60 / 100, midY])
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun indeterminateProgressIndicatorsPauseBelowStartedAndResume() {
+        val maxState = mutableStateOf(Lifecycle.State.RESUMED)
+        val scale = mutableFloatStateOf(1f)
+        var expectedTrack = Color.Unspecified
+        var expectedIndicator = Color.Unspecified
+        compose.withManualClock {
+            renderThemed {
+                expectedTrack = ProgressIndicatorDefaults.linearTrackColor
+                expectedIndicator = ProgressIndicatorDefaults.linearColor
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    ScopedEntryLifecycleOwner(maxState.value) {
+                        Column(Modifier.width(200.dp)) {
+                            OkouCircularProgressIndicator(Modifier.testTag("lifecycle_circular"))
+                            OkouLinearProgressIndicator(
+                                Modifier.fillMaxWidth().testTag("lifecycle_linear"),
+                            )
+                        }
+                    }
+                }
+            }
+            compose.drawFrame()
+            compose.mainClock.advanceTimeBy(352)
+            val circular = tag("lifecycle_circular")
+            val linear = tag("lifecycle_linear")
+            val circularBefore = circular.captureToImage().asAndroidBitmap()
+            val linearBefore = linear.captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(200)
+            assertFalse(
+                "Expected circular indicator to animate while RESUMED",
+                circularBefore.sameAs(circular.captureToImage().asAndroidBitmap()),
+            )
+            assertFalse(
+                "Expected linear indicator to animate while RESUMED",
+                linearBefore.sameAs(linear.captureToImage().asAndroidBitmap()),
+            )
+
+            // Back-stacked destinations drop to CREATED while the host Activity stays RESUMED.
+            compose.runOnIdle { maxState.value = Lifecycle.State.CREATED }
+            compose.drawFrames(2)
+            val pausedCircular = circular.captureToImage().asAndroidBitmap()
+            val pausedLinearImage = linear.captureToImage()
+            val pausedLinear = pausedLinearImage.asAndroidBitmap()
+            val linearPixels = pausedLinearImage.toPixelMap()
+            val midY = linearPixels.height / 2
+            val linearWidth = linearPixels.width
+            assertEquals(expectedIndicator, linearPixels[linearWidth * 15 / 100, midY])
+            assertEquals(expectedTrack, linearPixels[linearWidth * 60 / 100, midY])
+            compose.mainClock.advanceTimeBy(400)
+            assertTrue(
+                "Expected circular indicator to hold still at CREATED",
+                pausedCircular.sameAs(circular.captureToImage().asAndroidBitmap()),
+            )
+            assertTrue(
+                "Expected linear indicator to hold still at CREATED",
+                pausedLinear.sameAs(linear.captureToImage().asAndroidBitmap()),
+            )
+
+            // Visible underlays move to STARTED and resume animating.
+            compose.runOnIdle { maxState.value = Lifecycle.State.STARTED }
+            compose.drawFrame()
+            compose.mainClock.advanceTimeBy(352)
+            val resumedCircular = circular.captureToImage().asAndroidBitmap()
+            val resumedLinear = linear.captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(200)
+            assertFalse(
+                "Expected circular indicator to resume animating at STARTED",
+                resumedCircular.sameAs(circular.captureToImage().asAndroidBitmap()),
+            )
+            assertFalse(
+                "Expected linear indicator to resume animating at STARTED",
+                resumedLinear.sameAs(linear.captureToImage().asAndroidBitmap()),
+            )
+        }
     }
 
     @Test
