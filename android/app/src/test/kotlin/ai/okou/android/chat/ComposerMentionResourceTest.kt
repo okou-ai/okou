@@ -382,13 +382,19 @@ internal class ComposerMentionResourceTest {
                                 .takeIf(ComposerMentionTarget::isValidMention)
                     },
             )
-        for (query in listOf("", "research", "WEEK", "istanbul", "nonexistent")) {
+        for (query in listOf("", "research", "WEEK", "guide", "istanbul", "nonexistent")) {
             assertEquals(
                 "query=$query",
                 expectedListSource.candidates(query),
                 workspaceSource.candidates(query),
             )
         }
+        val expandedMatch = workspaceSource.candidates("guide").single()
+        assertEquals(
+            ComposerMentionTarget.Project(uuid(105), "İstanbul guide"),
+            expandedMatch.target,
+        )
+        assertNull(expandedMatch.match)
         assertEquals(expectedListSource.isEmpty, workspaceSource.isEmpty)
         assertTrue(
             composerMentionSource(
