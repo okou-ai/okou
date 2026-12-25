@@ -20,15 +20,53 @@ final class NativeEntryTests: XCTestCase {
     return editor
   }
 
-  private func sendKey(_ key: String, to view: ComposerTextView) throws {
+  private func sendKey(
+    _ key: String, modifiers: UIKeyModifierFlags = [], to view: ComposerTextView
+  ) throws {
     let command = try XCTUnwrap(
-      view.keyCommands?.first { $0.input == key && $0.modifierFlags.isEmpty })
+      view.keyCommands?.first { $0.input == key && $0.modifierFlags == modifiers })
     let action = try XCTUnwrap(command.action)
     XCTAssertTrue(UIApplication.shared.sendAction(action, to: view, from: command, for: nil))
   }
 
   private func row(_ id: String, name: String) -> ChatThread {
     ChatThread(id: id, title: name, createdAt: .now, updatedAt: .now, sortAt: .now)
+  }
+
+  func testHardwareReturnConfirmsAMentionThenSendsOneMultilineMessage() async throws {
+    let fixture = AttachmentFlowFixture()
+    let chat = fixture.conversation()
+    defer { chat.close() }
+    let storage = AIDataSharingConsentStorage(
+      apiBaseURL: fixture.http.baseURL, userID: "reader",
+      directory: CacheTestDirectory(owner: self).url)
+    let consent = AIDataSharingConsent(storage: storage, graph: chat.composer.store)
+    addTeardownBlock { @MainActor in await consent.close().value }
+    consent.grant()
+    let source = ComposerMentionSource(threads: [row(storeThreadID, name: "Passport")])
+    let harness = MentionComposerHarness(conversation: chat, source: source)
+      .environment(\.aiDataSharingGate, AIDataSharingGate(consent: consent))
+    let (window, input) = try await mountFocusedComposer(UIHostingController(rootView: harness))
+    defer { unmount(window) }
+
+    input.insertText("@Pass")
+    try sendKey("\r", to: input)
+    XCTAssertEqual(
+      chat.composer.document.parts.compactMap { $0["threadId"]?.string }, [storeThreadID])
+    input.insertText("first")
+    input.insertText("\n")
+    input.insertText("second")
+    try sendKey("\r", modifiers: .shift, to: input)
+    input.insertText("third")
+    XCTAssertTrue(chat.draft.hasSuffix("first\nsecond\nthird"))
+    try sendKey("\r", to: input)
+    try await waitForBusinessResult(watching: chat) { chat.history?.messages.isEmpty == false }
+    let messages = fixture.state.value.withLock { $0.accepted.map(\.message.userMessage) }
+    XCTAssertEqual(messages.count, 1)
+    let sent = try XCTUnwrap(messages.first)
+    XCTAssertEqual(sent.parts.compactMap { $0["threadId"]?.string }, [storeThreadID])
+    XCTAssertTrue(sent.text.hasSuffix("first\nsecond\nthird"))
+    XCTAssertTrue(chat.draft.isEmpty)
   }
 
   func testReturnConvertsTheSelectedChatIntoAnAddressableMessagePart() async throws {

@@ -125,20 +125,20 @@ private struct ChatComposerContent: View {
   private var hasText: Bool {
     !current.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
-  private var hasContent: Bool {
-    if writesDirection {
-      return hasText
-        || !current.voiceClipIDs.isEmpty
-        || current.draft.document.parts.contains {
-          $0["type"]?.string != "text" && ComposerAttributedDocument.isInline($0)
-        }
-    }
-    return hasText || current.attachments.hasAttachments || current.hasContent
+  private var hasContent: Bool { hasContent(in: current) }
+  private func hasContent(in value: ComposerDraftPresentation) -> Bool {
+    guard writesDirection else { return value.hasContent }
+    return !value.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      || !value.voiceClipIDs.isEmpty
+      || value.draft.document.parts.contains {
+        $0["type"]?.string != "text" && ComposerAttributedDocument.isInline($0)
+      }
+  }
+  private func canPerformAction(on value: ComposerDraftPresentation) -> Bool {
+    !isBusy && !needsUpgrade && !value.draft.closed && value.attachments.isReady && value.canSend
   }
   private var canPerformPrimaryAction: Bool {
-    (hasContent || showsStop) && current.attachments.isReady && !isBusy && !needsUpgrade
-      && !voiceActive && current.canSend
-      && (showsStop || modelsAllowSending)
+    canPerformAction(on: current) && (showsStop || (hasContent && modelsAllowSending))
   }
   private var showsEditingLayout: Bool {
     isFocused || current.draft.focusRequest != nil
@@ -322,7 +322,8 @@ private struct ChatComposerContent: View {
       followup: followup,
       showsTrailingParagraph: showsTrailingFeedbackInput,
       expanded: showsEditingLayout,
-      mentionSource: mentionSource
+      mentionSource: mentionSource,
+      sendFromKeyboard: writesDirection ? nil : sendDraft
     )
     .id(inputID)
     .transition(.identity)
@@ -395,20 +396,31 @@ private struct ChatComposerContent: View {
 
   private func performPrimaryAction() {
     guard canPerformPrimaryAction else { return }
-    let stopsRun = showsStop
-    if stopsRun {
+    if showsStop {
       Task {
         stopFeedback += 1
         await stopRun()
       }
-      return
+    } else {
+      sendDraft()
     }
-    requireAIDataSharing {
-      Task {
-        guard hasContent else { return }
-        sendFeedback += 1
-        await submit()
-      }
+  }
+
+  // A hardware Return can follow an edit before SwiftUI renders the updated draft.
+  private func canSendDraft(_ value: ComposerDraftPresentation) -> Bool {
+    canPerformAction(on: value) && hasContent(in: value) && modelSelection?.canSend != false
+  }
+
+  private func sendDraft() {
+    let value = draftState.currentPresentation
+    guard canSendDraft(value) else { return }
+    let generation = value.draft.generation
+    Task {
+      guard await requireAIDataSharing.allows(), !Task.isCancelled else { return }
+      let latest = draftState.currentPresentation
+      guard latest.draft.generation == generation, canSendDraft(latest) else { return }
+      sendFeedback += 1
+      await submit()
     }
   }
 
