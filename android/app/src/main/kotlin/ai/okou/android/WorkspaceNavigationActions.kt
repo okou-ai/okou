@@ -1132,7 +1132,6 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         clearConversationLinks()
         closeResources()
         closeFind()
-        clearConversationReturnFocus()
         state.codeReading.close()
         chrome.confirmingProjectDelete = null
         models.namePresentation?.editor?.let { models.namePresentation?.dismiss(it) }
@@ -1408,7 +1407,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     fun openSettings(restoreFocus: Boolean) {
         platform.cancelNotificationRouting()
         chrome.restoreSettingsFocus = restoreFocus
-        chrome.restoreModelAccountsFailureId = null
+        clearConversationReturnFocus()
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         state.navigation =
@@ -1419,7 +1418,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun openSettingsPage(page: SettingsDestination) {
-        chrome.restoreModelAccountsFailureId = null
+        clearConversationReturnFocus()
         val current = state.navigation
         val keepReturnDirectly =
             (current.settings == SettingsDestination.CreditBalance &&

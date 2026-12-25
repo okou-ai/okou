@@ -89,36 +89,34 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : ActivityComposeFixtu
                         { true },
                         {},
                     )
-                val controls =
-                    owners.testModel {
-                        RunControlsModel(
-                            api.service,
-                            app.runControlOwners,
-                            api.identity,
-                            history,
-                            { true },
-                            {},
-                        )
-                    }
+                val controls = owners.testModel {
+                    RunControlsModel(
+                        api.service,
+                        app.runControlOwners,
+                        api.identity,
+                        history,
+                        { true },
+                        {},
+                    )
+                }
                 val recovery =
                     if (includeRecovery) {
                         owners.testModel {
                             AssistantRecoveryModel(api.service, history, controls, { true }, {})
                         }
                     } else null
-                val composer =
-                    owners.testModel {
-                        ChatComposerModel(
-                            api.service,
-                            app.composerJournal,
-                            api.identity,
-                            { true },
-                            {},
-                            {},
-                            recovery?.composerRecovery(),
-                            history.composerHistory(),
-                        )
-                    }
+                val composer = owners.testModel {
+                    ChatComposerModel(
+                        api.service,
+                        app.composerJournal,
+                        api.identity,
+                        { true },
+                        {},
+                        {},
+                        recovery?.composerRecovery(),
+                        history.composerHistory(),
+                    )
+                }
                 val sharing =
                     if (includeSharing) {
                         owners.testModel {

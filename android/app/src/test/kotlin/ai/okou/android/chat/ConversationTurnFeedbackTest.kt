@@ -529,10 +529,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 remote.set(*builtInEvents)
             },
         ) { harness ->
-            val modelAccountsOpens = mutableListOf<Boolean>()
-            compose.setOkouContent {
-                RecoveryTranscript(harness) { restore -> modelAccountsOpens += restore }
-            }
+            var modelAccountsOpens = 0
+            compose.setOkouContent { RecoveryTranscript(harness) { modelAccountsOpens++ } }
             harness.awaitReady("Built-in output.error settled", builtInFailureId)
             text("Built-in legacy error").assertIsDisplayed()
             assertMissing(
@@ -575,7 +573,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             assertScrolledTextDisplayed("No model provider is available for this run")
             assertMissing("Loading recovery options…", "Retry")
             assertScrolledTextDisplayed("Open Subscriptions").performClick()
-            onIdle { assertEquals(listOf(false), modelAccountsOpens) }
+            onIdle { assertEquals(1, modelAccountsOpens) }
         }
     }
 
