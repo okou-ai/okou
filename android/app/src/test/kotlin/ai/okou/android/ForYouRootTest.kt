@@ -388,7 +388,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     @Test
     fun directionFailureMovesIntoOptionsAndBackWithOneSnackbar() {
         startRejectedNewDirection()
-        val failure = hasText(str(ComposerR.string.composer_first_send_rejected))
+        val failure = hasText(str(UiR.string.composer_first_send_rejected))
         val sheet = inTag("connector-sheet")
         optionsButton.performClick()
         node(failure and sheet).assertIsDisplayed()
@@ -500,7 +500,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         feed.composer.inputDisposition = "rejected"
         startDirectionDraft()
         send.performClick()
-        awaitIdlingText(str(ComposerR.string.composer_first_send_rejected))
+        awaitIdlingText(str(UiR.string.composer_first_send_rejected))
         assertFailureKeepsNote()
         assertEquals(1, sentRequests().size)
     }
@@ -668,7 +668,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     private fun assertFailureKeepsNote() {
-        val message = str(ComposerR.string.composer_first_send_rejected)
+        val message = str(UiR.string.composer_first_send_rejected)
         awaitText(message)
         compose.onAllNodes(hasText(message)).assertCountEquals(1)
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
@@ -1216,7 +1216,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             waitUntilMainIdle { submissionGate.started.count == 0L }
             attachment.assertDoesNotExist()
         }
-        awaitText(label(ComposerR.string.composer_first_send_rejected))
+        awaitText(label(UiR.string.composer_first_send_rejected))
         tag("message_input").assertTextContains(SUGGESTION_NOTE)
         attachment.assertDoesNotExist()
         assertTrue(feed.composer.inputs.isEmpty())

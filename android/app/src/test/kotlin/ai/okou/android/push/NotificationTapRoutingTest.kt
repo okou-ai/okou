@@ -520,7 +520,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             waitMainText("Open reply A", substring = true)
             val renameLabel = app.getString(ChatListR.string.chat_rename_confirm)
             desc("Chat actions").performClick()
-            val manageLabel = app.getString(ChatListR.string.chat_manage)
+            val manageLabel = app.getString(UiR.string.chat_manage)
             awaitMainMatch(hasText(manageLabel)).performClick()
             awaitMainMatch(hasText(renameLabel)).assertIsDisplayed()
             secondRunReady = true

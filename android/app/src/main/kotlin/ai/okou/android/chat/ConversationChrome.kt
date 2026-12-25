@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
+import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.auth.LocalWorkspaceAccount
 import ai.okou.android.core.ui.R as UiR
@@ -9,7 +10,6 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.restoreFocusIfKeyboard
@@ -26,13 +26,12 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -55,7 +54,7 @@ internal val ChatPressRipple = ripple(enableHoverIndication = false, enableFocus
 internal fun ConversationToolbarActionsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     OkouFloatingIconButton(
         icon = UiR.drawable.okou_ic_more_vert,
-        contentDescription = stringResource(ChatListR.string.chat_actions),
+        contentDescription = stringResource(UiR.string.chat_actions),
         onClick = onClick,
         modifier = modifier,
     )
@@ -63,11 +62,11 @@ internal fun ConversationToolbarActionsButton(onClick: () -> Unit, modifier: Mod
 
 @Composable
 internal fun ConversationToolbarActions(
-    listState: State<ChatListUiState>,
-    thread: ConfirmedChat?,
-    onManage: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
-    renameFocus: WorkspaceRenameTarget.Chat?,
-    onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
+    threadId: String?,
+    actionState: State<ConversationToolbarActionState>,
+    onManage: ((restoreFocus: Boolean) -> Unit)? = null,
+    restoreManageFocusKey: Any? = null,
+    onManageFocusRestored: () -> Unit = {},
     openResources: ((restoreFocus: Boolean) -> Unit)? = null,
     openAutomations: ((restoreFocus: Boolean) -> Unit)? = null,
     openBrowser: (() -> Unit)? = null,
@@ -77,36 +76,32 @@ internal fun ConversationToolbarActions(
     onShare: ((restoreFocus: Boolean) -> Unit)? = null,
     dismissToken: Int = 0,
 ) {
-    val actions by
-        remember(listState, thread) {
-            derivedStateOf(structuralEqualityPolicy()) {
-                thread?.let { listState.value.rowActions(it) }.orEmpty()
-            }
-        }
+    val actions by actionState
+    val canManage = actions.canManage && onManage != null
     if (
-        actions.isEmpty() &&
+        !canManage &&
             openResources == null &&
             openAutomations == null &&
             openBrowser == null &&
             onFind == null
     )
         return
-    key(thread?.id) {
+    key(threadId) {
         var menu by remember { mutableStateOf(false) }
         LaunchedEffect(dismissToken) {
             if (dismissToken > 0) menu = false
         }
         val focus = actionsFocus ?: remember { FocusRequester() }
         val inputMode = LocalInputModeManager.current
-        if (renameFocus != null) RestoreRenameOriginFocus(renameFocus, focus, onRenameFocusFinished)
+        val latestOnManageFocusRestored by rememberUpdatedState(onManageFocusRestored)
+        if (restoreManageFocusKey != null) {
+            LaunchedWhenInteractive(restoreManageFocusKey) {
+                focus.restoreFocusIfKeyboard(inputMode)
+                latestOnManageFocusRestored()
+            }
+        }
         var keyboardFocused by remember { mutableStateOf(false) }
         var restoreFocus by remember { mutableStateOf(false) }
-        val busy by
-            remember(listState, thread?.id) {
-                derivedStateOf(structuralEqualityPolicy()) {
-                    thread?.id in listState.value.pendingRowActions
-                }
-            }
         Box {
             ConversationToolbarActionsButton(
                 onClick = {
@@ -118,7 +113,7 @@ internal fun ConversationToolbarActions(
                         keyboardFocused = it.isFocused
                     },
             )
-            // The chat's own tools follow iOS's group, before archiving and deleting.
+            // The chat's own tools follow iOS's group, before management actions.
             val tools =
                 if (!menu) emptyList()
                 else
@@ -176,23 +171,29 @@ internal fun ConversationToolbarActions(
                             restoreFocus = false
                         }
                     }
-            ChatActionMenu(
+            val management =
+                onManage
+                    ?.takeIf { menu && actions.canManage }
+                    ?.let { manage ->
+                        WorkspaceMenuItem(
+                            stringResource(UiR.string.chat_manage),
+                            UiR.drawable.okou_ic_sliders_horizontal,
+                            enabled = !actions.busy,
+                        ) {
+                            menu = false
+                            manage(restoreFocus)
+                            restoreFocus = false
+                        }
+                    }
+            val primary = if (!menu) emptyList() else listOfNotNull(share, management)
+            val entries = if (!menu) emptyList() else primary + tools
+            val separators =
+                if (primary.isNotEmpty() && tools.isNotEmpty()) setOf(primary.size) else emptySet()
+            WorkspaceMenu(
                 expanded = menu,
-                items = if (share == null) emptyList() else listOf(share),
-                tools = tools,
-                canManage = menu && actions.isNotEmpty(),
-                enabled = !busy,
+                items = entries,
                 close = { menu = false },
-                manage = {
-                    onManage(
-                        WorkspaceRenameTarget.Chat(
-                            checkNotNull(thread).id,
-                            fromConversation = true,
-                        ),
-                        restoreFocus,
-                    )
-                    restoreFocus = false
-                },
+                separatorsBefore = separators,
             )
         }
         LaunchedWhenInteractive(menu, restoreFocus) {

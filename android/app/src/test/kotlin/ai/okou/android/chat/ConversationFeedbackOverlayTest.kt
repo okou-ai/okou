@@ -107,7 +107,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 ConversationRoute(
                     model.history,
                     thread,
-                    list,
+                    rememberWorkspaceConversationThreadState(list, thread),
                     feedback = feedback,
                     onCopyFeedback = { copyFeedback.report(thread, it) },
                 )
@@ -179,7 +179,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 ConversationRoute(
                     model.history,
                     thread,
-                    list,
+                    rememberWorkspaceConversationThreadState(list, thread),
                     codeReading = remember { ConversationCodeReading(mutableStateOf(null)) },
                 )
             }
@@ -312,7 +312,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 ConversationRoute(
                     model.history,
                     CHAT_PERSONAL,
-                    list,
+                    rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
                     controls = runControls,
                     feedback = feedback,
                 )
@@ -434,7 +434,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                     ConversationRoute(
                         model.history,
                         CHAT_PERSONAL,
-                        list,
+                        rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
                         Modifier.weight(1f),
                         modelLabels = options.toModelLabelMap(),
                     )
@@ -530,7 +530,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
             ConversationRoute(
                 model.history,
                 threadId,
-                list,
+                rememberWorkspaceConversationThreadState(list, threadId),
                 feedback = feedback,
                 workflowOpen = workflowOverlay?.open == true,
             )

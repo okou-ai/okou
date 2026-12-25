@@ -455,7 +455,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             tag("composer-workflow-popup").assertDoesNotExist()
             tag("message_input").assertIsNotEnabled().assertTextContains("/rel")
         }
-        awaitText(label(ComposerR.string.composer_first_send_rejected))
+        awaitText(label(UiR.string.composer_first_send_rejected))
         tag("message_input").assertIsEnabled().assertTextContains("/rel")
         tag("chat-options-button").assertIsEnabled()
         tag("chat-options-files").assertDoesNotExist()

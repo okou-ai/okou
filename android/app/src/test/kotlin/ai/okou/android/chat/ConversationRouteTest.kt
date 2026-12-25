@@ -7,7 +7,6 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.httpStatusResponse
 import ai.okou.android.runWithManualClock
 import android.os.Looper
@@ -209,7 +208,12 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             assertEquals(count, fixture.readRequests.get())
         }
         setRouteContent(model) {
-            ConversationRoute(h, CHAT_IN_PROJECT, it, visible = visible.value)
+            ConversationRoute(
+                h,
+                CHAT_IN_PROJECT,
+                rememberWorkspaceConversationThreadState(it, CHAT_IN_PROJECT),
+                visible = visible.value,
+            )
         }
         advance(300)
         desc(R.string.history_loading).assertDoesNotExist()
@@ -284,7 +288,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             ConversationRoute(
                 model.history,
                 CHAT_PERSONAL,
-                it,
+                rememberWorkspaceConversationThreadState(it, CHAT_PERSONAL),
                 artifacts =
                     ChatArtifactActions(
                             open = { link, key -> opened = link to key },
@@ -340,14 +344,19 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                         recoveryInProgress = true,
                         output = output,
                     )
-            ConversationRoute(model.history, CHAT_IN_PROJECT, list, controls = recoveryControls)
+            ConversationRoute(
+                model.history,
+                CHAT_IN_PROJECT,
+                rememberWorkspaceConversationThreadState(list, CHAT_IN_PROJECT),
+                controls = recoveryControls,
+            )
         }
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         val reply = tag("message_output").assertIsDisplayed()
         val bounds = reply.bounds()
         withStaleRefresh(model, { now += 600_001 }) {
             onIdle { recovering.value = false }
-            text(str(ChatListR.string.chat_sync_failed)).assertDoesNotExist()
+            text(str(UiR.string.chat_sync_failed)).assertDoesNotExist()
             assertEquals(bounds, reply.bounds())
         }
         assertEquals(bounds, reply.bounds())
@@ -430,7 +439,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             ConversationRoute(
                 model.history,
                 CHAT_IN_PROJECT,
-                it,
+                rememberWorkspaceConversationThreadState(it, CHAT_IN_PROJECT),
                 queueOpen = queueOpen.value,
                 dismissQueue = { queueOpen.value = false },
             )
@@ -465,7 +474,12 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
             val list = model.list.uiState.collectAsStateWithLifecycle()
             if (mounted.value)
                 OkouTheme {
-                    ConversationRoute(model.history, CHAT_IN_PROJECT, list, visible = visible.value)
+                    ConversationRoute(
+                        model.history,
+                        CHAT_IN_PROJECT,
+                        rememberWorkspaceConversationThreadState(list, CHAT_IN_PROJECT),
+                        visible = visible.value,
+                    )
                 }
         }
         openThread(model, CHAT_IN_PROJECT)
@@ -767,7 +781,13 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         timeoutMs: Long = 10_000,
     ): WorkspaceChatModels =
         createChatModels(wallMillis).also { model ->
-            setRouteContent(model) { ConversationRoute(model.history, threadId, it) }
+            setRouteContent(model) {
+                ConversationRoute(
+                    model.history,
+                    threadId,
+                    rememberWorkspaceConversationThreadState(it, threadId),
+                )
+            }
             openThread(model, threadId, waitReady = true, timeoutMs = timeoutMs)
         }
 
@@ -890,7 +910,12 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val model = createChatModels(wallMillis)
         setRouteContent(model) { list ->
             if (showConversation?.value != false)
-                ConversationRoute(model.history, CHAT_IN_PROJECT, list, feedback = feedback)
+                ConversationRoute(
+                    model.history,
+                    CHAT_IN_PROJECT,
+                    rememberWorkspaceConversationThreadState(list, CHAT_IN_PROJECT),
+                    feedback = feedback,
+                )
         }
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         assertDisplayed("Prompt number 12")
@@ -956,13 +981,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                     }
                     onDispose {}
                 }
-                OkouTheme {
-                    ConversationRoute(
-                        model,
-                        CHAT_PERSONAL,
-                        remember { mutableStateOf(ChatListUiState()) },
-                    )
-                }
+                OkouTheme { ConversationRoute(model, CHAT_PERSONAL) }
             }
             compose.waitForIdle()
             onIdle { assertEquals(listOf(37L), markedSequences) }
@@ -1022,7 +1041,6 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 ConversationRoute(
                     model,
                     activeThreadId.value,
-                    remember { mutableStateOf(ChatListUiState()) },
                     visible = visible.value,
                 )
             }

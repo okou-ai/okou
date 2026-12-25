@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">Sempre permitir que o Okou leia rascunhos de e-mail</string>
     <string name="mail_review_allow_owner">Sempre permitir o acesso a itens que pertencem a esta pessoa</string>
     <string name="mail_review_allow_owners">Sempre permitir o acesso a itens que pertencem a estas pessoas</string>
+    <string name="chat_actions">Ações da conversa</string>
+    <string name="chat_manage">Gerenciar conversa</string>
+    <string name="chat_sync_failed">Não foi possível atualizar as conversas</string>
+    <string name="composer_first_send_rejected">Não foi possível enviar. Seu rascunho foi mantido.</string>
 </resources>

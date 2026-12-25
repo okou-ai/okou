@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">Okou immer erlauben, E-Mail-Entwürfe zu lesen</string>
     <string name="mail_review_allow_owner">Zugriff auf Inhalte dieser Person immer erlauben</string>
     <string name="mail_review_allow_owners">Zugriff auf Inhalte dieser Personen immer erlauben</string>
+    <string name="chat_actions">Chataktionen</string>
+    <string name="chat_manage">Chat verwalten</string>
+    <string name="chat_sync_failed">Chats können nicht aktualisiert werden</string>
+    <string name="composer_first_send_rejected">Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.</string>
 </resources>

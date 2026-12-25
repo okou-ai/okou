@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">Consenti sempre a Okou di leggere le bozze di email</string>
     <string name="mail_review_allow_owner">Consenti sempre l’accesso agli elementi di proprietà di questa persona</string>
     <string name="mail_review_allow_owners">Consenti sempre l’accesso agli elementi di proprietà di queste persone</string>
+    <string name="chat_actions">Azioni della chat</string>
+    <string name="chat_manage">Gestisci chat</string>
+    <string name="chat_sync_failed">Impossibile aggiornare le chat</string>
+    <string name="composer_first_send_rejected">Impossibile inviare il messaggio. La bozza è stata conservata.</string>
 </resources>

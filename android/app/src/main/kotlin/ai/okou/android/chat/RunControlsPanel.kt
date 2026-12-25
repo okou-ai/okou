@@ -62,7 +62,7 @@ internal fun conversationRunControls(
     model: RunControlsModel,
     history: ConversationHistoryModel,
     threadId: String,
-    previews: List<ComposerMessagePreview>,
+    previews: List<ConversationLocalMessage>,
     recoveryInProgress: Boolean,
 ): ConversationRunControls {
     val state by model.uiState.collectAsStateWithLifecycle()

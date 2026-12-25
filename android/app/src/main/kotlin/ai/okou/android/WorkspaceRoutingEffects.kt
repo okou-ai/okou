@@ -3,13 +3,13 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactVisibilityLifecycle
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ComposerMessagePreview
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.ConversationLinkPosition
+import ai.okou.android.chat.ConversationLocalMessage
 import ai.okou.android.chat.ConversationReadSession
 import ai.okou.android.chat.ConversationRunControlVerification
 import ai.okou.android.chat.ConversationRunControls
@@ -107,11 +107,15 @@ internal data class WorkspaceConversationSession(
 internal fun rememberConversationPreviews(
     input: State<ComposerState>?,
     threadId: String,
-): List<ComposerMessagePreview> {
+): List<ConversationLocalMessage> {
     val previews by
         remember(input, threadId) {
             derivedStateOf(structuralEqualityPolicy()) {
-                input?.value?.messagesFor(threadId).orEmpty()
+                input
+                    ?.value
+                    ?.messagesFor(threadId)
+                    .orEmpty()
+                    .map { it.toConversationLocalMessage() }
             }
         }
     return previews

@@ -139,14 +139,12 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 }
             }
             OkouTheme {
-                CompositionLocalProvider(
-                    *conversationActionCardLocals(cards),
-                    LocalConversationComposerLink provides composerLink,
-                ) {
+                CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                     ConversationRoute(
                         models.history,
                         CHAT_PERSONAL,
-                        list,
+                        rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
+                        runControlHost = composerLink,
                         onFollowup = { inserted = it },
                     )
                     ConversationCardOverlayHost(cards)
@@ -566,7 +564,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 ConversationRoute(
                     models.history,
                     CHAT_PERSONAL,
-                    list,
+                    rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
                     shareVisit = shareVisit.value,
                     onPickAttachment = { clicks++ },
                     externalActions = WorkspaceExternalActions(),
@@ -685,7 +683,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             completedEventWire(eventId(first + 2), first + 2L, run = run),
         )
 
-    private val composerLink = ConversationComposerLink()
+    private val composerLink = ConversationRunControlBridge()
 
     private fun awaitSuggestion(prompt: String) =
         compose.waitUntil("the composer is offered $prompt", 5_000) {
@@ -700,16 +698,15 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
     ): WorkspaceChatModels = openRoute { model, list ->
         OkouTheme {
             if (showing?.value != false)
-                CompositionLocalProvider(LocalConversationComposerLink provides composerLink) {
-                    ConversationRoute(
-                        model.history,
-                        CHAT_PERSONAL,
-                        list,
-                        readVisit = readVisit,
-                        chatFormsEnabled = chatFormsEnabled?.value == true,
-                        onFollowup = onFollowup,
-                    )
-                }
+                ConversationRoute(
+                    model.history,
+                    CHAT_PERSONAL,
+                    rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL),
+                    runControlHost = composerLink,
+                    readVisit = readVisit,
+                    chatFormsEnabled = chatFormsEnabled?.value == true,
+                    onFollowup = onFollowup,
+                )
         }
     }
 }

@@ -87,7 +87,7 @@ internal fun conversationContent(
     transcript: HistoryTranscript?,
     output: RunOutputState,
     threadId: String,
-    previews: List<ComposerMessagePreview>,
+    previews: List<ConversationLocalMessage>,
     hiddenQueueInputs: Set<String>,
 ): ConversationContent {
     val confirmed = transcript?.withOutput(output, threadId).orEmpty()
@@ -105,7 +105,7 @@ internal fun conversationContent(
     val observed = previews.associateBy { it.eventId }
     val local = observed.filterValues {
         it.eventId !in transcript?.persistedIds.orEmpty() &&
-            it.disposition != TextDisposition.Revoked
+            it.disposition != ConversationLocalMessageDisposition.Revoked
     }
     val messages = ArrayList<HistoryMessage>(confirmed.size + local.size)
     val queue = mutableListOf<ConversationMessage>()
@@ -119,8 +119,8 @@ internal fun conversationContent(
         }
         if (message.isUnclaimedPrompt()) {
             val disposition = observed[message.id]?.disposition
-            if (disposition == TextDisposition.Revoked) continue
-            if (disposition == TextDisposition.Rejected) {
+            if (disposition == ConversationLocalMessageDisposition.Revoked) continue
+            if (disposition == ConversationLocalMessageDisposition.Rejected) {
                 messages += message.copy(rejected = true)
                 continue
             }
@@ -144,7 +144,7 @@ internal fun conversationContent(
                             add(HistoryBlock(HistoryBlockKind.Text, preview.text))
                         preview.attachments.forEach { add(it.historyBlock()) }
                     },
-                rejected = preview.disposition == TextDisposition.Rejected,
+                rejected = preview.disposition == ConversationLocalMessageDisposition.Rejected,
                 visualization = preview.visualization,
             )
     }
@@ -155,7 +155,9 @@ internal fun conversationContent(
         turns.completion
             ?.takeIf {
                 !automationWaiting &&
-                    local.values.all { it.disposition == TextDisposition.Rejected }
+                    local.values.all {
+                        it.disposition == ConversationLocalMessageDisposition.Rejected
+                    }
             }
             ?.copy(followupKey = transcript?.followupKey?.takeIf { local.isEmpty() }),
         automationWaiting || promptWaiting,
@@ -163,15 +165,8 @@ internal fun conversationContent(
 }
 
 // The receipt can report consumption before history can place the Run's activity.
-private val TextDisposition?.keepsWaitingActivity: Boolean
-    get() =
-        when (this) {
-            null,
-            TextDisposition.Accepted,
-            TextDisposition.Queued,
-            TextDisposition.Consumed -> true
-            else -> false
-        }
+private val ConversationLocalMessageDisposition?.keepsWaitingActivity: Boolean
+    get() = this == null || this == ConversationLocalMessageDisposition.Pending
 
 internal fun HistoryMessage.canFork() =
     isOutputReply() &&
@@ -195,7 +190,7 @@ internal fun HistoryMessage.isTurnFeedback() = isFailureFeedback() || status == 
 internal fun conversationTurns(
     messages: List<HistoryMessage>,
     liveRunIds: Set<String>,
-    previews: Map<String, ComposerMessagePreview> = emptyMap(),
+    previews: Map<String, ConversationLocalMessage> = emptyMap(),
 ): ConversationTurns {
     val turns = mutableListOf<MutableList<HistoryMessage>>()
     for (message in messages) {

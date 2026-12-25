@@ -10,7 +10,7 @@ internal fun rememberConversationContent(
     transcript: HistoryTranscript?,
     output: RunOutputState,
     threadId: String,
-    previews: List<ComposerMessagePreview> = emptyList(),
+    previews: List<ConversationLocalMessage> = emptyList(),
     hiddenQueueInputs: Set<String> = emptySet(),
 ): ConversationContent {
     val blocks =

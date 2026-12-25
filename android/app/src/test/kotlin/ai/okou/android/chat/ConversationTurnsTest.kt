@@ -16,7 +16,8 @@ class ConversationTurnsTest {
     @Test
     fun consumedInputKeepsWaitingActivityUntilHistoryReplacesTheQueuedPrompt() {
         val queued = prompt(1, run = null)
-        val consumed = listOf(preview(queued.id, "Prompt 1", TextDisposition.Consumed))
+        val consumed =
+            listOf(preview(queued.id, "Prompt 1", ConversationLocalMessageDisposition.Pending))
         val stale = content(queued, previews = consumed)
         assertTrue(stale.waitingToStart)
         assertEquals(queued.id, stale.messages.single().key)
@@ -129,7 +130,8 @@ class ConversationTurnsTest {
         val payload = promptPayload("Prompt 6")
         val steer = prompt(6, payload, run = null, time = "10:01:46")
         val claimed = prompt(7, payload, time = "10:01:49", revoke = steer.id)
-        val local = listOf(preview(steer.id, "Prompt 6", TextDisposition.Queued))
+        val local =
+            listOf(preview(steer.id, "Prompt 6", ConversationLocalMessageDisposition.Pending))
         val previewContent = content(*base, previews = local)
         val firstTurn = content(*base, steer, previews = local)
         assertEquals(listOf(delivered.id, second.id, steer.id), firstTurn.ids())
@@ -233,7 +235,7 @@ class ConversationTurnsTest {
         assertEquals(reply.id, olderCompletion.anchorKey)
         assertNull(olderCompletion.followupKey)
 
-        val local = listOf(preview("local", "Next", TextDisposition.Rejected))
+        val local = listOf(preview("local", "Next", ConversationLocalMessageDisposition.Rejected))
         assertNull(checkNotNull(content(*base, previews = local).completion).followupKey)
     }
 
@@ -461,8 +463,11 @@ class ConversationTurnsTest {
     private fun promptPayload(text: String) =
         """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}"""
 
-    private fun preview(id: String, text: String, disposition: TextDisposition) =
-        ComposerMessagePreview(id, CHAT_PERSONAL, text, disposition)
+    private fun preview(
+        id: String,
+        text: String,
+        disposition: ConversationLocalMessageDisposition,
+    ) = ConversationLocalMessage(id, text, disposition)
 
     private fun assistantMsg(id: String, text: String, streaming: Boolean = false) =
         testReply(text, id = id, runId = HISTORY_RUN, streaming = streaming)
@@ -509,7 +514,7 @@ class ConversationTurnsTest {
     private fun content(
         vararg rows: HistoryEvent,
         output: RunOutputState = RunOutputState(),
-        previews: List<ComposerMessagePreview> = emptyList(),
+        previews: List<ConversationLocalMessage> = emptyList(),
     ) = conversationContent(projectEvents(*rows), output, CHAT_PERSONAL, previews, emptySet())
 }
 

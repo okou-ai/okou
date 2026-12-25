@@ -247,8 +247,8 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val list = mutableStateOf(ChatListUiState())
         var compositions = 0
         compose.setContent {
-            val row = rememberConversationRow(list, CHAT_PERSONAL).value
-            Text(if (row.unread) "Unread" else "Read")
+            val threadState = rememberWorkspaceConversationThreadState(list, CHAT_PERSONAL)
+            Text(if (threadState.unread) "Unread" else "Read")
             SideEffect { compositions++ }
         }
         assertDisplayed("Read")
@@ -469,10 +469,11 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         val list = mutableStateOf(ChatListUiState(threads, listPhase = ChatReadPhase.Ready))
         compose.setContent {
             val navigation = rememberWorkspaceChatNavigation(list, selected.value).value
-            val row = rememberConversationRow(list, selected.value).value
+            val listed = rememberListedChat(list, selected.value).value
+            val threadState = rememberWorkspaceConversationThreadState(list, selected.value)
             Column {
                 Text(navigation.thread?.title.orEmpty())
-                Text("${row.chat?.title} is ${if (row.unread) "unread" else "read"}")
+                Text("${listed?.title} is ${if (threadState.unread) "unread" else "read"}")
             }
         }
         assertDisplayed("Chat 18000 is read")
@@ -615,7 +616,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
         withStaticHistory(events, runUsageService) { model ->
             compose.runOnUiThread { model.open(chat) }
             compose.setOkouContent {
-                val list = remember { mutableStateOf(ChatListUiState()) }
                 val routeInteraction = rememberConversationInteraction(CHAT_PERSONAL, 0, null)
                 SideEffect { interaction = routeInteraction }
                 CompositionLocalProvider(
@@ -625,7 +625,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                     ConversationRoute(
                         model,
                         threadId = CHAT_PERSONAL,
-                        listState = list,
                         codeReading = codeReading,
                         onLink = { _, _ -> },
                         onShareReply = { true },
@@ -697,7 +696,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             compose.runWithManualClock {
                 compose.runOnUiThread { model.open(chat) }
                 compose.setOkouContent {
-                    val list = remember { mutableStateOf(ChatListUiState()) }
                     CompositionLocalProvider(
                         LocalMarkdownFind provides find,
                         LocalPlatformAnimationScale provides animationScale,
@@ -706,7 +704,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                             ConversationRoute(
                                 model,
                                 threadId = CHAT_PERSONAL,
-                                listState = list,
                                 workflowOpen = workflowOpen.value,
                                 codeReading = codeReading,
                                 onLink = { _, _ -> },
@@ -1346,7 +1343,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
             compose.runWithManualClock {
                 compose.runOnUiThread { model.open(chat) }
                 compose.setOkouContent {
-                    val list = remember { mutableStateOf(ChatListUiState()) }
                     val routeInteraction = rememberConversationInteraction(CHAT_PERSONAL, 0, null)
                     SideEffect { interaction = routeInteraction }
                     CompositionLocalProvider(
@@ -1357,7 +1353,6 @@ internal class ChatRecompositionTest : ContentComposeFixture() {
                             ConversationRoute(
                                 model = model,
                                 threadId = CHAT_PERSONAL,
-                                listState = list,
                                 codeReading = codeReading,
                                 onLink = { _, _ -> },
                                 onShareReply = { true },

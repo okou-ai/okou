@@ -9,7 +9,6 @@
     </plurals>
     <string name="composer_accept_followup">採用建議</string>
     <string name="composer_empty_prompt">想讓我幫你做什麼？</string>
-    <string name="composer_first_send_rejected">無法傳送，草稿已保留。</string>
     <string name="composer_message">訊息</string>
     <string name="composer_model_attention">模型設定需要處理</string>
     <string name="composer_model_settings">模型設定</string>

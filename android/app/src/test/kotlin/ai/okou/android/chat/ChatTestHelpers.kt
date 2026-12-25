@@ -82,7 +82,7 @@ internal class RecoveryUiHarness(
     val open: () -> Unit,
 ) {
     val composerLink =
-        ConversationComposerLink().apply {
+        WorkspaceConversationComposerHost().apply {
             bindEditor({ composer.takeUnless { cards.hasOpenPanel } }, null)
         }
 }

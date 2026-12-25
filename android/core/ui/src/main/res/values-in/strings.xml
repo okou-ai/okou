@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">Selalu izinkan Okou membaca draf email</string>
     <string name="mail_review_allow_owner">Selalu izinkan akses ke konten milik orang ini</string>
     <string name="mail_review_allow_owners">Selalu izinkan akses ke konten milik orang-orang ini</string>
+    <string name="chat_actions">Tindakan chat</string>
+    <string name="chat_manage">Kelola chat</string>
+    <string name="chat_sync_failed">Tidak dapat memperbarui chat</string>
+    <string name="composer_first_send_rejected">Pesan tidak dapat dikirim. Draf Anda tetap tersimpan.</string>
 </resources>

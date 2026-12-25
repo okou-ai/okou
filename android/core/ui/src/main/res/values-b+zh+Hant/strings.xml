@@ -174,4 +174,8 @@
     <string name="mail_review_allow_draft">一律允許 Okou 讀取郵件草稿</string>
     <string name="mail_review_allow_owner">一律允許存取此人擁有的內容</string>
     <string name="mail_review_allow_owners">一律允許存取這些人擁有的內容</string>
+    <string name="chat_actions">聊天操作</string>
+    <string name="chat_manage">管理聊天</string>
+    <string name="chat_sync_failed">無法更新聊天</string>
+    <string name="composer_first_send_rejected">無法傳送，草稿已保留。</string>
 </resources>

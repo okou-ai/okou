@@ -333,7 +333,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
         val findTarget = ConversationFindTarget(replyId, null)
         val readVisit = mutableStateOf<ConversationReadSession?>(null)
         withViewModels { viewModels ->
-            withConversationHistory(historyService) { history, list ->
+            withConversationHistory(historyService) { history ->
                 val (cards, mailModel) = viewModels.testMailCards(mailService)
                 try {
                     renderNav(*conversationActionCardLocals(cards)) {
@@ -351,7 +351,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         ConversationRoute(
                             history,
                             CHAT_PERSONAL,
-                            list,
                             visible = LocalDestinationInteractive.current,
                             readVisit = readVisit,
                             findTarget = findTarget,
@@ -997,7 +996,7 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
 
     protected fun withConversationHistory(
         service: ConversationHistoryService,
-        block: (ConversationHistoryModel, MutableState<ChatListUiState>) -> Unit,
+        block: (ConversationHistoryModel) -> Unit,
     ) = withChatCache { lease ->
         val job = Job()
         runWithCleanups({ job.cancel() }, { awaitJobs(listOf(job)) }) {
@@ -1016,15 +1015,8 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
                 { compose.runOnUiThread { history.close() } },
             ) {
                 val chat = confirmedChat(CHAT_PERSONAL, "Personal chat", CHAT_DATE)
-                val chatListUiState =
-                    ChatListUiState(
-                        confirmedAt = 1L,
-                        threads = listOf(chat),
-                        threadsByRecency = listOf(chat),
-                    )
-                val list = mutableStateOf(chatListUiState)
                 compose.runOnUiThread { history.open(chat) }
-                block(history, list)
+                block(history)
             }
         }
     }
