@@ -30,11 +30,16 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.*
 import org.junit.Assert.*
@@ -154,6 +159,143 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             }
         }
         assertNotEquals(seenSchemes[0].error, seenSchemes[1].error)
+    }
+
+    @Test
+    fun idleResetCreditTransitionsToWarningWithoutQuotaWindows() {
+        val start = Instant.fromEpochMilliseconds(fixedNowMillis)
+        var fakeNow = fixedNowMillis
+        val creditExpiry = start + 24.hours + 5.seconds
+        val state = accountsState(account(resetCredits = 1L, resetExpiry = creditExpiry.toString()))
+        var resolvedColors: ColorScheme? = null
+        fun advanceClock(seconds: Int) {
+            fakeNow += seconds * 1_000L
+            compose.mainClock.advanceTimeBy(seconds * 1_000L)
+            compose.waitForIdle()
+        }
+        setModelAccounts(
+            state = { state },
+            nowMillis = { fakeNow },
+            onColors = { resolvedColors = it },
+        )
+        compose.waitForIdle()
+        val colors = requireNotNull(resolvedColors)
+
+        val initial = partialText("Expires").textLayoutResult()
+        assertEquals(colors.onSurfaceVariant, initial.layoutInput.style.color)
+        assertEquals(FontWeight.Normal, initial.layoutInput.style.fontWeight)
+
+        advanceClock(4)
+        val beforeBoundary = partialText("Expires").textLayoutResult()
+        assertEquals(colors.onSurfaceVariant, beforeBoundary.layoutInput.style.color)
+        assertEquals(FontWeight.Normal, beforeBoundary.layoutInput.style.fontWeight)
+
+        advanceClock(1)
+        val atBoundary = partialText("Expires").textLayoutResult()
+        assertEquals(colors.error, atBoundary.layoutInput.style.color)
+        assertEquals(FontWeight.Medium, atBoundary.layoutInput.style.fontWeight)
+        node(hasText("Resets available") and hasText("1")).assertExists()
+        text("Reset usage").assertIsEnabled()
+    }
+
+    @Test
+    fun resetCreditExpiryDisappearsAfterEarlierQuotaDeadlineWithoutDecrementingCredits() {
+        val start = Instant.fromEpochMilliseconds(fixedNowMillis)
+        var fakeNow = fixedNowMillis
+        val quotaReset = start + 3.seconds
+        val creditExpiry = start + 10.seconds
+        val usage = SubUsage(SubFiveHour(null, 75.0, quotaReset.toString(), 18_000.0), null)
+        val base = account(resetCredits = 1L, resetExpiry = creditExpiry.toString())
+        val codex = base.copy(subscriptionUsage = usage)
+        val state = accountsState(codex)
+        val resets = mutableListOf<String>()
+        var resolvedColors: ColorScheme? = null
+        fun advanceClock(seconds: Int) {
+            fakeNow += seconds * 1_000L
+            compose.mainClock.advanceTimeBy(seconds * 1_000L)
+            compose.waitForIdle()
+        }
+        setModelAccounts(
+            state = { state },
+            nowMillis = { fakeNow },
+            resetAccount = { resets += it },
+            onColors = { resolvedColors = it },
+        )
+        compose.waitForIdle()
+        val colors = requireNotNull(resolvedColors)
+
+        text("5-hour limit").assertIsDisplayed()
+        val initial = partialText("Expires").textLayoutResult()
+        assertEquals(colors.error, initial.layoutInput.style.color)
+        assertEquals(FontWeight.Medium, initial.layoutInput.style.fontWeight)
+
+        // Passing the earlier quota deadline keeps the clock ticking until credit expiry.
+        advanceClock(3)
+        val afterQuota = partialText("Expires").textLayoutResult()
+        assertEquals(colors.error, afterQuota.layoutInput.style.color)
+        assertEquals(FontWeight.Medium, afterQuota.layoutInput.style.fontWeight)
+
+        advanceClock(6)
+        partialText("Expires").assertExists()
+
+        advanceClock(1)
+        partialText("Expires").assertDoesNotExist()
+        node(hasText("Resets available") and hasText("1")).assertExists()
+        text("Reset usage").assertEnabledAndClick()
+        confirmResetDialog()
+        assertEquals(listOf("codex-active"), resets)
+    }
+
+    @Test
+    fun foregroundReturnRecomputesResetCreditWarningAndExpiryWithoutQuotaWindows() {
+        val start = Instant.fromEpochMilliseconds(fixedNowMillis)
+        var fakeNow = fixedNowMillis
+        val creditExpiry = start + 24.hours + 5.seconds
+        val state = accountsState(account(resetCredits = 1L, resetExpiry = creditExpiry.toString()))
+        val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+        var resolvedColors: ColorScheme? = null
+        fun setLifecycle(next: Lifecycle.State) {
+            compose.runOnIdle { lifecycle.currentState = next }
+            compose.waitForIdle()
+        }
+        setModelAccounts(
+            state = { state },
+            nowMillis = { fakeNow },
+            onColors = { resolvedColors = it },
+            lifecycleOwner = lifecycle,
+        )
+        compose.waitForIdle()
+        val colors = requireNotNull(resolvedColors)
+
+        val initial = partialText("Expires").textLayoutResult()
+        assertEquals(colors.onSurfaceVariant, initial.layoutInput.style.color)
+        assertEquals(FontWeight.Normal, initial.layoutInput.style.fontWeight)
+
+        // Pause across the 24-hour warning boundary; update only after returning to foreground.
+        setLifecycle(Lifecycle.State.STARTED)
+        fakeNow += 6_000L
+        compose.mainClock.advanceTimeBy(6_000L)
+        compose.waitForIdle()
+        val pausedBeforeWarning = partialText("Expires").textLayoutResult()
+        assertEquals(colors.onSurfaceVariant, pausedBeforeWarning.layoutInput.style.color)
+        assertEquals(FontWeight.Normal, pausedBeforeWarning.layoutInput.style.fontWeight)
+
+        setLifecycle(Lifecycle.State.RESUMED)
+        val resumedWarning = partialText("Expires").textLayoutResult()
+        assertEquals(colors.error, resumedWarning.layoutInput.style.color)
+        assertEquals(FontWeight.Medium, resumedWarning.layoutInput.style.fontWeight)
+
+        // Pause across the credit expiration boundary; hide timestamp on return without decrement.
+        setLifecycle(Lifecycle.State.STARTED)
+        fakeNow += 24.hours.inWholeMilliseconds
+        compose.mainClock.advanceTimeBy(60_000L)
+        compose.waitForIdle()
+        partialText("Expires").assertExists()
+
+        setLifecycle(Lifecycle.State.RESUMED)
+        partialText("Expires").assertDoesNotExist()
+        node(hasText("Resets available") and hasText("1")).assertExists()
+        text("Reset usage").assertIsEnabled()
     }
 
     @Test
@@ -768,9 +910,11 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         resetAccount: (String) -> Unit = {},
         onColors: ((ColorScheme) -> Unit)? = null,
         inputModeManager: InputModeManager? = null,
+        lifecycleOwner: LifecycleOwner? = null,
     ) = compose.setContent {
         CompositionLocalProvider(
             LocalInputModeManager provides (inputModeManager ?: LocalInputModeManager.current),
+            LocalLifecycleOwner provides (lifecycleOwner ?: LocalLifecycleOwner.current),
         ) {
             OkouTheme(dark = dark()) {
                 onColors?.invoke(MaterialTheme.colorScheme)
