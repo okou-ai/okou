@@ -1,8 +1,3 @@
-import {
-  imagePreviewMode$,
-  toggleImagePreviewMode$,
-} from "../../signals/image-preview-mode.ts";
-import { usePanelLayoutAction } from "./use-panel-actions.ts";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
 import type { ArtifactDeletionOrigin } from "../../signals/artifact-deletion-origin.ts";
@@ -11,7 +6,7 @@ import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx"
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
-import { AppWindow, ArrowLeft, Columns2, ExternalLink, X } from "lucide-react";
+import { ArrowLeft, ExternalLink, X } from "lucide-react";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import {
   currentHostedSiteUrl,
@@ -367,37 +362,6 @@ function ArtifactSidebarHeader({
   );
 }
 
-function ImagePreviewModeButton() {
-  const { t } = useTranslation();
-  const mode = useGet(imagePreviewMode$);
-  const toggle = usePanelLayoutAction(toggleImagePreviewMode$);
-  if (!mode) {
-    return null;
-  }
-  const dialog = mode === "dialog";
-  const label = dialog
-    ? t(($) => {
-        return $.artifacts.actions.openSplitView;
-      })
-    : t(($) => {
-        return $.artifacts.actions.openDialog;
-      });
-  return (
-    <Button
-      showTooltip
-      tooltipSide="bottom"
-      type="button"
-      aria-label={label}
-      onClick={toggle}
-      variant="quiet"
-      size="icon-sm"
-      className="hidden xl:inline-flex"
-    >
-      {dialog ? <Columns2 size={16} /> : <AppWindow size={16} />}
-    </Button>
-  );
-}
-
 function ArtifactSidebarActions({
   actionsPending,
   artifactId,
@@ -457,7 +421,6 @@ function ArtifactSidebarActions({
           />
         )}
         <ArtifactActionSeparator />
-        {kind === "image" && !fullscreen && <ImagePreviewModeButton />}
         <SidebarFullscreenAction
           testId="artifact-sidebar-fullscreen-toggle"
           fullscreen={fullscreen}

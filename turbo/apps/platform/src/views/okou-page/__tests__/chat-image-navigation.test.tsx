@@ -1,3 +1,4 @@
+import { HttpResponse } from "msw";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
@@ -70,11 +71,8 @@ function twoImageChat(id = crypto.randomUUID()) {
   });
 }
 
-async function openFirstPhoto(
-  featureSwitches?: Parameters<typeof setupPage>[0]["featureSwitches"],
-) {
+async function openFirstPhoto() {
   await setupPage({
-    featureSwitches,
     context,
     path: "/chats/" + ATTACHMENT_THREAD_ID,
   });
@@ -879,13 +877,61 @@ async function gallery() {
   return owner;
 }
 
-test("an uploaded photo and a library image share the dialog choice across page reloads", async () => {
-  twoImageChat();
-  const featureSwitches = { [FeatureSwitchKey.ImagePreviewMode]: true };
-  const photo = await openFirstPhoto(featureSwitches);
-  click(await findNamedButton("Open in dialog", photo));
+function imageActions(enabled = true) {
+  return {
+    [FeatureSwitchKey.ChatMediaGallery]: true,
+    [FeatureSwitchKey.ImagePreviewMode]: enabled,
+  };
+}
+
+async function chatWithImageActions(enabled = true) {
+  const first = artifactFile("first.png", { contentType: "image/png" });
+  const report = artifactFile("report.pdf", { contentType: "application/pdf" });
+  const second = artifactFile("second.png", { contentType: "image/png" });
+  context.mocks.http.get(first.url, () => {
+    return new HttpResponse(null, { headers: { "Content-Type": "image/png" } });
+  });
+  mockAttachmentChat(context, {
+    artifacts: [first, report, second],
+    chatEvents: [
+      {
+        role: "assistant",
+        content: [
+          `![first.png](${first.url})`,
+          `[report.pdf](${report.url})`,
+          `[second.png](${second.url})`,
+        ].join("\n\n"),
+        runId: ATTACHMENT_RUN_ID,
+        runEventId: "deliverable",
+        sequenceNumber: 1,
+        createdAt: "2026-03-11T08:30:00Z",
+      },
+    ],
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + ATTACHMENT_THREAD_ID,
+    featureSwitches: imageActions(enabled),
+  });
+  return await screen.findByAltText("first.png");
+}
+
+test("the gallery keeps its original link without the image preview switch", async () => {
+  const image = await chatWithImageActions(false);
+  expect(queryNamedButton("Enlarge image")).toBeNull();
+  expect(queryNamedButton("Open in sidebar")).toBeNull();
+  click(image);
+  await screen.findByRole("group", { name: "first.png preview" });
+  expect(
+    screen.queryByRole("dialog", { name: "first.png preview" }),
+  ).toBeNull();
+});
+
+test("the gallery and library share the dialog choice across page reloads while enabled", async () => {
+  await chatWithImageActions();
+  click(await findNamedButton("Enlarge image"));
   const dialog = await screen.findByRole("dialog", {
-    name: "quay.png preview",
+    name: "first.png preview",
   });
   click(await findNamedButton("Close artifact", dialog));
   await waitFor(() => {
@@ -897,15 +943,13 @@ test("an uploaded photo and a library image share the dialog choice across page 
   const path = "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId;
   await setupPage({
     context: createTestRuntime(context),
-    featureSwitches,
+    featureSwitches: imageActions(),
     path,
   });
   const image = await screen.findByRole("dialog", {
     name: filename + " preview",
   });
-  await expect(
-    findNamedButton("Open in split view", image),
-  ).resolves.toBeEnabled();
+  expect(image).toHaveAttribute("data-mode", "windowed");
   cleanup();
 
   await setupPage({
@@ -917,24 +961,16 @@ test("an uploaded photo and a library image share the dialog choice across page 
   await expect(
     findNamedButton("Enter fullscreen", sidebar),
   ).resolves.toBeEnabled();
-  expect(queryNamedButton("Open in dialog", sidebar)).toBeNull();
-  expect(queryNamedButton("Open in split view", sidebar)).toBeNull();
   expect(
     screen.queryByRole("dialog", { name: filename + " preview" }),
   ).toBeNull();
 });
 
-test("image previews remember the dialog and returning to the sidebar across openings", async () => {
-  const first = artifactFile("first.png", { contentType: "image/png" });
-  await openMessageFile(context, first, {
-    featureSwitches: { [FeatureSwitchKey.ImagePreviewMode]: true },
-    relatedFiles: [
-      artifactFile("report.pdf", { contentType: "application/pdf" }),
-      artifactFile("second.png", { contentType: "image/png" }),
-      artifactFile("third.png", { contentType: "image/png" }),
-    ],
-  });
-  click(await findNamedButton("Open in dialog"));
+test("clicking the image defaults to a dialog and follows explicit choices in both directions", async () => {
+  const photo = await chatWithImageActions();
+  await findNamedButton("Open in sidebar");
+  await findNamedButton("Enlarge image");
+  click(photo);
   const dialog = await screen.findByRole("dialog", {
     name: "first.png preview",
   });
@@ -963,20 +999,36 @@ test("image previews remember the dialog and returning to the sidebar across ope
   const second = await screen.findByRole("dialog", {
     name: "second.png preview",
   });
-  click(await findNamedButton("Open in split view", second));
-  await findNamedButton("Open in dialog");
-  expect(second).not.toBeInTheDocument();
+  click(await findNamedButton("Close artifact", second));
+  await waitFor(() => {
+    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  });
+
+  click(await findNamedButton("Open in sidebar"));
+  await screen.findByRole("group", { name: "first.png preview" });
+  expect(
+    screen.queryByRole("dialog", { name: "first.png preview" }),
+  ).toBeNull();
   click(await findNamedButton("Close artifact"));
   await waitFor(() => {
     expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   });
 
-  click(await findNamedLink("third.png"));
-  await screen.findByRole("group", { name: "third.png preview" });
-  expect(getNamedButton("Open in dialog")).toBeEnabled();
+  click(await findNamedLink("second.png"));
+  await screen.findByRole("group", { name: "second.png preview" });
   expect(
-    screen.queryByRole("dialog", { name: "third.png preview" }),
+    screen.queryByRole("dialog", { name: "second.png preview" }),
   ).toBeNull();
+  click(await findNamedButton("Close artifact"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  });
+
+  click(await findNamedButton("Enlarge image"));
+  const enlarged = await screen.findByRole("dialog", {
+    name: "first.png preview",
+  });
+  expect(enlarged).toHaveAttribute("data-mode", "windowed");
 });
 
 test("a single image has no thumbnail strip or navigation buttons", async () => {

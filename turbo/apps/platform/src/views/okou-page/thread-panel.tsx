@@ -1,4 +1,7 @@
-import { useClosePanel, usePanelLayoutAction } from "./use-panel-actions.ts";
+import {
+  useClosePanel,
+  useTogglePanelFullscreen,
+} from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import {
   openToolArtifact$,
@@ -81,7 +84,7 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
   const sidebar = thread.panel;
   const catalogLoadable = useLastLoadable(sidebar.artifactCatalog.catalog$);
   const fullscreen = useGet(sidebar.fullscreen$);
-  const toggleFullscreen = usePanelLayoutAction(sidebar.toggleFullscreen$);
+  const toggleFullscreen = useTogglePanelFullscreen(sidebar.toggleFullscreen$);
   const close = useClosePanel(sidebar.close$);
   const openCatalogArtifact = useSet(openToolArtifact$);
   const [paging, loadMore] = useLoadableSet(sidebar.artifactCatalog.loadMore$);
@@ -231,7 +234,7 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
   const sidebar = thread.panel;
   const fullscreen = useGet(sidebar.fullscreen$);
-  const toggleFullscreen = usePanelLayoutAction(sidebar.toggleFullscreen$);
+  const toggleFullscreen = useTogglePanelFullscreen(sidebar.toggleFullscreen$);
   const close = useClosePanel(sidebar.close$);
   const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
@@ -430,7 +433,9 @@ function ThreadMailDraftPanel({
 
 function ThreadBrowserSessionPanel({ thread }: { readonly thread: ToolPanel }) {
   const fullscreen = useGet(thread.panel.fullscreen$);
-  const toggleFullscreen = usePanelLayoutAction(thread.panel.toggleFullscreen$);
+  const toggleFullscreen = useTogglePanelFullscreen(
+    thread.panel.toggleFullscreen$,
+  );
   const presence = useGet(browserPresence$);
   const viewer = useGet(browserPanel$);
   if (!viewer || !presence || viewer.threadId !== thread.threadId) {
@@ -489,7 +494,7 @@ function AttachmentPanel({
   target: ThreadPanelTarget;
 }) {
   const active = useGet(thread.panel.fullscreen$);
-  const toggle = usePanelLayoutAction(thread.panel.toggleFullscreen$);
+  const toggle = useTogglePanelFullscreen(thread.panel.toggleFullscreen$);
   const close = useClosePanel(thread.panel.close$);
   if (target.type !== "artifact" || target.source.kind !== "attachment") {
     return null;

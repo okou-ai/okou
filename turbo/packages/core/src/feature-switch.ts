@@ -168,7 +168,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.ImagePreviewMode]: {
     maintainer: "ming@okou.ai",
     description:
-      "Switch between an image dialog and the sidebar and remember the last view.",
+      "Open chat images in a dialog or the sidebar and remember the last view.",
     enabled: false,
     enabledUserHashes: ["3723789b"],
   },

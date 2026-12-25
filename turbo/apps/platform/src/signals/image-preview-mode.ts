@@ -1,5 +1,4 @@
 import { command, computed } from "ccstate";
-import { refreshWorkspaceLayout$ } from "./chat-page/workspace-layout.ts";
 import { imagePreviewModeEnabled$ } from "./external/feature-switch.ts";
 import { localStorageSignals } from "./external/local-storage.ts";
 
@@ -10,23 +9,13 @@ export const imagePreviewMode$ = computed((get) => {
   if (!get(imagePreviewModeEnabled$)) {
     return null;
   }
-  return get(mode.get$) === "dialog" ? "dialog" : "sidebar";
+  return get(mode.get$) === "sidebar" ? "sidebar" : "dialog";
 });
 
-export const showImagesInSidebar$ = command(({ get, set }) => {
-  if (get(imagePreviewModeEnabled$)) {
-    set(mode.set$, "sidebar");
-  }
-});
-
-export const toggleImagePreviewMode$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    signal.throwIfAborted();
-    const current = get(imagePreviewMode$);
-    if (!current) {
-      return;
+export const setImagePreviewMode$ = command(
+  ({ get, set }, choice: "dialog" | "sidebar") => {
+    if (get(imagePreviewModeEnabled$)) {
+      set(mode.set$, choice);
     }
-    set(mode.set$, current === "dialog" ? "sidebar" : "dialog");
-    await set(refreshWorkspaceLayout$, signal);
   },
 );
