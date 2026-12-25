@@ -42,9 +42,10 @@ export interface ConnectorAccountActionDescriptor {
   readonly threadId: string;
 }
 
-type ConnectorAccountActionConnector =
+export type ConnectorAccountActionConnector =
   | {
       readonly kind: "builtin";
+      readonly label: string | undefined;
       readonly icon: PublicConnectorCatalogIcon | undefined;
     }
   | {
@@ -186,9 +187,11 @@ export function createConnectorAccountActionSignals(
     target.kind === "custom"
       ? customActionConnector(target.customConnectorId)
       : computed(async (get): Promise<ConnectorAccountActionConnector> => {
+          const definition = definition$ ? await get(definition$) : undefined;
           return {
             kind: "builtin",
-            icon: definition$ ? (await get(definition$))?.icon : undefined,
+            label: definition?.label,
+            icon: definition?.icon,
           };
         });
   const receipt = createCardReceipt(threadId, requestId, receipts$);

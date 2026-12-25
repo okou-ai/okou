@@ -145,7 +145,7 @@ test("picking a longer tool grant answers every copy of that request and no othe
   expect(messages).toStrictEqual([]);
 
   click(week);
-  await copy.findByText("Permissions updated");
+  await copy.findByText("Allowed");
   expect(answers).toMatchObject([
     {
       threadId: RUN_THREAD_ID,
@@ -201,10 +201,10 @@ test("a Gmail draft request shows its scope, saves the selected duration and rep
   );
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  await view.findByText("Gmail permissions");
+  await view.findByText("Allow Okou to use Gmail?");
   expect(view.getByText("Create email drafts")).toBeInTheDocument();
   expect(view.getByText("All your accounts and chats")).toBeInTheDocument();
-  const details = await findEnabledButton("View permission details", card);
+  const details = await within(card).findByLabelText("View permission details");
   click(details);
   const popover = await screen.findByRole("dialog");
   expect(popover).toHaveTextContent("Create email drafts");
@@ -216,7 +216,7 @@ test("a Gmail draft request shows its scope, saves the selected duration and rep
   await userEvent.keyboard("{Escape}");
   click(await findEnabledButton("More options", card));
   click(await screen.findByText("Allow for 24 hours"));
-  await view.findByText("Permissions updated");
+  await view.findByText("Allowed");
   await view.findByText("Expires in 24 hours");
   expect(answers).toStrictEqual([
     { action: "accept", content: { duration: "24h" } },
@@ -289,8 +289,8 @@ async function reopenGrantReceipt(
 }
 
 const grantReceipts = [
-  ["allow", "Permissions updated"],
-  ["refuse", "Permission denied"],
+  ["allow", "Allowed"],
+  ["refuse", "Denied"],
   ["mismatch", "Request answered"],
 ] as const;
 
@@ -333,7 +333,8 @@ test.each([
     title: "Allow okou-cli to use get_thread for this email?",
     message:
       'This agent wants to read **"Re: The agents need feedback"** from an external user. Do you want to allow this?',
-    summary: "Read an email conversation · Re: The agents need feedback",
+    summary:
+      "Allow Okou to use Gmail?Read an email conversation · Re: The agents need feedback",
     explanation:
       'Okou wants to read "Re: The agents need feedback" from an external user.',
   },
@@ -342,7 +343,8 @@ test.each([
     title: "Allow okou-cli to use search_threads?",
     message:
       'To answer your request, this agent needs permission to read **3 external items**: **"Budget, Q1"**, **"Updates"**, **"Updates"**. Do you want to allow this?',
-    summary: "Search your emails · External results (3)",
+    summary:
+      "Allow Okou to use Gmail?Search your emails · External results (3)",
     explanation:
       'Okou needs permission to read 3 external items: "Budget, Q1", "Updates", "Updates".',
   },
@@ -383,7 +385,9 @@ test.each([
       memberConfirmationUrl(requestId, RUN_THREAD_ID),
     );
     const card = await screen.findByTestId("elicitation-action-card");
-    const details = await findEnabledButton("View permission details", card);
+    const details = await within(card).findByLabelText(
+      "View permission details",
+    );
     expect(card).toHaveTextContent(summary);
     click(details);
     const dialog = await screen.findByRole("dialog");
@@ -447,10 +451,14 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
   const more = await findEnabledButton("More options", card);
-  expect(card).toHaveTextContent("Read an email · Re: Proposal");
+  expect(card).toHaveTextContent(
+    "Allow Okou to use Gmail?Read an email · Re: Proposal",
+  );
   expect(view.getByText("user@example.com")).toBeInTheDocument();
   expect(queryButton("Review permissions", card)).toBeNull();
-  const showDetails = await findEnabledButton("View permission details", card);
+  const showDetails = (
+    await within(card).findByLabelText("View permission details")
+  ).closest("button")!;
   showDetails.focus();
   await userEvent.keyboard("{Enter}");
   const details = await screen.findByRole("dialog");
@@ -463,7 +471,6 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   expect(details).not.toHaveTextContent("Do you want to allow this?");
   expect(details).not.toHaveTextContent("google-gmail-mcp");
   expect(details).not.toHaveTextContent("get_message");
-  expect(details).not.toHaveTextContent("user@example.com");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => {
     expect(showDetails).toHaveFocus();
@@ -487,7 +494,7 @@ test("Gmail scopes are selected in place and Deny still refuses a selected persi
   });
   await expect(findEnabledButton("Allow once", card)).resolves.toBeEnabled();
   click(await findEnabledButton("Deny", card));
-  await within(card).findByText("Permission denied");
+  await within(card).findByText("Denied");
   expect(
     screen.queryByRole("dialog", { name: "Review permissions" }),
   ).toBeNull();
@@ -584,7 +591,7 @@ test("retrying an unconfirmed tool decision refreshes its saved form without rep
   expect(queryButton("Allow for 1 hour", card)).toBeNull();
   click(await findEnabledButton("Retry", card));
   click(await findEnabledButton("Tell Okou I declined", card));
-  await within(card).findByText("Permission denied");
+  await within(card).findByText("Denied");
   expect(answers).toStrictEqual([{ action: "decline" }]);
 });
 
@@ -633,7 +640,7 @@ test("retrying a grant continuation does not grant permissions twice", async () 
   await within(card).findByText("Permissions allowed, but could not continue.");
   expect(queryButton("Deny", card)).toBeNull();
   click(await findEnabledButton("Retry", card));
-  await within(card).findByText("Permissions updated");
+  await within(card).findByText("Allowed");
   expect(answers).toStrictEqual([
     { action: "accept", content: { duration: "1h" } },
   ]);
@@ -815,14 +822,14 @@ test("allowing one Gmail request once leaves the other request unanswered", asyn
 
   secondForm.resolve();
   click(await findEnabledButton("Allow once", cards[1]!));
-  await second.findByText("Permissions allowed");
+  await second.findByText("Allowed");
   expect(answers).toMatchObject([
     {
       requestId: secondId,
       answer: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } },
     },
   ]);
-  expect(first.queryByText("Permissions allowed")).toBeNull();
+  expect(first.queryByText("Allowed")).toBeNull();
   await expect(
     findEnabledButton("Allow once", cards[0]!),
   ).resolves.toBeEnabled();
@@ -891,7 +898,7 @@ test("a Gmail confirmation retries a failed read and submits a broader permissio
   click(await findEnabledButton("Retry", card));
   await within(card).findByText("Search your emails");
   expect(within(card).getByText("user@example.com")).toBeInTheDocument();
-  click(await findEnabledButton("View permission details", card));
+  click(await within(card).findByLabelText("View permission details"));
   await screen.findByText(
     "Your organization requires approval before Okou can read these emails.",
   );
@@ -922,7 +929,7 @@ test("a Gmail confirmation retries a failed read and submits a broader permissio
       },
     },
   ]);
-  await within(card).findByText("Permissions allowed");
+  await within(card).findByText("Allowed");
 });
 
 test.each([
@@ -1022,9 +1029,7 @@ test.each([
         answer: { action: "accept", content: { approval_choice: value } },
       },
     ]);
-    await within(card).findByText(
-      value === "DENY_ONCE" ? "Permission denied" : "Permissions allowed",
-    );
+    await within(card).findByText(value === "DENY_ONCE" ? "Denied" : "Allowed");
   },
 );
 
@@ -1105,9 +1110,7 @@ test.each([
         : "Permissions allowed, but could not continue.",
     );
     click(await findEnabledButton("Retry", card));
-    await within(card).findByText(
-      refused ? "Permission denied" : "Permissions allowed",
-    );
+    await within(card).findByText(refused ? "Denied" : "Allowed");
     expect(answers).toStrictEqual([
       {
         requestId,
@@ -1287,9 +1290,9 @@ async function openGmailApproval(
 test("Gmail Trash separates provider labels and leaves the multilingual snippet inert", async () => {
   const { card, answers } = await openGmailApproval("trash_message", true);
   expect(card).toHaveTextContent(
-    "Move to Trash · [Q4] Budget (改訂) Message: update",
+    "Allow Okou to move this email to Trash?[Q4] Budget (改訂) Message: update",
   );
-  click(await findEnabledButton("View permission details", card));
+  click(await within(card).findByLabelText("View permission details"));
   const dialog = await screen.findByRole("dialog");
   const view = within(dialog);
   expect(view.getByText("From")).toBeInTheDocument();
@@ -1304,7 +1307,7 @@ test("Gmail Trash separates provider labels and leaves the multilingual snippet 
   expect(queryAllByRoleFast("link", dialog)).toHaveLength(0);
   await userEvent.keyboard("{Escape}");
   click(await findEnabledButton("Deny", card));
-  await within(card).findByText("Permission denied");
+  await within(card).findByText("Denied");
   expect(answers).toStrictEqual([
     { action: "accept", content: { approval_choice: "DENY_ONCE" } },
   ]);
@@ -1312,8 +1315,10 @@ test("Gmail Trash separates provider labels and leaves the multilingual snippet 
 
 test("Gmail retains the provider's original preview with remediation off", async () => {
   const { card } = await openGmailApproval("trash_message", false);
-  expect(card).toHaveTextContent("Move an email to Trash");
-  click(await findEnabledButton("View permission details", card));
+  expect(card).toHaveTextContent(
+    "Allow Okou to use Gmail?Move an email to Trash",
+  );
+  click(await within(card).findByLabelText("View permission details"));
   await expect(screen.findByRole("dialog")).resolves.toHaveTextContent(
     String.raw`**Subject:** \[Q4\] Budget`,
   );
@@ -1326,15 +1331,15 @@ test("a forward keeps the existing permission receipt with remediation off", asy
   click(await within(dialog).findByText("Allow once"));
   expect(answers).toHaveLength(0);
   click(await findEnabledButton("Submit", dialog));
-  await within(card).findByText("Permissions allowed");
+  await within(card).findByText("Allowed");
 });
 
 test("a forward keeps both attachment names available before and after authorization", async () => {
   const { card, answers } = await openGmailApproval("forward", true);
   expect(card).toHaveTextContent(
-    "Forward email · [Invoice] Change To: München",
+    "Allow Okou to forward this email?[Invoice] Change To: München",
   );
-  click(await findEnabledButton("View permission details", card));
+  click(await within(card).findByLabelText("View permission details"));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText(longRecipient)).toBeInTheDocument();
   expect(within(dialog).getByText("To")).toBeInTheDocument();
@@ -1350,7 +1355,7 @@ test("a forward keeps both attachment names available before and after authoriza
   expect(answers).toStrictEqual([
     { action: "accept", content: { approval_choice: "ALLOW_ONCE" } },
   ]);
-  click(await findEnabledButton("View permission details", card));
+  click(await within(card).findByLabelText("View permission details"));
   await expect(screen.findByRole("dialog")).resolves.toHaveTextContent(
     attachments.join(", "),
   );

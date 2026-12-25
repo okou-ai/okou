@@ -755,19 +755,14 @@ test.each([
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
+  await within(card).findByText("Allow Okou to access Build Mac?");
   await within(card).findByText(
     network
-      ? "Network · Allow access to Build Mac?"
-      : "Allow access to Build Mac?",
-  );
-  await within(card).findByText(
-    network
-      ? /Forward any reachable TCP port/
+      ? /Network · Forward any reachable TCP port/
       : /Run commands · Access files · Remote desktop · Resources/,
   );
   click(await findFastControl("button", "Allow for 1 hour", card));
-  await within(card).findByText("Device access granted");
-  expect(within(card).getByText("Build Mac")).toBeVisible();
+  await within(card).findByText("Allowed");
   expect(changes).toStrictEqual([
     {
       deviceId,
@@ -1013,7 +1008,7 @@ test("a failed Control approval can be retried from the card without granting Ne
   const day = await findFastControl("menuitem", "Allow for 24 hours");
   expect(requests).toHaveLength(1);
   click(day);
-  await within(card).findByText("Device access granted");
+  await within(card).findByText("Allowed");
   const approval = {
     service: "control",
     action: "approve",

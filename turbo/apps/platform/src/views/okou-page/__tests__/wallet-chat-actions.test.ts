@@ -108,9 +108,15 @@ async function request(status: BankingWorkspaceStatus) {
   );
   await setupPage({ context, path: RUN_PATH });
   const card = await screen.findByTestId("banking-action-card");
-  click(await findFastControl("button", "View details", card));
+  click(
+    await findFastControl(
+      "button",
+      status.grant ? "View details" : "Review permissions",
+      card,
+    ),
+  );
   const dialog = await screen.findByRole("dialog", {
-    name: "Banking access request",
+    name: "Allow Okou to view your bank accounts?",
   });
   return { card, dialog, sends, revocations, events };
 }
@@ -190,7 +196,7 @@ test("An Android receipt settles only the matching banking request, even for ide
   async function continueCard(card: HTMLElement) {
     click(await findFastControl("button", "View details", card));
     const dialog = await screen.findByRole("dialog", {
-      name: "Banking access request",
+      name: "Allow Okou to view your bank accounts?",
     });
     click(await findFastControl("button", "Continue", dialog));
     return dialog;
@@ -416,11 +422,8 @@ test("wallet-action-card-012 Consent and purchase cards preserve their URLs, dom
       "Keep the receipt.",
     ].join("\n\n"),
   );
-  safeAction(
-    await findFastControl("link", "Authorize Link wallet"),
-    authorization,
-  );
-  safeAction(await findFastControl("link", "Review purchase"), purchase);
+  safeAction(await findFastControl("link", "Authorize"), authorization);
+  safeAction(await findFastControl("link", "Review"), purchase);
   for (const text of [
     "Before checkout, confirm the two steps.",
     "login.link.com",
@@ -439,7 +442,7 @@ test("wallet-action-card-015 Path and query approval URLs both retain their addr
     return expect(
       queryAllByRoleFast("link")
         .filter((el) => {
-          return el.getAttribute("aria-label") === "Review purchase";
+          return el.textContent === "Review";
         })
         .map((el) => {
           return el.getAttribute("href");
@@ -469,10 +472,7 @@ test("wallet-action-card-017 Ordinary and untrusted provider destinations retain
     ).resolves.toHaveAttribute("href", url);
   }
   expect(
-    queryFastControl(
-      "link",
-      /Review purchase|Authorize Link wallet|Continue in Link/,
-    ),
+    queryFastControl("link", /^(?:Review|Authorize|Continue)$/),
   ).toBeNull();
 });
 test("wallet-action-card-020 A stopped purchase replaces the approved waiting message and offers no further action", async () => {
@@ -481,28 +481,28 @@ test("wallet-action-card-020 A stopped purchase replaces the approved waiting me
   await expect(
     screen.findByText("Approved; waiting to continue"),
   ).resolves.toBeVisible();
-  expect(screen.getByText("Status recorded")).toBeInTheDocument();
+  expect(screen.getByText("Allowed")).toBeInTheDocument();
   await watching();
   remote.approval = "stopped";
   change("org_default");
   await expect(
     screen.findByText("Automatic waiting has ended."),
   ).resolves.toBeVisible();
-  expect(screen.queryByText("Status recorded")).toBeNull();
-  expect(queryFastControl("link", "Review purchase")).toBeNull();
+  expect(screen.queryByText("Allowed")).toBeNull();
+  expect(queryFastControl("link", "Review")).toBeNull();
 });
 test("wallet-action-card-009 An expired authorization gives no action or continuation", async () => {
   wallet({ status: "expired" });
   await readConversation(authorization);
   await screen.findByText("Authorization expired");
   expect(queryFastControl("button", "Continue")).toBeNull();
-  expect(queryFastControl("link", "Authorize Link wallet")).toBeNull();
+  expect(queryFastControl("link", "Authorize")).toBeNull();
   expect(screen.queryByText(continuation)).toBeNull();
 });
 test("wallet-action-card-005 An authorized notification cannot override failed consent or send a continuation", async () => {
   const remote = wallet();
   await readConversation(authorization);
-  click(await findFastControl("link", "Authorize Link wallet"));
+  click(await findFastControl("link", "Authorize"));
   await screen.findByText("Waiting for authorization");
   await watching();
   remote.authorization = { status: "failed" };
@@ -538,7 +538,7 @@ test("wallet-action-card-007 A confirmed continuation remains busy until the own
 test("wallet-action-card-002 Authorization alone leaves the conversation untouched until the user continues once", async () => {
   const remote = wallet();
   await readConversation(authorization);
-  await findFastControl("link", "Authorize Link wallet");
+  await findFastControl("link", "Authorize");
   await watching();
   remote.authorization = { status: "authorized", authorizationId };
   change("org_default");
@@ -566,7 +566,7 @@ test("wallet authorization continues once when a newer notification arrives duri
     return respond(200, { status: "pending" });
   });
   await readConversation(authorization);
-  click(await findFastControl("link", "Authorize Link wallet"));
+  click(await findFastControl("link", "Authorize"));
   await screen.findByText("Waiting for authorization");
   await watching();
   phase = "checking";
@@ -594,7 +594,7 @@ test("wallet-action-card-001 An authorization notification after subscription at
   let attached = false;
   try {
     await readConversation(authorization);
-    const authorize = await findFastControl("link", "Authorize Link wallet");
+    const authorize = await findFastControl("link", "Authorize");
     safeAction(authorize, authorization);
     click(authorize);
     await joining.started;
@@ -620,7 +620,7 @@ test("wallet-action-card-001 An authorization notification after subscription at
 test("wallet-action-card-019 A new purchase notification after reconnect updates the continued purchase", async () => {
   const provider = wallet({ status: "pending" }, "pending");
   await readConversation(purchase);
-  await findFastControl("link", "Review purchase");
+  await findFastControl("link", "Review");
   await watching();
   provider.approval = "approved";
   change("other-organization");
@@ -628,16 +628,16 @@ test("wallet-action-card-019 A new purchase notification after reconnect updates
   await fill(editor, "Draft a note for the purchasing team");
   expect(editor).toHaveTextContent("Draft a note for the purchasing team");
   expect(screen.queryByText("Approved; waiting to continue")).toBeNull();
-  expect(queryFastControl("link", "Review purchase")).toBeVisible();
+  expect(queryFastControl("link", "Review")).toBeVisible();
   change("org_default");
   await screen.findByText("Approved; waiting to continue");
-  expect(screen.getByText("Status recorded")).toBeInTheDocument();
+  expect(screen.getByText("Allowed")).toBeInTheDocument();
   context.mocks.ably.triggerConnectionState("suspended");
   provider.approval = "continued";
   context.mocks.ably.triggerConnectionState("connected");
   change("org_default");
   await screen.findByText("Purchase request continued");
-  expect(screen.getByText("Status recorded")).toBeInTheDocument();
+  expect(screen.getByText("Allowed")).toBeInTheDocument();
 });
 
 test("a bare Link wallet URL ending in an underscore keeps its signature beside CJK punctuation", async () => {
@@ -652,7 +652,7 @@ test("a bare Link wallet URL ending in an underscore keeps its signature beside 
     );
   });
   await readConversation(`请授权：${signedAuthorization}（完成后继续）`);
-  const authorize = await findFastControl("link", "Authorize Link wallet");
+  const authorize = await findFastControl("link", "Authorize");
   safeAction(authorize, signedAuthorization);
   expect(screen.getByText(/（完成后继续）/)).toBeInTheDocument();
 });

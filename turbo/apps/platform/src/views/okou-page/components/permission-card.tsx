@@ -14,7 +14,11 @@ import {
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PlatformConnectorPermissionMetadata } from "../../../signals/connector-domain.ts";
-import { ChatNoticeCard } from "./chat-notice-card.tsx";
+import {
+  ChatActionCard,
+  ChatActionCardBody,
+  ChatActionCardIcon,
+} from "./chat-action-card.tsx";
 import { ConnectorIcon } from "./settings/connector-icons.tsx";
 
 export function PermissionIcon({
@@ -25,76 +29,79 @@ export function PermissionIcon({
   readonly icon?: PlatformConnectorPermissionMetadata["icon"];
 }) {
   return (
-    <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40">
-      {children ??
-        (icon ? (
-          <ConnectorIcon icon={icon} size={22} />
-        ) : (
-          <ShieldCheck
-            aria-hidden
-            className="size-[22px] text-muted-foreground"
-          />
-        ))}
-    </span>
+    <ChatActionCardIcon>
+      {children ?? <PermissionGlyph icon={icon} />}
+    </ChatActionCardIcon>
   );
 }
 
+function PermissionGlyph({
+  icon,
+}: {
+  readonly icon?: PlatformConnectorPermissionMetadata["icon"];
+}) {
+  return icon ? (
+    <ConnectorIcon icon={icon} size={22} />
+  ) : (
+    <ShieldCheck aria-hidden className="size-[22px] text-muted-foreground" />
+  );
+}
+
+/** A connector asking to do one thing. */
 export function PermissionCard({
   testId,
   busy,
   icon,
   connectorName,
+  question,
+  deny = false,
   description,
-  detail,
+  details,
+  error,
   children,
 }: {
   readonly testId: string;
   readonly busy: boolean;
   readonly icon: PlatformConnectorPermissionMetadata["icon"] | undefined;
   readonly connectorName?: string;
+  /** Asks for a known operation by name instead of for the connector. */
+  readonly question?: string;
+  /** The request is to block the action rather than to allow it. */
+  readonly deny?: boolean;
   readonly description: ReactNode;
-  readonly detail?: ReactNode;
-  readonly children: ReactNode;
+  readonly details?: ReactNode;
+  readonly error?: ReactNode;
+  readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const title = connectorName
-    ? t(
-        ($) => {
-          return $.chat.permissions.connectorTitle;
-        },
-        { connectorName },
-      )
-    : t(($) => {
-        return $.authorization.permissionBatch.review;
-      });
   return (
-    <ChatNoticeCard data-testid={testId}>
-      <div
+    <ChatActionCard data-testid={testId}>
+      <ChatActionCardBody
         data-testid="permission-action-card"
         aria-busy={busy}
-        className="flex h-full w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
+        icon={<PermissionGlyph icon={icon} />}
+        title={
+          question ??
+          (connectorName
+            ? t(
+                ($) => {
+                  return deny
+                    ? $.chat.permissions.connectorDenyTitle
+                    : $.chat.permissions.connectorTitle;
+                },
+                { connectorName },
+              )
+            : t(($) => {
+                return $.authorization.permissionBatch.review;
+              }))
+        }
+        description={description}
+        details={details}
+        error={error}
       >
-        <div className="flex min-w-0 items-center gap-3 @[640px]:flex-1">
-          <PermissionIcon icon={icon} />
-          <div className="min-w-0">
-            <div
-              className="truncate text-[0.9375rem] font-medium leading-5 text-foreground"
-              title={title}
-            >
-              {title}
-            </div>
-            <div
-              className="mt-0.5 truncate text-sm leading-5 text-muted-foreground"
-              title={typeof description === "string" ? description : undefined}
-            >
-              {description}
-            </div>
-            {detail}
-          </div>
-        </div>
         {children}
-      </div>
-    </ChatNoticeCard>
+      </ChatActionCardBody>
+    </ChatActionCard>
   );
 }
 
@@ -121,9 +128,8 @@ export function PermissionDecisionButtons({
     <div className="ml-auto flex shrink-0 items-center gap-2 @max-xs:gap-1">
       <Button
         type="button"
-        size="sm"
         variant="quiet"
-        className="h-9 px-2"
+        className="px-2"
         disabled={disabled}
         pending={pending === "deny"}
         onClick={deny}
@@ -135,7 +141,6 @@ export function PermissionDecisionButtons({
       </Button>
       {allowMenu ? (
         <SplitButton
-          variant="neutral"
           menuLabel={t(($) => {
             return $.chat.elicitation.more;
           })}
@@ -149,7 +154,6 @@ export function PermissionDecisionButtons({
       ) : (
         <Button
           type="button"
-          variant="neutral"
           className="min-w-0 px-3"
           disabled={disabled}
           pending={pending === "allow"}
@@ -164,12 +168,9 @@ export function PermissionDecisionButtons({
 
 export function PermissionResult({
   allowed,
-  className,
   children,
 }: {
   readonly allowed: boolean;
-  /** Positions the result where its card had the buttons. */
-  readonly className?: string;
   readonly children: ReactNode;
 }) {
   return (
@@ -178,7 +179,6 @@ export function PermissionResult({
       className={cn(
         "inline-flex min-w-0 shrink-0 items-center gap-1.5 text-sm font-medium leading-5",
         allowed ? "text-foreground" : "text-muted-foreground",
-        className,
       )}
     >
       {allowed ? (
@@ -244,12 +244,7 @@ export function ProviderReviewDialog({
     <Dialog defaultOpen={defaultOpen}>
       <DialogTrigger
         render={
-          <Button
-            type="button"
-            variant="neutral"
-            size="sm"
-            className="shrink-0 self-end @[640px]:self-auto"
-          />
+          <Button type="button" variant="neutral" className="shrink-0 px-3" />
         }
       >
         {resume

@@ -842,8 +842,8 @@ test("inline member confirmation automatically loads the saved prompt and sends 
       answer: { action: "accept", content: { decision: "allow" } },
     },
   ]);
-  await view.findByText("Permissions allowed");
-  await within(cards[1]!).findByText("Permissions allowed");
+  await view.findByText("Allowed");
+  await within(cards[1]!).findByText("Allowed");
 });
 
 test("a missing member confirmation is unavailable on display", async () => {
@@ -1063,9 +1063,9 @@ test.each(["provider", "okou"] as const)(
       },
     ]);
     if (source === "okou") {
-      await view.findByText("Permissions updated");
+      await view.findByText("Allowed");
     } else {
-      await view.findByText("Permissions allowed");
+      await view.findByText("Allowed");
     }
   },
 );
@@ -1125,7 +1125,7 @@ test("dismissed verification leaves a member approval unanswered and ready to re
   expect(messages).toStrictEqual([]);
 
   click(retry);
-  await view.findByText("Permissions updated");
+  await view.findByText("Allowed");
   expect(verifySession).toHaveBeenCalledTimes(2);
   expect(answers).toStrictEqual([
     { action: "accept", content: { duration: "24h" } },
@@ -1176,7 +1176,7 @@ test("an interrupted Chat notification retries the saved approval without answer
   await view.findByRole("alert");
   expect(queryButton("Decline to answer", card)).toBeNull();
   click(await findEnabledButton("Tell Okou I approved", card));
-  await view.findByText("Permissions allowed");
+  await view.findByText("Allowed");
   expect(answers).toHaveLength(1);
   expect(sends).toMatchObject([
     { prompt: message, clientEventId: requestId },
@@ -1231,7 +1231,7 @@ test("a lost approval response checks the saved decision before another submissi
     clientEventId: requestId,
     prompt: message,
   });
-  await view.findByText("Permissions allowed");
+  await view.findByText("Allowed");
 });
 
 test("reopening a saved refusal can notify Chat without showing an editable form", async () => {
@@ -1265,7 +1265,7 @@ test("reopening a saved refusal can notify Chat without showing an editable form
     clientEventId: requestId,
     prompt: message,
   });
-  await within(card).findByText("Permission denied");
+  await within(card).findByText("Denied");
 });
 
 test("a concurrent answer with a queued notification needs no second decision or message", async () => {
@@ -1309,7 +1309,7 @@ test("a concurrent answer with a queued notification needs no second decision or
   } finally {
     receipt.resolve(true);
   }
-  await within(card).findByText("Permissions allowed");
+  await within(card).findByText("Allowed");
   expect(writes).toBe(1);
   expect(queryButton("Tell Okou I approved", card)).toBeNull();
 });
@@ -1331,7 +1331,7 @@ test("reopening an already queued Chat notification keeps the tool decision subm
     path: memberConfirmationPath(requestId, threadId),
   });
   const card = await screen.findByTestId("elicitation-action-card");
-  await within(card).findByText("Permissions allowed");
+  await within(card).findByText("Allowed");
   expect(queryButton("Tell Okou I approved", card)).toBeNull();
 });
 

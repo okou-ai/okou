@@ -74,11 +74,12 @@ import {
   PermissionCard,
   PermissionResult,
 } from "./components/permission-card.tsx";
-import { ChatCard } from "./components/chat-card.tsx";
 import {
-  CHAT_NOTICE_CARD_HEIGHT_CLASS,
-  ChatNoticeCard,
-} from "./components/chat-notice-card.tsx";
+  CHAT_ACTION_CARD_HEIGHT_CLASS,
+  ChatActionCard,
+  ChatActionCardBody,
+  ChatActionCardFacts,
+} from "./components/chat-action-card.tsx";
 import { BankingActionCard } from "./banking-action-card.tsx";
 import { WalletActionCard } from "./wallet-action-card.tsx";
 import { ConnectorAccountActionCard } from "./connector-account-action-card.tsx";
@@ -348,15 +349,12 @@ function renderMarkdownActionCard(
     }
     case "permission-batch-action": {
       return (
-        <ChatCard
-          data-testid="permission-batch-action-card"
-          className={cn("w-full", CHAT_ACTION_CARD_HEIGHT_CLASS)}
-        >
+        <ChatActionCard data-testid="permission-batch-action-card">
           <PermissionBatchContent
             signals={card.signals}
             detailsHref={card.originalUrl}
           />
-        </ChatCard>
+        </ChatActionCard>
       );
     }
     case "banking-action": {
@@ -495,34 +493,20 @@ function ArtifactCardView({
   );
 }
 
-const CHAT_ACTION_CARD_HEIGHT_CLASS = CHAT_NOTICE_CARD_HEIGHT_CLASS;
-
-function UnavailableActionCard({ fillFrame = false }: { fillFrame?: boolean }) {
+function UnavailableActionCard() {
   const { t } = useTranslation();
   return (
-    <ChatCard
-      data-testid="unavailable-action-card"
-      className={cn(
-        "flex w-full items-center gap-3 p-3 text-left",
-        fillFrame ? "h-full" : "h-[88px]",
-      )}
-    >
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground">
-        <AlertCircle size={22} />
-      </div>
-      <div className="min-w-0">
-        <div className="truncate text-[0.9375rem] font-medium text-foreground">
-          {t(($) => {
-            return $.chat.actionUnavailable.title;
-          })}
-        </div>
-        <div className="mt-0.5 line-clamp-2 text-sm leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.chat.actionUnavailable.description;
-          })}
-        </div>
-      </div>
-    </ChatCard>
+    <ChatActionCard data-testid="unavailable-action-card">
+      <ChatActionCardBody
+        icon={<AlertCircle size={22} className="text-muted-foreground" />}
+        title={t(($) => {
+          return $.chat.actionUnavailable.title;
+        })}
+        description={t(($) => {
+          return $.chat.actionUnavailable.description;
+        })}
+      />
+    </ChatActionCard>
   );
 }
 
@@ -557,15 +541,12 @@ function CatalogConnectorActionCard({
     return <ConnectorActionCardSkeleton />;
   }
   if (!catalogItem) {
-    return <UnavailableActionCard fillFrame />;
+    return <UnavailableActionCard />;
   }
 
   return (
     <ConnectorCard
       variant="action"
-      className={cn(
-        "h-full justify-between rounded-[var(--okou-chat-card-radius)] border-border/70 px-4",
-      )}
       icon={<ConnectorIcon icon={catalogItem.icon} size={22} />}
       label={catalogItem.label}
       receipt={receipt}
@@ -600,20 +581,24 @@ function ExactReconnectConnectorActionCard({
 
   if (statusLoadable.state === "hasError") {
     return (
-      <ChatCard className="flex h-full w-full items-center gap-3 px-4 py-3">
-        <span className="min-w-0 flex-1 line-clamp-3 text-sm leading-5 text-muted-foreground">
-          {t(($) => {
+      <ChatActionCard>
+        <ChatActionCardBody
+          icon={<AlertCircle size={22} className="text-muted-foreground" />}
+          title={t(($) => {
+            return $.chat.connectorAccountApproval.accountFallback;
+          })}
+          error={t(($) => {
             return $.chat.connectorAccountApproval.loadFailed;
           })}
-        </span>
-      </ChatCard>
+        />
+      </ChatActionCard>
     );
   }
   if (!status) {
     return <ConnectorActionCardSkeleton />;
   }
   if (status.kind === "unavailable") {
-    return <UnavailableActionCard fillFrame />;
+    return <UnavailableActionCard />;
   }
 
   const connector = status.connector;
@@ -631,9 +616,6 @@ function ExactReconnectConnectorActionCard({
   return (
     <ConnectorCard
       variant="action"
-      className={cn(
-        "h-full justify-between rounded-[var(--okou-chat-card-radius)] border-border/70 px-4",
-      )}
       icon={
         "displayName" in connector ? (
           <CustomConnectorIcon
@@ -689,15 +671,12 @@ function CustomConnectorActionCard({
     return <ConnectorActionCardSkeleton />;
   }
   if (!connector) {
-    return <UnavailableActionCard fillFrame />;
+    return <UnavailableActionCard />;
   }
 
   return (
     <ConnectorCard
       variant="action"
-      className={cn(
-        "h-full justify-between rounded-[var(--okou-chat-card-radius)] border-border/70 px-4",
-      )}
       icon={
         <CustomConnectorIcon
           id={connector.id}
@@ -751,7 +730,7 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
     billing.state === "hasData" && billing.data.tier !== "limited-free-1";
 
   return (
-    <ChatNoticeCard
+    <ChatActionCard
       data-testid={
         pending
           ? "plan-upgrade-card-loading"
@@ -760,44 +739,40 @@ export function PlanUpgradeCard({ signals }: { signals: PlanUpgradeSignals }) {
             : "unavailable-action-card"
       }
       aria-busy={pending}
-      className="flex min-w-0 flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center @[640px]:justify-between"
     >
-      <div className="flex min-w-0 items-center gap-3 @[640px]:flex-1">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40">
-          {pending ? (
+      <ChatActionCardBody
+        icon={
+          pending ? (
             <Loader2 size={22} className="animate-spin" />
           ) : (
             <Coins size={22} />
-          )}
-        </div>
-        <div className="min-w-0">
-          <div className="h-6 truncate text-[0.9375rem] font-medium leading-6 text-foreground">
-            {t(($) => {
-              return available || pending
-                ? $.chat.billing.upgradeWorkspace
-                : $.chat.actionUnavailable.title;
-            })}
-          </div>
-          <div className="mt-0.5 h-5 truncate text-sm leading-5 text-muted-foreground">
-            {t(($) => {
-              return available || pending
-                ? $.chat.billing.comparePlansDescription
-                : $.chat.actionUnavailable.description;
-            })}
-          </div>
-        </div>
-      </div>
-      <Button
-        type="button"
-        onClick={handleClick}
-        disabled={!available}
-        className="h-9 w-full shrink-0 truncate @[640px]:w-auto @[640px]:max-w-[50%]"
-      >
-        {t(($) => {
-          return $.chat.billing.comparePlans;
+          )
+        }
+        title={t(($) => {
+          return available || pending
+            ? $.chat.billing.upgradeWorkspace
+            : $.chat.actionUnavailable.title;
         })}
-      </Button>
-    </ChatNoticeCard>
+        description={t(($) => {
+          return available || pending
+            ? $.chat.billing.comparePlansDescription
+            : $.chat.actionUnavailable.description;
+        })}
+      >
+        <Button
+          type="button"
+          onClick={handleClick}
+          disabled={!available}
+          className="min-w-0 px-3"
+        >
+          <span className="truncate">
+            {t(($) => {
+              return $.chat.billing.comparePlans;
+            })}
+          </span>
+        </Button>
+      </ChatActionCardBody>
+    </ChatActionCard>
   );
 }
 
@@ -899,8 +874,8 @@ function usePermissionActionState(signals: PermissionSignals) {
         kind: "applied",
         label: i18n.t(($) => {
           return signals.action === "allow"
-            ? $.chat.permissions.updated
-            : $.chat.permissions.denied;
+            ? $.chat.permissions.allowed
+            : $.chat.permissions.blocked;
         }),
       };
     }
@@ -948,8 +923,8 @@ function usePermissionActionState(signals: PermissionSignals) {
         kind: "applied",
         label: i18n.t(($) => {
           return signals.action === "allow"
-            ? $.chat.permissions.alreadyAllowed
-            : $.chat.permissions.alreadyDenied;
+            ? $.chat.permissions.allowed
+            : $.chat.permissions.blocked;
         }),
       };
     }
@@ -1021,7 +996,6 @@ function PermissionActionEditor({
     return (
       <Button
         type="button"
-        variant="neutral"
         className="px-3"
         disabled={saving || refreshing}
         pending={saving}
@@ -1030,7 +1004,7 @@ function PermissionActionEditor({
         }}
       >
         {t(($) => {
-          return $.chat.permissions.deny;
+          return $.chat.permissions.block;
         })}
       </Button>
     );
@@ -1071,26 +1045,19 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
   const permission =
     metadata && findPermissionInMetadata(metadata, signals.permission);
   const description = permission?.description || actionDescription;
+  const expiry = expiryText && (
+    <span className="text-amber-700 dark:text-amber-400">{expiryText}</span>
+  );
   return (
     <PermissionCard
       testId="permission-action-card-shell"
       busy={status.kind === "loading" || status.kind === "saving"}
       icon={metadata?.icon}
       connectorName={metadata?.label ?? signals.connectorSlug}
-      description={description}
-      detail={
-        error ? (
-          <div className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-destructive">
-            <AlertCircle size={13} className="shrink-0" />
-            <span className="truncate">{error.label}</span>
-          </div>
-        ) : (
-          expiryText && (
-            <div className="truncate text-xs font-medium text-amber-700 dark:text-amber-400">
-              {expiryText}
-            </div>
-          )
-        )
+      deny={signals.action === "deny"}
+      description={<ChatActionCardFacts facts={[description, expiry]} />}
+      error={
+        error && <ChatActionCardFacts facts={[error.label, description]} />
       }
     >
       {receipt ? (
@@ -1101,11 +1068,11 @@ function PermissionActionCard({ signals }: { signals: PermissionSignals }) {
         !error && (
           <div
             data-testid="permission-action-card-controls"
-            className="flex min-h-9 w-full shrink-0 flex-row items-center justify-end gap-2 @[640px]:w-auto"
+            className="flex min-h-9 items-center justify-end gap-2"
           >
             {status.kind === "loading" ? (
-              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <Loader2 size={13} className="animate-spin" />
+              <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                <Loader2 size={14} className="animate-spin" />
                 <span>
                   {t(($) => {
                     return $.chat.permissions.checking;

@@ -284,7 +284,7 @@ test("Identical permission links in separate messages answer with their own call
   await readyChat();
   const cards = screen.getAllByTestId("permission-action-card");
   await allowForDay(cards[1]!);
-  await within(cards[1]!).findByText("Permissions updated");
+  await within(cards[1]!).findByText("Allowed");
   expect(server.writes["reports.read"]?.expiresIn).toBe("24h");
   const secondId = "4f8dbb5a-d1a0-3011-871e-51e56eab41c4";
   expect(sends).toMatchObject([
@@ -325,7 +325,7 @@ test("A queued follow-up can be rejected after reopening two identical granted r
   const sends = await openReportCards(events);
   await readyChat();
   await waitFor(() => {
-    expect(screen.getAllByText("Already allowed")).toHaveLength(2);
+    expect(screen.getAllByText("Allowed")).toHaveLength(2);
   });
   const cards = screen.getAllByTestId("permission-action-card");
   events.push({
@@ -340,7 +340,7 @@ test("A queued follow-up can be rejected after reopening two identical granted r
   });
   publishRunUpdate(RUN_THREAD_ID);
   await within(cards[0]!).findByText("Follow-up rejected");
-  expect(within(cards[1]!).getByText("Already allowed")).toBeInTheDocument();
+  expect(within(cards[1]!).getByText("Allowed")).toBeInTheDocument();
   expect(sends).toHaveLength(0);
   expect(server.writes).toStrictEqual({});
 });
@@ -493,9 +493,9 @@ test("Two open Gmail tool cards can approve distinct tools consecutively", async
   const second = await findCard("create_filter");
   await within(second).findByText("Allow for 1 hour");
   await confirm(first);
-  await within(first).findByText("Permissions updated");
+  await within(first).findByText("Allowed");
   await confirm(second);
-  await within(second).findByText("Permissions updated");
+  await within(second).findByText("Allowed");
   expect(preflights).toBe(2);
   expect(server.writes).toMatchObject({
     trash_message: { action: "allow" },
@@ -522,7 +522,7 @@ test("An open tool card cannot confirm while a remote permission change is refre
   });
   hold.resolve();
   await confirm(card);
-  await within(card).findByText("Permissions updated");
+  await within(card).findByText("Allowed");
   expect(server.writes[permission]?.action).toBe("allow");
 });
 
@@ -563,13 +563,11 @@ test("Reflect current connector permission decisions", async () => {
   ]);
 
   const read = await findCard("records.read");
-  await expect(
-    within(read).findByText("Already allowed"),
-  ).resolves.toBeInTheDocument();
+  await expect(within(read).findByText("Allowed")).resolves.toBeInTheDocument();
   expect(cardButton(read, "Allow for 1 hour")).toBeUndefined();
   const write = await findCard("records.write");
   await expect(
-    within(write).findByText("Already denied"),
+    within(write).findByText("Blocked"),
   ).resolves.toBeInTheDocument();
   const archive = await findCard("records.archive");
   await expect(
@@ -586,7 +584,7 @@ test("Reflect current connector permission decisions", async () => {
   context.mocks.ably.trigger("connectorPermissionUpdated");
 
   await expect(
-    within(archive).findByText("Already allowed"),
+    within(archive).findByText("Allowed"),
   ).resolves.toBeInTheDocument();
   expect(cardButton(archive, "Allow for 1 hour")).toBeUndefined();
 });
@@ -633,14 +631,14 @@ test("Permission cards keep the full operation pending and expose callback failu
     "aria-busy",
     "true",
   );
-  expect(within(card).queryByText("Permissions updated")).toBeNull();
+  expect(within(card).queryByText("Allowed")).toBeNull();
 
   release.resolve();
 
   await expect(
     within(card).findByText("Couldn't update permissions"),
   ).resolves.toBeInTheDocument();
-  expect(within(card).queryByText("Permissions updated")).toBeNull();
+  expect(within(card).queryByText("Allowed")).toBeNull();
 
   events.push(revokedInputEvent(REPORT_EVENT_ID, 5));
   publishRunUpdate(RUN_THREAD_ID);
@@ -686,19 +684,19 @@ test("Review and confirm connector permissions individually", async () => {
   });
   await allowForDay(reports);
   await expect(
-    within(reports).findByText("Permissions updated"),
+    within(reports).findByText("Allowed"),
   ).resolves.toBeInTheDocument();
 
   const unknown = await findCard(UNKNOWN_PERMISSION_GRANT);
   await confirm(unknown);
   await expect(
-    within(unknown).findByText("Permissions updated"),
+    within(unknown).findByText("Allowed"),
   ).resolves.toBeInTheDocument();
 
   const reference = await findCard("reference.read");
-  await confirm(reference, "Deny");
+  await confirm(reference, "Block");
   await expect(
-    within(reference).findByText("Permission denied"),
+    within(reference).findByText("Blocked"),
   ).resolves.toBeInTheDocument();
 
   const exportsCard = await findCard("exports.run");
@@ -715,7 +713,7 @@ test("Review and confirm connector permissions individually", async () => {
 
   await expect(screen.findByText(followUp)).resolves.toBeInTheDocument();
   await expect(
-    within(exportsCard).findByText("Permissions updated"),
+    within(exportsCard).findByText("Allowed"),
   ).resolves.toBeInTheDocument();
   expect(server.writes).toStrictEqual({
     "reports.read": {

@@ -4,22 +4,28 @@ import {
   connectorAccountExternalIdentity,
 } from "@okouai/api-contracts/validators/connector-accounts";
 import type { ConnectorAccountConnection } from "@okouai/api-contracts/contracts/connector-accounts";
-import { Button, cn } from "@okouai/ui";
+import { Button } from "@okouai/ui";
 import { USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS } from "../../signals/permission-allow/permission-grant-expiration.ts";
 import { AllowDurationButton } from "./components/allow-duration.tsx";
 import { useGet, useLastLoadable, useLoadable } from "ccstate-react";
-import { AlertCircle, Check, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { CardReceipt } from "../../signals/chat-page/action-callback.ts";
 import type {
+  ConnectorAccountActionConnector,
   ConnectorAccountActionSignals,
   ConnectorAccountActionStatus,
 } from "../../signals/chat-page/connector-account-action-block.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
 import { useCardReceiptLabel } from "./use-card-receipt.ts";
-import { ChatCard } from "./components/chat-card.tsx";
+import {
+  ChatActionCard,
+  ChatActionCardBody,
+  ChatActionCardFacts,
+} from "./components/chat-action-card.tsx";
+import { PermissionResult } from "./components/permission-card.tsx";
 import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 
@@ -30,11 +36,10 @@ export function ConnectorAccountActionCard({
 }) {
   // Keep the frame mounted while async states replace their content. WebKit can
   // clamp the chat's scroll position if the card collapses during a DOM commit.
-  // Member approvals reserve space for wrapped consent copy and an error notice.
   return (
-    <ChatCard className="h-[184px] w-full @[640px]:h-[124px]">
+    <ChatActionCard>
       <ConnectorAccountActionCardContent signals={signals} />
-    </ChatCard>
+    </ChatActionCard>
   );
 }
 
@@ -76,17 +81,16 @@ function ConnectorAccountActionCardLoading() {
 function ConnectorAccountActionCardError() {
   const { t } = useTranslation();
   return (
-    <div
+    <ChatActionCardBody
       data-testid="connector-account-action-card-error"
-      className="flex h-full w-full items-center gap-3 px-4 py-3"
-    >
-      <AlertCircle className="h-5 w-5 shrink-0 text-destructive" />
-      <div className="min-w-0 flex-1 line-clamp-3 text-sm leading-5 text-muted-foreground">
-        {t(($) => {
-          return $.chat.connectorAccountApproval.loadFailed;
-        })}
-      </div>
-    </div>
+      icon={<AlertCircle size={22} className="text-muted-foreground" />}
+      title={t(($) => {
+        return $.chat.connectorAccountApproval.accountFallback;
+      })}
+      error={t(($) => {
+        return $.chat.connectorAccountApproval.loadFailed;
+      })}
+    />
   );
 }
 
@@ -106,26 +110,16 @@ function LoadedConnectorAccountActionCard({
 function UnavailableConnectorAccountActionCard() {
   const { t } = useTranslation();
   return (
-    <div
+    <ChatActionCardBody
       data-testid="connector-account-action-card-unavailable"
-      className="flex h-full w-full items-center gap-3 px-4 py-3"
-    >
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground">
-        <AlertCircle size={22} />
-      </div>
-      <div className="min-w-0">
-        <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
-          {t(($) => {
-            return $.chat.connectorAccountApproval.unavailableTitle;
-          })}
-        </div>
-        <div className="mt-0.5 line-clamp-2 text-sm leading-5 text-muted-foreground">
-          {t(($) => {
-            return $.chat.connectorAccountApproval.unavailableDescription;
-          })}
-        </div>
-      </div>
-    </div>
+      icon={<AlertCircle size={22} className="text-muted-foreground" />}
+      title={t(($) => {
+        return $.chat.connectorAccountApproval.unavailableTitle;
+      })}
+      description={t(($) => {
+        return $.chat.connectorAccountApproval.unavailableDescription;
+      })}
+    />
   );
 }
 
@@ -138,71 +132,39 @@ function accountTargetLabel(
     : `${customConnectorLabel} · ${account.target.customConnectorId.slice(0, 8)}`;
 }
 
-function ConnectorAccountActionNotice({
-  reconnectRequired,
-  failed,
+function ConnectorAccountActionResult({
+  followup,
 }: {
-  readonly reconnectRequired: boolean;
-  readonly failed: boolean;
+  readonly followup: CardReceipt;
 }) {
-  const { t } = useTranslation();
-  const accountStatus = [
-    failed
-      ? t(($) => {
-          return $.chat.connectorAccountApproval.actionFailed;
-        })
-      : null,
-    reconnectRequired
-      ? t(($) => {
-          return $.chat.connectorAccountApproval.reconnectRequired;
-        })
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" ");
-  return accountStatus ? (
-    <div
-      className={cn(
-        "mt-1 truncate text-xs leading-4",
-        failed ? "text-destructive" : "text-muted-foreground",
-      )}
-    >
-      {accountStatus}
-    </div>
-  ) : null;
+  const receipt = useCardReceiptLabel(followup);
+  // Whether access still stands is the second line's to say: it can be revoked
+  // after the answer went out.
+  return followup === "sent" ? (
+    <PermissionResult allowed>{receipt}</PermissionResult>
+  ) : (
+    <span role="status" className="text-sm text-muted-foreground">
+      {receipt}
+    </span>
+  );
 }
 
-function MemberApprovalTitle({
-  followup,
-  account,
-  allowed,
+function ConnectorAccountIcon({
+  connector,
+  customLabel,
 }: {
-  readonly followup: CardReceipt | null;
-  readonly account: string;
-  readonly allowed: boolean;
+  readonly connector: ConnectorAccountActionConnector | null;
+  readonly customLabel: string;
 }) {
-  const { t } = useTranslation();
-  const receipt = useCardReceiptLabel(followup);
-  if (followup === "sent") {
-    return t(($) => {
-      return $.chat.connectorAccountApproval.continuationSent;
-    });
-  }
-  return (
-    receipt ??
-    (allowed
-      ? t(
-          ($) => {
-            return $.chat.connectorAccountApproval.allowed;
-          },
-          { account },
-        )
-      : t(
-          ($) => {
-            return $.chat.connectorAccountApproval.title;
-          },
-          { account },
-        ))
+  return connector?.kind === "custom" ? (
+    <CustomConnectorIcon
+      id={connector.id}
+      iconDataUrl={connector.iconDataUrl}
+      displayName={connector.displayName ?? customLabel}
+      size={22}
+    />
+  ) : (
+    <ConnectorIcon icon={connector?.icon} size={22} />
   );
 }
 
@@ -232,100 +194,90 @@ function ReadyConnectorAccountActionCard({
   const customConnectorLabel = t(($) => {
     return $.chat.connectorAccountApproval.customConnector;
   });
-  const target = accountTargetLabel(status.account, customConnectorLabel);
   const connector =
     connectorLoadable.state === "hasData" ? connectorLoadable.data : null;
-  const connectorIcon =
-    connector?.kind === "custom" ? (
-      <CustomConnectorIcon
-        id={connector.id}
-        iconDataUrl={connector.iconDataUrl}
-        displayName={connector.displayName ?? customConnectorLabel}
-        size={22}
-      />
-    ) : (
-      <ConnectorIcon
-        icon={connector?.kind === "builtin" ? connector.icon : undefined}
-        size={22}
-      />
-    );
+  const target =
+    (connector?.kind === "builtin" && connector.label) ||
+    accountTargetLabel(status.account, customConnectorLabel);
+  const reconnectRequired =
+    status.account.connectionStatus === "reconnect-required" &&
+    t(($) => {
+      return $.chat.connectorAccountApproval.reconnectRequired;
+    });
+  const scope =
+    (allowed || !followup) &&
+    t(($) => {
+      return allowed
+        ? $.chat.permissions.allowed
+        : $.chat.connectorAccountApproval.memberScope;
+    });
+  const description = (
+    <ChatActionCardFacts
+      facts={[
+        target,
+        identity && identity !== accountLabel ? identity : null,
+        scope,
+      ]}
+    />
+  );
 
   return (
-    <div
+    <ChatActionCardBody
       data-testid="connector-account-action-card"
-      className="flex h-full w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground">
-          {connectorIcon}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5 text-[0.9375rem] font-medium leading-5 text-foreground">
-            {followup === "sent" || (allowed && !followup) ? (
-              <Check
-                size={15}
-                className="shrink-0 text-emerald-600 dark:text-emerald-400"
-              />
-            ) : null}
-            <span className="truncate">
-              <MemberApprovalTitle
-                followup={followup}
-                account={accountLabel}
-                allowed={allowed}
-              />
-            </span>
-          </div>
-          <div className="mt-0.5 truncate text-sm leading-5 text-muted-foreground">
-            {[target, identity && identity !== accountLabel ? identity : null]
-              .filter(Boolean)
-              .join(" · ")}
-          </div>
-          {!allowed && !followup && (
-            <p className="mt-1 text-xs leading-4 text-muted-foreground">
-              {t(($) => {
-                return $.chat.connectorAccountApproval.memberScope;
-              })}
-            </p>
-          )}
-          <ConnectorAccountActionNotice
-            reconnectRequired={
-              status.account.connectionStatus === "reconnect-required"
-            }
-            failed={failed}
-          />
-        </div>
-      </div>
-      {followup ? null : (
-        <div className="flex items-center justify-end gap-2">
-          {allowed ? (
-            <Button
-              variant="neutral"
-              disabled={submitting}
-              pending={submitting}
-              onClick={() => {
-                detach(
-                  confirm(false, duration, viewSignal),
-                  Reason.DomCallback,
-                );
-              }}
-            >
-              {t(($) => {
-                return $.chat.connectorAccountApproval.continue;
-              })}
-            </Button>
-          ) : (
-            <AllowDurationButton
-              options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
-              value={duration}
-              disabled={submitting}
-              pending={submitting}
-              allow={(choice) => {
-                detach(confirm(true, choice, viewSignal), Reason.DomCallback);
-              }}
-            />
-          )}
-        </div>
+      icon={
+        <ConnectorAccountIcon
+          connector={connector}
+          customLabel={customConnectorLabel}
+        />
+      }
+      title={t(
+        ($) => {
+          return $.chat.permissions.connectorTitle;
+        },
+        { connectorName: accountLabel },
       )}
-    </div>
+      description={reconnectRequired || description}
+      details={
+        <>
+          <p className="font-medium">{description}</p>
+          {reconnectRequired && (
+            <p className="text-muted-foreground">{reconnectRequired}</p>
+          )}
+        </>
+      }
+      error={
+        failed &&
+        t(($) => {
+          return $.chat.connectorAccountApproval.actionFailed;
+        })
+      }
+    >
+      {followup ? (
+        <ConnectorAccountActionResult followup={followup} />
+      ) : allowed ? (
+        <Button
+          className="px-3"
+          disabled={submitting}
+          pending={submitting}
+          onClick={() => {
+            detach(confirm(false, duration, viewSignal), Reason.DomCallback);
+          }}
+        >
+          {t(($) => {
+            return $.chat.connectorAccountApproval.continue;
+          })}
+        </Button>
+      ) : (
+        <AllowDurationButton
+          options={USER_PERMISSION_GRANT_EXPIRES_IN_OPTIONS}
+          value={duration}
+          disabled={submitting}
+          pending={submitting}
+          allow={(choice) => {
+            detach(confirm(true, choice, viewSignal), Reason.DomCallback);
+          }}
+        />
+      )}
+    </ChatActionCardBody>
   );
 }

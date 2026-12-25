@@ -13,11 +13,11 @@ import type {
 } from "../../signals/chat-page/wallet-action-block.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
 import { detach, Reason } from "../../signals/utils.ts";
-import { ChatCard } from "./components/chat-card.tsx";
 import {
-  PermissionIcon,
-  PermissionResult,
-} from "./components/permission-card.tsx";
+  ChatActionCard,
+  ChatActionCardBody,
+} from "./components/chat-action-card.tsx";
+import { PermissionResult } from "./components/permission-card.tsx";
 
 function WalletCard({
   title,
@@ -29,37 +29,25 @@ function WalletCard({
   readonly children: ReactNode;
 }) {
   return (
-    <ChatCard
-      data-markdown-ui
-      className="flex h-[136px] w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:h-[88px] @[640px]:flex-row @[640px]:items-center"
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        <PermissionIcon>
-          <Wallet size={22} aria-hidden="true" />
-        </PermissionIcon>
-        <div className="min-w-0">
-          <div className="truncate text-[0.9375rem] font-medium leading-5 text-foreground">
-            {title}
-          </div>
-          <div className="mt-0.5 truncate text-sm leading-5 text-muted-foreground">
-            {description}
-          </div>
-        </div>
-      </div>
-      {children}
-    </ChatCard>
+    <ChatActionCard data-markdown-ui>
+      <ChatActionCardBody
+        icon={<Wallet size={22} aria-hidden="true" />}
+        title={title}
+        description={description}
+      >
+        {children}
+      </ChatActionCardBody>
+    </ChatActionCard>
   );
 }
 
 function WalletActionLink({
   descriptor,
-  title,
   label,
   waiting = false,
   onClick,
 }: {
   readonly descriptor: WalletActionDescriptor;
-  readonly title: string;
   readonly label: string;
   readonly waiting?: boolean;
   readonly onClick?: () => void;
@@ -69,11 +57,10 @@ function WalletActionLink({
       href={descriptor.originalUrl}
       target="_blank"
       rel="noopener noreferrer"
-      aria-label={title}
       onClick={onClick}
       className={cn(
         buttonVariants({ variant: "neutral" }),
-        "shrink-0 gap-1.5 self-end px-3 @[640px]:self-auto",
+        "shrink-0 gap-1.5 px-3",
       )}
     >
       {waiting ? (
@@ -151,13 +138,10 @@ function WalletConnectCard({
     <WalletCard title={title} description={description}>
       {status?.status === "authorized" ? (
         continued ? (
-          <PermissionResult allowed className="self-end @[640px]:self-auto">
-            {statusLabels.authorized}
-          </PermissionResult>
+          <PermissionResult allowed>{statusLabels.authorized}</PermissionResult>
         ) : (
           <Button
-            variant="neutral"
-            className="shrink-0 self-end px-3 @[640px]:self-auto"
+            className="shrink-0 px-3"
             disabled={continuation.state !== "idle"}
             pending={busy}
             onClick={activate}
@@ -170,7 +154,6 @@ function WalletConnectCard({
       ) : status && status.status !== "pending" ? null : (
         <WalletActionLink
           descriptor={descriptor}
-          title={title}
           label={t(($) => {
             return $.chat.walletAction.connectButton;
           })}
@@ -217,15 +200,14 @@ function WalletApprovalCard({
         {status === "pending" || status === "unavailable" ? (
           <WalletActionLink
             descriptor={descriptor}
-            title={title}
             label={t(($) => {
               return $.chat.walletAction.approveButton;
             })}
           />
         ) : status === "stopped" ? null : (
-          <PermissionResult allowed className="self-end @[640px]:self-auto">
+          <PermissionResult allowed>
             {t(($) => {
-              return $.chat.walletAction.approvalRecorded;
+              return $.chat.permissions.allowed;
             })}
           </PermissionResult>
         )}
@@ -278,11 +260,7 @@ export function WalletActionCard({
 
   return (
     <WalletCard title={labels.title} description={signals.hostname}>
-      <WalletActionLink
-        descriptor={signals}
-        title={labels.title}
-        label={labels.button}
-      />
+      <WalletActionLink descriptor={signals} label={labels.button} />
     </WalletCard>
   );
 }

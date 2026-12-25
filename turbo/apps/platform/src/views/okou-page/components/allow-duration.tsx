@@ -41,11 +41,9 @@ export function AllowDurationButton<T extends ComputerAccessDuration>({
   allow,
   disabled,
   pending,
-  variant = "neutral",
 }: DurationChoice<T> & {
   readonly disabled: boolean;
   readonly pending: boolean;
-  readonly variant?: "default" | "neutral";
 }) {
   const { t } = useTranslation();
   const label = allowDurationMenuLabel(value);
@@ -60,7 +58,6 @@ export function AllowDurationButton<T extends ComputerAccessDuration>({
     return (
       <Button
         type="button"
-        variant={variant}
         className="px-3"
         disabled={disabled || !options.includes(value)}
         pending={pending}
@@ -72,7 +69,6 @@ export function AllowDurationButton<T extends ComputerAccessDuration>({
   }
   return (
     <SplitButton
-      variant={variant}
       menuLabel={t(($) => {
         return $.chat.elicitation.more;
       })}
