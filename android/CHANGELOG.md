@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.214.12](https://github.com/okou-ai/okou/compare/android-v0.214.11...android-v0.214.12) (2026-12-25)
+
+
+### Bug Fixes
+
+* **android:** count remote approval reasons in unicode code points ([#59697](https://github.com/okou-ai/okou/issues/59697)) ([23b6cdc](https://github.com/okou-ai/okou/commit/23b6cdc06163ec3aa75a338b6d52591be1d7803c))
+* **android:** keep My usage pages in the same period across rollover ([#59696](https://github.com/okou-ai/okou/issues/59696)) ([c4be9f2](https://github.com/okou-ai/okou/commit/c4be9f2f38e524822d0ce4ddca3fd782a8083b0a))
+* **android:** match Chrome picker devices and saved profiles by UUID regardless of case ([#59698](https://github.com/okou-ai/okou/issues/59698)) ([db1b7a5](https://github.com/okou-ai/okou/commit/db1b7a5552ed044d5718859fb6740c9cab2b975f))
+* **android:** only clear composer focus on ime dismiss when editor holds focus ([#59684](https://github.com/okou-ai/okou/issues/59684)) ([8501a91](https://github.com/okou-ai/okou/commit/8501a91529ddf77b0db81b3cbdc82c1d26385941))
+* **android:** upload gradle remote cache puts asynchronously to r2 ([#59652](https://github.com/okou-ai/okou/issues/59652)) ([df21e24](https://github.com/okou-ai/okou/commit/df21e24bb362ca75c82b6b7f6c36e9c816e50b51))
+
+
+### Refactoring
+
+* **android:** retain matching connector changes during the first mail draft read ([#59687](https://github.com/okou-ai/okou/issues/59687)) ([975f08c](https://github.com/okou-ai/okou/commit/975f08ce88dfaff22cbf743f64a9002e1dab9dc5))
+
 ## [0.214.11](https://github.com/okou-ai/okou/compare/android-v0.214.10...android-v0.214.11) (2026-12-25)
 
 
