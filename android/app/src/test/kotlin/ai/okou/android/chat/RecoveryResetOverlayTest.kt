@@ -737,104 +737,103 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         }
 
     @Test
-    fun resetCardHandlesSummaryOnlyDataAndExhaustedWeeklyWindows() =
-        withResetFixture { fixture ->
-            val shortReset = "2099-12-25T12:00:00Z"
-            val weekReset = "2099-12-30T12:00:00Z"
-            val changes = changeFlow()
-            val payload =
-                AtomicReference(
-                    subscriptionResponse(
-                        1,
-                        subscriptionUsageJson = "null",
-                        subscriptionResetPeriod = "weekly",
-                        subscriptionNextResetAt = weekReset,
-                    ),
-                )
-            fixture.stubResetApi(onRead = { payload.get() })
-            renderResetCard(fixture, invalidations = changes)
-            openReset()
-            val expectedShort = expectedQuotaResetLabel(shortReset)
-            val expectedWeek = expectedQuotaResetLabel(weekReset)
-            val expectedSummary = expectedSummaryResetDate(weekReset)
-            compose.waitForCardText(expectedWeek)
-            node(hasText("Weekly limit") and hasText(expectedWeek) and inApprovalSheet)
-                .assertIsDisplayed()
-            assertSingleSheetOccurrence(expectedWeek)
-            assertMissing("Usage resets", "5-hour limit")
+    fun resetCardHandlesSummaryOnlyDataAndExhaustedWeeklyWindows() = withResetFixture { fixture ->
+        val shortReset = "2099-12-25T12:00:00Z"
+        val weekReset = "2099-12-30T12:00:00Z"
+        val changes = changeFlow()
+        val payload =
+            AtomicReference(
+                subscriptionResponse(
+                    1,
+                    subscriptionUsageJson = "null",
+                    subscriptionResetPeriod = "weekly",
+                    subscriptionNextResetAt = weekReset,
+                ),
+            )
+        fixture.stubResetApi(onRead = { payload.get() })
+        renderResetCard(fixture, invalidations = changes)
+        openReset()
+        val expectedShort = expectedQuotaResetLabel(shortReset)
+        val expectedWeek = expectedQuotaResetLabel(weekReset)
+        val expectedSummary = expectedSummaryResetDate(weekReset)
+        compose.waitForCardText(expectedWeek)
+        node(hasText("Weekly limit") and hasText(expectedWeek) and inApprovalSheet)
+            .assertIsDisplayed()
+        assertSingleSheetOccurrence(expectedWeek)
+        assertMissing("Usage resets", "5-hour limit")
 
-            onIdle {
-                payload.set(
-                    subscriptionResponse(
-                        1,
-                        subscriptionUsageJson =
-                            usageJson(
-                                fiveHour = windowJson(20, 80, null, 18000),
-                                weekly = windowJson(40, 60, null, 604800),
-                            ),
-                        subscriptionResetPeriod = "weekly",
-                        subscriptionNextResetAt = weekReset,
-                    ),
-                )
-                check(changes.tryEmit(Unit))
-            }
-            compose.waitForCardText(expectedSummary)
-            node(
-                    hasText("5-hour limit") and
-                        hasText("20% remaining") and
-                        !hasText(expectedSummary) and
-                        inApprovalSheet,
-                )
-                .assertIsDisplayed()
-            node(
-                    hasText("Weekly limit") and
-                        hasText("40% remaining") and
-                        !hasText(expectedSummary) and
-                        inApprovalSheet,
-                )
-                .assertIsDisplayed()
-            node(hasText("Usage resets") and hasText(expectedSummary) and inApprovalSheet)
-                .assertIsDisplayed()
-            assertSingleSheetOccurrence(expectedSummary)
-            assertMissing(expectedWeek)
-
-            onIdle {
-                payload.set(
-                    subscriptionResponse(
-                        1,
-                        subscriptionUsageJson =
-                            usageJson(
-                                fiveHour = windowJson(20, 80, shortReset, 18000),
-                                weekly = windowJson(0, 100, weekReset, 604800),
-                            ),
-                        subscriptionResetPeriod = "weekly",
-                        subscriptionNextResetAt = weekReset,
-                    ),
-                )
-                check(changes.tryEmit(Unit))
-            }
-            compose.waitForCardText("Limit reached")
-            compose.waitForCardText(expectedShort)
-            node(
-                    hasText("5-hour limit") and
-                        hasText("Limit reached") and
-                        hasText(expectedShort) and
-                        !hasText(expectedWeek) and
-                        inApprovalSheet,
-                )
-                .assertIsDisplayed()
-            node(
-                    hasText("Weekly limit") and
-                        hasText("Limit reached") and
-                        hasText(expectedWeek) and
-                        !hasText(expectedShort) and
-                        inApprovalSheet,
-                )
-                .assertIsDisplayed()
-            assertSingleSheetOccurrence(expectedShort)
-            assertSingleSheetOccurrence(expectedWeek)
-            assertMissing("20% remaining", "Usage resets", expectedSummary)
+        onIdle {
+            payload.set(
+                subscriptionResponse(
+                    1,
+                    subscriptionUsageJson =
+                        usageJson(
+                            fiveHour = windowJson(20, 80, null, 18000),
+                            weekly = windowJson(40, 60, null, 604800),
+                        ),
+                    subscriptionResetPeriod = "weekly",
+                    subscriptionNextResetAt = weekReset,
+                ),
+            )
+            check(changes.tryEmit(Unit))
         }
+        compose.waitForCardText(expectedSummary)
+        node(
+                hasText("5-hour limit") and
+                    hasText("20% remaining") and
+                    !hasText(expectedSummary) and
+                    inApprovalSheet,
+            )
+            .assertIsDisplayed()
+        node(
+                hasText("Weekly limit") and
+                    hasText("40% remaining") and
+                    !hasText(expectedSummary) and
+                    inApprovalSheet,
+            )
+            .assertIsDisplayed()
+        node(hasText("Usage resets") and hasText(expectedSummary) and inApprovalSheet)
+            .assertIsDisplayed()
+        assertSingleSheetOccurrence(expectedSummary)
+        assertMissing(expectedWeek)
+
+        onIdle {
+            payload.set(
+                subscriptionResponse(
+                    1,
+                    subscriptionUsageJson =
+                        usageJson(
+                            fiveHour = windowJson(20, 80, shortReset, 18000),
+                            weekly = windowJson(0, 100, weekReset, 604800),
+                        ),
+                    subscriptionResetPeriod = "weekly",
+                    subscriptionNextResetAt = weekReset,
+                ),
+            )
+            check(changes.tryEmit(Unit))
+        }
+        compose.waitForCardText("Limit reached")
+        compose.waitForCardText(expectedShort)
+        node(
+                hasText("5-hour limit") and
+                    hasText("Limit reached") and
+                    hasText(expectedShort) and
+                    !hasText(expectedWeek) and
+                    inApprovalSheet,
+            )
+            .assertIsDisplayed()
+        node(
+                hasText("Weekly limit") and
+                    hasText("Limit reached") and
+                    hasText(expectedWeek) and
+                    !hasText(expectedShort) and
+                    inApprovalSheet,
+            )
+            .assertIsDisplayed()
+        assertSingleSheetOccurrence(expectedShort)
+        assertSingleSheetOccurrence(expectedWeek)
+        assertMissing("20% remaining", "Usage resets", expectedSummary)
+    }
 
     private fun assertSingleSheetOccurrence(text: String) {
         compose
