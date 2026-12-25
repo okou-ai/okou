@@ -166,7 +166,21 @@ function feishuCustomConnectorDisplayName(
   return botName ? `${name}-${botName}` : name;
 }
 
+const FEISHU_MINUTES_MARKDOWN = `
+## Meeting notes and Minutes (妙记)
+
+Use only the connected user's access. Meeting attendance alone does not establish access to a recording, note, or transcript.
+
+- With a meeting number, call \`GET /vc/v1/meetings/list_by_no\` with \`meeting_no\`, \`start_time\` and \`end_time\` in Unix seconds. Match the correct meeting before using its \`note_id\`.
+- For a Minutes URL, take the final path segment as the minute token. Otherwise use \`POST /minutes/v1/minutes/search\` with a title query or a \`create_time\` range. Use the matching result's \`token\`.
+- Read \`GET /minutes/v1/minutes/{minute_token}\` for metadata and an optional \`note_id\`. Append \`/artifacts\` for the AI summary and action items, or \`/transcript?file_format=txt\` for a text file.
+- Use \`GET /vc/v1/notes/{note_id}\` to find note and transcript document tokens. Read those documents through Docs as the same user. Respect visibility and export restrictions.
+`;
+
 function feishuSkillMarkdown(platform: FeishuPlatform): string {
+  if (platform === "feishu") {
+    return FEISHU_SKILL_MARKDOWN + FEISHU_MINUTES_MARKDOWN;
+  }
   return FEISHU_SKILL_MARKDOWN.replaceAll(
     "Feishu",
     FEISHU_PLATFORMS[platform].name,

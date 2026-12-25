@@ -87,6 +87,7 @@ import { db$, writeDb$ } from "../external/db";
 import {
   exchangeFeishuOAuthCode,
   FeishuOAuthTokenError,
+  loadFeishuMinutesOAuthScopes$,
   refreshFeishuOAuthToken,
 } from "../external/feishu-client";
 import {
@@ -789,6 +790,7 @@ function prepareCustomOAuthStart(
     readonly oauthConfig: CustomConnectorOAuthConfigRow;
   },
   args: StartCustomConnectorOAuth2Args,
+  additionalScopes: readonly string[],
 ): Extract<PreparedOAuthStart, { readonly authMode: "oauth" }> {
   const state = connectorHttpsReturnState({
     state: generateConnectorOAuthState(),
@@ -802,6 +804,7 @@ function prepareCustomOAuthStart(
     state,
     authorizationUrl: buildCustomConnectorOAuth2AuthorizationUrl({
       config: connector.oauthConfig,
+      scopes: [...connector.oauthConfig.scopes, ...additionalScopes],
       redirectUri: args.redirectUri,
       state,
       codeVerifier,
@@ -1270,7 +1273,21 @@ export const startCustomConnectorOAuth2$ = command(
     );
     let prepared: PreparedOAuthStart;
     if (customOAuth) {
-      prepared = prepareCustomOAuthStart(connector, args);
+      const config = connector.oauthConfig;
+      const additionalScopes =
+        args.feishuContext?.installationId &&
+        config.providerAdapter === "feishu" &&
+        feishuPlatformFromTokenUrl(config.tokenUrl) === "feishu"
+          ? await set(
+              loadFeishuMinutesOAuthScopes$,
+              {
+                installationId: args.feishuContext.installationId,
+                appId: config.clientId,
+              },
+              signal,
+            )
+          : [];
+      prepared = prepareCustomOAuthStart(connector, args, additionalScopes);
     } else if (automaticOAuth && args.automaticOAuthClient) {
       const featureContext = await get(
         userFeatureSwitchContext(args.orgId, args.userId),
