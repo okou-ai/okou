@@ -12,7 +12,6 @@ import {
 } from "./chat-page/chat-thread-pane-state.ts";
 import { closeDeletedThreadArtifact$ } from "./chat-page/panel-coordinator.ts";
 import { closeLightboxWithDialogExit$ } from "./okou-page/attachment-chips.ts";
-import { rootSignal$ } from "./root-signal.ts";
 
 /**
  * The preview surface an artifact is deleted from. The deletion command
@@ -80,6 +79,7 @@ export const confirmArtifactDeletion$ = command(
     { get, set },
     origin: ArtifactDeletionConfirmationOrigin,
     session: ArtifactDeletionSession,
+    rootSignal: AbortSignal,
     signal: AbortSignal,
   ): Promise<void> => {
     if (get(artifactDeletionSession(origin)) !== session) {
@@ -108,7 +108,7 @@ export const confirmArtifactDeletion$ = command(
           }
           case "preview-dialog": {
             // The preview may belong to a chat that outlives this page.
-            set(closeLightboxWithDialogExit$, get(rootSignal$));
+            set(closeLightboxWithDialogExit$, rootSignal);
             return;
           }
           case "catalog-sidebar": {

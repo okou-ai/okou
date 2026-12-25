@@ -39,6 +39,7 @@ import {
   type ArtifactDeletionOrigin,
   type ArtifactDeletionConfirmationOrigin,
 } from "../../signals/artifact-deletion-origin.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ArtifactActionTooltip } from "./artifact-actions.tsx";
 import {
@@ -228,6 +229,7 @@ export function ArtifactDeleteDialog({
   readonly origin: ArtifactDeletionConfirmationOrigin;
 }) {
   const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const target = useGet(session.target$);
   const close = useSet(closeArtifactDeletion$);
   const finalFocus = useSet(session.finalFocus$);
@@ -242,7 +244,7 @@ export function ArtifactDeleteDialog({
       }}
       onConfirm={() => {
         detach(
-          confirm(origin, session, viewSignal),
+          confirm(origin, session, rootSignal, viewSignal),
           Reason.DomCallback,
           "delete preview artifact",
         );
