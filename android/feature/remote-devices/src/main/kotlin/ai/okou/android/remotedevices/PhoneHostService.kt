@@ -168,6 +168,8 @@ class PhoneHostService : Service() {
                 .setShowWhen(false)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setOngoing(true)
+                // Android 14+ lets users dismiss even an ongoing foreground notification.
+                .setDeleteIntent(stop)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .addAction(0, getString(R.string.phone_stop), stop)
         packageManager.getLaunchIntentForPackage(packageName)?.let {

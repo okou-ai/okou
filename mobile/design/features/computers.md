@@ -61,7 +61,8 @@ gets local controls. The active workspace is implicit.
   resets the cutoff from now. Going online grants no access. Show existing
   revocation controls and explain that file and LAN access are unavailable.
 - Ask for notification permission on activation. Background sessions show
-  status, cutoff and **Go offline** in a private notification. The detail
+  status, cutoff and **Go offline** in a private notification. Dismissing
+  that notification also ends its session on systems that allow it. The detail
   only explains that Okou keeps running when switching apps or locking the
   screen. If the notification cannot be shown, offer an explicit in-app
   session that ends when the last window leaves the foreground.
