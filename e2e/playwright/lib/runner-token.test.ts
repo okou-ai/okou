@@ -146,6 +146,11 @@ for (const [scenario, expected, forbidden] of [
   ],
   ["unpaid", /paid usage pack invoice/, /webhooks/],
   ["unrelated-invoice", /paid usage pack invoice/, /webhooks/],
+  [
+    "checkout-error",
+    /checkout\.session\.completed failed with HTTP 500/,
+    /auth\/device/,
+  ],
   ["webhook-error", /invoice.paid failed with HTTP 401/, /auth\/device/],
 ] as const) {
   test(`runner credentials fail closed with safe diagnostics for ${scenario}`, async (context) => {

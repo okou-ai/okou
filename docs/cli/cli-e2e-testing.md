@@ -165,8 +165,11 @@ and admin organizations, prepare all three sets of credentials concurrently.
 Use organization-scoped Clerk test sessions, complete onboarding through the
 public API and start a public usage-pack checkout. Create a real Stripe test
 subscription for that session's customer, line items and metadata. Deliver
-signed checkout and paid invoice events to the matching preview and verify
-the public entitlement and credits before publishing device-flow tokens.
+the signed paid invoice to the matching preview first. The listener can
+forward the same invoice, and the invoice handler deduplicates it. Wait for
+acknowledgement before delivering the signed checkout completion so the two
+handlers do not race to activate the subscription. Verify public entitlement
+and credits before publishing device-flow tokens.
 Keep browser installation and browser imports out of this job.
 
 The independent Playwright checkout test owns the browser journey. Sign in

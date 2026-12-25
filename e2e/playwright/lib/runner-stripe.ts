@@ -292,7 +292,10 @@ export function createRunnerCheckoutProvisioner(preview: PreviewBilling) {
       invoice: invoice.id,
       metadata,
     };
-    await deliver(preview, "checkout.session.completed", completed);
+    // The preview listener can forward the same paid invoice concurrently.
+    // Invoice delivery serializes on the subscription and deduplicates by
+    // invoice ID. Wait for that receipt before Checkout checks the snapshot.
     await deliver(preview, "invoice.paid", invoice);
+    await deliver(preview, "checkout.session.completed", completed);
   };
 }

@@ -234,17 +234,20 @@ async function webhook(request: Request) {
   const id = event.data.object.id?.slice(-1);
   assert.ok(id);
   if (event.type === "checkout.session.completed") {
+    assert.ok(settled.has(id), "Checkout raced the initial paid invoice");
     const session = event.data.object;
+    assert.equal(session.invoice, `in_${id}`);
     assert.equal(session.id, `cs_test_${id}`);
     assert.equal(session.customer, `cus_${id}`);
     assert.equal(session.subscription, `sub_${id}`);
     assert.equal(session.payment_status, "paid");
     assert.deepEqual(session.metadata, metadata(id));
     assert.equal(session.url, undefined);
-    settled.add(id);
+    if (scenario === "checkout-error") {
+      return new Response("PRIVATE_PROVIDER_ERROR", { status: 500 });
+    }
   } else {
     assert.equal(event.type, "invoice.paid");
-    assert.ok(settled.has(id));
     assert.equal(event.data.object.id, `in_${id}`);
     assert.equal(event.data.object.lines.data[0].id, `il_${id}`);
     assert.deepEqual(
@@ -257,6 +260,7 @@ async function webhook(request: Request) {
         headers: { "retry-after": "PRIVATE_PROVIDER_ERROR" },
       });
     }
+    settled.add(id);
   }
   return new Response("OK");
 }
