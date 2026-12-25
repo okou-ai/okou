@@ -1276,6 +1276,7 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
       for (const expectedSnippet of [
         "okou remote --help",
         "okou remote guide",
+        "on the requested Mac, including foreground Chrome",
         "Deletion requires an explicit request",
       ]) {
         expect(prompt).toContain(expectedSnippet);
@@ -1294,12 +1295,20 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         prompt: "Compare flights in Chrome on my Mac",
         model: CLAUDE_MODEL,
       });
-      expect(chrome.execution.appendSystemPrompt).toContain(
+      const chromePrompt = chrome.execution.appendSystemPrompt;
+      for (const instruction of [
+        "When the user requests Computer Use or foreground Chrome, use agent-desktop directly without Chrome profile discovery",
+        "For Mac Chrome with no method specified, prefer the extension",
+        "only with foreground permission on the same verified target",
+        "Never substitute a device, profile, tab or account",
+        "For the extension only, run okou browser profiles",
         '--title "<short task name>"',
-      );
-      expect(chrome.execution.appendSystemPrompt).toContain(
         "--tab <id> without --title",
-      );
+        "For Cloud Browser and extension-bound tabs, use agent-browser --session",
+        "Never switch tools to replay a write",
+      ]) {
+        expect(chromePrompt).toContain(instruction);
+      }
     },
   );
 

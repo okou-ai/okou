@@ -318,6 +318,16 @@ describe("okou browser command", () => {
     expect(help).toContain("agent-browser plugin run okou help");
     expect(help).toContain("Desktop Computer Control grant");
     const attach = commandHelp(browserCommand, "use");
+    for (const guidance of [help, attach]) {
+      expect(guidance).toContain(
+        "follow okou remote guide on the requested Mac without querying profiles",
+      );
+      expect(guidance).toContain("Never substitute targets or bypass a denial");
+    }
+    expect(attach).toContain(
+      "For extension-bound tabs, use agent-browser --session",
+    );
+    expect(attach).toContain("Never replay an uncertain write with any tool");
     expect(attach).toContain("Chats use a shared Browser profile");
     expect(attach).toContain("keep new pages in this chat automatically");
     expect(attach).toContain(
@@ -331,6 +341,7 @@ describe("okou browser command", () => {
 
   it("guides agents to native credential input before last-resort takeover", () => {
     const help = commandHelp(browserCommand, "input-request");
+    expect(help).toContain("attached Cloud Browser");
     expect(help).toContain('"fieldKind":"password"');
     expect(help).toContain('"fieldKind":"one_time_code"');
     expect(help).toContain('--title "Sign in to download invoices"');
