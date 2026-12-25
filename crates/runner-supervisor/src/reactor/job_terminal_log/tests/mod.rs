@@ -70,6 +70,16 @@ fn capture_terminal_job_log(
     cancelled: bool,
     failure: Option<&executor::ExecutionFailure>,
 ) -> CapturedEvent {
+    capture_terminal_job_log_with_deferred_reason(exit_code, reused, cancelled, failure, None)
+}
+
+fn capture_terminal_job_log_with_deferred_reason(
+    exit_code: i32,
+    reused: bool,
+    cancelled: bool,
+    failure: Option<&executor::ExecutionFailure>,
+    deferred_guest_failure_reason: Option<RequestFailureReason>,
+) -> CapturedEvent {
     let captured = CapturedEvents::default();
     let subscriber = tracing_subscriber::registry().with(captured.clone());
     tracing::subscriber::with_default(subscriber, || {
@@ -79,6 +89,7 @@ fn capture_terminal_job_log(
             reused,
             cancelled,
             failure,
+            deferred_guest_failure_reason,
             4096,
         );
     });
@@ -1363,6 +1374,108 @@ fn home_filesystem_full_logs_and_completes_with_independent_counters() {
         crate::job_lifecycle::completion_failure_reason(1, true, Some(&failure)),
         None
     );
+}
+
+#[test]
+fn guest_diagnosed_filesystem_full_without_post_exit_df_full_logs_at_info() {
+    for (class, reason, expected_reason) in [
+        (
+            FailureClass::CliNonzero,
+            FailureReason::GuestHomeFilesystemFull,
+            "guest_home_filesystem_full",
+        ),
+        (
+            FailureClass::CliExecutionError,
+            FailureReason::GuestHomeFilesystemFull,
+            "guest_home_filesystem_full",
+        ),
+        (
+            FailureClass::CliNonzero,
+            FailureReason::GuestRootFilesystemFull,
+            "guest_root_filesystem_full",
+        ),
+    ] {
+        let diagnostic = FailureDiagnostic::new(
+            class,
+            AgentFramework::Antigravity,
+            PromptMetadata::from_prompt("investigate"),
+        )
+        .with_cli_exit_code(2)
+        .with_failure_detail_source(FailureDetailSource::FallbackExitCode)
+        .with_failure_reason(reason);
+        let failure = executor::ExecutionFailure::new(
+            2,
+            "Antigravity exited without a terminal result",
+            Some(diagnostic),
+        )
+        .with_resource_diagnostics(Some(executor::ResourceFailureDiagnostics {
+            failure_kind: None,
+            guest_root_fs_used_percent: Some(64),
+            guest_home_fs_used_percent: Some(7),
+            ..Default::default()
+        }));
+
+        let event = capture_job_failure_log(&failure);
+
+        assert_eq!(event.level, Level::INFO);
+        assert_field_eq(&event, "failure_reason", expected_reason);
+        assert_field_eq(&event, "failure_framework", "antigravity");
+        assert_field_eq(&event, "guest_home_fs_used_percent", "7");
+        assert!(!event.fields.contains_key("resource_failure_kind"));
+    }
+}
+
+#[test]
+fn deferred_guest_failure_reason_aligns_terminal_log_without_diagnostic() {
+    let failure = executor::ExecutionFailure::new(2, "Agent exited with code 2", None);
+
+    for (reason, expected_level, expected_field) in [
+        (
+            RequestFailureReason::GuestHomeFilesystemFull,
+            Level::INFO,
+            Some("guest_home_filesystem_full"),
+        ),
+        (
+            RequestFailureReason::GuestRootFilesystemFull,
+            Level::INFO,
+            Some("guest_root_filesystem_full"),
+        ),
+        (
+            RequestFailureReason::ProviderRateLimited,
+            Level::INFO,
+            Some("provider_rate_limited"),
+        ),
+        (
+            RequestFailureReason::FinalizationFailed,
+            Level::ERROR,
+            Some("finalization_failed"),
+        ),
+        (
+            RequestFailureReason::HeartbeatFailed,
+            Level::ERROR,
+            Some("heartbeat_failed"),
+        ),
+        (
+            RequestFailureReason::GuestMemoryOomKilled,
+            Level::ERROR,
+            Some("guest_memory_oom_killed"),
+        ),
+        (RequestFailureReason::Unknown, Level::ERROR, None),
+    ] {
+        let event = capture_terminal_job_log_with_deferred_reason(
+            2,
+            false,
+            false,
+            Some(&failure),
+            Some(reason),
+        );
+        assert_eq!(event.level, expected_level, "reason={reason:?}");
+        assert_eq!(
+            event.fields.get("failure_reason").map(String::as_str),
+            expected_field,
+            "reason={reason:?}"
+        );
+    }
 }
 
 #[test]

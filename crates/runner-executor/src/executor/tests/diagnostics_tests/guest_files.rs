@@ -4,59 +4,19 @@ use guest_contracts::diagnostics::{
     FailureReason, HttpAttemptFailureKind, HttpCompletedAttemptDiagnostic, PromptMetadata,
     SessionHistoryStatus,
 };
+use guest_contracts::failure_report::{
+    GuestFailureReport, MAX_FAILURE_REPORT_BYTES, failure_report_path,
+};
 use sandbox_mock::MockSandbox;
 
-use super::super::super::diagnostics::{read_guest_error_file, read_guest_failure_diagnostic_file};
-use super::super::super::{SMALL_GUEST_FILE_MAX_BYTES, guest_runtime_path};
+use super::super::super::diagnostics::read_guest_failure_report;
 use super::super::support::sandbox_read_file_error;
 use runner_types::ids::RunId;
 
 #[tokio::test]
-async fn read_guest_error_file_returns_content() {
+async fn read_guest_failure_report_returns_valid_report_from_dev_shm() {
     let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(Some(b"transcript error: disk full".to_vec())));
-    let msg = read_guest_error_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-    assert_eq!(msg.as_deref(), Some("transcript error: disk full"));
-    let calls = sandbox.read_file_calls();
-    assert_eq!(calls.len(), 1);
-    assert_eq!(
-        calls[0].path,
-        guest_runtime_path(
-            RunId::from(uuid::Uuid::nil()),
-            guest_contracts::runtime_paths::finalization_error_file
-        )
-        .unwrap()
-    );
-    assert_eq!(calls[0].max_bytes, SMALL_GUEST_FILE_MAX_BYTES);
-}
-
-#[tokio::test]
-async fn read_guest_error_file_returns_none_on_missing_file() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(None));
-    let msg = read_guest_error_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-    assert!(msg.is_none());
-}
-
-#[tokio::test]
-async fn read_guest_error_file_returns_none_on_empty_content() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(Some(b"   \n  ".to_vec())));
-    let msg = read_guest_error_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-    assert!(msg.is_none());
-}
-
-#[tokio::test]
-async fn read_guest_error_file_returns_none_on_read_error() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Err(sandbox_read_file_error("guest read failed")));
-    let msg = read_guest_error_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-    assert!(msg.is_none());
-}
-
-#[tokio::test]
-async fn read_guest_failure_diagnostic_file_returns_valid_diagnostic() {
-    let sandbox = MockSandbox::new("test");
+    let run_id = RunId::from(uuid::Uuid::nil());
     let diagnostic = FailureDiagnostic::new(
         FailureClass::CliNonzero,
         AgentFramework::ClaudeCode,
@@ -66,44 +26,43 @@ async fn read_guest_failure_diagnostic_file_returns_valid_diagnostic() {
     .with_failure_detail_source(FailureDetailSource::ClaudeResult)
     .with_failure_reason(FailureReason::ProviderOverloaded)
     .with_session_history_status(SessionHistoryStatus::Present);
-    sandbox.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
+    let report = GuestFailureReport::new(
+        run_id.to_string(),
+        Some("transcript error: disk full"),
+        Some(diagnostic.clone()),
+    )
+    .unwrap();
+    sandbox.push_read_file_result(Ok(Some(report.encode().unwrap())));
 
-    let read = read_guest_failure_diagnostic_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
+    let read = read_guest_failure_report(&sandbox, run_id).await;
 
-    assert_eq!(read, Some(diagnostic));
+    assert_eq!(read, Some(report));
     let calls = sandbox.read_file_calls();
     assert_eq!(calls.len(), 1);
-    assert_eq!(
-        calls[0].path,
-        guest_runtime_path(
-            RunId::from(uuid::Uuid::nil()),
-            guest_contracts::runtime_paths::failure_diagnostic_file
-        )
-        .unwrap()
-    );
-    assert_eq!(calls[0].max_bytes, SMALL_GUEST_FILE_MAX_BYTES);
+    assert_eq!(calls[0].path, failure_report_path());
+    assert_eq!(calls[0].max_bytes, MAX_FAILURE_REPORT_BYTES as u64);
 }
 
 #[tokio::test]
-async fn read_guest_failure_diagnostic_file_accepts_unknown_schema_field() {
+async fn read_guest_failure_report_rejects_mismatched_run_id() {
     let sandbox = MockSandbox::new("test");
-    let diagnostic = FailureDiagnostic::new(
-        FailureClass::CliNonzero,
-        AgentFramework::ClaudeCode,
-        PromptMetadata::from_prompt("/help"),
-    );
-    let mut json = serde_json::to_value(&diagnostic).unwrap();
-    json["schemaVersion"] = serde_json::json!(999);
-    sandbox.push_read_file_result(Ok(Some(serde_json::to_vec(&json).unwrap())));
+    let report = GuestFailureReport::new(
+        RunId::new_v4().to_string(),
+        Some("stale error from prior run"),
+        None,
+    )
+    .unwrap();
+    sandbox.push_read_file_result(Ok(Some(report.encode().unwrap())));
 
-    let read = read_guest_failure_diagnostic_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
+    let read = read_guest_failure_report(&sandbox, RunId::from(uuid::Uuid::nil())).await;
 
-    assert_eq!(read, Some(diagnostic));
+    assert!(read.is_none());
 }
 
 #[tokio::test]
-async fn read_guest_failure_diagnostic_file_accepts_unknown_event_attempt_field() {
+async fn read_guest_failure_report_accepts_unknown_schema_and_event_attempt_fields() {
     let sandbox = MockSandbox::new("test");
+    let run_id = RunId::from(uuid::Uuid::nil());
     let diagnostic = FailureDiagnostic::new(
         FailureClass::CliNonzero,
         AgentFramework::ClaudeCode,
@@ -133,70 +92,34 @@ async fn read_guest_failure_diagnostic_file_accepts_unknown_event_attempt_field(
         }),
         drain_timeout: None,
     });
-    let mut json = serde_json::to_value(&diagnostic).unwrap();
-    json["eventDelivery"]["firstFailedBatch"]["attempts"][0]["futureTransportObservation"] =
+    let report = GuestFailureReport::new(run_id.to_string(), None, Some(diagnostic)).unwrap();
+    let mut json = serde_json::to_value(&report).unwrap();
+    json["schemaVersion"] = serde_json::json!(999);
+    json["diagnostic"]["schemaVersion"] = serde_json::json!(999);
+    json["diagnostic"]["eventDelivery"]["firstFailedBatch"]["attempts"][0]["futureTransportObservation"] =
         serde_json::json!(true);
     sandbox.push_read_file_result(Ok(Some(serde_json::to_vec(&json).unwrap())));
 
-    let read = read_guest_failure_diagnostic_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
+    let read = read_guest_failure_report(&sandbox, run_id).await;
 
-    assert_eq!(read, Some(diagnostic));
+    assert_eq!(read, Some(report));
 }
 
 #[tokio::test]
-async fn read_guest_failure_diagnostic_file_returns_none_on_missing_file() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(None));
-
-    let diagnostic =
-        read_guest_failure_diagnostic_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-
-    assert!(diagnostic.is_none());
-}
-
-#[tokio::test]
-async fn read_guest_failure_diagnostic_file_returns_none_on_empty_content() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(Some(b" \n\t".to_vec())));
-
-    let diagnostic =
-        read_guest_failure_diagnostic_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-
-    assert!(diagnostic.is_none());
-}
-
-#[tokio::test]
-async fn read_guest_failure_diagnostic_file_returns_none_on_malformed_json() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(Some(b"{not-json".to_vec())));
-
-    let diagnostic =
-        read_guest_failure_diagnostic_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-
-    assert!(diagnostic.is_none());
-}
-
-#[tokio::test]
-async fn read_guest_failure_diagnostic_file_returns_none_on_read_error() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Err(sandbox_read_file_error("guest read failed")));
-
-    let diagnostic =
-        read_guest_failure_diagnostic_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-
-    assert!(diagnostic.is_none());
-}
-
-#[tokio::test]
-async fn read_guest_failure_diagnostic_file_returns_none_on_oversized_content() {
-    let sandbox = MockSandbox::new("test");
-    sandbox.push_read_file_result(Ok(Some(vec![
-        b' ';
-        SMALL_GUEST_FILE_MAX_BYTES as usize + 1
-    ])));
-
-    let diagnostic =
-        read_guest_failure_diagnostic_file(&sandbox, RunId::from(uuid::Uuid::nil())).await;
-
-    assert!(diagnostic.is_none());
+async fn read_guest_failure_report_returns_none_on_missing_empty_malformed_oversized_or_error() {
+    let run_id = RunId::from(uuid::Uuid::nil());
+    for response in [
+        Ok(None),
+        Ok(Some(b" \n\t".to_vec())),
+        Ok(Some(b"{not-json".to_vec())),
+        Ok(Some(
+            br#"{"runId":"00000000-0000-0000-0000-000000000000","errorMessage":"  "}"#.to_vec(),
+        )),
+        Ok(Some(vec![b' '; MAX_FAILURE_REPORT_BYTES + 1])),
+        Err(sandbox_read_file_error("guest read failed")),
+    ] {
+        let sandbox = MockSandbox::new("test");
+        sandbox.push_read_file_result(response);
+        assert_eq!(read_guest_failure_report(&sandbox, run_id).await, None);
+    }
 }

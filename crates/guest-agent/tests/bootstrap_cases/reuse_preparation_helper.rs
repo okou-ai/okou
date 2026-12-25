@@ -548,6 +548,39 @@ async fn prepare_for_reuse_rejects_missing_containment_capability() -> TestResul
 }
 
 #[tokio::test]
+async fn prepare_for_reuse_removes_managed_failure_report_and_rejects_non_regular_entry()
+-> TestResult {
+    let (request, _runtime) = reusable_request()?;
+    let home = tempfile::tempdir()?;
+    let shm = home.path().join("dev/shm");
+    std::fs::create_dir_all(&shm)?;
+    let report = shm.join(guest_contracts::failure_report::FAILURE_REPORT_FILE);
+    std::fs::write(&report, br#"{"runId":"previous"}"#)?;
+
+    let output = run_helper_with_codex_home(&request, &home.path().join(".codex")).await?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !report.exists(),
+        "prepare-for-reuse must remove the consumed volatile failure report"
+    );
+
+    let outside = home.path().join("outside");
+    std::fs::write(&outside, b"keep")?;
+    symlink(&outside, &report)?;
+    let rejected = run_helper_with_codex_home(&request, &home.path().join(".codex")).await?;
+    assert_eq!(
+        rejected.status.code(),
+        Some(REUSE_PREPARATION_EXIT_CLEANUP_FAILED)
+    );
+    assert_eq!(std::fs::read(&outside)?, b"keep");
+    Ok(())
+}
+
+#[tokio::test]
 async fn prepare_for_reuse_rejects_stale_operation_cgroup() -> TestResult {
     let (request, _runtime) = reusable_request()?;
     let containment = ContainmentFixture::new()?;
@@ -1067,7 +1100,6 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
             "telemetry/system-log.pos",
             "claude-append-system-prompt",
             "retained-context.json",
-            "failure-diagnostic.json",
         ] {
             let path = runtime.join(name);
             std::fs::create_dir_all(path.parent().unwrap())?;
@@ -1090,6 +1122,10 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
         std::fs::write(path, b"history")?;
         std::fs::File::open(path)?.set_modified(timestamp)?;
     }
+    let shm = home.path().join("dev/shm");
+    std::fs::create_dir_all(&shm)?;
+    let shm_failure_report = shm.join(guest_contracts::failure_report::FAILURE_REPORT_FILE);
+    std::fs::write(&shm_failure_report, br#"{"runId":"current"}"#)?;
     let antigravity_auth = write_antigravity_auth(home.path())?;
     let outside = home.path().join("workspace/user-file");
     std::fs::create_dir_all(outside.parent().unwrap())?;
@@ -1116,6 +1152,7 @@ async fn prepare_for_cache_removes_completed_private_state_and_preserves_user_hi
     assert_eq!(std::fs::read_dir(&runs)?.count(), 0);
     assert!(!codex_home.join("auth.json").exists());
     assert!(!antigravity_auth.exists());
+    assert!(!shm_failure_report.exists());
     for path in histories {
         assert_eq!(std::fs::read(&path)?, b"history");
         assert_eq!(std::fs::metadata(path)?.modified()?, timestamp);

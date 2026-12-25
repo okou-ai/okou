@@ -1,3 +1,4 @@
+use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
 use guest_contracts::diagnostics::{
     AgentFramework, CliObservedExitDiagnostic, CliObservedExitKind, CliTerminationDiagnostic,
     CliTerminationReason, CliTerminationSignal, FailureClass, FailureDetailSource,
@@ -17,10 +18,13 @@ fn bootstrap_abnormal_exit_diagnostics_allow_captured_stderr_without_resource_pr
     let stderr = "permission denied";
 
     assert!(should_log_agent_bootstrap_abnormal_exit_diagnostics(
-        false, &exit, None, None
+        false, &exit, None, None, false
+    ));
+    assert!(!should_log_agent_bootstrap_abnormal_exit_diagnostics(
+        false, &exit, None, None, true
     ));
     assert!(!should_collect_agent_abnormal_exit_diagnostics(
-        false, &exit, stderr, None, None
+        false, &exit, stderr, None, None, None
     ));
 
     let diagnostic = FailureDiagnostic::new(
@@ -32,13 +36,15 @@ fn bootstrap_abnormal_exit_diagnostics_allow_captured_stderr_without_resource_pr
         false,
         &exit,
         Some(&diagnostic),
-        None
+        None,
+        false
     ));
     assert!(!should_log_agent_bootstrap_abnormal_exit_diagnostics(
         false,
         &exit,
         None,
-        Some("guest error")
+        Some("guest error"),
+        false
     ));
 
     let successful_exit = ProcessExit::new(1, 0, Vec::new(), Vec::new());
@@ -46,7 +52,8 @@ fn bootstrap_abnormal_exit_diagnostics_allow_captured_stderr_without_resource_pr
         false,
         &successful_exit,
         None,
-        None
+        None,
+        false
     ));
     let timed_out_exit = ProcessExit {
         termination: ExecTermination::TimedOut,
@@ -56,7 +63,8 @@ fn bootstrap_abnormal_exit_diagnostics_allow_captured_stderr_without_resource_pr
         false,
         &timed_out_exit,
         None,
-        None
+        None,
+        false
     ));
 }
 
@@ -71,6 +79,7 @@ fn explicit_enospc_collects_resources_even_with_structured_failure() {
         "",
         Some(&diagnostic),
         Some("thread store initialization failed: No space left on device (os error 28)"),
+        None,
     ));
 }
 
@@ -85,6 +94,15 @@ fn unrelated_structured_failure_does_not_collect_resources() {
         "",
         Some(&diagnostic),
         Some("authentication failed"),
+        None,
+    ));
+    assert!(!should_collect_agent_abnormal_exit_diagnostics(
+        false,
+        &exit,
+        "",
+        None,
+        None,
+        Some(RequestFailureReason::ProviderRateLimited),
     ));
 }
 
@@ -103,8 +121,20 @@ fn guest_disk_full_failure_reason_collects_resources_without_enospc_text() {
                 "",
                 Some(&diagnostic),
                 Some("Antigravity exited without a terminal result"),
+                None,
             ),
             "reason={reason:?}"
+        );
+        assert!(
+            should_collect_agent_abnormal_exit_diagnostics(
+                false,
+                &exit,
+                "",
+                None,
+                None,
+                Some(reason.into()),
+            ),
+            "deferred reason={reason:?}"
         );
         assert!(
             !should_collect_agent_abnormal_exit_diagnostics(
@@ -113,6 +143,7 @@ fn guest_disk_full_failure_reason_collects_resources_without_enospc_text() {
                 "",
                 Some(&diagnostic),
                 Some("Antigravity exited without a terminal result"),
+                None,
             ),
             "cancelled wait must not collect resources for reason={reason:?}"
         );
@@ -126,6 +157,7 @@ fn guest_disk_full_failure_reason_collects_resources_without_enospc_text() {
         "",
         Some(&unrelated),
         Some("Antigravity exited without a terminal result"),
+        None,
     ));
 }
 
