@@ -1060,7 +1060,7 @@ function PresentationTemplateHtmlFrame({
   dataTestId,
   className,
   loading,
-  frameRef,
+  onFrameLoad,
   slideIndex,
 }: {
   readonly html: string | null;
@@ -1068,7 +1068,10 @@ function PresentationTemplateHtmlFrame({
   readonly dataTestId?: string;
   readonly className?: string;
   readonly loading?: "eager" | "lazy";
-  readonly frameRef?: RefCallback<HTMLIFrameElement>;
+  readonly onFrameLoad: (
+    frame: HTMLIFrameElement,
+    slideIndex: number | undefined,
+  ) => void;
   readonly slideIndex?: number;
 }) {
   if (html === null) {
@@ -1077,7 +1080,6 @@ function PresentationTemplateHtmlFrame({
   return (
     <iframe
       key={html}
-      ref={frameRef}
       title={title}
       data-testid={dataTestId}
       data-slide-index={slideIndex}
@@ -1090,7 +1092,7 @@ function PresentationTemplateHtmlFrame({
         className,
       )}
       onLoad={(event) => {
-        event.currentTarget.dataset.loaded = "true";
+        onFrameLoad(event.currentTarget, slideIndex);
       }}
     />
   );
@@ -1122,7 +1124,7 @@ function TemplatePreviewPage({
   const slideDocuments = useLoadable(
     signals.template.openedTemplateSlideDocuments$,
   );
-  const setFrameRef = useSet(signals.template.setOpenedTemplateFrameRef$);
+  const onFrameLoad = useSet(signals.template.onOpenedTemplateFrameLoad$);
   const activeSlideHasBeats = useGet(
     signals.template.openedTemplateActiveSlideHasBeats$,
   );
@@ -1230,7 +1232,7 @@ function TemplatePreviewPage({
             title={item.title}
             singleColumn={!hasThemes}
             focusRef={focusPreview}
-            frameRef={setFrameRef}
+            onFrameLoad={onFrameLoad}
             activeSlideIndex={activeSlideIndex}
             slideCount={detailSlideCount}
             lowResolutionImage={detailLowResolutionImage}
@@ -1267,7 +1269,7 @@ function TemplatePreviewPage({
                   />
                   <PresentationTemplateHtmlFrame
                     html={documents?.[slideIndex]?.html ?? null}
-                    frameRef={setFrameRef}
+                    onFrameLoad={onFrameLoad}
                     loading="lazy"
                     title={t(
                       ($) => {
@@ -1331,7 +1333,7 @@ function TemplateDetailStage({
   title,
   singleColumn = false,
   focusRef,
-  frameRef,
+  onFrameLoad,
   activeSlideIndex,
   slideCount,
   lowResolutionImage,
@@ -1345,7 +1347,10 @@ function TemplateDetailStage({
   readonly title: string;
   readonly singleColumn?: boolean;
   readonly focusRef: RefCallback<HTMLDivElement>;
-  readonly frameRef: RefCallback<HTMLIFrameElement>;
+  readonly onFrameLoad: (
+    frame: HTMLIFrameElement,
+    slideIndex: number | undefined,
+  ) => void;
   readonly activeSlideIndex: number;
   readonly slideCount: number;
   readonly lowResolutionImage: string;
@@ -1406,7 +1411,7 @@ function TemplateDetailStage({
             key={slideDocument.id}
             html={slideDocument.html}
             slideIndex={slideIndex}
-            frameRef={frameRef}
+            onFrameLoad={onFrameLoad}
             title={
               active
                 ? t(
@@ -2723,7 +2728,7 @@ function useComposerAddMenuGroups(
   signals: ComposerSignals,
 ): readonly ComposerAddMenuGroup[] {
   const { t } = useTranslation();
-  const fileInput = useGet(signals.draft.composerFileInput$);
+  const openFilePicker = useSet(signals.draft.openFilePicker$);
   const openSkillImportDialog = useSet(openSkillImportDialog$);
   const drivePicker = useGoogleDrivePickerMenuItem(signals);
 
@@ -2747,7 +2752,7 @@ function useComposerAddMenuGroups(
           return $.chat.attachments.attach;
         }),
         onSelect: () => {
-          fileInput?.showPicker();
+          openFilePicker();
         },
       },
       drivePicker,
@@ -3465,13 +3470,12 @@ function ComposerTemporaryModelNotice({
 
 function ComposerFileInput({ signals }: { signals: ComposerSignals }) {
   const { t } = useTranslation();
-  const setFileInput = useSet(signals.draft.setComposerFileInput$);
   const transferFiles = useSet(signals.draft.transferFiles$);
   const viewSignal = useViewSignal();
 
   return (
     <input
-      ref={setFileInput}
+      data-composer-file-input=""
       type="file"
       className="hidden"
       aria-label={t(($) => {

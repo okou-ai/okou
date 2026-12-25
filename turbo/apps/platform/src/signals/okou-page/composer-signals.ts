@@ -200,11 +200,7 @@ interface ComposerDraftSignals extends ReturnType<
   readonly voicePlayer$: Computed<VoicePlayer | null>;
   readonly dragOver$: Computed<boolean>;
   readonly setDragOver$: Command<void, [boolean]>;
-  readonly composerFileInput$: Computed<HTMLInputElement | null>;
-  readonly setComposerFileInput$: Command<
-    (() => void) | undefined,
-    [HTMLInputElement | null]
-  >;
+  readonly openFilePicker$: Command<void, []>;
   readonly save$: Command<Promise<void>, [AbortSignal]>;
 }
 
@@ -337,22 +333,6 @@ function forwardFeedbackPlaceholder(): string {
   return i18n.t(($) => {
     return $.chat.forward.composerPlaceholder;
   });
-}
-
-function createComposerFileInputSignals() {
-  const internal$ = state<HTMLInputElement | null>(null);
-  const composerFileInput$ = computed((get) => {
-    return get(internal$);
-  });
-  const setComposerFileInput$ = onRef(
-    command(({ set }, element: HTMLInputElement, signal: AbortSignal) => {
-      signal.addEventListener("abort", () => {
-        set(internal$, null);
-      });
-      set(internal$, element);
-    }),
-  );
-  return { composerFileInput$, setComposerFileInput$ };
 }
 
 function composerEditorSignals(
@@ -542,7 +522,7 @@ function composerTemplateSignals(
 function composerDraftSignals(
   editor: WorkflowComposerSignals,
   options: CreateComposerSignalsOptions["draft"],
-  fileInput: ReturnType<typeof createComposerFileInputSignals>,
+  openFilePicker$: Command<void, []>,
 ): ComposerDraftSignals {
   const draft = options.signals;
   const voicePlayer$ = computed((get) => {
@@ -569,7 +549,7 @@ function composerDraftSignals(
     voicePlayer$,
     dragOver$: draft.dragOver$,
     setDragOver$: draft.setDragOver$,
-    ...fileInput,
+    openFilePicker$,
     save$: options.save$,
   };
 }
@@ -694,17 +674,17 @@ export function createComposerSignals(
     workflowComposer,
     { voice, create, taskChips },
   );
-  const fileInput = createComposerFileInputSignals();
-  const draftSignals = composerDraftSignals(
-    workflowComposer,
-    options.draft,
-    fileInput,
-  );
   const googleDrivePicker = createGoogleDrivePickerSignals({
     threadId: options.threadId,
     uploadAttachment$: draft.uploadAttachment$,
     saveDraft$: options.draft.save$,
   });
+  const lifecycle = createComposerLifecycleRef(taskChips, googleDrivePicker);
+  const draftSignals = composerDraftSignals(
+    workflowComposer,
+    options.draft,
+    lifecycle.openFilePicker$,
+  );
   return {
     threadId: options.threadId,
     activeProject$,
@@ -761,7 +741,7 @@ export function createComposerSignals(
       ui.template,
       options.draft.save$,
     ),
-    setLifecycleRef$: createComposerLifecycleRef(taskChips, googleDrivePicker),
+    setLifecycleRef$: lifecycle.setLifecycleRef$,
   };
 }
 
@@ -769,18 +749,31 @@ function createComposerLifecycleRef(
   taskChips: ComposerTaskChipsSignals,
   googleDrivePicker: GoogleDrivePickerSignals,
 ) {
-  return onRef<HTMLElement>(
+  let root: HTMLElement | null = null;
+  const setLifecycleRef$ = onRef<HTMLElement>(
     command(({ set }, element: HTMLElement, signal: AbortSignal) => {
+      root = element;
       set(taskChips.home.layout.mount$, element, signal);
       signal.addEventListener(
         "abort",
         () => {
+          if (root === element) {
+            root = null;
+          }
           set(googleDrivePicker.close$);
         },
         { once: true },
       );
     }),
   );
+  const openFilePicker$ = command(() => {
+    root
+      ?.querySelector<HTMLInputElement>(
+        'input[type="file"][data-composer-file-input]',
+      )
+      ?.showPicker();
+  });
+  return { setLifecycleRef$, openFilePicker$ };
 }
 
 /**
