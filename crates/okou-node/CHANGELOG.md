@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.46.1](https://github.com/okou-ai/okou/compare/okou-node-v1.46.0...okou-node-v1.46.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **local-agent:** fix claude, codex and antigravity hooks, status and approvals ([#59512](https://github.com/okou-ai/okou/issues/59512)) ([ec40150](https://github.com/okou-ai/okou/commit/ec4015036d21f2ecf7d1dba4dec064411f671c6e))
+
 ## [1.46.0](https://github.com/okou-ai/okou/compare/okou-node-v1.45.0...okou-node-v1.46.0) (2026-12-24)
 
 
