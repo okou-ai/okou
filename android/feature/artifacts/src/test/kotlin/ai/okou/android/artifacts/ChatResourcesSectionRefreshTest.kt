@@ -285,6 +285,7 @@ class ChatResourcesSectionRefreshTest {
                 started.await()
                 repeat(3) { changes.emit(relatedChange) }
                 runCurrent()
+                assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 assertEquals(
                     listOf("Created v1", "Communicating v1"),
                     catalog.value.relatedChats.confirmed?.rows()?.map { it.title },
@@ -300,7 +301,6 @@ class ChatResourcesSectionRefreshTest {
                 assertFalse(catalog.value.relatedChats.checking)
                 assertEquals(1, childrenRequests.get())
                 assertEquals(1, communicationsRequests.get())
-                assertTrue(api.cancelledRequests.tryReceive().isFailure)
                 if (status == 401) {
                     assertEquals(401, (sessionFailures.single() as ApiFailure.Http).status)
                 } else assertTrue(sessionFailures.isEmpty())
