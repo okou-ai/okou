@@ -150,7 +150,7 @@
       "signIn": "로그인",
       "signInFailed": "로그인 화면을 열 수 없습니다.",
       "switchAccount": "계정 전환",
-      "switchAccountFailed": "계정 전환 화면을 열 수 없습니다.",
+      "switchAccountFailed": "계정을 전환할 수 없습니다. 다시 시도해 주세요.",
       "title": "이 아티팩트를 볼 수 없습니다",
       "websiteAuthenticationDescription": "이 웹사이트에 접근할 수 있는 계정으로 로그인하세요.",
       "websiteAuthenticationSignedInDescription": "계속하여 현재 계정의 접근 권한을 확인하세요.",
@@ -4048,6 +4048,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "요청 실패"
+    },
+    "sessionChanged": {
+      "description": "현재 계정으로 계속하려면 이 페이지를 새로고침하세요.",
+      "refresh": "새로고침",
+      "title": "로그인 상태가 변경되었습니다"
     }
   },
   "ideation": {

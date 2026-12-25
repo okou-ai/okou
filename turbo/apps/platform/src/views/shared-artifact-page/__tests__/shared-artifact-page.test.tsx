@@ -14,7 +14,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   mockClerkSessionTransitioning,
   mockedClerk,
@@ -1333,6 +1333,18 @@ test("shared-artifact-page-008 carries the reader's return address into the acco
     expect(changeAccount).toBeEnabled();
   });
   expect(mockedClerk.signOut).not.toHaveBeenCalled();
+  const reload = vi.spyOn(window.location, "reload");
+  const clerk = context.mocks.clerk();
+  act(() => {
+    clerk.user(
+      { id: "editor", fullName: "Jamie Chen" },
+      { id: "new", token: "new-token" },
+    );
+    clerk.organization({ activeOrg: { id: "editor-org", name: "Editorial" } });
+    clerk.stateChanged();
+  });
+  expect(reload).toHaveBeenCalledOnce();
+  expect(location.href).toBe(returnTo);
 });
 
 test("shared-artifact-page-010 displays the public audience alongside the image type", async () => {

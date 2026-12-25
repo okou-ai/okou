@@ -151,7 +151,7 @@
       "signIn": "Se connecter",
       "signInFailed": "Impossible d’ouvrir la connexion.",
       "switchAccount": "Changer de compte",
-      "switchAccountFailed": "Impossible d’ouvrir le sélecteur de compte.",
+      "switchAccountFailed": "Impossible de changer de compte. Réessayez.",
       "title": "Vous ne pouvez pas consulter cet artefact",
       "websiteAuthenticationDescription": "Connectez-vous avec un compte autorisé à accéder à ce site web.",
       "websiteAuthenticationSignedInDescription": "Continuez pour vérifier l’accès avec votre compte actuel.",
@@ -4117,6 +4117,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "La requête a échoué"
+    },
+    "sessionChanged": {
+      "description": "Actualisez cette page pour continuer avec votre compte actuel.",
+      "refresh": "Actualiser",
+      "title": "La session a changé"
     }
   },
   "ideation": {

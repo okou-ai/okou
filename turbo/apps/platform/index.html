@@ -46,20 +46,69 @@
             });
             window.location.replace(destination);
           },
-          requireForceUpgrade() {
-            if (controller.signal.aborted) {
+          async recoverClerkSession(userId, orgId, prompt) {
+            // Retire only this document. Signing out would also end the
+            // replacement session in other tabs.
+            if (!this.beginRecovery(prompt)) {
               return;
             }
+            let client;
+            try {
+              client = await window.Clerk.client.reload();
+            } catch {
+              // A failed lookup cannot establish who owns the current URL.
+              if (window._okou === this) {
+                window.location.replace("/");
+              }
+              return;
+            }
+            if (window._okou !== this) {
+              return;
+            }
+            const active = client.signedInSessions.find(
+              (session) =>
+                session.id === client.lastActiveSessionId &&
+                session.status === "active",
+            );
+            if (
+              active?.user?.id === userId &&
+              active.lastActiveOrganizationId === orgId
+            ) {
+              window.location.reload();
+            } else if (client.signedInSessions.length) {
+              window.location.replace("/");
+            } else {
+              const signIn = new URL("/sign-in", window.location.origin);
+              signIn.searchParams.set("redirect_url", window.location.href);
+              window.location.replace(signIn.href);
+            }
+          },
+          requireForceUpgrade() {
+            if (this.beginRecovery()) {
+              window.location.reload();
+            }
+          },
+          beginRecovery(sessionPrompt) {
+            const sessionChanged = Boolean(sessionPrompt);
+            if (controller.signal.aborted) {
+              return false;
+            }
             controller.abort(
-              new DOMException("Client upgrade required", "AbortError"),
+              new DOMException(
+                sessionChanged ? "Session changed" : "Client upgrade required",
+                "AbortError",
+              ),
             );
             let shouldAutoReload = false;
             try {
-              const key = "okou:force-upgrade-reload";
-              const version =
-                document
-                  .querySelector('meta[name="okou-app-version"]')
-                  ?.getAttribute("content") ?? "";
+              const key = sessionChanged
+                ? "okou:session-recovery-reload"
+                : "okou:force-upgrade-reload";
+              const version = sessionChanged
+                ? ""
+                : (document
+                    .querySelector('meta[name="okou-app-version"]')
+                    ?.getAttribute("content") ?? "");
               const raw = window.sessionStorage.getItem(key);
               const now = Date.now();
               let recentSameVersion = false;
@@ -88,8 +137,7 @@
               shouldAutoReload = false;
             }
             if (shouldAutoReload) {
-              window.location.reload();
-              return;
+              return true;
             }
             const skeleton = document.getElementById("app-bootstrap-skeleton");
             if (skeleton) {
@@ -105,6 +153,15 @@
               if (brand && brandSlot) {
                 brandSlot.textContent = brand;
               }
+              if (sessionChanged) {
+                notice.querySelector("#app-force-upgrade-title").textContent =
+                  sessionPrompt.title || "Session changed";
+                notice.querySelector(
+                  "#app-force-upgrade-description",
+                ).textContent =
+                  sessionPrompt.description ||
+                  "Refresh this page to continue with your current account.";
+              }
               notice.setAttribute("role", "dialog");
               notice.setAttribute("aria-modal", "true");
               notice.hidden = false;
@@ -114,6 +171,9 @@
                 "[data-force-upgrade-reload]",
               );
               if (reloadButton) {
+                if (sessionPrompt?.refresh) {
+                  reloadButton.textContent = sessionPrompt.refresh;
+                }
                 reloadButton.addEventListener(
                   "click",
                   () => {
@@ -123,6 +183,7 @@
                 );
               }
             }
+            return false;
           },
         };
       })();

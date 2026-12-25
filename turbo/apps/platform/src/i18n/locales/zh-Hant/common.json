@@ -150,7 +150,7 @@
       "signIn": "登入",
       "signInFailed": "無法開啟登入頁面。",
       "switchAccount": "切換帳號",
-      "switchAccountFailed": "無法開啟帳號切換器。",
+      "switchAccountFailed": "切換帳號失敗，請再試一次。",
       "title": "你沒有權限檢視這個成果",
       "websiteAuthenticationDescription": "請使用有權存取此網站的帳號登入。",
       "websiteAuthenticationSignedInDescription": "繼續以目前帳號驗證存取權限。",
@@ -4048,6 +4048,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "請求失敗"
+    },
+    "sessionChanged": {
+      "description": "請重新整理頁面，使用目前的帳號繼續。",
+      "refresh": "重新整理",
+      "title": "登入狀態已變更"
     }
   },
   "ideation": {

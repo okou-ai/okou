@@ -12,6 +12,7 @@ export enum FeatureSwitchKey {
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
+  HostedSiteAccountSwitch = "hostedSiteAccountSwitch",
   ArtifactUploadFormat = "_artifactUploadFormat",
   TemplateUsage = "_templateUsage",
   ImageModelGuidance = "imageModelGuidance",

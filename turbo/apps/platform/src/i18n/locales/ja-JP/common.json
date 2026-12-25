@@ -150,7 +150,7 @@
       "signIn": "ログイン",
       "signInFailed": "ログイン画面を開けませんでした。",
       "switchAccount": "アカウントを切り替える",
-      "switchAccountFailed": "アカウント切り替え画面を開けませんでした。",
+      "switchAccountFailed": "アカウントを切り替えられませんでした。もう一度お試しください。",
       "title": "このアーティファクトを表示できません",
       "websiteAuthenticationDescription": "このウェブサイトにアクセスできるアカウントでログインしてください。",
       "websiteAuthenticationSignedInDescription": "現在のアカウントでアクセス権を確認するには、続行してください。",
@@ -4048,6 +4048,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "リクエストが失敗しました"
+    },
+    "sessionChanged": {
+      "description": "現在のアカウントで続行するには、このページを再読み込みしてください。",
+      "refresh": "再読み込み",
+      "title": "ログイン状態が変わりました"
     }
   },
   "ideation": {

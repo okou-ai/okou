@@ -150,7 +150,7 @@
       "signIn": "साइन इन करें",
       "signInFailed": "साइन इन नहीं खुल सका।",
       "switchAccount": "खाता बदलें",
-      "switchAccountFailed": "खाता बदलने की विंडो नहीं खुल सकी।",
+      "switchAccountFailed": "खाता नहीं बदला जा सका। फिर से कोशिश करें।",
       "title": "आप यह आर्टिफ़ैक्ट नहीं देख सकते",
       "websiteAuthenticationDescription": "ऐसे खाते से साइन इन करें जिसे इस वेबसाइट का ऐक्सेस है।",
       "websiteAuthenticationSignedInDescription": "अपने मौजूदा खाते से ऐक्सेस की पुष्टि करने के लिए जारी रखें।",
@@ -4070,6 +4070,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "अनुरोध विफल रहा"
+    },
+    "sessionChanged": {
+      "description": "अपने मौजूदा खाते से जारी रखने के लिए इस पेज को रीफ़्रेश करें।",
+      "refresh": "रीफ़्रेश करें",
+      "title": "सेशन बदल गया है"
     }
   },
   "ideation": {

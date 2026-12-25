@@ -9,7 +9,7 @@ import {
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { clerk$, clerkUser$ } from "../auth.ts";
 import {
-  createSessionTokenRefresh,
+  createSessionTokenReader,
   waitForClerkSession,
 } from "../clerk-token.ts";
 import type {
@@ -123,9 +123,9 @@ const initializeChatDatabase$ = command(
     signal.addEventListener("abort", unsubscribe, { once: true });
 
     const baseCreateClient = get(apiClient$);
-    const forceRefresh = createSessionTokenRefresh();
+    const readToken = createSessionTokenReader();
     const getToken = async (
-      skipCache: boolean,
+      refreshOwner: string | undefined,
       requestSignal?: AbortSignal,
     ): Promise<string | null> => {
       const effectiveSignal = requestSignal
@@ -146,9 +146,10 @@ const initializeChatDatabase$ = command(
       };
       const activeSession = await requireMemberSession();
       // Clerk scopes this token explicitly, even while its active organization is changing.
-      const token = await activeSession.getToken({
+      const token = await readToken(clerk, effectiveSignal, {
+        session: activeSession,
         organizationId: identity.orgId,
-        ...(skipCache && { skipCache: true }),
+        refreshOwner,
       });
       await requireMemberSession();
       return token;
@@ -160,12 +161,10 @@ const initializeChatDatabase$ = command(
       return baseCreateClient(contract, {
         ...options,
         getToken: (requestSignal) => {
-          return getToken(false, requestSignal);
+          return getToken(undefined, requestSignal);
         },
         refreshToken: (owner) => {
-          return forceRefresh(owner, () => {
-            return getToken(true);
-          });
+          return getToken(owner);
         },
       });
     };

@@ -43,6 +43,7 @@ import { invalidateRemoteDeviceDirectory$ } from "../../remote-devices.ts";
 import { reverify$ } from "../../reverification.ts";
 import { orgPlanCapabilities$ } from "../org-plan-capabilities.ts";
 import { apiClient$ } from "../../api-client.ts";
+import { readClerkToken } from "../../clerk-token.ts";
 import { clerk$, resolveAppAuthUrl } from "../../auth.ts";
 import { refreshOrgMembers$ } from "../../external/org-members.ts";
 import { accept } from "../../../lib/accept.ts";
@@ -839,7 +840,7 @@ export const changeRole$ = command(
     );
     const clerk = await get(clerk$);
     signal.throwIfAborted();
-    await clerk.session?.getToken({ skipCache: true });
+    await readClerkToken(clerk, signal, { skipCache: true });
     signal.throwIfAborted();
     set(refreshOrgMembers$);
     set(refreshOrg$);

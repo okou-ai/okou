@@ -150,7 +150,7 @@
       "signIn": "Anmelden",
       "signInFailed": "Die Anmeldung konnte nicht geöffnet werden.",
       "switchAccount": "Konto wechseln",
-      "switchAccountFailed": "Die Kontoauswahl konnte nicht geöffnet werden.",
+      "switchAccountFailed": "Das Konto konnte nicht gewechselt werden. Versuche es erneut.",
       "title": "Du kannst dieses Artefakt nicht ansehen",
       "websiteAuthenticationDescription": "Melde dich mit einem Konto an, das auf diese Website zugreifen kann.",
       "websiteAuthenticationSignedInDescription": "Fahre fort, um den Zugriff mit deinem aktuellen Konto zu prüfen.",
@@ -4070,6 +4070,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Die Anfrage ist fehlgeschlagen"
+    },
+    "sessionChanged": {
+      "description": "Lade die Seite neu, um mit deinem aktuellen Konto fortzufahren.",
+      "refresh": "Neu laden",
+      "title": "Sitzung geändert"
     }
   },
   "ideation": {

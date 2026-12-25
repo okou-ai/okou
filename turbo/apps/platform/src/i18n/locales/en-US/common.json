@@ -150,7 +150,7 @@
       "signIn": "Sign in",
       "signInFailed": "Could not open sign-in.",
       "switchAccount": "Switch account",
-      "switchAccountFailed": "Could not open the account switcher.",
+      "switchAccountFailed": "Couldn’t switch accounts. Try again.",
       "title": "You can’t view this artifact",
       "websiteAuthenticationDescription": "Sign in with an account that can access this website.",
       "websiteAuthenticationSignedInDescription": "Continue to verify access with your current account.",
@@ -4070,6 +4070,11 @@
     "errors": {
       "httpStatus": "HTTP {{status}}",
       "requestFailed": "Request failed"
+    },
+    "sessionChanged": {
+      "description": "Refresh this page to continue with your current account.",
+      "refresh": "Refresh",
+      "title": "Session changed"
     }
   },
   "ideation": {
