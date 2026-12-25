@@ -477,8 +477,9 @@ bash scripts/gradle.sh :core:api:test :core:api-artifacts:test :core:api-banking
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
 boundary, cursor/replay recovery and retired-owner publication. The chat-list
 Compose suites hold real HTTP responses while exercising native navigation. `NativeChatListTest`
-runs list → history → Back, Settings and recreation on the existing API 35 managed
-device. History tests cover real gzip transport, malformed archives, paired
+verifies hardware-rendered first paint from pre-seeded cache, workspace search IME, adaptive
+two-pane display overrides, and swipe-to-archive with Undo on the API 35 managed device.
+History tests cover real gzip transport, malformed archives, paired
 cursors, disk reopen, dirty retry, retired results and visible read confirmation.
 The shared test fixture closes the store before saving or restoring the entire
 cache directory, including outstanding removal markers. The next open reads
@@ -491,7 +492,7 @@ before dispatch without incorrectly freezing an editable draft.
 `PersonalInstructionsSettingsTest` holds the actual HTTP read while Settings stays
 usable and checks native selection through conflicts. `NativeInstructionsTest`
 uses the API 35 device for multiline input, IME/system Back, Activity recreation,
-save and external-version conflict. These tests use isolated fake server content;
+platform `InputConnection` composing across external refresh, and save. These tests use isolated fake server content;
 they do not modify production Instructions or establish OEM keyboard coverage.
 
 The plain Kotlin state-holder tests do not themselves use Android APIs. An
@@ -514,14 +515,11 @@ with a bearer token, Android client headers, and empty body (while `ApiClientTes
 `:core:realtime`'s `RealtimeTokenBridgeTest` verifies initial/renewal bridging and
 cancellable shutdown. `:core:realtime`'s `AblyRealtimeConnectionTest` starts/closes
 the real Android SDK with held or failed authentication. `RealtimeRoutingTest` keeps
-canonical history held while list changes and status failures remain independent. `NativeRealtimeTest` covers
-the real native route's connecting first display, cross-client confirmed changes,
-disconnect/reconnect and foreground restoration while retaining a typed draft.
+canonical history held while list changes and status failures remain independent.
 The same foreground SDK connection carries the visible conversation's confirmed active-run
 output channel. `RunOutputModelTest` covers Web-compatible transient output, ownership,
 retention and persisted-ID replacement; real-SDK protocol tests cover decoding and run-channel
-cleanup. The native realtime journey displays streamed text, preserves it through a gap and
-reconnect, then replaces it with canonical saved text while retaining the draft. Chunks never
+cleanup. Chunks never
 enter the durable cache. Chunk zero starts a block, later payloads append in arrival order,
 and a missing first chunk waits for canonical history. Cached active runs can subscribe before
 HTTP catch-up; reconnects and thread navigation preserve received blocks. Native output adds no
@@ -590,6 +588,14 @@ the import (including aliases) or the fully qualified reference. With
 unless an explicit import binds that name. Use explicit imports to avoid
 ambiguity with local declarations. `By`, `BySelector` and `UiObject2`, including
 `scroll()` and `scrollUntil()`, remain supported.
+
+`NativeTestChecksTest` in `:checks:test` additionally audits `androidTest` sources,
+rejecting `waitForIdle()`, `waitForWindowUpdate()`, and non-capture
+`waitForStableInActiveWindow()`, forbidding `writeToTestStorage()` outside
+`NativeCaseScope.captureFailure` and `ScreenCapture` outside `ScreenCapture.kt`,
+forbidding raw `wm size`/`wm density`/`font_scale` shell commands outside
+`NativeCaseScope.withDisplayOverrides`, and limiting each device test function or
+helper to at most one `withDisplayOverrides` block.
 
 ### Saved-state policy
 

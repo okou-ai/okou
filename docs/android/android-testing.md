@@ -62,12 +62,14 @@ just to preserve tests for an obsolete API.
 
 Keep new or substantially changed JVM cases within **5 seconds** each and
 Debug device cases within **20 seconds** each on their regular CI runners. Use
-the JUnit `testcase` duration for this budget. For a repeatable overrun, reduce
-fixture cost, use controlled completion or virtual time where the test owns the
-clock, or move independent assertions to the smallest production boundary that
-covers them. When a required end-to-end behavior needs more time, document the
-measured duration and the reason in the PR. Keep waits bounded and preserve
-fixture cleanup on failure.
+the JUnit `testcase` duration for this budget. `check-native-results.py` warns
+on any Debug device case over **20 seconds** and fails `ci-gate-android` above
+**30 seconds** so monolithic device tests cannot regress the suite. For a
+repeatable overrun, reduce fixture cost, use controlled completion or virtual
+time where the test owns the clock, or move independent assertions to the
+smallest production boundary that covers them. When a required end-to-end
+behavior needs more time, document the measured duration and the reason in the
+PR. Keep waits bounded and preserve fixture cleanup on failure.
 
 JVM CI assigns each top-level test class and its nested classes to one shard.
 The class-name hash assigns classes by default. The CI layout can override the
@@ -132,7 +134,15 @@ job time with build and device setup time in view. See the
 The [test wait lint check](../../android/README.md#test-wait-check) catches
 direct blocking sleeps, legacy UI Automator references, zero-argument
 `takeRequest()` calls and idle waits before an explicit mount or during a known
-pause. Review helper calls, lifecycle transitions and clock ownership in context.
+pause. `NativeTestChecksTest` in `:checks:test` additionally rejects
+`waitForIdle()`, `waitForWindowUpdate()`, and non-capture
+`waitForStableInActiveWindow()` in `androidTest`, forbids persisting screenshots
+via `writeToTestStorage()` or `ScreenCapture` outside failure diagnostics and
+manual capture recipes, rejects raw `wm size`/`wm density`/`font_scale` shell
+commands outside `NativeCaseScope.withDisplayOverrides`, and limits each device
+test function or helper to at most one `withDisplayOverrides` block (multi-size and large-text
+matrices belong in Robolectric `@Config(qualifiers = ...)`). Review helper
+calls, lifecycle transitions and clock ownership in context.
 
 ### Local Sandbox Verification
 
