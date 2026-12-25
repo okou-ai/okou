@@ -7,7 +7,6 @@ import {
   type TSESLint,
   type TSESTree,
 } from "@typescript-eslint/utils";
-import { legacyReadKey, legacyReads } from "../no-get-signal/legacy.ts";
 import { createRule } from "../utils.ts";
 
 function typeNodeMentionsAbortSignal(typeNode: TSESTree.TypeNode): boolean {
@@ -53,24 +52,70 @@ function initMentionsAbortController(init: TSESTree.Expression): boolean {
   return false;
 }
 
-function isSignalDeclaration(node: TSESTree.VariableDeclarator): boolean {
+function importedName(specifier: TSESTree.ImportSpecifier) {
+  const { imported } = specifier;
+  return imported.type === AST_NODE_TYPES.Identifier
+    ? imported.name
+    : imported.value;
+}
+
+function ccstatePrimitive(
+  source: TSESLint.SourceCode,
+  { callee }: TSESTree.CallExpression,
+) {
+  const id =
+    callee.type === AST_NODE_TYPES.MemberExpression ? callee.object : callee;
+  if (id.type !== AST_NODE_TYPES.Identifier) {
+    return null;
+  }
+  const specifier = ASTUtils.findVariable(source.getScope(id), id)?.defs[0]
+    ?.node;
+  if (!specifier) {
+    return callee.type === AST_NODE_TYPES.Identifier ? callee.name : null;
+  }
+  if (
+    (specifier.type !== AST_NODE_TYPES.ImportSpecifier &&
+      specifier.type !== AST_NODE_TYPES.ImportNamespaceSpecifier) ||
+    specifier.parent.type !== AST_NODE_TYPES.ImportDeclaration ||
+    specifier.parent.source.value !== "ccstate" ||
+    specifier.parent.importKind === "type"
+  ) {
+    return null;
+  }
+  if (specifier.type === AST_NODE_TYPES.ImportNamespaceSpecifier) {
+    return callee.type === AST_NODE_TYPES.MemberExpression
+      ? ASTUtils.getPropertyName(callee, source.getScope(callee))
+      : null;
+  }
+  return callee.type === AST_NODE_TYPES.Identifier &&
+    specifier.importKind !== "type"
+    ? importedName(specifier)
+    : null;
+}
+
+function isSignalDeclaration(
+  source: TSESLint.SourceCode,
+  node: TSESTree.VariableDeclarator,
+): boolean {
   const call = node.init;
   if (
     node.id.type !== AST_NODE_TYPES.Identifier ||
-    call?.type !== AST_NODE_TYPES.CallExpression ||
-    call.callee.type !== AST_NODE_TYPES.Identifier ||
-    (call.callee.name !== "state" && call.callee.name !== "computed")
+    call?.type !== AST_NODE_TYPES.CallExpression
   ) {
     return false;
   }
-  return (
+  const hasSignal =
     call.typeArguments?.params.some(typeNodeMentionsAbortSignal) ||
     call.arguments.some(
       (arg) =>
         arg.type !== AST_NODE_TYPES.SpreadElement &&
         initMentionsAbortController(arg),
-    )
-  );
+    );
+  if (!hasSignal) {
+    return false;
+  }
+  const primitive = ccstatePrimitive(source, call);
+  return primitive === "state" || primitive === "computed";
 }
 
 function importedLifetime(filename: string, root: string, source: string) {
@@ -121,17 +166,17 @@ function isGetter(source: TSESLint.SourceCode, callee: TSESTree.Identifier) {
   const owner = callback.parent;
   if (
     owner.type !== AST_NODE_TYPES.CallExpression ||
-    owner.callee.type !== AST_NODE_TYPES.Identifier ||
     owner.arguments[0] !== callback
   ) {
     return false;
   }
-  if (owner.callee.name === "computed") {
+  const primitive = ccstatePrimitive(source, owner);
+  if (primitive === "computed") {
     return callback.params[0] === definition.name;
   }
   const property = definition.name.parent;
   return (
-    owner.callee.name === "command" &&
+    primitive === "command" &&
     property.type === AST_NODE_TYPES.Property &&
     property.parent === callback.params[0] &&
     property.value === definition.name &&
@@ -178,45 +223,24 @@ export default createRule({
     },
     schema: [],
     messages: {
-      stale:
-        "Remove the obsolete '{{key}}' entry from the corresponding ccstate/no-get-signal inventory.",
       noGetSignal:
         "Pass the owner's AbortSignal as the final argument instead of reading it from state. See docs/app/platform-ccstate.md#asynchronous-ownership.",
     },
   },
   create(context) {
     const filename = path.resolve("/", context.filename.replaceAll("\\", "/"));
-    const signals = /^(.*\/src\/signals)\/(.+)$/u.exec(filename);
-
-    const remaining = new Set(signals ? legacyReads[signals[2]] : undefined);
+    const signalsRoot = /^(.*\/src\/signals)\//u.exec(filename)?.[1];
 
     function checkReads(
-      declaration: TSESTree.VariableDeclarator | TSESTree.ImportDeclaration,
-      lifetime?: string,
+      declaration:
+        | TSESTree.VariableDeclarator
+        | TSESTree.ImportSpecifier
+        | TSESTree.ImportNamespaceSpecifier,
+      namespaceExport?: string,
     ) {
       for (const variable of context.sourceCode.getDeclaredVariables(
         declaration,
       )) {
-        const specifier = variable.defs[0]?.node;
-        const namespace =
-          specifier?.type === AST_NODE_TYPES.ImportNamespaceSpecifier;
-        if (lifetime && !namespace) {
-          if (
-            specifier?.type !== AST_NODE_TYPES.ImportSpecifier ||
-            specifier.importKind === "type"
-          ) {
-            continue;
-          }
-          const imported = specifier.imported;
-          const name =
-            imported.type === AST_NODE_TYPES.Identifier
-              ? imported.name
-              : imported.value;
-          if (name !== lifetime) {
-            continue;
-          }
-        }
-
         for (const reference of variable.references) {
           if (
             reference.identifier.type !== AST_NODE_TYPES.Identifier ||
@@ -228,45 +252,43 @@ export default createRule({
           const call = getRead(
             context.sourceCode,
             reference.identifier,
-            namespace ? lifetime : undefined,
+            namespaceExport,
           );
-          if (!call) {
-            continue;
+          if (call) {
+            context.report({ node: call, messageId: "noGetSignal" });
           }
-          if (
-            lifetime &&
-            remaining.size > 0 &&
-            remaining.delete(legacyReadKey(context.sourceCode, call, lifetime))
-          ) {
-            continue;
-          }
-          context.report({ node: call, messageId: "noGetSignal" });
         }
       }
     }
 
     return {
-      "Program:exit"(node) {
-        for (const key of remaining) {
-          context.report({ node, messageId: "stale", data: { key } });
-        }
-      },
       VariableDeclarator(node) {
-        if (isSignalDeclaration(node)) {
+        if (isSignalDeclaration(context.sourceCode, node)) {
           checkReads(node);
         }
       },
       ImportDeclaration(node) {
-        if (!signals || node.importKind === "type") {
+        if (!signalsRoot || node.importKind === "type") {
           return;
         }
         const lifetime = importedLifetime(
           filename,
-          signals[1],
+          signalsRoot,
           node.source.value,
         );
-        if (lifetime) {
-          checkReads(node, lifetime);
+        if (!lifetime) {
+          return;
+        }
+        for (const specifier of node.specifiers) {
+          if (specifier.type === AST_NODE_TYPES.ImportNamespaceSpecifier) {
+            checkReads(specifier, lifetime);
+          } else if (
+            specifier.type === AST_NODE_TYPES.ImportSpecifier &&
+            specifier.importKind !== "type" &&
+            importedName(specifier) === lifetime
+          ) {
+            checkReads(specifier);
+          }
         }
       },
     };

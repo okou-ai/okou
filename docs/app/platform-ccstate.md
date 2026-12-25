@@ -104,15 +104,18 @@ signal as the final positional argument to asynchronous commands. Use the client
 `fetchOptions.signal` at the HTTP boundary. After an uncancellable await,
 call `signal.throwIfAborted()` before starting more work or committing effects.
 
-Code under `signals/` receives the owner's signal as an argument. Do not read
-`pageSignal$` or `rootSignal$` with `get` there, because callers can no longer
-see or choose the lifetime. An `onRef` follow-up that must outlive its element is
-the exception; see
+Pass the owner's signal into code under `signals/`. Do not read `pageSignal$`
+or `rootSignal$` with `get` there, even in setup commands, lifecycle helpers or
+`onRef` callbacks. The caller must be able to choose the lifetime.
+`ccstate/no-get-signal` checks reads of locally declared signal state. Under
+`signals/` it also checks direct imports of these two signals, including
+renamed imports and static namespace members.
+
+Use the signal supplied by `onRef` for work tied to the mounted element. When
+the element leaves, that signal has already aborted. If removal triggers a
+follow-up such as measuring the remaining list, have the page or app pass its
+signal into the ref factory and use it for that follow-up. See
 [Use the owner that outlives the change](resize-observer.md#use-the-owner-that-outlives-the-change).
-`ccstate/no-get-signal` checks local signal declarations and direct imports of
-`pageSignal$` and `rootSignal$` in `signals/`, including renamed imports and
-namespace members. It does not exempt a callback based on its name. Review
-the lifetime of any follow-up that needs to run after unmount.
 
 Do not add arbitrary application deadlines or wrap requests in `Promise.race`
 to simulate cancellation. A race can stop the caller waiting while the
