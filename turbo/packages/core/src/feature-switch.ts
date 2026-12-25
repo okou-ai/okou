@@ -145,6 +145,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
+  [FeatureSwitchKey.ChatMediaQuote]: {
+    maintainer: "bingjie@okou.ai",
+    description: "Quote images and website cards in chat replies.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.ChatMediaGallery]: {
     maintainer: "yuma@okou.ai",
     description:

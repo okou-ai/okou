@@ -80,6 +80,7 @@ import {
   RotateCw,
   Coffee,
   Flag,
+  Globe,
   Hand,
   Heart,
   Leaf,
@@ -195,6 +196,11 @@ import {
 } from "./chat-thread-header-actions.tsx";
 import { ElicitationActionCard } from "./elicitation-action-card.tsx";
 import { Markdown, MarkdownEventBody } from "../components/markdown.tsx";
+import {
+  mediaQuotes,
+  mediaQuoteThumbnailUrl,
+  type MediaQuote,
+} from "../../lib/media-quote.ts";
 import { QuotedMathText } from "../components/math-formula.tsx";
 import { i18n } from "../../i18n/index.ts";
 import type enUSCommon from "../../i18n/locales/en-US/common.json";
@@ -6082,6 +6088,50 @@ function userMessageFeedbackHeading(
       );
 }
 
+function UserMessageMediaQuotes({
+  items,
+}: {
+  readonly items: readonly MediaQuote[];
+}) {
+  return (
+    <div
+      data-structured-feedback-media=""
+      className="flex flex-wrap gap-1.5 not-italic"
+    >
+      {items.map((item) => {
+        const thumb = mediaQuoteThumbnailUrl(item);
+        const Icon = item.kind === "site" ? Globe : Image;
+        return (
+          <a
+            key={item.url}
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex max-w-full items-center gap-2 rounded-lg border border-border-on-fill bg-background/80 px-2 py-1 text-xs font-medium text-foreground no-underline transition-colors hover:bg-background"
+          >
+            <span className="relative flex size-6 shrink-0 items-center justify-center overflow-hidden rounded bg-muted text-muted-foreground">
+              <Icon className="size-3.5" />
+              {thumb ? (
+                <img
+                  src={thumb}
+                  alt=""
+                  aria-hidden="true"
+                  loading="lazy"
+                  className="absolute inset-0 h-full w-full object-cover"
+                  onError={(event) => {
+                    event.currentTarget.hidden = true;
+                  }}
+                />
+              ) : null}
+            </span>
+            <span className="min-w-0 max-w-[220px] truncate">{item.label}</span>
+          </a>
+        );
+      })}
+    </div>
+  );
+}
+
 function UserMessageFeedbackGroup({
   threadId,
   parts,
@@ -6108,6 +6158,9 @@ function UserMessageFeedbackGroup({
         partOccurrences.set(identity, occurrence);
         const showDivider = !firstPart;
         firstPart = false;
+        const media = renderPart.suggestionContext
+          ? undefined
+          : mediaQuotes(renderPart.part);
         return (
           <div key={`${identity}:${String(occurrence)}`} className="space-y-3">
             {showDivider ? (
@@ -6122,6 +6175,8 @@ function UserMessageFeedbackGroup({
             >
               {renderPart.suggestionContext ? (
                 `${renderPart.suggestionContext.titleSnapshot}\n${renderPart.suggestionContext.rationaleSnapshot}`
+              ) : media ? (
+                <UserMessageMediaQuotes items={media} />
               ) : (
                 <QuotedMathText text={renderPart.part.quote} />
               )}

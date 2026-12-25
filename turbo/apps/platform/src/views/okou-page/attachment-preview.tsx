@@ -1,3 +1,7 @@
+import {
+  MediaQuoteButton,
+  useChatMediaQuoteEnabled,
+} from "./media-quote-button.tsx";
 import { useAttachmentLink } from "./attachment-link.ts";
 import type { TFunction } from "i18next";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
@@ -267,6 +271,7 @@ export function fallbackHtmlPreviewTitle(
  * destination and its framed content.
  */
 export function SitePreviewCard({
+  actions,
   ariaLabel,
   children,
   href,
@@ -275,6 +280,7 @@ export function SitePreviewCard({
   testId,
   title,
 }: {
+  readonly actions?: ReactNode;
   readonly ariaLabel?: string;
   readonly children: ReactNode;
   readonly href: string;
@@ -283,7 +289,7 @@ export function SitePreviewCard({
   readonly testId: string;
   readonly title: string;
 }) {
-  return (
+  const card = (
     <a
       data-markdown-ui
       href={href}
@@ -293,12 +299,22 @@ export function SitePreviewCard({
       {...(openInNewTab
         ? { target: "_blank", rel: "noopener noreferrer" }
         : {})}
-      className={`group/site-preview flex-col ${MEDIA_PREVIEW_CARD_CLASS} ${MEDIA_PREVIEW_CARD_HOVER_CLASS}`}
+      className={
+        actions
+          ? `group/site-preview w-full flex-col ${MEDIA_PREVIEW_CARD_CLASS} group-hover/quote:border-foreground/20`
+          : `group/site-preview flex-col ${MEDIA_PREVIEW_CARD_CLASS} ${MEDIA_PREVIEW_CARD_HOVER_CLASS}`
+      }
     >
       <div className="flex min-h-10 items-center border-b border-border/60 bg-background/95 px-3 py-2">
         {/* The card is a card, not a link: Markdown's anchor color reaches the
             title through the enclosing <a> unless the title states its own. */}
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+        <span
+          className={
+            actions
+              ? "min-w-0 flex-1 truncate pr-9 text-sm font-medium text-foreground"
+              : "min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+          }
+        >
           {title}
         </span>
       </div>
@@ -306,6 +322,15 @@ export function SitePreviewCard({
         {children}
       </div>
     </a>
+  );
+  if (!actions) {
+    return card;
+  }
+  return (
+    <span className="group/quote relative inline-flex w-[min(100%,400px)] align-top transition-[scale] duration-200 hover:scale-[1.015]">
+      {card}
+      {actions}
+    </span>
   );
 }
 
@@ -371,10 +396,23 @@ function HtmlSitePreviewCard({
   const { t } = useTranslation();
   const publicUrl = publicAttachmentUrl(url);
   const openDocument = useSet(openAttachmentLightbox$);
+  const mediaQuoteEnabled = useChatMediaQuoteEnabled();
+  const previewImageUrl = useLastResolved(preview.previewImageUrl$);
   const title = fallbackHtmlPreviewTitle(filename, url);
 
   return (
     <SitePreviewCard
+      actions={
+        mediaQuoteEnabled ? (
+          <MediaQuoteButton
+            threadId={threadId}
+            kind="site"
+            label={title}
+            url={publicUrl}
+            thumbnail={previewImageUrl ?? undefined}
+          />
+        ) : undefined
+      }
       href={publicUrl}
       testId="attachment-preview-html"
       onClick={(event) => {
