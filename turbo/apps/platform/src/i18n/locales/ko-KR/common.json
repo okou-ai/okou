@@ -832,12 +832,10 @@
     },
     "christmasOffer": {
       "badge": "20% 할인",
-      "continueToPlans": "플랜 계속 보기",
       "copied": "복사됨",
       "copy": "복사",
       "copyFailed": "코드를 복사할 수 없습니다. 직접 선택해 복사해 주세요.",
       "description": "$20 이상 수동 충전 또는 첫 Pro / Team 사용량 팩 결제 시 이 코드를 입력하세요.",
-      "dismiss": "프로모션 닫기",
       "exploreMusicBox": "크리스마스 오르골 보기",
       "eyebrow": "연말 프로모션 · 12월 25일 – 1월 10일",
       "holiday": "연말 특가",

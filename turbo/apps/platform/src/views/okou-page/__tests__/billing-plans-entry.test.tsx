@@ -288,7 +288,7 @@ test("billing-plans-entry-013 Christmas 20% off opens the promo code dialog from
   expect(findAction("20% off")).toBeUndefined();
   expect(findHeaderOffer()).toBeDefined();
 });
-test("billing-plans-entry-014 Opening the upgrade dialog shows the CHRISTMAS20 promo overlay first and dismisses into plans", async () => {
+test("billing-plans-entry-014 Opening the upgrade dialog shows the CHRISTMAS20 promo bar directly above plan cards", async () => {
   mockNow(new Date("2026-12-26T00:00:00Z"), context.signal);
   context.mocks.data.org({ tier: "limited-free-1" });
   setBilling(context, () => {
@@ -298,16 +298,11 @@ test("billing-plans-entry-014 Opening the upgrade dialog shows the CHRISTMAS20 p
   await openWorkspace(context, "/");
   click(await screen.findByText("Get Pro"));
   const chooser = await screen.findByRole("dialog", { name: "Choose a plan" });
-  const overlay = await within(chooser).findByTestId(
-    "christmas-offer-pricing-overlay",
+  const banner = await within(chooser).findByTestId(
+    "christmas-offer-pricing-banner",
   );
-  expect(within(overlay).getByText("CHRISTMAS20")).toBeInTheDocument();
-  click(await action("Continue to plans", overlay));
-  await waitFor(() => {
-    return expect(
-      within(chooser).queryByTestId("christmas-offer-pricing-overlay"),
-    ).toBeNull();
-  });
+  expect(within(banner).getByText("CHRISTMAS20")).toBeInTheDocument();
+  expect(findAction("Copy", banner)).toBeDefined();
   expect(
     within(chooser).getByRole("article", { name: "Pro plan" }),
   ).toBeInTheDocument();

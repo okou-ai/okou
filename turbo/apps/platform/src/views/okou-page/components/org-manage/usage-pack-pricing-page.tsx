@@ -1,11 +1,6 @@
 import { pricingManagement$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
-import {
-  dismissPricingChristmasOffer$,
-  pricingChristmasOfferDismissed$,
-  resetPricingChristmasOffer$,
-} from "../../../../signals/okou-page/christmas-offer.ts";
 import { isChristmasOfferActive } from "../../christmas-offer.ts";
-import { ChristmasOfferPricingOverlay } from "../../christmas-offer-dialog.tsx";
+import { ChristmasOfferPricingBanner } from "../../christmas-offer-dialog.tsx";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
 import { billingEntryAttribution$ } from "../../../../signals/billing-attribution.ts";
@@ -1391,38 +1386,23 @@ export function BillingPricingDialog({
   readonly onOpenChangeComplete?: (open: boolean) => void;
   readonly open: boolean;
 }) {
-  const offerDismissed = useGet(pricingChristmasOfferDismissed$);
-  const dismissOffer = useSet(dismissPricingChristmasOffer$);
-  const resetOffer = useSet(resetPricingChristmasOffer$);
-  const showChristmasOffer =
-    open && !offerDismissed && isChristmasOfferActive();
-
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         if (!next) {
-          resetOffer();
           onClose();
         }
       }}
-      onOpenChangeComplete={(next) => {
-        if (!next) {
-          resetOffer();
-        }
-        onOpenChangeComplete?.(next);
-      }}
+      onOpenChangeComplete={onOpenChangeComplete}
     >
       <DialogContent
         aria-describedby={undefined}
         showCloseButton={false}
         maxWidth={1120}
-        contentClassName="relative flex flex-col gap-0 overflow-hidden p-0"
+        contentClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
         {children}
-        {showChristmasOffer && (
-          <ChristmasOfferPricingOverlay onDismiss={dismissOffer} />
-        )}
       </DialogContent>
     </Dialog>
   );
@@ -1772,6 +1752,7 @@ function PlanSelectionStep({
        height of the body so the frame reads as columns, not nested cards.
        Shared rows align the price bands and benefits without placeholder copy. */
     <div className="flex flex-col" aria-busy={!catalog || !resolveAction}>
+      {isChristmasOfferActive() && <ChristmasOfferPricingBanner />}
       <div
         className={cn(
           "grid grid-cols-1",

@@ -843,12 +843,10 @@
     },
     "christmasOffer": {
       "badge": "20% off",
-      "continueToPlans": "Continuar para os planos",
       "copied": "Copiado",
       "copy": "Copiar",
       "copyFailed": "Não foi possível copiar o código. Selecione e copie manualmente.",
       "description": "Use este código em recargas manuais a partir de US$ 20 ou no primeiro pacote de uso Pro / Team.",
-      "dismiss": "Fechar oferta",
       "exploreMusicBox": "Explorar Caixa de Música de Natal",
       "eyebrow": "Oferta de fim de ano · 25 dez – 10 jan",
       "holiday": "Festas",

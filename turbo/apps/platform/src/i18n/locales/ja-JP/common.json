@@ -832,12 +832,10 @@
     },
     "christmasOffer": {
       "badge": "20%オフ",
-      "continueToPlans": "プランを見る",
       "copied": "コピーしました",
       "copy": "コピー",
       "copyFailed": "コードをコピーできませんでした。手動でコピーしてください。",
       "description": "$20以上の手動チャージ、または初回 Pro / Team 利用パックのチェックアウト時に使えます。",
-      "dismiss": "特典を閉じる",
       "exploreMusicBox": "クリスマス・オルゴールを見る",
       "eyebrow": "ホリデー特典 · 12月25日〜1月10日",
       "holiday": "ホリデー",

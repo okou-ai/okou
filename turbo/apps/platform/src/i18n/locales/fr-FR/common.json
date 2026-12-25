@@ -843,12 +843,10 @@
     },
     "christmasOffer": {
       "badge": "−20 %",
-      "continueToPlans": "Continuer vers les offres",
       "copied": "Copié",
       "copy": "Copier",
       "copyFailed": "Impossible de copier le code. Sélectionnez-le manuellement.",
       "description": "Utilisez ce code pour les recharges manuelles de 20 $ ou plus, ou votre premier pack Pro / Team.",
-      "dismiss": "Fermer l'offre",
       "exploreMusicBox": "Découvrir la boîte à musique de Noël",
       "eyebrow": "Offre des fêtes · 25 déc. – 10 janv.",
       "holiday": "Fêtes",

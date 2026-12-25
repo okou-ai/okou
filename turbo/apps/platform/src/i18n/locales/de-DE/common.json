@@ -835,12 +835,10 @@
     },
     "christmasOffer": {
       "badge": "20 % Rabatt",
-      "continueToPlans": "Weiter zu den Tarifen",
       "copied": "Kopiert",
       "copy": "Kopieren",
       "copyFailed": "Code konnte nicht kopiert werden. Bitte manuell markieren und kopieren.",
       "description": "Nutze diesen Code für manuelle Aufladungen ab $20 oder dein erstes Pro-/Team-Nutzungspaket.",
-      "dismiss": "Angebot schließen",
       "exploreMusicBox": "Weihnachts-Spieluhr ansehen",
       "eyebrow": "Feiertagsangebot · 25. Dez. – 10. Jan.",
       "holiday": "Feiertage",
