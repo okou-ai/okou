@@ -106,6 +106,7 @@
 "Disconnecting…" = "正在中斷連線…";
 "Go online" = "連線";
 "Go offline" = "中斷連線";
+"Couldn’t open the Okou chat window." = "無法開啟 Okou 聊天視窗。";
 "Open Okou" = "打開 Okou";
 "In a chat, type @ and select %@ to use this Mac." = "在對話中輸入 @，選擇 %@ 即可使用這台 Mac。";
 "Couldn’t open Okou. Check your default browser and try again." = "無法打開 Okou，請檢查預設瀏覽器後再試一次。";

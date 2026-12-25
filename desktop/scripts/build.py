@@ -245,6 +245,55 @@ def build_screen(app, arch):
     )
 
 
+ELECTRON_VERSION = "45.8.2"
+ELECTRON_ARCHIVE = f"electron-v{ELECTRON_VERSION}-darwin-arm64.zip"
+ELECTRON_SHA256 = "4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e"
+CHAT_APP = "Contents/Helpers/Okou Chat.app"
+
+
+def stage_chat(app, identifier):
+    cache = ROOT / ".cache"
+    cache.mkdir(exist_ok=True)
+    archive = cache / ELECTRON_ARCHIVE
+    if not archive.exists():
+        url = (
+            "https://github.com/electron/electron/releases/download/"
+            f"v{ELECTRON_VERSION}/{ELECTRON_ARCHIVE}"
+        )
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            download = Path(tmp) / ELECTRON_ARCHIVE
+            run("curl", "-fsSL", "--retry", "3", "-o", download, url)
+            verify_sha256(download, ELECTRON_SHA256)
+            download.replace(archive)
+    verify_sha256(archive, ELECTRON_SHA256)
+    chat = app / CHAT_APP
+    with tempfile.TemporaryDirectory(dir=cache) as tmp:
+        run("ditto", "-x", "-k", archive, tmp)
+        run("ditto", Path(tmp) / "Electron.app", chat)
+        resources = chat / "Contents/Resources"
+        for license_name in ("LICENSE", "LICENSES.chromium.html"):
+            shutil.copyfile(Path(tmp) / license_name, resources / license_name)
+    (resources / "default_app.asar").unlink()
+    (resources / "app").mkdir()
+    for name in ("package.json", "main.cjs", "preload.cjs", "policy.cjs"):
+        shutil.copyfile(ROOT / "Chat" / name, resources / "app" / name)
+    shutil.copyfile(ROOT / "Resources/icon.icns", resources / "electron.icns")
+    for bundle in [chat, *(chat / "Contents/Frameworks").glob("*.app")]:
+        info_path = bundle / "Contents/Info.plist"
+        info = plistlib.loads(info_path.read_bytes())
+        suffix = info["CFBundleIdentifier"].removeprefix("com.github.Electron")
+        info["CFBundleIdentifier"] = identifier + ".chat" + suffix
+        if bundle == chat:
+            info.update(
+                CFBundleName="Okou Chat",
+                CFBundleDisplayName="Okou Chat",
+                LSUIElement=True,
+                NSMicrophoneUsageDescription="Record voice messages when you use the microphone in chat.",
+            )
+            info.pop("CFBundleURLTypes", None)
+        info_path.write_bytes(plistlib.dumps(info))
+
+
 def build(version, development, output):
     key = os.environ.get("CLERK_PUBLISHABLE_KEY", "")
     platform = os.environ.get("OKOU_DESKTOP_PLATFORM_URL", "https://app.okou.ai")
@@ -303,6 +352,7 @@ def build(version, development, output):
     stage_agent_desktop(app)
     stage_ripgrep(app)
     stage_okou_node(app)
+    stage_chat(app, identifier)
     build_screen(app, "arm64")
     stage_chrome_extension(app, development)
     symbols = app.parent / "dSYMs"
@@ -377,7 +427,10 @@ def sign(app, identity):
         and p.suffix in (".framework", ".app", ".xpc")
     ]
     for path in sorted(bundles, key=lambda p: len(p.parts), reverse=True):
-        run(*common, path)
+        if path.suffix == ".app" and path.is_relative_to(app / CHAT_APP):
+            run(*common, "--entitlements", ROOT / "Chat/Entitlements.plist", path)
+        else:
+            run(*common, path)
     entitlements = ROOT / "Resources/Entitlements.plist"
     profile = os.environ.get("MACOS_PROVISIONING_PROFILE_BASE64")
     if profile and signed_desktop:
@@ -406,6 +459,10 @@ def verify(app, version, development):
     assert info["CFBundleVersion"] == version
     verify_chrome_extension(app, development, info["OkouChromeExtensionID"])
     assert not (app / "Contents/Frameworks/Electron Framework.framework").exists()
+    chat = app / CHAT_APP / "Contents"
+    assert (chat / "Resources/app/main.cjs").is_file()
+    assert (chat / "Frameworks/Electron Framework.framework/Electron Framework").is_file()
+    run("lipo", chat / "MacOS/Electron", "-verify_arch", "arm64")
     assert (app / "Contents/Resources/Clerk_ClerkKit.bundle").is_dir()
     assert (app / "Contents/Resources/Clerk_ClerkKitUI.bundle").is_dir()
     config = json.loads(

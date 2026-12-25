@@ -2,8 +2,23 @@
 
 Native SwiftUI/AppKit application for Apple silicon Macs running macOS 14 or
 later. The app hosts Computer Use and account/permission settings. Authentication
-uses Clerk's native macOS SDK; the app has no browser-login alternative, chat,
-PWA, MCP, filesystem sharing, or plugin runtime.
+uses Clerk's native macOS SDK.
+
+## Open Okou
+
+The Status page opens the configured Web app in the default browser. With
+`desktopWebChat` enabled for the verified workspace, the same button launches
+one sandboxed Electron window on demand. The menu item still opens the native
+window. Closing chat leaves the host running. Switch accounts and workspaces
+in Desktop. The Web window cannot control the native host.
+
+The helper uses an in-memory partition and redeems a single-use Clerk transfer
+over a private pipe. Never log the transfer URL. Command-R refreshes the Web
+app. A hidden, idle window can reload a new Web version after ten minutes.
+Sparkle updates the enclosing app, including the bundled Electron runtime.
+
+Run `node --test desktop/Chat/policy.test.cjs` for the navigation, identity
+and refresh policy. The packaged smoke test starts the sandbox offline.
 
 ## First Mac setup
 

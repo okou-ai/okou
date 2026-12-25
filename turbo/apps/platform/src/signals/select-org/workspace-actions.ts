@@ -1,3 +1,4 @@
+import { managedByDesktop } from "../../lib/desktop-chat.ts";
 import { command } from "ccstate";
 import { clerk$, prepareCreatedOrgOnboarding$ } from "../auth.ts";
 import { refreshCreatedOrganizationsCount$ } from "../org.ts";
@@ -21,6 +22,9 @@ export const joinWorkspace$ = command(
     invitation: WorkspaceInvitation,
     signal: AbortSignal,
   ) => {
+    if (managedByDesktop()) {
+      return;
+    }
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
@@ -44,6 +48,9 @@ export const joinWorkspace$ = command(
 
 export const createWorkspace$ = command(
   async ({ get, set }, signal: AbortSignal) => {
+    if (managedByDesktop()) {
+      return;
+    }
     const clerk = await get(clerk$);
     signal.throwIfAborted();
     const slug = `workspace-${crypto.randomUUID().slice(0, 8)}`;

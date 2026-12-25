@@ -1,0 +1,60 @@
+"use strict";
+const assert = require("node:assert/strict");
+const { test } = require("node:test");
+const {
+  trustedFrame,
+  canNavigate,
+  acceptsIdentity,
+  isNewVersion,
+  canRefresh,
+} = require("./policy.cjs");
+
+const origin = "https://app.okou.ai";
+
+test("only the configured top frame can complete sign-in or refresh", () => {
+  const mainFrame = { url: origin + "/chats/123" };
+  const sender = { mainFrame };
+  const event = { sender, senderFrame: mainFrame };
+  assert.equal(trustedFrame(event, sender, origin), true);
+  assert.equal(
+    trustedFrame({ ...event, senderFrame: { ...mainFrame } }, sender, origin),
+    false,
+  );
+  assert.equal(trustedFrame(event, { mainFrame }, origin), false);
+  for (const url of [
+    origin + ".example.org",
+    "http://app.okou.ai",
+    "file:///tmp",
+    "about:blank",
+  ]) {
+    mainFrame.url = url;
+    assert.equal(trustedFrame(event, sender, origin), false);
+  }
+});
+test("the Clerk origin is navigable only within the initial handoff", () => {
+  const clerk = "https://clerk.okou.ai";
+  assert.equal(canNavigate(clerk + "/transfer", origin, clerk), true);
+  assert.equal(canNavigate(origin, origin, clerk), true);
+  assert.equal(canNavigate(clerk, origin, null), false);
+  assert.equal(
+    canNavigate("https://app.okou.ai@unrelated.test", origin, clerk),
+    false,
+  );
+});
+test("a different account or workspace cannot reuse this window", () => {
+  const config = { userId: "u", orgId: "a" };
+  assert.equal(acceptsIdentity(config, "u", "a"), true);
+  assert.equal(acceptsIdentity(config, "u", "b"), false);
+  assert.equal(acceptsIdentity(config, "v", "a"), false);
+});
+test("the hidden window must still be idle and on a stale version when a check completes", () => {
+  const html = '<meta name="okou-app-version" content="1.0.1">';
+  assert.equal(isNewVersion(html, "1.0.0"), true);
+  assert.equal(isNewVersion(html, "1.0.1"), false);
+  assert.equal(isNewVersion("<html>Error</html>", "1.0.0"), false);
+  const state = { now: 600000, hiddenSince: 0, visible: false, safe: true };
+  assert.equal(canRefresh(state), true);
+  assert.equal(canRefresh({ ...state, now: 599999 }), false);
+  assert.equal(canRefresh({ ...state, visible: true }), false);
+  assert.equal(canRefresh({ ...state, safe: false }), false);
+});

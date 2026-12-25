@@ -106,6 +106,7 @@
 "Disconnecting…" = "Disconnecting…";
 "Go online" = "Go online";
 "Go offline" = "Go offline";
+"Couldn’t open the Okou chat window." = "Couldn’t open the Okou chat window.";
 "Open Okou" = "Open Okou";
 "In a chat, type @ and select %@ to use this Mac." = "In a chat, type @ and select %@ to use this Mac.";
 "Couldn’t open Okou. Check your default browser and try again." = "Couldn’t open Okou. Check your default browser and try again.";

@@ -1,3 +1,4 @@
+import { managedByDesktop } from "../../lib/desktop-chat.ts";
 // TODO(#8609): split large components to comply with max-lines-per-function (128)
 // oxlint-disable max-lines-per-function
 import {
@@ -646,6 +647,9 @@ export function useAccountActions(
 
   const handleAccountAction = (action: AccountAction) => {
     if (action === "signout") {
+      if (managedByDesktop()) {
+        return;
+      }
       const sessionId = clerk?.session?.id;
       const signInUrl = clerk?.buildSignInUrl({ redirectUrl: location.href });
       detach(
@@ -658,6 +662,9 @@ export function useAccountActions(
   };
 
   const handleSwitchSession = (sessionId: string) => {
+    if (managedByDesktop()) {
+      return;
+    }
     const okou = window._okou;
     if (!okou) {
       throw new Error("Platform lifecycle was not initialized");

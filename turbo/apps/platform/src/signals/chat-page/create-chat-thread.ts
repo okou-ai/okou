@@ -2916,6 +2916,7 @@ interface CreateChatThreadComposerSignalsOptions {
   readonly chatEvents: ChatEventSignals;
   readonly draft: DraftSignals;
   readonly loadDraft$: Command<Promise<void>, [AbortSignal]>;
+  readonly hasUnsavedChanges$: Computed<boolean> | undefined;
   readonly queueDraftSync$: Command<Promise<void>, [AbortSignal]>;
   readonly modelSelection: ReturnType<typeof createModelSelection>;
   readonly messageActions: ReturnType<typeof createThreadMessageActions>;
@@ -2951,6 +2952,7 @@ function createChatThreadComposerSignals(
   );
   return createComposerSignals({
     draft: {
+      hasUnsavedChanges$: options.hasUnsavedChanges$,
       signals: options.draft,
       load$: options.loadDraft$,
       save$: options.queueDraftSync$,
@@ -3026,6 +3028,7 @@ function createThreadComposerSignalsWithContext(
     chatEvents,
     draft,
     loadDraft$,
+    hasUnsavedChanges$: persistence?.hasUnsavedChanges$,
     queueDraftSync$,
     modelSelection,
     messageActions,

@@ -52,6 +52,11 @@ public struct DesktopSessionState: Sendable {
   public var developerToolsAvailable: Bool { enabledFeatures.contains("_debug") }
   public var antigravityAvailable: Bool { enabledFeatures.contains("_geminiAntigravity") }
   public var chromeAvailable: Bool { enabledFeatures.contains("okouChromeExtension") }
+  public var webChatIdentity: DesktopSessionIdentity? {
+    guard enabledFeatures.contains("desktopWebChat"), canAuthenticateHost,
+      let identity, identity.organizationId != nil else { return nil }
+    return identity
+  }
   public var onboardingAvailable: Bool { enabledFeatures.contains("desktopOnboarding") }
   public var computersAvailable: Bool { enabledFeatures.contains("desktopComputers") }
   public var error: String?

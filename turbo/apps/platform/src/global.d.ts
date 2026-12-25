@@ -47,6 +47,12 @@ declare global {
   const __OKOU_APP_VERSION__: string;
 
   interface Window {
+    readonly okouDesktop?: {
+      readonly verify: (userId: string, orgId: string) => Promise<boolean>;
+      readonly failed: () => void;
+      readonly manageAccount: () => void;
+      readonly onRefreshCheck: (check: () => Promise<boolean>) => () => void;
+    };
     _okou: OkouGlobal | undefined;
     __okouClerkBootstrap?: OkouClerkBootstrap;
     /** Route-owned handlers used by the callbacks captured during Clerk load. */
