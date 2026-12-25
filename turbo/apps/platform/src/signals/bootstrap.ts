@@ -25,6 +25,7 @@ import { prepareBillingStatus$ } from "./okou-page/billing.ts";
 import { setupComposerWorkflows$ } from "./okou-page/composer-workflows.ts";
 import { setupChatThreadIndicators$ } from "./chat-page/chat-thread-indicators.ts";
 import { setupMailReads$ } from "./chat-page/mail-draft.ts";
+import { setupAcquisitionEvents$ } from "./acquisition/events.ts";
 import { setRootSignal$ } from "./root-signal.ts";
 import { setupChatDatabase$ } from "./chat-database/signals.ts";
 import {
@@ -772,6 +773,7 @@ export const bootstrap$ = command(
     set(captureArtifactReferral$, signal);
     set(markBootstrapLocaleInitStarted$);
     set(setRootSignal$, signal);
+    set(setupAcquisitionEvents$, signal);
     // Claims `clerkUser$` in this synchronous pass. The daemons and route
     // setups below read it, and without an owner it never settles.
     const clerkIdentitySetup = set(setupClerkUser$, signal);

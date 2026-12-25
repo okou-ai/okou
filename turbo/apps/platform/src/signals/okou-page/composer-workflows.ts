@@ -15,29 +15,28 @@ export const composerWorkflows$ = catalog.data$;
 
 // Install one lazy history request per application store. An editor may ask
 // for it but unmounting that editor must not cancel a sibling's pending read.
-const requestHistory$ = state<(() => Promise<void>) | undefined>(undefined);
+function createHistoryRequest(signal: AbortSignal) {
+  return command(({ set }) => {
+    return set(setupRecentWorkflowSync$, signal);
+  });
+}
+
+const historyRequest$ = state<ReturnType<typeof createHistoryRequest> | null>(
+  null,
+);
 
 export const setupComposerWorkflows$ = command(
-  ({ get, set }, signal: AbortSignal) => {
+  ({ set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
     set(catalog.setup$, signal);
-    const request = () => {
-      return set(setupRecentWorkflowSync$, signal);
-    };
-    set(requestHistory$, () => {
-      return request;
-    });
-    signal.addEventListener(
-      "abort",
-      () => {
-        if (get(requestHistory$) === request) {
-          set(requestHistory$, undefined);
-        }
-      },
-      { once: true },
-    );
+    set(historyRequest$, createHistoryRequest(signal));
   },
 );
 
-export const syncComposerWorkflowHistory$ = command(({ get }) => {
-  return get(requestHistory$)?.();
+export const syncComposerWorkflowHistory$ = command(({ get, set }) => {
+  const request$ = get(historyRequest$);
+  if (!request$) {
+    throw new Error("Workflow history requires application setup");
+  }
+  return set(request$);
 });
