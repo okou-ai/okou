@@ -4,7 +4,7 @@ import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-thread-panes.ts";
-import { navigateChatList$ } from "./chat-list-navigation.ts";
+import type { createChatListNavigation } from "./chat-list-navigation.ts";
 import { threadRowKey } from "./chat-thread-list-rows.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 import { pinChatThread$, unpinChatThread$ } from "./chat-event.ts";
@@ -18,7 +18,6 @@ import { CHAT_THREAD_EMOJI_OPTIONS } from "./chat-thread-title.ts";
 import { onRef } from "../utils.ts";
 import { openChatThreadEmojiMenu$ } from "../okou-page/sidebar-state.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import {
   setupGlobalShortcut,
   type GlobalShortcutBindings,
@@ -157,6 +156,7 @@ const setupChatPageShortcutActions$ = command(
   (
     { get, set },
     { doc, focusedThread, navigateFocusedThread }: ChatPageShortcutSetup,
+    rootSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     setupGlobalShortcut(
@@ -256,7 +256,7 @@ const setupChatPageShortcutActions$ = command(
                 threadId,
                 archived: !get(chatThreadMetaMap$).get(threadId)?.archived,
               },
-              signal,
+              rootSignal,
             );
           }
         },
@@ -359,103 +359,108 @@ function createChatPageShortcutBindings({
   };
 }
 
-export const setChatKeyboardScrollRoot$ = onRef(
-  command(({ get, set }, el: HTMLElement, signal: AbortSignal) => {
-    let activeThreadId: string | null = null;
-    const doc = el.ownerDocument;
+export function createChatKeyboardScrollRoot(
+  navigateChatList$: ReturnType<typeof createChatListNavigation>,
+  rootSignal: AbortSignal,
+) {
+  return onRef(
+    command(({ get, set }, el: HTMLElement, signal: AbortSignal) => {
+      let activeThreadId: string | null = null;
+      const doc = el.ownerDocument;
 
-    const containingThread = (target: EventTarget | null) => {
-      return containingChatThread(
-        target,
-        get(currentLeftThread$),
-        get(currentRightThread$),
-        (thread) => {
-          return get(thread.containerEl$);
-        },
-      );
-    };
-    const markActiveThread = (event: Event) => {
-      activeThreadId = containingThread(event.target)?.threadId ?? null;
-    };
-    const focusedThread = () => {
-      return containingThread(doc.activeElement) ?? get(currentLeftThread$);
-    };
-    const navigateAdjacentChatThread = async (
-      pane: ChatThreadPane,
-      direction: "prev" | "next",
-    ) => {
-      const leftThread = get(currentLeftThread$);
-      const rightThread = get(currentRightThread$);
-      const currentId =
-        pane === "main" ? leftThread?.threadId : rightThread?.threadId;
-      if (!currentId) {
-        return;
-      }
-      const otherPaneThreadId =
-        pane === "main" ? rightThread?.threadId : leftThread?.threadId;
-      // The selection outlives this page, which it may leave for a Project.
-      await set(
-        navigateChatList$,
-        {
-          currentKey: threadRowKey(currentId),
-          direction,
-          pane: pane === "main" ? "main" : "side",
-          excludedThreadId: otherPaneThreadId ?? null,
-        },
-        get(rootSignal$),
-      );
-    };
-    const navigateFocusedThread = (direction: "prev" | "next") => {
-      const pane = paneForThread(
-        get(currentLeftThread$),
-        get(currentRightThread$),
-        focusedThread(),
-      );
-      if (!pane) {
-        return;
-      }
-      return navigateAdjacentChatThread(pane, direction);
-    };
-
-    doc.addEventListener("focusin", markActiveThread, { signal });
-    doc.addEventListener("pointerdown", markActiveThread, { signal });
-    doc.addEventListener("pointerover", markActiveThread, { signal });
-    set(
-      setupChatPageShortcutActions$,
-      {
-        doc,
-        focusedThread,
-        navigateFocusedThread,
-      },
-      signal,
-    );
-    doc.addEventListener(
-      "keydown",
-      (event) => {
-        if (event.defaultPrevented) {
-          return;
-        }
-        if (
-          !isPlainArrowScroll(event) ||
-          (!isKeyboardScrollAllowedTarget(el, event.target) &&
-            (isKeyboardScrollBlockedTarget(event.target) ||
-              !containingThread(event.target)))
-        ) {
-          return;
-        }
-        const thread = resolveKeyboardScrollThread(
+      const containingThread = (target: EventTarget | null) => {
+        return containingChatThread(
+          target,
           get(currentLeftThread$),
           get(currentRightThread$),
-          containingThread(event.target)?.threadId ?? activeThreadId,
+          (thread) => {
+            return get(thread.containerEl$);
+          },
         );
-        const scrollContainer = thread
-          ? get(thread.containerEl$)?.querySelector("[data-scroll-container]")
-          : null;
-        if (scrollContainer instanceof HTMLElement) {
-          scrollContainer.focus({ preventScroll: true });
+      };
+      const markActiveThread = (event: Event) => {
+        activeThreadId = containingThread(event.target)?.threadId ?? null;
+      };
+      const focusedThread = () => {
+        return containingThread(doc.activeElement) ?? get(currentLeftThread$);
+      };
+      const navigateAdjacentChatThread = async (
+        pane: ChatThreadPane,
+        direction: "prev" | "next",
+      ) => {
+        const leftThread = get(currentLeftThread$);
+        const rightThread = get(currentRightThread$);
+        const currentId =
+          pane === "main" ? leftThread?.threadId : rightThread?.threadId;
+        if (!currentId) {
+          return;
         }
-      },
-      { signal },
-    );
-  }),
-);
+        const otherPaneThreadId =
+          pane === "main" ? rightThread?.threadId : leftThread?.threadId;
+        await set(
+          navigateChatList$,
+          {
+            currentKey: threadRowKey(currentId),
+            direction,
+            pane: pane === "main" ? "main" : "side",
+            excludedThreadId: otherPaneThreadId ?? null,
+          },
+          signal,
+        );
+      };
+      const navigateFocusedThread = (direction: "prev" | "next") => {
+        const pane = paneForThread(
+          get(currentLeftThread$),
+          get(currentRightThread$),
+          focusedThread(),
+        );
+        if (!pane) {
+          return;
+        }
+        return navigateAdjacentChatThread(pane, direction);
+      };
+
+      doc.addEventListener("focusin", markActiveThread, { signal });
+      doc.addEventListener("pointerdown", markActiveThread, { signal });
+      doc.addEventListener("pointerover", markActiveThread, { signal });
+      set(
+        setupChatPageShortcutActions$,
+        {
+          doc,
+          focusedThread,
+          navigateFocusedThread,
+        },
+        rootSignal,
+        signal,
+      );
+      doc.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.defaultPrevented) {
+            return;
+          }
+          if (
+            !isPlainArrowScroll(event) ||
+            (!isKeyboardScrollAllowedTarget(el, event.target) &&
+              (isKeyboardScrollBlockedTarget(event.target) ||
+                !containingThread(event.target)))
+          ) {
+            return;
+          }
+          const thread = resolveKeyboardScrollThread(
+            get(currentLeftThread$),
+            get(currentRightThread$),
+            containingThread(event.target)?.threadId ?? activeThreadId,
+          );
+          const scrollContainer = thread
+            ? get(thread.containerEl$)?.querySelector("[data-scroll-container]")
+            : null;
+          if (scrollContainer instanceof HTMLElement) {
+            scrollContainer.focus({ preventScroll: true });
+          }
+        },
+        { signal },
+      );
+    }),
+  );
+}

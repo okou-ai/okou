@@ -21,7 +21,7 @@ import {
   setAblyPayloadLoop$,
   setForegroundPresence$,
 } from "../realtime.ts";
-import { rootSignal$, rootVersion$ } from "../root-signal.ts";
+import { rootVersion$ } from "../root-signal.ts";
 import {
   createDeferredPromise,
   detach,
@@ -136,19 +136,21 @@ const catchUpChatThreadEventSourceThrottle$ = computed((get) => {
 });
 
 /** Serialize thread-list and project realtime refreshes with leading+trailing throttling. */
-const startThreadListSync$ = command(({ get, set }): void => {
-  const signal = get(rootSignal$);
-  detach(
-    set(get(syncProjectsThrottle$), signal),
-    Reason.Daemon,
-    "sync projects",
-  );
-  detach(
-    set(get(catchUpChatThreadEventSourceThrottle$), signal),
-    Reason.Daemon,
-    "catch up chat thread events",
-  );
-});
+const startThreadListSync$ = command(
+  ({ get, set }, signal: AbortSignal): void => {
+    signal.throwIfAborted();
+    detach(
+      set(get(syncProjectsThrottle$), signal),
+      Reason.Daemon,
+      "sync projects",
+    );
+    detach(
+      set(get(catchUpChatThreadEventSourceThrottle$), signal),
+      Reason.Daemon,
+      "catch up chat thread events",
+    );
+  },
+);
 
 const handleChatDatabaseRealtimeMessage$ = command(
   ({ get, set }, payload: unknown, signal: AbortSignal): boolean => {
@@ -175,7 +177,7 @@ const handleChatDatabaseRealtimeMessage$ = command(
       return false;
     }
     if (topic === "threadListChanged") {
-      set(startThreadListSync$);
+      set(startThreadListSync$, signal);
     }
     return false;
   },
@@ -199,7 +201,7 @@ const handleChatRunFinished$ = command(
 const startChatThreadIndicatorsRefreshFromRealtime$ = command(
   ({ set }, signal: AbortSignal): boolean => {
     signal.throwIfAborted();
-    set(startChatThreadIndicatorsRefresh$);
+    set(startChatThreadIndicatorsRefresh$, signal);
     return false;
   },
 );
@@ -207,7 +209,7 @@ const startChatThreadIndicatorsRefreshFromRealtime$ = command(
 const reloadChatIndicatorsFromReadCursor$ = command(
   ({ set }, payload: unknown, signal: AbortSignal): boolean => {
     signal.throwIfAborted();
-    set(handleChatThreadReadCursorUpdated$, payload);
+    set(handleChatThreadReadCursorUpdated$, payload, signal);
     return false;
   },
 );

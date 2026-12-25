@@ -15,7 +15,7 @@ import {
 import { orgPlanCapabilitiesFromBilling } from "../../signals/okou-page/org-plan-capabilities.ts";
 import { usdWholeFormat$ } from "../../signals/locale-formatters.ts";
 import { org$ } from "../../signals/org.ts";
-import { refreshSidebarChatThreadLayoutOnRef$ } from "../../signals/chat-page/chat-list-layout.ts";
+import { chatListBindings$ } from "../../signals/chat-page/chat-list-bindings.ts";
 import { PayAsYouGoDialog } from "./pay-as-you-go-dialog.tsx";
 
 const SIDEBAR_TOP_UP_CREDITS = 5000;
@@ -98,7 +98,7 @@ export function SidebarUpgradeCard({
   // radius, their 16px inset and their hover state.
   readonly placement?: "sidebar" | "page";
 }) {
-  const refreshLayoutRef = useSet(refreshSidebarChatThreadLayoutOnRef$);
+  const refreshLayoutRef = useSet(useGet(chatListBindings$).layoutRef$);
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const orgLoadable = useLastLoadable(org$);
