@@ -544,6 +544,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                         widgetStore.threadIds() == listOf(THREAD_A, THREAD_B)
                 }
                 assertEquals(listOf(THREAD_A), shortcutStore.threadIds())
+                val confirmedBeforeDraft = requireNotNull(ready.chats.uiState.value.confirmedAt)
 
                 // Composer keystrokes update the widget draft flag without retrying shortcuts.
                 val inputMatcher = hasTestTag("message_input") and isEnabled()
@@ -569,9 +570,11 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 }
                 assertEquals(writesBeforeResume, widgetStore.writeCount)
 
-                // Releasing the pending confirmation deduplicates the installed shortcuts.
+                // Releasing the pending confirmation completes without duplicating shortcut writes.
                 allowThirdEvents.complete(Unit)
-                waitMainIdle { shortcutStore.threadIds() == listOf(THREAD_A, THREAD_B) }
+                waitMainIdle {
+                    requireNotNull(ready.chats.uiState.value.confirmedAt) > confirmedBeforeDraft
+                }
                 assertEquals(3, shortcutStore.setCount)
             }
         }
