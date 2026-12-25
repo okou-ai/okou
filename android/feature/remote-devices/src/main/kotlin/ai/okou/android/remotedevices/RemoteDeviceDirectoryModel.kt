@@ -1061,6 +1061,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun markDirectoryRefreshStarted() {
+        if (checkedHosts?.version == invalidationVersionAtReadStart) checkedHosts = null
         accessAtReadStart = mutableState.value.recentAccess.values.maxOrNull() ?: 0
         val startedAt = markContentReadStart(snapshotClock)
         mutableState.update {

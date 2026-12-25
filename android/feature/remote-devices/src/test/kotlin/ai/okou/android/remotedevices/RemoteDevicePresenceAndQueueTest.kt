@@ -530,6 +530,28 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
         runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
         assertEquals(listOf("host-1"), h.service.hostCalls)
 
+        // Failed check directory read with a queued trailing resync clears checkedHosts when the
+        // resync iteration starts, so the trailing resync still probes fresh.
+        val failedCheckDirGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        val resyncDirGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        var failedResyncReads = 0
+        h.service.listDevicesHandler = {
+            if (++failedResyncReads == 1) failedCheckDirGate.await() else resyncDirGate.await()
+        }
+        h.service.hostStatusHandler = { presence(HostState.Offline) }
+        h.service.hostCalls.clear()
+        runStep { h.model.checkConnection(device.id) }
+        assertEquals(listOf("host-1"), h.service.hostCalls)
+
+        runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
+        h.service.hostStatusHandler = { presence(HostState.Online, "2026-12-18T12:22:00Z") }
+        val badRequest = httpError(400, message = "Bad request")
+        runStep { failedCheckDirGate.completeExceptionally(badRequest) }
+        assertTrue(h.ui.directoryRefreshing)
+        runStep { resyncDirGate.complete(listOf(device)) }
+        assertEquals(listOf("host-1", "host-1"), h.service.hostCalls)
+        assertEquals(HostState.Online, h.ui.presenceFor(device)?.state)
+
         // Independent remoteDevices invalidation during a check triggers fresh probes.
         val checkDirGate = CompletableDeferred<List<RemoteDeviceItem>>()
         val invalidationDirGate = CompletableDeferred<List<RemoteDeviceItem>>()
