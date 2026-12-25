@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_title">This phone</string>
+    <string name="phone_local_name">%1$s · This phone</string>
+    <string name="phone_entry">Go online from this phone</string>
+    <string name="phone_start">Go online</string>
+    <string name="phone_stop">Go offline</string>
+    <string name="phone_pause">Pause</string>
+    <string name="phone_resume">Resume</string>
+    <string name="phone_starting">Going online</string>
+    <string name="phone_stopping">Going offline</string>
+    <string name="phone_paused">Paused</string>
+    <string name="phone_reconnecting">Reconnecting</string>
+    <string name="phone_duration">Online duration</string>
+    <string name="phone_half_hour">30 minutes</string>
+    <string name="phone_four_hours">4 hours</string>
+    <string name="phone_cutoff">Go offline at</string>
+    <string name="phone_from_now">Choose a duration starting now.</string>
+    <string name="phone_until">Goes offline at %1$s</string>
+    <string name="phone_count">Active connections</string>
+    <string name="phone_start_title">Bring this phone online</string>
+    <string name="phone_first">Going online for the first time uses 1 device slot. Agents still need separate permission to access this phone.</string>
+    <string name="phone_background">Okou will run in the background when you switch apps or lock the screen.</string>
+    <string name="phone_handlers">File and local network access aren’t available on this phone yet.</string>
+    <string name="phone_slot">This device still uses 1 slot. %1$s to free the slot.</string>
+    <string name="phone_unlink">Unlink</string>
+    <string name="phone_unlink_title">Unlink %1$s?</string>
+    <string name="phone_unlink_body">This will stop remote access and remove the phone from Computers. The slot is freed once removal is confirmed.</string>
+    <string name="phone_unlink_failed">Couldn’t confirm removal. Check your connection and try again.</string>
+    <string name="phone_no_background">Background access requires a visible notification. Allow notifications in Settings or stay in the app.</string>
+    <string name="phone_foreground">Stay online only in the app</string>
+    <string name="phone_visible_only">Leaving the app or locking the screen will take this phone offline.</string>
+    <string name="phone_left_app">This phone went offline when you left the app.</string>
+    <string name="phone_pause_note">Access is paused. Resuming keeps the original end time.</string>
+    <string name="phone_expired">The session ended automatically.</string>
+    <string name="phone_disabled">Going online is unavailable in this build.</string>
+    <string name="phone_storage">Couldn’t read the saved link. Try again.</string>
+    <string name="phone_corrupt">The saved link is damaged. Unlink this phone before connecting again.</string>
+    <string name="phone_limit">No device slots left. Remove another device first.</string>
+    <string name="phone_upgrade">Update Okou to go online.</string>
+    <string name="phone_sign_in">Sign in again to go online.</string>
+    <string name="phone_denied">You don’t have permission to bring this phone online.</string>
+    <string name="phone_network">Check your network and try again.</string>
+    <string name="phone_failed">Couldn’t bring this phone online. Try again.</string>
+</resources>

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.viewModelScope
 import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
@@ -35,6 +36,87 @@ internal fun ComposeContentTestRule.setOkouContent(
 @Config(sdk = [35], qualifiers = "en-rUS-mdpi")
 internal class ComputerToolsUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun phoneControlBelongsOnlyToTheMatchingOwnedAndroidRow() {
+        val local = phoneEntry("Pixel").copy(id = "local-id")
+        assertTrue(local.isThisPhone("local-id"))
+        assertFalse(local.isThisPhone(null))
+        assertFalse(local.copy(sharedWithMe = true).isThisPhone("local-id"))
+        assertFalse(local.copy(isAndroidHost = false).isThisPhone("local-id"))
+        assertFalse(local.copy(id = "other-id").isThisPhone("local-id"))
+    }
+
+    @Test
+    fun phoneDetailConfirmsBeforeRegistrationAndUnlinksThroughOfflineNote() {
+        val api = AndroidNodeHostControllerTest.FakeHostApi()
+        val engine = AndroidNodeHostControllerTest.FakeHostEngine()
+        val host =
+            AndroidNodeHostController(
+                api,
+                engine,
+                FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "test-phone"),
+                { AndroidHostDeviceInfo("Pixel", "1.0.0", "Android 15") },
+                dispatcher = Dispatchers.Unconfined,
+            )
+        val phone = ThisPhone(host, true)
+        val service = RemoteDeviceDirectoryFixture.FakeService()
+        val model =
+            RemoteDeviceDirectoryModel(
+                service,
+                { true },
+                phone = phone,
+                onSessionFailure = { throw it },
+            )
+        val announcements = PaneReadAnnouncements()
+        var deleted: String? = null
+        try {
+            compose.runOnUiThread { phone.prepare() }
+            compose.setOkouContent {
+                ComputerDetailHost(
+                    model,
+                    RemoteDeviceDirectoryUiState(devices = emptyList()),
+                    ThisPhoneId,
+                    "owner",
+                    false,
+                    announcements,
+                    {},
+                    { deleted = it },
+                )
+            }
+            compose.onNodeWithText("Go online").performClick()
+            compose.onNodeWithText("Bring this phone online").assertExists()
+            compose.onNodeWithText("30 minutes").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(30, phone.minutes)
+                assertTrue(api.registerCalls.isEmpty())
+            }
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithText("Bring this phone online").assertDoesNotExist()
+            compose.runOnIdle { phone.start(null) }
+            compose.onNodeWithText("Going online").assertExists()
+            compose.runOnIdle { runBlocking { engine.sendEvent(EmbeddedHostEvent.Ready) } }
+            compose.onNodeWithText("Pause").performClick()
+            compose.onNodeWithText("Paused").assertExists()
+            compose.onNodeWithText("Go offline").performClick()
+            compose
+                .onNodeWithText("This device still uses 1 slot.", substring = true)
+                .performScrollTo()
+                .performFirstLinkClick()
+            compose.runOnIdle { assertTrue(api.deleteCalls.isEmpty()) }
+            compose.onNodeWithText("Unlink").performClick()
+            compose.runOnIdle {
+                assertEquals(listOf("host-1"), api.deleteCalls)
+                assertTrue(service.deleteCalls.isEmpty())
+                assertEquals(ThisPhoneId, deleted)
+            }
+        } finally {
+            compose.runOnUiThread {
+                phone.close()
+                model.viewModelScope.cancel()
+            }
+        }
+    }
 
     @Test
     fun catalogPromotesLocalGrantsAheadOfPersonalHistoryAndNumericNames() {

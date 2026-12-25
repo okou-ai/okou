@@ -27,7 +27,7 @@ class AndroidNodeHostControllerTest {
 
     @get:Rule val tempDir = TemporaryFolder()
 
-    private class FakeHostEngine : EmbeddedNodeHostEngine {
+    internal class FakeHostEngine : EmbeddedNodeHostEngine {
         private val nextHandle = AtomicLong(10L)
         val createdIdentities = CopyOnWriteArrayList<String>()
         val startedParams = CopyOnWriteArrayList<EmbeddedHostStartParams>()
@@ -135,7 +135,7 @@ class AndroidNodeHostControllerTest {
         }
     }
 
-    private class FakeHostApi : AndroidNodeHostApi {
+    internal class FakeHostApi : AndroidNodeHostApi {
         val registerCalls = CopyOnWriteArrayList<String>()
         val syncStateCalls = CopyOnWriteArrayList<Pair<String, Long>>()
         val unregisterCalls = CopyOnWriteArrayList<Pair<String, Long>>()
@@ -1008,18 +1008,171 @@ class AndroidNodeHostControllerTest {
 
         val pauseJob = launch { controller.pause() }
         unregisterBarrier.started.await()
-        assertStatus(controller, AndroidNodeHostStatus.Stopping)
+        assertStatus(controller, AndroidNodeHostStatus.Paused)
         assertEquals(1, engine.closedHandles.size)
 
-        // Cancelling the caller while bestEffortUnregister is in flight must still settle on
-        // Paused rather than stranding state in Stopping.
+        // A slow unregister must not keep a locally closed session in Stopping.
         pauseJob.cancel()
         runCurrent()
-        settleAfter { unregisterBarrier.release.complete(Unit) }
+        controller.start()
+        runCurrent()
+        assertStatus(controller, AndroidNodeHostStatus.Connecting)
+        unregisterBarrier.release.complete(Unit)
+        pauseJob.join()
 
-        assertStatus(controller, AndroidNodeHostStatus.Paused)
+        assertStatus(controller, AndroidNodeHostStatus.Connecting)
         assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
         controller.close()
+    }
+
+    private class TestNotification(
+        override var visible: Boolean = true,
+        val ready: CompletableDeferred<Boolean> = CompletableDeferred(true),
+    ) : PhoneNotification {
+        var closed = false
+        val updates = mutableListOf<Pair<AndroidNodeHostStatus, Long>>()
+
+        override suspend fun promote(phone: ThisPhone) = ready.await()
+
+        override fun update(state: AndroidNodeHostState, deadline: Long) {
+            check(!closed)
+            updates += state.status to deadline
+        }
+
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private suspend fun TestScope.withPhone(
+        enabled: Boolean = true,
+        block: suspend (ThisPhone, FakeHostApi, FakeHostEngine) -> Unit,
+    ) {
+        val (controller, api, engine) = newController()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val phone = ThisPhone(controller, enabled) { testScheduler.currentTime }
+        try {
+            phone.prepare()
+            runCurrent()
+            block(phone, api, engine)
+        } finally {
+            phone.close()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun explicitPhoneSessionRequiresReadyAndKeepsItsDeadlineAcrossPauseAndResume() = runTest {
+        withPhone { phone, api, engine ->
+            assertTrue(api.registerCalls.isEmpty())
+            assertTrue(engine.createdIdentities.isEmpty())
+            assertEquals(60, phone.minutes)
+            phone.chooseDuration(30)
+            val first = TestNotification()
+            phone.start(first)
+            phone.start(null)
+            runCurrent()
+            assertEquals(1, api.registerCalls.size)
+            assertEquals(AndroidNodeHostStatus.Connecting, phone.state.value.status)
+            engine.sendEvent(EmbeddedHostEvent.Ready)
+            engine.sendEvent(EmbeddedHostEvent.ActiveSessions(2))
+            runCurrent()
+            phone.onBackgrounded()
+            assertEquals(2, phone.state.value.activeSessions)
+            assertEquals(AndroidNodeHostStatus.Online to 1_800_000L, first.updates.last())
+            engine.sendEvent(EmbeddedHostEvent.Offline)
+            runCurrent()
+            assertEquals(AndroidNodeHostStatus.Offline, first.updates.last().first)
+            phone.pause()
+            runCurrent()
+            assertTrue(first.closed)
+            assertEquals(0, phone.state.value.activeSessions)
+            phone.onBackgrounded()
+            advanceTimeBy(600_000L)
+            assertEquals(AndroidNodeHostStatus.Paused, phone.state.value.status)
+            phone.start(TestNotification(ready = CompletableDeferred(false)))
+            runCurrent()
+            assertEquals(PhoneNotice.Background, phone.notice)
+            assertEquals(1_800_000L, phone.deadline)
+            val next = TestNotification()
+            phone.start(next)
+            runCurrent()
+            assertFalse(phone.owns(first))
+            assertTrue(phone.owns(next))
+            assertEquals(1_800_000L, phone.deadline)
+            advanceTimeBy(1_200_000L)
+            runCurrent()
+            assertEquals(PhoneNotice.Expired, phone.notice)
+            assertEquals(AndroidNodeHostStatus.Idle, phone.state.value.status)
+            assertEquals("host-1", phone.state.value.hostId)
+            assertTrue(next.closed)
+            assertEquals(2, engine.closedHandles.size)
+            assertTrue(api.deleteCalls.isEmpty())
+        }
+    }
+
+    @Test
+    fun cancellationOrDenialNeverStartsAnInvisibleHost() = runTest {
+        withPhone { phone, api, engine ->
+            val pending = TestNotification(ready = CompletableDeferred())
+            phone.start(pending)
+            runCurrent()
+            phone.onBackgrounded()
+            pending.ready.complete(true)
+            runCurrent()
+            assertTrue(pending.closed)
+            phone.start(TestNotification(ready = CompletableDeferred(false)))
+            runCurrent()
+            assertEquals(PhoneNotice.Background, phone.notice)
+            assertNull(phone.deadline)
+            assertTrue(api.registerCalls.isEmpty())
+            phone.start(null)
+            runCurrent()
+            phone.onBackgrounded()
+            runCurrent()
+            assertEquals(PhoneNotice.LeftApp, phone.notice)
+            assertEquals(1, engine.closedHandles.size)
+            val running = TestNotification()
+            phone.start(running)
+            runCurrent()
+            phone.chooseDuration(240)
+            assertEquals(14_400_000L, running.updates.last().second)
+            running.visible = false
+            phone.onBackgrounded()
+            runCurrent()
+            assertTrue(running.closed)
+            assertEquals(AndroidNodeHostStatus.Idle, phone.state.value.status)
+            assertEquals(2, engine.closedHandles.size)
+        }
+    }
+
+    @Test
+    fun coldLinkIsManageableWithActivationOffAndFailedUnlinkPreservesSlot() = runTest {
+        withPhone { phone, _, _ ->
+            phone.start(null)
+            runCurrent()
+            assertEquals("host-1", phone.state.value.hostId)
+        }
+        withPhone(enabled = false) { phone, api, engine ->
+            phone.start(null)
+            runCurrent()
+            assertEquals("host-1", phone.state.value.hostId)
+            assertTrue(engine.createdIdentities.isEmpty())
+            assertTrue(api.registerCalls.isEmpty())
+            api.deleteHandler = { throw ApiFailure.Network(IOException("offline")) }
+            phone.unlink { fail("Unconfirmed unlink") }
+            runCurrent()
+            assertEquals("host-1", phone.state.value.hostId)
+            assertEquals(PhoneNotice.Unlink, phone.notice)
+            api.deleteHandler = {}
+            var removed: String? = null
+            phone.unlink { removed = it }
+            runCurrent()
+            assertEquals("host-1", removed)
+            assertNull(phone.state.value.hostId)
+            assertFalse(phone.available)
+        }
     }
 
     @Test

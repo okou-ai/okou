@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_title">Dieses Smartphone</string>
+    <string name="phone_local_name">%1$s · Dieses Smartphone</string>
+    <string name="phone_entry">Mit diesem Smartphone online gehen</string>
+    <string name="phone_start">Online gehen</string>
+    <string name="phone_stop">Offline gehen</string>
+    <string name="phone_pause">Pausieren</string>
+    <string name="phone_resume">Fortsetzen</string>
+    <string name="phone_starting">Verbindung wird hergestellt</string>
+    <string name="phone_stopping">Verbindung wird getrennt</string>
+    <string name="phone_paused">Pausiert</string>
+    <string name="phone_reconnecting">Erneuter Verbindungsaufbau</string>
+    <string name="phone_duration">Online-Dauer</string>
+    <string name="phone_half_hour">30 Minuten</string>
+    <string name="phone_four_hours">4 Stunden</string>
+    <string name="phone_cutoff">Offline ab</string>
+    <string name="phone_from_now">Die neue Dauer beginnt jetzt.</string>
+    <string name="phone_until">Geht um %1$s offline</string>
+    <string name="phone_count">Aktive Verbindungen</string>
+    <string name="phone_start_title">Dieses Smartphone online bringen</string>
+    <string name="phone_first">Die erste Verbindung belegt einen Geräteplatz. Agenten benötigen weiterhin eine separate Zugriffsberechtigung.</string>
+    <string name="phone_background">Okou läuft im Hintergrund, wenn du die App wechselst oder den Bildschirm sperrst.</string>
+    <string name="phone_handlers">Der Zugriff auf Dateien und lokale Netzwerke ist auf diesem Smartphone noch nicht verfügbar.</string>
+    <string name="phone_slot">Das Gerät belegt weiterhin einen Platz. Mit „%1$s“ gibst du ihn frei.</string>
+    <string name="phone_unlink">Verknüpfung aufheben</string>
+    <string name="phone_unlink_title">Verknüpfung mit „%1$s“ aufheben?</string>
+    <string name="phone_unlink_body">Der Fernzugriff endet und das Smartphone wird aus der Computerliste entfernt. Nach Bestätigung wird der Platz frei.</string>
+    <string name="phone_unlink_failed">Entfernung konnte nicht bestätigt werden. Prüfe die Verbindung und versuche es erneut.</string>
+    <string name="phone_no_background">Für den Hintergrundbetrieb muss eine Benachrichtigung sichtbar sein. Erlaube Benachrichtigungen in den Einstellungen oder bleibe in der App.</string>
+    <string name="phone_foreground">Nur in der App online bleiben</string>
+    <string name="phone_visible_only">Beim Verlassen der App oder Sperren des Bildschirms geht das Smartphone offline.</string>
+    <string name="phone_left_app">Beim Verlassen der App ging das Smartphone offline.</string>
+    <string name="phone_pause_note">Der Zugriff ist pausiert. Die ursprüngliche Endzeit bleibt beim Fortsetzen erhalten.</string>
+    <string name="phone_expired">Die Sitzung wurde automatisch beendet.</string>
+    <string name="phone_disabled">Diese Version unterstützt den Onlinezugriff nicht.</string>
+    <string name="phone_storage">Verknüpfung konnte nicht gelesen werden. Versuche es erneut.</string>
+    <string name="phone_corrupt">Die Verknüpfung ist beschädigt. Hebe sie auf, bevor du dich erneut verbindest.</string>
+    <string name="phone_limit">Kein Geräteplatz frei. Entferne zuerst ein anderes Gerät.</string>
+    <string name="phone_upgrade">Aktualisiere Okou, um online zu gehen.</string>
+    <string name="phone_sign_in">Melde dich erneut an, um online zu gehen.</string>
+    <string name="phone_denied">Du hast keine Berechtigung, dieses Smartphone online zu bringen.</string>
+    <string name="phone_network">Prüfe deine Netzwerkverbindung und versuche es erneut.</string>
+    <string name="phone_failed">Verbindung fehlgeschlagen. Versuche es erneut.</string>
+</resources>

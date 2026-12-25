@@ -111,6 +111,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.TimeMark
 import kotlinx.coroutines.launch
 
@@ -162,7 +163,20 @@ fun ComputerDetailHost(
                 interactive || state.deviceById(selectedId) != null,
                 state,
             )
-        val device = displayedState.deviceById(selectedId)
+        val host = model?.phone
+        val local = host?.state?.collectAsStateWithLifecycle()?.value
+        val localId = local?.hostId
+        val linked = displayedState.deviceById(localId)
+        val phone = host?.takeIf {
+            it.available &&
+                (selectedId == ThisPhoneId || selectedId == localId) &&
+                (linked == null || linked.isThisPhone(localId))
+        }
+        val device =
+            if (phone == null) displayedState.deviceById(selectedId)
+            else linked ?: phoneEntry(android.os.Build.MODEL)
+        val localState = local.takeIf { phone != null }
+        val canManagePhone = phone == null || localId != null || phone.notice == PhoneNotice.Corrupt
         // A phone's cards stand 16 dp from the screen's edges, as every grouped page's do.
         val inset = if (wide) workspaceDetailHorizontalInset(true) else OkouSpace.lg
         val topPadding = workspaceDetailTopPadding(wide)
@@ -197,7 +211,7 @@ fun ComputerDetailHost(
                 latestRelease != null &&
                 hasUpdate &&
                 !updating
-        val deleteVisible = deleteDialogOpen && device != null && device.canManage
+        val deleteVisible = deleteDialogOpen && device != null && device.canManage && canManagePhone
         val accessVisible = accessOpen && device?.controlPolicy(now) != null
         val usageVisible =
             usageOpen && device != null && displayedState.resourceHost(device) != null
@@ -279,7 +293,7 @@ fun ComputerDetailHost(
             (androidx.compose.material3.SnackbarHostState) -> List<PaneFeedbackError?> =
             { snackbar ->
                 val receipt =
-                    displayedState.detailFeedback.firstOrNull { it.value.deviceId == selectedId }
+                    displayedState.detailFeedback.firstOrNull { it.value.deviceId == device?.id }
                 if (receipt == null || model == null) {
                     emptyList()
                 } else {
@@ -314,15 +328,23 @@ fun ComputerDetailHost(
         val ground = LocalOkouColors.current.groupedBackground
         Column(modifier.fillMaxSize().pageGround(ground)) {
             WorkspaceDetailTopBar(
-                title = stringResource(R.string.computers_details),
+                title =
+                    stringResource(
+                        if (phone == null) R.string.computers_details else R.string.phone_title,
+                    ),
                 onBack = onBack.takeUnless { wide },
                 noBackTitleStartInset = inset,
                 containerColor = ground,
                 actions = {
-                    if (device != null && model != null) {
+                    if (device != null && model != null && canManagePhone) {
                         ComputerManageMenu(
                             device = device,
-                            enabled = actionsEnabled && !changing,
+                            local = phone != null,
+                            enabled =
+                                actionsEnabled &&
+                                    !changing &&
+                                    localState?.status != AndroidNodeHostStatus.Stopping &&
+                                    (!device.isAndroidHost || host == null || host.prepared),
                             busy = openingChat,
                             focus = manageFocus,
                             onNewChat =
@@ -427,13 +449,21 @@ fun ComputerDetailHost(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(OkouSpace.md),
                             ) {
-                                ComputerIdentityHeader(device, presence, dates)
-                                ComputerSessionActions(
-                                    device = device,
-                                    state = displayedState,
-                                    sessions = sessions,
-                                    enabled = actionsEnabled && !mutating && !openingChat,
-                                )
+                                ComputerIdentityHeader(device, presence, dates, localState)
+                                if (phone != null && localState != null && model != null) {
+                                    PhoneActions(
+                                        phone,
+                                        localState,
+                                        model,
+                                        actionsEnabled && !mutating,
+                                    )
+                                } else
+                                    ComputerSessionActions(
+                                        device = device,
+                                        state = displayedState,
+                                        sessions = sessions,
+                                        enabled = actionsEnabled && !mutating && !openingChat,
+                                    )
                                 if (chatFailed) {
                                     Text(
                                         stringResource(R.string.computer_chat_failed),
@@ -446,6 +476,15 @@ fun ComputerDetailHost(
                             }
                         }
 
+                        if (phone != null && localState != null) {
+                            PhoneConnection(
+                                phone,
+                                localState,
+                                actionsEnabled && !mutating,
+                                onUnlink = { deleteDialogOpen = true },
+                                onRetryUnlink = { model?.unlinkPhone { onDeleted(selectedId) } },
+                            )
+                        }
                         val help = computerConnectionHelp(device, presence)
                         if (help != null && !device.isAndroidHost) {
                             ComputerHelpCard(
@@ -485,6 +524,7 @@ fun ComputerDetailHost(
                         if (controlPolicy != null || networkOn) {
                             val canChange = actionsEnabled && !policyPending && !deletePending
                             ComputerAgentAccessSection(
+                                local = phone != null,
                                 value =
                                     remoteDeviceControlPolicyLabel(
                                         controlPolicy ?: RemoteDeviceControlPolicy.Ask,
@@ -509,17 +549,23 @@ fun ComputerDetailHost(
                             )
                         }
 
-                        ComputerConnectionDetails(
-                            device = device,
-                            presence = presence,
-                            dates = dates,
-                            sharingEnabled = actionsEnabled && !sharingPending && !deletePending,
-                            sharingFocus = sharingFocus,
-                            onOpenSharing = {
-                                restoreFocus = null
-                                model?.openEditor(ComputerEditor.Sharing(device.id, currentUserId))
-                            },
-                        )
+                        if (phone != null) {
+                            PhoneSystem(showAccessNotice = controlPolicy == null && !networkOn)
+                        } else
+                            ComputerConnectionDetails(
+                                device = device,
+                                presence = presence,
+                                dates = dates,
+                                sharingEnabled =
+                                    actionsEnabled && !sharingPending && !deletePending,
+                                sharingFocus = sharingFocus,
+                                onOpenSharing = {
+                                    restoreFocus = null
+                                    model?.openEditor(
+                                        ComputerEditor.Sharing(device.id, currentUserId)
+                                    )
+                                },
+                            )
                     }
 
                     if (model != null) ComputerSessionHost(model, displayedState, sessions)
@@ -531,6 +577,7 @@ fun ComputerDetailHost(
                     if (accessVisible && controlPolicy != null) {
                         ComputerAccessSheet(
                             device = device,
+                            allowGrants = phone == null,
                             active =
                                 controlPolicy is RemoteDeviceControlPolicy.Allow ||
                                     controlPolicy is RemoteDeviceControlPolicy.Partial,
@@ -599,7 +646,24 @@ fun ComputerDetailHost(
                         )
                     }
 
-                    if (deleteVisible) {
+                    if (deleteVisible && phone != null) {
+                        OkouConfirmationDialog(
+                            title = stringResource(R.string.phone_unlink_title, device.displayName),
+                            confirm = stringResource(R.string.phone_unlink),
+                            destructive = true,
+                            confirmEnabled =
+                                actionsEnabled &&
+                                    !mutating &&
+                                    localState?.status != AndroidNodeHostStatus.Stopping,
+                            onDismiss = { deleteDialogOpen = false },
+                            onConfirm = {
+                                deleteDialogOpen = false
+                                model?.unlinkPhone { onDeleted(selectedId) }
+                            },
+                        ) {
+                            Text(stringResource(R.string.phone_unlink_body))
+                        }
+                    } else if (deleteVisible) {
                         OkouConfirmationDialog(
                             title =
                                 stringResource(R.string.computers_delete_title, device.displayName),
@@ -671,10 +735,13 @@ private fun ComputerIdentityHeader(
     device: RemoteDeviceItem,
     presence: RemoteDeviceHostPresence?,
     dates: LocalActivityDates,
+    local: AndroidNodeHostState?,
 ) {
     val colors = MaterialTheme.colorScheme
-    val statusText = remoteDeviceStatusLine(device, presence, dates)
-    val dotColor = remoteDeviceStatusDotColor(device, presence)
+    val statusText =
+        if (local != null) stringResource(local.status.phoneLabel())
+        else remoteDeviceStatusLine(device, presence, dates)
+    val dotColor = local?.dotColor() ?: remoteDeviceStatusDotColor(device, presence)
     // iOS `ComputerDetails`: the computer's mark, its name in Title 3 and its status, centred
     // above the session actions.
     Column(
@@ -711,6 +778,7 @@ private fun ComputerIdentityHeader(
 @Composable
 private fun ComputerManageMenu(
     device: RemoteDeviceItem,
+    local: Boolean,
     enabled: Boolean,
     busy: Boolean,
     focus: FocusRequester,
@@ -723,7 +791,7 @@ private fun ComputerManageMenu(
     val newChat = stringResource(R.string.computer_new_chat)
     val usage = stringResource(R.string.computer_usage)
     val rename = stringResource(R.string.computers_rename)
-    val delete = stringResource(R.string.computers_delete)
+    val delete = stringResource(if (local) R.string.phone_unlink else R.string.computers_delete)
     SettingsMenuTrigger(
         enabled = enabled && !busy,
         menu = { expanded, close ->
@@ -739,8 +807,8 @@ private fun ComputerManageMenu(
                 )
             val manages =
                 if (device.canManage)
-                    listOf(
-                        item(rename, action = onRename),
+                    listOfNotNull(
+                        if (device.id == ThisPhoneId) null else item(rename, action = onRename),
                         item(delete, destructive = true, action = onDelete),
                     )
                 else emptyList()
@@ -894,6 +962,7 @@ private fun ComputerUpdateCard(
 
 @Composable
 private fun ComputerAgentAccessSection(
+    local: Boolean,
     value: String,
     networkOn: Boolean,
     pending: Boolean,
@@ -905,7 +974,8 @@ private fun ComputerAgentAccessSection(
 ) {
     SettingsSection(
         stringResource(R.string.computers_agent_access),
-        footer = stringResource(R.string.computers_access_note),
+        footer =
+            stringResource(if (local) R.string.phone_handlers else R.string.computers_access_note),
     ) {
         SettingsGroup {
             SettingsRow(

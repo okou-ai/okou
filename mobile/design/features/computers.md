@@ -42,6 +42,35 @@ header. It counts toward the owner's device limit. Show presence, last seen,
 rename, and delete; keep desktop/terminal sessions, New chat, computer updates,
 sharing, and general computer access controls off the phone entry.
 
+### This phone on Android
+
+The Debug build adds a local entry to the unfiltered `All` and `My computers`
+lists. It uses no slot until registration. When an owned Android host matches
+the saved ID for this installation and workspace, show its existing card in
+the usual order, with a local label. A matching name or a shared row never
+gets local controls. The active workspace is implicit.
+
+- The grouped detail header uses the phone glyph, device name, local status
+  and actions. Only a ready host is online. A connecting host can be
+  cancelled. A reconnecting host stays stoppable. Keep the filled **Go
+  offline** and outlined **Pause** actions together, stacked for narrow
+  layouts and large text. Pausing retains the original deadline.
+- Confirm the first slot use in a sheet. Duration defaults to one hour, with
+  30 minutes and four hours as alternatives. The connection group shows the
+  local cutoff time and live connection count. Choosing another duration
+  resets the cutoff from now. Going online grants no access. Show existing
+  revocation controls and explain that file and LAN access are unavailable.
+- Ask for notification permission on activation. Background sessions show
+  status, cutoff and **Go offline** in a private notification. The detail
+  only explains that Okou keeps running when switching apps or locking the
+  screen. If the notification cannot be shown, offer an explicit in-app
+  session that ends when the last window leaves the foreground.
+- Going offline needs no confirmation. It retains the link and slot. The
+  inline **Unlink** action in the offline slot note opens the same destructive
+  confirmation as the overflow menu. Keep a failed removal retryable. Remove
+  the entry only after confirmed deletion. Switching workspaces, signing out
+  and expiry end the session. Opening the page never restarts it.
+
 ### Platform differences (Catalog)
 
 - **Android:**

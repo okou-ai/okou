@@ -225,9 +225,8 @@ data class AndroidHostDeviceInfo(
 )
 
 /**
- * Tracks visible application windows so a foreground host session survives configuration changes
- * (rotation) and in-app activity switches, while stopping immediately when all app windows leave
- * the foreground or the screen locks.
+ * Reports the last visible window leaving, excluding rotation and in-app activity switches. The
+ * workspace stops sessions that have no active foreground service.
  */
 class AppHostVisibilityTracker {
     private var visibleWindows = 0
@@ -289,6 +288,26 @@ class AndroidNodeHostController(
     private val pendingIdentityHandle = AtomicLong(0L)
     @Volatile private var lastKnownHostId: String? = null
     private var sessionJob: Job? = null
+
+    /** Timers and notification ownership end with the same workspace as the native host. */
+    internal fun launchControl(block: suspend () -> Unit): Job =
+        scope.launch(Dispatchers.Main.immediate) { block() }
+
+    /**
+     * Look up a saved link when Computers opens, without allocating an installation or endpoint.
+     */
+    internal suspend fun restoreLink() {
+        lifecycleMutex.withLock {
+            if (mutableState.value.status != AndroidNodeHostStatus.Idle || lastKnownHostId != null)
+                return
+            val id = withContext(dispatcher) { identityStore.read()?.hostId } ?: return
+            synchronized(stateLock) {
+                if (closed) return
+                lastKnownHostId = id
+                mutableState.value = AndroidNodeHostState(hostId = id)
+            }
+        }
+    }
 
     suspend fun start(relayOnly: Boolean = false) {
         lifecycleMutex.withLock {
@@ -498,7 +517,7 @@ class AndroidNodeHostController(
         error: AndroidNodeHostError?,
         onlyWhenActive: Boolean = false,
     ) {
-        lifecycleMutex.withLock {
+        val removed = lifecycleMutex.withLock {
             val stoppingHostId = activeHost.get()?.hostId ?: lastKnownHostId
             val retired =
                 synchronized(stateLock) {
@@ -523,9 +542,6 @@ class AndroidNodeHostController(
                 if (prevIdentity != 0L) engine.close(prevIdentity)
                 if (prevHost != null) engine.close(prevHost.hostHandle)
                 job?.join()
-                if (prevHost != null && isCurrent(retired)) {
-                    bestEffortUnregister(prevHost.hostId, prevHost.connectionGeneration)
-                }
                 publishStateIfCurrent(
                     retired,
                     AndroidNodeHostState(
@@ -535,6 +551,12 @@ class AndroidNodeHostController(
                         error = error,
                     ),
                 )
+                prevHost?.takeIf { isCurrent(retired) }
+            }
+        }
+        if (removed != null) {
+            withContext(NonCancellable) {
+                bestEffortUnregister(removed.hostId, removed.connectionGeneration)
             }
         }
     }

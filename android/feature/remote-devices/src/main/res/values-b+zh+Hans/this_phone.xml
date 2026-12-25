@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_title">这台手机</string>
+    <string name="phone_local_name">%1$s · 本机</string>
+    <string name="phone_entry">让这台手机上线</string>
+    <string name="phone_start">上线</string>
+    <string name="phone_stop">下线</string>
+    <string name="phone_pause">暂停</string>
+    <string name="phone_resume">继续上线</string>
+    <string name="phone_starting">正在上线</string>
+    <string name="phone_stopping">正在下线</string>
+    <string name="phone_paused">已暂停</string>
+    <string name="phone_reconnecting">正在重连</string>
+    <string name="phone_duration">上线时长</string>
+    <string name="phone_half_hour">30 分钟</string>
+    <string name="phone_four_hours">4 小时</string>
+    <string name="phone_cutoff">自动下线</string>
+    <string name="phone_from_now">从现在起重新设置上线时长。</string>
+    <string name="phone_until">%1$s 自动下线</string>
+    <string name="phone_count">当前连接</string>
+    <string name="phone_start_title">让这台手机上线</string>
+    <string name="phone_first">首次上线会占用 1 个设备名额。Agent 访问这台手机仍需单独授权。</string>
+    <string name="phone_background">切换应用或锁屏后，Okou 会在后台运行。</string>
+    <string name="phone_handlers">这台手机暂不支持文件和局域网访问。</string>
+    <string name="phone_slot">设备仍占用 1 个名额。%1$s可释放名额。</string>
+    <string name="phone_unlink">解除关联</string>
+    <string name="phone_unlink_title">解除与“%1$s”的关联？</string>
+    <string name="phone_unlink_body">将停止远程访问，并从电脑列表中移除这台手机。确认移除后释放名额。</string>
+    <string name="phone_unlink_failed">暂时无法确认是否已移除。请检查网络后重试。</string>
+    <string name="phone_no_background">后台运行需要显示通知。请在系统设置中允许通知，或仅在应用内保持在线。</string>
+    <string name="phone_foreground">仅在应用内上线</string>
+    <string name="phone_visible_only">离开应用或锁屏后，这台手机会下线。</string>
+    <string name="phone_left_app">已离开应用，这台手机已下线。</string>
+    <string name="phone_pause_note">已暂停访问。继续上线后，自动下线时间不变。</string>
+    <string name="phone_expired">已到设定时间，这台手机已下线。</string>
+    <string name="phone_disabled">当前版本暂不支持上线。</string>
+    <string name="phone_storage">无法读取关联信息，请重试。</string>
+    <string name="phone_corrupt">关联信息已损坏。请先解除关联，再重新上线。</string>
+    <string name="phone_limit">设备名额已满，请先移除其他设备。</string>
+    <string name="phone_upgrade">请更新 Okou 后再上线。</string>
+    <string name="phone_sign_in">请重新登录后再上线。</string>
+    <string name="phone_denied">你没有让这台手机上线的权限。</string>
+    <string name="phone_network">请检查网络后重试。</string>
+    <string name="phone_failed">这台手机未能上线，请重试。</string>
+</resources>

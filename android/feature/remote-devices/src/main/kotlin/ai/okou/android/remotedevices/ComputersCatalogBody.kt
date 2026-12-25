@@ -124,6 +124,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Instant
 
 const val CloudComputersItemKey = "cloud-computers"
@@ -181,8 +182,10 @@ internal fun computersReturnRowPosition(
     key: String,
     activeChats: List<ActiveCloudChat> = emptyList(),
     showConnect: Boolean = false,
+    showPhone: Boolean = false,
 ): RowPosition? {
-    var offset = 0
+    if (showPhone && key == computerRowKey(ThisPhoneId)) return RowPosition(key, 0)
+    var offset = if (showPhone) 1 else 0
     if (sections != null) {
         if (showConnect && key == SetupEntryKey) return RowPosition(key, offset)
         if (sections.mine.isNotEmpty() || showConnect) {
@@ -279,6 +282,17 @@ fun ComputersCatalogBody(
     val input = LocalInputModeManager.current
     val showConnect =
         query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
+    val phone = model?.phone
+    val localState = phone?.state?.collectAsStateWithLifecycle()?.value
+    val localId = localState?.hostId
+    val showPhone =
+        phone != null &&
+            phone.available &&
+            showConnect &&
+            workspaceReady &&
+            startupRecovery == null &&
+            !hasPendingInput &&
+            directory.deviceById(localId) == null
     val connect: () -> Unit = { model?.openComputerSetup() }
     val sessions = rememberComputerSessions(model, enabled = model != null)
     val visibleDevices =
@@ -328,13 +342,15 @@ fun ComputersCatalogBody(
             key = key,
             activeChats = activeChats,
             showConnect = showConnect,
+            showPhone = showPhone,
         )
     }
     val hasFocusableRows =
         (sections != null && !sections.isEmpty) || (showCloudCard && activeChats.isNotEmpty())
     val canChooseAlternative = returnRequest != null && returnRow == null && hasFocusableRows
     val returnReady =
-        sections != null ||
+        showPhone ||
+            sections != null ||
             directory.directoryFailure != null ||
             (showCloudCard && returnRow != null)
     Column(
@@ -358,6 +374,7 @@ fun ComputersCatalogBody(
     ) directoryContent@{
         if (
             !showCloudCard &&
+                !showPhone &&
                 startupRecovery == null &&
                 sections == null &&
                 directory.directoryFailure != null &&
@@ -403,6 +420,26 @@ fun ComputersCatalogBody(
                 state = position,
                 contentPadding = bottomInset.contentPadding(bottom = bottomPadding),
             ) {
+                if (showPhone) {
+                    val key = computerRowKey(ThisPhoneId)
+                    item(key = key) {
+                        val entry = phoneEntry(stringResource(R.string.phone_title))
+                        ComputerCard(
+                            device = entry,
+                            state = directory,
+                            sessions = null,
+                            now = now,
+                            dates = dates,
+                            selected = selectedId == ThisPhoneId,
+                            rowModifier = focusableRowModifier(key) { true },
+                            onOpen = { onSelectDevice(entry) },
+                            modifier =
+                                Modifier.padding(horizontal = OkouSpace.lg)
+                                    .padding(top = OkouSpace.sm),
+                            localState = localState,
+                        )
+                    }
+                }
                 when {
                     sections == null && startupRecovery != null -> {
                         item(key = "computers-recovery") {
@@ -513,7 +550,11 @@ fun ComputersCatalogBody(
                                     sessions = sessions.takeIf { model != null },
                                     now = now,
                                     dates = dates,
-                                    selected = selectedId == device.id,
+                                    selected =
+                                        selectedId == device.id ||
+                                            (selectedId == ThisPhoneId &&
+                                                device.isThisPhone(localId)),
+                                    localState = localState?.takeIf { device.isThisPhone(localId) },
                                     rowModifier = rowModifier(device),
                                     onOpen = { onSelectDevice(device) },
                                     modifier =
@@ -1085,10 +1126,19 @@ private fun ComputerCard(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     rowModifier: Modifier = Modifier,
+    localState: AndroidNodeHostState? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val presence = state.presenceFor(device)
-    val status = remoteDeviceStatusLine(device, presence, dates)
+    val status =
+        when {
+            localState == null -> remoteDeviceStatusLine(device, presence, dates)
+            device.id == ThisPhoneId &&
+                localState.hostId == null &&
+                localState.status == AndroidNodeHostStatus.Idle ->
+                stringResource(R.string.phone_entry)
+            else -> stringResource(localState.status.phoneLabel())
+        }
     val access = remoteDeviceActiveAccessText(device, now, dates)
     val updating = state.isUpdating(device)
     OkouInsetGroup(
@@ -1118,7 +1168,9 @@ private fun ComputerCard(
                     verticalArrangement = Arrangement.spacedBy(OkouSpace.xs),
                 ) {
                     Text(
-                        device.displayName,
+                        if (localState != null && device.id != ThisPhoneId)
+                            stringResource(R.string.phone_local_name, device.displayName)
+                        else device.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1126,7 +1178,13 @@ private fun ComputerCard(
                     if (status != null) {
                         RemoteDeviceStatusText(
                             text = status,
-                            dotColor = remoteDeviceStatusDotColor(device, presence),
+                            dotColor =
+                                when {
+                                    localState == null ->
+                                        remoteDeviceStatusDotColor(device, presence)
+                                    device.id == ThisPhoneId && localState.hostId == null -> null
+                                    else -> localState.dotColor()
+                                },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.onSurfaceVariant,
                         )

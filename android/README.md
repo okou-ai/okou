@@ -399,6 +399,16 @@ in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
 The application context must reach both iroh DNS and rustls before opening
 endpoints. Keep viewer identities, streams and network callbacks session scoped.
 
+In Debug, open Computers → This phone to start a bounded Node session.
+The visible app binds a private special-use service and posts its foreground
+notification before registration. If notifications are blocked, an explicit
+in-app session uses the last-window stop path. No session starts at boot or
+resumes after process death. Release and Play builds omit the service and
+its permissions and keep activation disabled. The host has no file or LAN
+handlers. Before distribution, verify cutoff enforcement at native request
+and stream boundaries, sleep and network transitions, power and data costs
+on hardware, and foreground-service eligibility.
+
 Android uses iroh's bundled WebPKI roots for relay TLS. The platform verifier
 is still needed for other native clients, including Ably. To test relay TLS,
 use a staged relay-only session with a publicly trusted certificate that has
