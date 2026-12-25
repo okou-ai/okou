@@ -113,8 +113,7 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
         val output = ByteArrayOutputStream()
         shadowOf(compose.activity.contentResolver).registerOutputStream(destination, output)
         pick(Activity.RESULT_OK, Intent().setData(destination)) {
-            compose.runOnIdle { interactive.value = false }
-            compose.waitForIdle()
+            updateAndSettle { interactive.value = false }
         }
         compose.runOnIdle { interactive.value = true }
         val next = Uri.parse("content://save-fixture/active.png")

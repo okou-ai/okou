@@ -61,7 +61,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             }
             startComposing("elease", ::checkBoth)
             fixture.releaseTitle = "Updated release plan"
-            compose.runOnIdle { model.realtimeChanged(resync = true) }
+            onIdle { model.realtimeChanged(resync = true) }
             waitIdle {
                 val state = model.state.value
                 !state.catalogRefreshing &&
@@ -70,7 +70,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             checkBoth()
 
             fixture.releaseInCatalog = false
-            compose.runOnIdle { model.realtimeChanged(resync = true) }
+            onIdle { model.realtimeChanged(resync = true) }
 
             waitGone(hasText(original))
             if (type == SearchType.All) assertSearchCount("Workflows", 1)
@@ -112,7 +112,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             awaitLabel(shared.displayName).assertIsDisplayed()
             if (type == SearchType.All) assertSearchCount("Computers", 2)
         }
-        compose.runOnIdle {
+        onIdle {
             devices = listOf(mine, added)
             assertTrue(
                 invalidations.tryEmit(RemoteDeviceRealtimeInvalidation(remoteDevices = true)),

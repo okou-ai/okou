@@ -2,18 +2,13 @@ package ai.okou.android.auth
 
 import ai.okou.android.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h900dp", application = TestOkouApplication::class)
-class NativeAuthenticationTest {
-    @get:Rule val compose = createComposeRule()
+internal class NativeAuthenticationTest : ContentComposeFixture() {
 
     private val service = FakeNativeAuthService()
     private val model = NativeAuthModel(service)

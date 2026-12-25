@@ -3,33 +3,27 @@ package ai.okou.android.designsystem
 import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.catalog.*
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class DesignSystemCatalogTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class DesignSystemCatalogTest : ActivityComposeFixture() {
 
     @Test
     fun everyPageStartsOnOneMarginAndLeavesItsTitleToTheBar() {
         var page by mutableStateOf(CatalogPage.entries.first())
         compose.setOkouContent { Box { key(page) { CatalogPageContent(page) } } }
         for (next in CatalogPage.entries) {
-            compose.runOnIdle { page = next }
+            onIdle { page = next }
             val summary = compose.onNodeWithText(next.summary).bounds()
             assertEquals(next.name, 24f, summary.left.value, 0.5f)
             val summaryTop = with(compose.density) { summary.top.toPx() }
@@ -115,35 +109,29 @@ class DesignSystemCatalogTest {
                     }
                 }
             }
-            compose.mainClock.advanceTimeBy(400)
-            compose.waitForIdle()
+            advanceAndSettle(400)
             val activeBefore = compose.onRoot().captureToImage().asAndroidBitmap()
-            compose.mainClock.advanceTimeBy(400)
-            compose.waitForIdle()
+            advanceAndSettle(400)
             assertFalse(
                 "Expected catalog running specimens to animate while RESUMED",
                 activeBefore.sameAs(compose.onRoot().captureToImage().asAndroidBitmap()),
             )
 
-            compose.runOnIdle { maxState.value = Lifecycle.State.CREATED }
+            onIdle { maxState.value = Lifecycle.State.CREATED }
             repeat(2) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
+                nextFrameAndSettle()
             }
             val paused = compose.onRoot().captureToImage().asAndroidBitmap()
-            compose.mainClock.advanceTimeBy(400)
-            compose.waitForIdle()
+            advanceAndSettle(400)
             assertTrue(
                 "Expected catalog running and progress specimens to pause at CREATED",
                 paused.sameAs(compose.onRoot().captureToImage().asAndroidBitmap()),
             )
 
-            compose.runOnIdle { maxState.value = Lifecycle.State.STARTED }
-            compose.mainClock.advanceTimeBy(400)
-            compose.waitForIdle()
+            onIdle { maxState.value = Lifecycle.State.STARTED }
+            advanceAndSettle(400)
             val resumedBefore = compose.onRoot().captureToImage().asAndroidBitmap()
-            compose.mainClock.advanceTimeBy(400)
-            compose.waitForIdle()
+            advanceAndSettle(400)
             assertFalse(
                 "Expected catalog running specimens to resume animating at STARTED",
                 resumedBefore.sameAs(compose.onRoot().captureToImage().asAndroidBitmap()),

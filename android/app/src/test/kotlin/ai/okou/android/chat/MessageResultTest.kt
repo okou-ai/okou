@@ -1,19 +1,15 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ContentComposeFixture
 import ai.okou.android.designsystem.components.content.OkouCoverShape
 import androidx.compose.material3.Text
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS")
-class MessageResultTest {
-    @get:Rule val compose = createComposeRule()
+internal class MessageResultTest : ContentComposeFixture() {
 
     @Test
     fun theLinkAloneDecidesWhichResultsLeadWithACover() {

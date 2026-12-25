@@ -233,6 +233,23 @@ internal class CreditUsageRefreshTest {
         )
     }
 
+    private fun assertRollover(
+        model: CreditUsageSettings,
+        period: ModelUsagePeriod,
+        firstPage: List<String>,
+        credits: Double,
+        total: Int,
+    ) {
+        val recovered = model.state.value.myData.value!!
+        assertEquals(period, recovered.period)
+        assertEquals(firstPage, recovered.rows.map { it.threadId })
+        assertEquals(credits, recovered.totalCredits, 0.0)
+        assertEquals(1, recovered.pagination.page)
+        assertEquals(total, recovered.pagination.total)
+        assertEquals(total > firstPage.size, recovered.hasMore)
+        assertEquals(recovered, restoreCachedMyPage(model))
+    }
+
     private fun restoreCachedMyPage(model: CreditUsageSettings): CreditUsageRecordPage? {
         model.hide()
         model.show("UTC", isAdmin = false, foreground = false)
@@ -281,14 +298,7 @@ internal class CreditUsageRefreshTest {
         loadNextPage(model)
 
         assertEquals(listOf(2, 1), rolloverRecords.requests)
-        val recovered = model.state.value.myData.value!!
-        assertEquals(dec25Empty, recovered.period)
-        assertTrue(recovered.rows.isEmpty())
-        assertEquals(0.0, recovered.totalCredits, 0.0)
-        assertEquals(1, recovered.pagination.page)
-        assertEquals(0, recovered.pagination.total)
-        assertFalse(recovered.hasMore)
-        assertEquals(recovered, restoreCachedMyPage(model))
+        assertRollover(model, dec25Empty, emptyList(), credits = 0.0, total = 0)
     }
 
     @Test
@@ -315,14 +325,7 @@ internal class CreditUsageRefreshTest {
         loadNextPage(model)
 
         assertEquals(listOf(2, 1), records.requests)
-        val recovered = model.state.value.myData.value!!
-        assertEquals(dec25First, recovered.period)
-        assertEquals(dec25Ids.take(20), recovered.rows.map { it.threadId })
-        assertEquals(50.0, recovered.totalCredits, 0.0)
-        assertEquals(1, recovered.pagination.page)
-        assertEquals(25, recovered.pagination.total)
-        assertTrue(recovered.hasMore)
-        assertEquals(recovered, restoreCachedMyPage(model))
+        assertRollover(model, dec25First, dec25Ids.take(20), credits = 50.0, total = 25)
 
         records.requests.clear()
         model.setForeground(true)
@@ -370,14 +373,7 @@ internal class CreditUsageRefreshTest {
             refreshUsage(model)
 
             assertEquals(listOf(1, 2, 1), fixture.requests)
-            val recovered = model.state.value.myData.value!!
-            assertEquals(dec25, recovered.period)
-            assertTrue(recovered.rows.isEmpty())
-            assertEquals(0.0, recovered.totalCredits, 0.0)
-            assertEquals(1, recovered.pagination.page)
-            assertEquals(0, recovered.pagination.total)
-            assertFalse(recovered.hasMore)
-            assertEquals(recovered, restoreCachedMyPage(model))
+            assertRollover(model, dec25, emptyList(), credits = 0.0, total = 0)
         }
 
         // Mid-refresh rollover to a populated new day.
@@ -399,14 +395,7 @@ internal class CreditUsageRefreshTest {
             refreshUsage(model)
 
             assertEquals(listOf(1, 2, 1), fixture.requests)
-            val recovered = model.state.value.myData.value!!
-            assertEquals(dec25, recovered.period)
-            assertEquals(dec25Ids.take(20), recovered.rows.map { it.threadId })
-            assertEquals(90.0, recovered.totalCredits, 0.0)
-            assertEquals(1, recovered.pagination.page)
-            assertEquals(45, recovered.pagination.total)
-            assertTrue(recovered.hasMore)
-            assertEquals(recovered, restoreCachedMyPage(model))
+            assertRollover(model, dec25, dec25Ids.take(20), credits = 90.0, total = 45)
         }
 
         // Rollover already happened before refresh page 1: stop at page 1 in a single request.
@@ -428,14 +417,7 @@ internal class CreditUsageRefreshTest {
             refreshUsage(model)
 
             assertEquals(listOf(1), fixture.requests)
-            val recovered = model.state.value.myData.value!!
-            assertEquals(dec25, recovered.period)
-            assertEquals(dec25Ids.take(20), recovered.rows.map { it.threadId })
-            assertEquals(90.0, recovered.totalCredits, 0.0)
-            assertEquals(1, recovered.pagination.page)
-            assertEquals(45, recovered.pagination.total)
-            assertTrue(recovered.hasMore)
-            assertEquals(recovered, restoreCachedMyPage(model))
+            assertRollover(model, dec25, dec25Ids.take(20), credits = 90.0, total = 45)
         }
     }
 
@@ -492,14 +474,7 @@ internal class CreditUsageRefreshTest {
         refreshUsage(model)
 
         assertEquals(listOf(1, 2, 1), records.requests)
-        val afterRefresh = model.state.value.myData.value!!
-        assertEquals(dec25Period, afterRefresh.period)
-        assertTrue(afterRefresh.rows.isEmpty())
-        assertEquals(0.0, afterRefresh.totalCredits, 0.0)
-        assertEquals(1, afterRefresh.pagination.page)
-        assertEquals(0, afterRefresh.pagination.total)
-        assertFalse(afterRefresh.hasMore)
-        assertEquals(afterRefresh, restoreCachedMyPage(model))
+        assertRollover(model, dec25Period, emptyList(), credits = 0.0, total = 0)
     }
 
     @Test

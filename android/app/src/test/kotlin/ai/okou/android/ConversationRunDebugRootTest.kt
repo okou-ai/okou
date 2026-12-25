@@ -189,7 +189,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         fun toolbarBounds() =
             listOf(copy, share, good, bad, more, usage).map(SemanticsNodeInteraction::bounds)
         val original = toolbarBounds()
-        val clipboard = compose.runOnIdle {
+        val clipboard = onIdle {
             compose.activity.clipboardManager().apply {
                 setPrimaryClip(ClipData.newPlainText(null, "previous"))
             }
@@ -199,7 +199,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         waitTag("conversation_share_panel")
         assertEquals(original, toolbarBounds())
         assertMissing(tag("conversation_credit_usage_panel"), text("Fork chat"))
-        assertEquals("previous", compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text })
+        assertEquals("previous", onIdle { clipboard.primaryClip?.getItemAt(0)?.text })
         assertNull(shadowOf(compose.activity).nextStartedActivity)
         node(hasContentDescription("Back") and hasAnyAncestor(panel)).performClick()
         assertMissing(node(panel), tag("response_feedback_sheet"))
@@ -225,8 +225,8 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         clickBeforeNextFrame(usage, more, share, bad)
         assertDisplayed("Total credits")
         assertMissing(form, forkTitle, sharePanel)
-        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
-        compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        val dialog = onIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
+        onIdle { dialog.onBackPressedDispatcher.onBackPressed() }
         assertMissing(usagePanel)
         clickBeforeNextFrame(bad, more, share, usage)
         form.assertIsDisplayed()
@@ -287,7 +287,7 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
         // First streamed reply arrives: action ownership moves from activity row to reply with zero
         // duplicate action bars and keeps actions above the live activity row.
         app.transport.setChatHistory(prompt, replyEvent(2, "First streamed reply", liveRunId))
-        compose.runOnIdle { ready().history.invalidate(CHAT_PERSONAL) }
+        onIdle { ready().history.invalidate(CHAT_PERSONAL) }
         waitExists(hasText("First streamed reply"))
         compose.onAllNodes(hasTestTag("conversation_reply_actions")).assertCountEquals(1)
         debugButtons.assertCountEquals(1)

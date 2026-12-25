@@ -526,7 +526,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         addChange(24, "model_selection_updated", "selectedModel", "gpt-test")
         addChange(25, "service_tier_updated", "serviceTier", "ultrafast")
-        compose.runOnIdle { ready.chats.refresh() }
+        onIdle { ready.chats.refresh() }
         awaitConversation {
             ready.chats.uiState.value.confirmedThreads
                 .firstOrNull { it.id == CHAT_PERSONAL }
@@ -797,7 +797,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 chooseModel("Claude Sonnet 5")
                 awaitDurable()
                 app.modelFixture.beforeCatalogReturn = { catalogGate.hold() }
-                compose.runOnIdle { compose.activity.viewModelStore.clear() }
+                onIdle { compose.activity.viewModelStore.clear() }
                 scenario.recreate()
                 waitExists(hasTestTag("model-picker"))
                 captureOwners()
@@ -1219,7 +1219,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertSending(pending.eventId)
             input().performTextInput("Keep this newer draft")
             releaseList.countDown()
-            compose.runOnIdle { ready.chats.refreshList() }
+            onIdle { ready.chats.refreshList() }
             awaitConversation {
                 pending.eventId in ready.history.uiState.value.transcript?.persistedIds.orEmpty()
             }
@@ -1379,7 +1379,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                         .focus(assertSuccess = false)
                         .assertIsFocused()
                 holdHistory.set(true)
-                compose.runOnIdle { history.refresh() }
+                onIdle { history.refresh() }
                 awaitConversation { historyRequestedGate.started.count == 0L }
                 skip.performClick()
                 tag("message_$skipId").gone()
@@ -1490,7 +1490,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         tag("message_$queuedId").gone()
         readsUnavailable.set(false)
-        compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
+        onIdle { history.invalidate(CHAT_PERSONAL) }
         awaitConversation { history.uiState.value.phase == HistoryPhase.Ready }
         val failure = hasText(str(R.string.conversation_skip_failed))
         waitExists(failure)

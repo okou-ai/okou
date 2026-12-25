@@ -137,7 +137,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         }
         val body = compose.onNodeWithText("ألوان", substring = true, useUnmergedTree = true)
         body.assertIsDisplayed().assertSwatches(2)
-        compose.runOnIdle { dark = true }
+        onIdle { dark = true }
         body.assertIsDisplayed().assertSwatches(2)
         compose.onNodeWithText("بحث", substring = true).assertIsDisplayed().assertSwatches(1)
     }
@@ -289,7 +289,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             }
         }
         waitExists(hasText("Title"), 5_000)
-        compose.runOnIdle { assertEquals(listOf(replyHeights.last()), replyHeights) }
+        onIdle { assertEquals(listOf(replyHeights.last()), replyHeights) }
     }
 
     @Test
@@ -358,7 +358,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
 
     private fun copyTable(index: Int = 0) {
         val table = compose.onAllNodes(hasTableCopy)[index]
-        compose.runOnIdle { table.copyTable() }
+        onIdle { table.copyTable() }
     }
 
     @Test

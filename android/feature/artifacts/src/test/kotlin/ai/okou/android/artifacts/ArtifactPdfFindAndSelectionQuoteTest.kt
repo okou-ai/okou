@@ -85,8 +85,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
     private fun clickQuoteItem(item: SelectionMenuComponent) {
         val session = FakeSession()
-        compose.runOnIdle { item.onClick.invoke(session) }
-        compose.waitForIdle()
+        updateAndSettle { item.onClick.invoke(session) }
         assertTrue(session.closed)
     }
 
@@ -274,8 +273,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
         awaitActiveHighlight()
 
-        compose.runOnIdle { darkMode.value = true }
-        compose.waitForIdle()
+        updateAndSettle { darkMode.value = true }
         assertFalse(handle.closed.get())
         awaitActiveHighlight()
     }
@@ -287,8 +285,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
             openPdf("empty-pages.pdf", 0, withToolbar = false, mounted = { mounted.value })
 
         assertFalse(controller.canFind)
-        compose.runOnIdle { mounted.value = false }
-        compose.waitForIdle()
+        updateAndSettle { mounted.value = false }
         assertTrue(handle.closed.get())
     }
 
@@ -414,8 +411,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
         // Transition null -> non-null without recreating PdfView (guards androidx.pdf factory
         // freeze)
-        compose.runOnIdle { actionState.value = quoteAction(quoted) }
-        compose.waitForIdle()
+        updateAndSettle { actionState.value = quoteAction(quoted) }
         assertSame(initialPdfView, compose.requirePdfView())
         assertFalse(handle.closed.get())
 
@@ -426,8 +422,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         // and clicking the stale item revalidates without quoting.
         dispatchSelection(initialPdfView, TextSelection("Captured text", bounds))
         val staleItem = checkNotNull(quoteItem(prepareMenu(initialPdfView)))
-        compose.runOnIdle { actionState.value = null }
-        compose.waitForIdle()
+        updateAndSettle { actionState.value = null }
         assertSame(initialPdfView, compose.requirePdfView())
         assertNull(quoteItem(prepareMenu(initialPdfView)))
         clickQuoteItem(staleItem)
@@ -435,8 +430,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
 
         // Rejected quote (onQuote returns false) still closes the selection menu session cleanly.
         val rejected = mutableListOf<String>()
-        compose.runOnIdle { actionState.value = quoteAction(rejected, accepted = false) }
-        compose.waitForIdle()
+        updateAndSettle { actionState.value = quoteAction(rejected, accepted = false) }
         assertSame(initialPdfView, compose.requirePdfView())
         dispatchSelection(initialPdfView, TextSelection("Rejected text", bounds))
         clickQuoteItem(checkNotNull(quoteItem(prepareMenu(initialPdfView))))

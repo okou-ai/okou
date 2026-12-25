@@ -155,18 +155,18 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         }
         waitTag("options-action-prefill", 5_000)
         tag("conversation_finish_mark").assertIsDisplayed()
-        compose.runOnIdle { assertNull(composerLink.followup) }
+        onIdle { assertNull(composerLink.followup) }
         clickThrough(tag("options-action-selector"), text("Warm intro"))
         tag("options-action-prefill").performClick()
         onIdle { assertEquals("Tweak Warm intro to sound more casual", inserted) }
         tag("options-action-confirm").performClick()
         awaitTagNode("options-action-confirmed", 5_000).assert(hasText("Warm intro"))
-        compose.runOnIdle { assertNull(composerLink.followup) }
+        onIdle { assertNull(composerLink.followup) }
         assertTrue(requests.isEmpty())
         val next =
             completedTurn(4, "Continue.", "Draft saved.", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
         fixture.setHistoryEvents(CHAT_PERSONAL, first + next)
-        compose.runOnIdle { model.history.refresh() }
+        onIdle { model.history.refresh() }
         awaitSuggestion("Review the draft")
         assertEquals(listOf(eventId(4)), requests)
     }
@@ -199,15 +199,15 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             openConversation(readVisit = visit, showing = showing, chatFormsEnabled = enabled) {}
         attachVisit(model, visit)
         awaitSuggestion("Use Brief")
-        compose.runOnIdle { enabled.value = true }
+        onIdle { enabled.value = true }
         tag("conversation_finish_mark").assertIsDisplayed()
-        compose.runOnIdle { assertNull(composerLink.followup) }
+        onIdle { assertNull(composerLink.followup) }
         detachVisitAndHide(model, visit, showing)
         tag("conversation").assertDoesNotExist()
-        compose.runOnIdle { showing.value = true }
+        onIdle { showing.value = true }
         tag("conversation_finish_mark").assertIsDisplayed()
-        compose.runOnIdle { assertNull(composerLink.followup) }
-        compose.runOnIdle { enabled.value = false }
+        onIdle { assertNull(composerLink.followup) }
+        onIdle { enabled.value = false }
         awaitSuggestion("Use Brief")
         assertEquals(1, requests.get())
     }
@@ -228,13 +228,13 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             val _ = openConversation(chatFormsEnabled = enabled) {}
             tag("conversation_finish_mark").assertIsDisplayed()
             assertEquals(0, requests.get())
-            compose.runOnIdle { enabled.value = false }
+            onIdle { enabled.value = false }
             waitIdle("follow-up request started for ordinary code", 5_000) { requests.get() == 1 }
-            compose.runOnIdle { enabled.value = true }
-            compose.runOnIdle { assertNull(composerLink.followup) }
+            onIdle { enabled.value = true }
+            onIdle { assertNull(composerLink.followup) }
         }
         // Returning to ordinary code must not reuse the request retired by the card.
-        compose.runOnIdle { enabled.value = false }
+        onIdle { enabled.value = false }
         awaitSuggestion("Suggestion 2")
         assertEquals(2, requests.get())
     }
@@ -260,7 +260,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             try {
                 val bounds = reading.bounds()
                 fixture.setHistoryEvents(CHAT_PERSONAL, events)
-                compose.runOnIdle { model.history.refresh() }
+                onIdle { model.history.refresh() }
                 waitIdle(5_000) {
                     model.history.uiState.value.transcript?.execution == HistoryExecution.Completed
                 }
@@ -295,7 +295,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 val viewport = conversation.bounds()
                 val actual = (viewport.bottom - finishGroup.getBoundsInRoot().bottom).value
                 assertEquals(20f, actual, 1f)
-                compose.runOnIdle { assertNull(composerLink.followup) }
+                onIdle { assertNull(composerLink.followup) }
                 finishGroup.bounds()
             }
         awaitSuggestion(prompt)
@@ -321,8 +321,8 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         awaitSuggestion(prompt)
         detachVisitAndHide(model, visit, showing)
         tag("conversation").assertDoesNotExist()
-        compose.runOnIdle { assertNull(composerLink.followup) }
-        compose.runOnIdle { showing.value = true }
+        onIdle { assertNull(composerLink.followup) }
+        onIdle { showing.value = true }
         val finish = tag("conversation_finish_mark")
         onIdle { assertEquals(prompt, composerLink.followup) }
         val firstLayout = finish.bounds()
@@ -366,7 +366,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             releaseLatchesResult(secondResponse) {
                 val model = openConversation {}
                 awaitSuggestion("Draft the announcement")
-                compose.runOnIdle {
+                onIdle {
                     fixture.setHistoryEvents(CHAT_PERSONAL, firstTurn + secondTurn)
                     model.history.refresh()
                 }
@@ -374,7 +374,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 compose.waitUntil("the new key is requested", 5_000) { requested.size == 2 }
                 tag("conversation_finish_mark").assertExists()
                 // The previous key's suggestion never stands in while the current key is pending.
-                compose.runOnIdle { assertNull(composerLink.followup) }
+                onIdle { assertNull(composerLink.followup) }
                 conversation.performScrollToIndex(0)
                 val atEnd = reply.bounds()
                 val density = compose.activity.resources.displayMetrics.density
@@ -445,7 +445,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 .onAllNodes(hasTestTag("gmail-attachment-choose-file") and hasClickAction())
                 .assertCountEquals(2)
         buttons[0].assertEnabledAndClick()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(1, launches)
             val pickInvocation =
                 PickInvocation(false, "thread:$CHAT_PERSONAL", "thread:$CHAT_PERSONAL", null)
@@ -505,7 +505,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         partialText("Open chat").performFirstLinkClick()
         partialText("Open event").performFirstLinkClick()
         partialText("Open run").performFirstLinkClick()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(5, opened.size)
             assertTrue(opened[0] is Link.Web)
             assertTrue(opened[1] is Link.Web)
@@ -548,15 +548,15 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         }
         tag("gmail-attachment-card").assertIsDisplayed()
         tag("gmail-attachment-choose-file").assertIsNotEnabled().performClick()
-        compose.runOnIdle { assertEquals(0, clicks) }
+        onIdle { assertEquals(0, clicks) }
         compose.runOnUiThread { onPick.value = { clicks++ } }
         compose.waitForIdle()
         tag("gmail-attachment-choose-file").assertEnabledAndClick()
-        compose.runOnIdle { assertEquals(1, clicks) }
+        onIdle { assertEquals(1, clicks) }
         compose.runOnUiThread { onPick.value = null }
         compose.waitForIdle()
         tag("gmail-attachment-choose-file").assertIsNotEnabled().performClick()
-        compose.runOnIdle { assertEquals(1, clicks) }
+        onIdle { assertEquals(1, clicks) }
     }
 
     @Test
@@ -580,7 +580,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         waitTag("gmail-attachment-card", 5_000)
         val choose = tag("gmail-attachment-choose-file")
         choose.assertEnabledAndClick()
-        compose.runOnIdle { assertEquals(1, clicks) }
+        onIdle { assertEquals(1, clicks) }
         compose.runOnUiThread {
             shareVisit.value =
                 ConversationShareVisit(
@@ -595,11 +595,11 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         }
         compose.waitForIdle()
         choose.assertIsNotEnabled()
-        compose.runOnIdle { assertEquals(1, clicks) }
+        onIdle { assertEquals(1, clicks) }
         compose.runOnUiThread { shareVisit.value = null }
         advanceAndSettle(500)
         choose.assertEnabledAndClick()
-        compose.runOnIdle { assertEquals(2, clicks) }
+        onIdle { assertEquals(2, clicks) }
     }
 
     @Test
@@ -651,7 +651,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
     private fun attachVisit(
         model: WorkspaceChatModels,
         visit: MutableState<ConversationReadSession?>,
-    ) = compose.runOnIdle {
+    ) = onIdle {
         visit.value =
             checkNotNull(
                 model.history.beginVisit(CHAT_PERSONAL, model.history.uiState.value.generation),
@@ -662,7 +662,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         model: WorkspaceChatModels,
         visit: MutableState<ConversationReadSession?>,
         showing: MutableState<Boolean>,
-    ) = compose.runOnIdle {
+    ) = onIdle {
         model.history.endVisit(checkNotNull(visit.value))
         visit.value = null
         showing.value = false
@@ -693,7 +693,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
 
     private fun awaitSuggestion(prompt: String) =
         compose.waitUntil("the composer is offered $prompt", 5_000) {
-            compose.runOnIdle { composerLink.followup == prompt }
+            onIdle { composerLink.followup == prompt }
         }
 
     private fun openConversation(

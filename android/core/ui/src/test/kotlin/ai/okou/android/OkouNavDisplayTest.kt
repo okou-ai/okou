@@ -535,8 +535,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             val message =
                 "Expected predictive-back commit to continue sliding smoothly from release"
             assertTrue(message, sawIntermediateSlide)
-            compose.mainClock.advanceTimeBy(200)
-            compose.waitForIdle()
+            compose.advanceAndSettle(200)
             assertEquals(initial, pageUnclipped(0))
             assertEquals(Color.Red, capturePixels().sample(0.5f))
             pageNode(1, unmerged = true).assertDoesNotExist()
@@ -838,18 +837,15 @@ internal abstract class OkouNavDisplayFixture {
     }
 
     protected fun drag(progress: Float, edge: Int = NavigationEvent.EDGE_LEFT) {
-        compose.runOnIdle { startBackDrag(progress, edge) }
-        compose.waitForIdle()
+        compose.updateAndSettle { startBackDrag(progress, edge) }
     }
 
     protected fun cancelBack() {
-        compose.runOnIdle { backInput.backCancelled() }
-        compose.waitForIdle()
+        compose.updateAndSettle { backInput.backCancelled() }
     }
 
     protected fun completeBack() {
-        compose.runOnIdle { backInput.backCompleted() }
-        compose.waitForIdle()
+        compose.updateAndSettle { backInput.backCompleted() }
     }
 
     protected companion object {

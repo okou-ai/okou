@@ -150,7 +150,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
         withMountedHarness(showPanel = showPanel) { harness ->
             openResetDialog()
             compose.waitForCardText(confirmationCopy)
-            compose.runOnIdle { showPanel.value = false }
+            onIdle { showPanel.value = false }
             node(panelResetButton).assertDoesNotExist()
             text(confirmationCopy).assertIsDisplayed()
             node(dialogConfirmButton).performClick()
@@ -384,10 +384,10 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
             assertTrue(bounds.right <= 320.dp && bounds.bottom - bounds.top >= 48.dp)
             tapInReset("Reset usage")
             compose.waitForCardText("This uses one reset credit for $resetIdentity.")
-            compose.runOnIdle { visible.value = false }
+            onIdle { visible.value = false }
             text(resetIdentity).assertDoesNotExist()
             text("This uses one reset credit for $resetIdentity.").assertIsDisplayed()
-            compose.runOnIdle { visible.value = true }
+            onIdle { visible.value = true }
             compose.tapCardAction("Cancel", fromDialog = true)
             assertTrue(writes.isEmpty())
             tapInReset("Reset usage")
@@ -588,7 +588,7 @@ internal class RecoveryResetOverlayTest : ActivityComposeFixture() {
                 val resetButton = hasText("Reset usage") and hasClickAction() and inApprovalSheet
                 node(resetButton).assertDoesNotExist()
                 credits.set(1)
-                compose.runOnIdle { check(changes.tryEmit(Unit)) }
+                onIdle { check(changes.tryEmit(Unit)) }
                 assertTrue(refreshEntered.await(5, TimeUnit.SECONDS))
                 compose.waitForIdle()
                 compose.onApprovalText(noCredits).assertIsDisplayed()

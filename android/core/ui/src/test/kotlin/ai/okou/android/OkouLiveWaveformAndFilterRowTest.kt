@@ -213,8 +213,7 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
             }
             compose.drawFrames(2)
             val early = compose.onNodeWithTag("waveform-host").captureToImage().asAndroidBitmap()
-            compose.mainClock.advanceTimeBy(32L)
-            compose.waitForIdle()
+            compose.advanceAndSettle(32L)
             val later = compose.onNodeWithTag("waveform-host").captureToImage().asAndroidBitmap()
             assertFalse("Expected live waveform to animate while STARTED", early.sameAs(later))
 
@@ -246,8 +245,7 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
             }
             compose.drawFrames(2)
             val early = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
-            compose.mainClock.advanceTimeBy(600L)
-            compose.waitForIdle()
+            compose.advanceAndSettle(600L)
             val later = compose.onNodeWithTag("loading-mark").captureToImage().asAndroidBitmap()
             assertFalse("Expected loading mark to animate while STARTED", early.sameAs(later))
 

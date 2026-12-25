@@ -62,10 +62,10 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
                 ChatComposerField(model = model, target = target, editAvailable = false)
             }
             val node = tag("message_input").assertIsNotEnabled().fetchSemanticsNode()
-            compose.runOnIdle {
+            onIdle {
                 assertFalse(dropPdf(compose.activity, node, ClipData.Item(uri)))
             }
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
                 assertEquals("", model.uiState.value.entry(target).text)
             }
@@ -82,12 +82,12 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
             }
             waitMainIdle(5_000) { model.uiState.value.journal != null }
             tag("message_input").assertIsNotEnabled()
-            compose.runOnIdle { editable = true }
+            onIdle { editable = true }
             tag("message_input").assertDisplayedAndClick()
             val editorInfo = EditorInfo()
             val connection = onIdle { focusedInputConnection(compose.activity, editorInfo) }
             assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isNotEmpty())
-            assertTrue(compose.runOnIdle { connection.commitImage(uri) })
+            assertTrue(onIdle { connection.commitImage(uri) })
             waitMainIdle(5_000) {
                 model.uiState.value.attachments(target).singleOrNull()?.reference != null
             }
@@ -134,7 +134,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
             compose.waitForIdle()
             assertNull(snackbar.currentSnackbarData)
             // Editable composer with no attachmentPicker matches PickPhotos/PickFiles fallback.
-            compose.runOnIdle {
+            onIdle {
                 editable = true
                 pending =
                     PendingComposerEntry("entry-no-picker", PendingComposerEntryKind.TakePhoto)
@@ -144,7 +144,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
             assertNull(snackbar.currentSnackbarData)
             tag("message_input").assertIsFocused()
             // Editable composer whose picker reports no camera hardware shows cameraUnavailable.
-            compose.runOnIdle {
+            onIdle {
                 picker =
                     ChatAttachmentPicker(
                         isActive = { false },
@@ -175,9 +175,9 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
             val editorInfo = EditorInfo()
             val connection = onIdle { focusedInputConnection(compose.activity, editorInfo) }
             assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isEmpty())
-            assertFalse(compose.runOnIdle { connection.commitImage(uri) })
+            assertFalse(onIdle { connection.commitImage(uri) })
             val node = input.fetchSemanticsNode()
-            compose.runOnIdle { assertFalse(dropPdf(compose.activity, node, ClipData.Item(uri))) }
+            onIdle { assertFalse(dropPdf(compose.activity, node, ClipData.Item(uri))) }
             onIdle { assertTrue(model.uiState.value.attachments(target).isEmpty()) }
         }
     }
@@ -197,21 +197,21 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
             compose.waitUntil(5_000) { model.uiState.value.journal != null }
             val input = tag("message_input").assertIsDisplayed()
             input.performClick()
-            val firstConnection = compose.runOnIdle { focusedInputConnection(compose.activity) }
-            compose.runOnIdle {
+            val firstConnection = onIdle { focusedInputConnection(compose.activity) }
+            onIdle {
                 assertTrue(firstConnection.commitText("Draft A", 1))
                 activeTarget = secondTarget
             }
             compose.waitUntil(5_000) {
                 input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.isEmpty()
             }
-            compose.runOnIdle {
+            onIdle {
                 assertEquals("Draft A", model.uiState.value.entry(firstTarget).text)
                 assertEquals("", model.uiState.value.entry(secondTarget).text)
             }
             input.performClick()
-            val secondConnection = compose.runOnIdle { focusedInputConnection(compose.activity) }
-            compose.runOnIdle {
+            val secondConnection = onIdle { focusedInputConnection(compose.activity) }
+            onIdle {
                 assertTrue(secondConnection.commitText("Draft B", 1))
                 mounted = false
             }

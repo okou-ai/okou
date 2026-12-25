@@ -265,8 +265,7 @@ class OkouOutlinedTextFieldTest {
                     compose.drawFrame()
                     field.height()
                 }
-            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
-            compose.waitForIdle()
+            compose.advanceAndSettle(DisclosureSettleMillis)
             val settledHeight = field.height()
             val reason =
                 "Expected animated height between $initialHeight and $settledHeight, saw $heights"
@@ -467,8 +466,7 @@ class OkouOutlinedTextFieldTest {
                     compose.drawFrame()
                     node.height()
                 }
-            compose.mainClock.advanceTimeBy(DisclosureSettleMillis)
-            compose.waitForIdle()
+            compose.advanceAndSettle(DisclosureSettleMillis)
             val settledHeight = node.height()
             if (expectedExpanded != null) assertEquals(expectedExpanded, settledHeight)
             else

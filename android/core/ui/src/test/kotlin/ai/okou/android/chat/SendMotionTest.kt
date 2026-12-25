@@ -1,6 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CoreUiContentFixture
+import ai.okou.android.drawFrame
 import ai.okou.android.setOkouContent
+import ai.okou.android.updateAndSettle
 import ai.okou.android.withManualClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -14,22 +17,17 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class SendMotionTest {
-    @get:Rule val compose = createComposeRule()
+internal class SendMotionTest : CoreUiContentFixture() {
 
     @Test
     fun resolveFlightEndLayoutReusesUnchangedLayoutsAndMeasuresOnceOnWrapChange() {
@@ -125,8 +123,7 @@ internal class SendMotionTest {
         assertNotNull(sourceLayout)
 
         fun advanceFrame() {
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            compose.drawFrame()
         }
 
         fun assertFinished() {
@@ -176,8 +173,7 @@ internal class SendMotionTest {
         checkFlight(checkReflow = false)
 
         // Unclaimed (queued) send fades out in place without a destination.
-        compose.runOnIdle { showBubble = false }
-        compose.waitForIdle()
+        compose.updateAndSettle { showBubble = false }
         compose.withManualClock {
             compose.runOnIdle { motion.takeOff(plainText = true, opensConversation = false) }
             repeat(30) { advanceFrame() }
@@ -214,8 +210,7 @@ internal class SendMotionTest {
         }
 
     private fun scrollTo(index: Int) {
-        compose.runOnIdle { scope.launch { state.scrollToItem(index) } }
-        compose.waitForIdle()
+        compose.updateAndSettle { scope.launch { state.scrollToItem(index) } }
         assertEquals(index, state.firstVisibleItemIndex)
     }
 
@@ -308,8 +303,7 @@ internal class SendMotionTest {
         assertEquals(0f, state.estimateScrollTo(0), 0.01f)
         assertEquals(0f, state.estimateScrollTo(1), 0.01f)
 
-        compose.runOnIdle { scope.launch { state.glideTo(0) } }
-        compose.waitForIdle()
+        compose.updateAndSettle { scope.launch { state.glideTo(0) } }
         assertEquals(0, state.firstVisibleItemIndex)
         assertEquals(0, state.firstVisibleItemScrollOffset)
     }
@@ -337,8 +331,7 @@ internal class SendMotionTest {
                 SendFlightOverlay(motion)
             }
         }
-        compose.runOnIdle { state.requestScrollToItem(2, -endSpacerPx) }
-        compose.waitForIdle()
+        compose.updateAndSettle { state.requestScrollToItem(2, -endSpacerPx) }
         assertEquals(1, state.firstVisibleItemIndex)
         val expectedTravel = (state.firstVisibleItemScrollOffset + endSpacerPx).toFloat()
 
@@ -364,8 +357,7 @@ internal class SendMotionTest {
         assertNull(motion.flight)
 
         // Competing user scroll cancels moveWithSend and prevents post-flight snap to 0.
-        compose.runOnIdle { state.requestScrollToItem(2, -endSpacerPx) }
-        compose.waitForIdle()
+        compose.updateAndSettle { state.requestScrollToItem(2, -endSpacerPx) }
         compose.withManualClock {
             motion.takeOff(plainText = false, opensConversation = false)
             assertTrue(motion.claim("send-2"))

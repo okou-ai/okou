@@ -273,8 +273,7 @@ internal class WorkspaceMenuMotionTest {
         }
 
     private fun advanceAndSettle() {
-        compose.mainClock.advanceTimeBy(400)
-        compose.waitForIdle()
+        compose.advanceAndSettle(400)
     }
 
     private fun assertPopupFlags(focusable: Boolean, touchable: Boolean) {
@@ -302,7 +301,6 @@ internal class WorkspaceMenuMotionTest {
     }
 
     private fun drawFrame() {
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
+        compose.drawFrame()
     }
 }

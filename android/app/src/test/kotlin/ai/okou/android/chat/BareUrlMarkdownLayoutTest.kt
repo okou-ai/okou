@@ -431,7 +431,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         }
         assertCardDisplayed("aaaaaaaaaa.pdf")
         assertNoCard("bbbbbbbbbb.pdf")
-        compose.runOnIdle { earlier = earlier.copy(sourceSeqId = 1L, streaming = false) }
+        onIdle { earlier = earlier.copy(sourceSeqId = 1L, streaming = false) }
         waitForCard("bbbbbbbbbb.pdf")
         node(clickableText("bbbbbbbbbb.pdf")).performClick()
         compose.onAllNodes(clickableText("aaaaaaaaaa.pdf")).assertCountEquals(1)
@@ -746,7 +746,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 assertEquals(135.dp, frame.height)
                 desc("Media thumbnails", substring = true).assertDoesNotExist()
 
-                compose.runOnIdle { reply += "\n\n![Second](/artifacts/bbbbbbbbbb.png)" }
+                onIdle { reply += "\n\n![Second](/artifacts/bbbbbbbbbb.png)" }
                 waitDesc("Media thumbnails, 1 of 2")
                 val multiple = anchor()
                 assertEquals(single.top + 64.dp, multiple.top)
@@ -761,7 +761,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 assertEquals(frame.bottom + 8.dp, tile.top)
                 text("1/2").assertDoesNotExist()
 
-                compose.runOnIdle { reply += "\n\n![Third](/artifacts/cccccccccc.png)" }
+                onIdle { reply += "\n\n![Third](/artifacts/cccccccccc.png)" }
                 waitDesc("Media thumbnails, 1 of 3")
                 assertEquals(multiple, anchor())
                 desc("Third").assertDisplayedAndClick()
@@ -862,7 +862,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 val bannerImage =
                     hasContentDescription("Banner", substring = true) and hasClickAction()
                 awaitMatch(bannerImage, 5_000).scrollAndClick()
-                compose.runOnIdle { source = table }
+                onIdle { source = table }
                 val tableImage = hasContentDescription("Table banner") and hasClickAction()
                 waitExists(tableImage, 5_000)
                 assertUnavailableCards(0)

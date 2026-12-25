@@ -34,6 +34,11 @@ import org.robolectric.annotation.*
 internal abstract class ArtifactPreviewFixture {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    protected fun updateAndSettle(action: () -> Unit) {
+        compose.runOnIdle(action)
+        compose.waitForIdle()
+    }
+
     protected fun text(label: String, substring: Boolean = false) = compose.text(label, substring)
 
     protected fun tag(name: String) = compose.tag(name)

@@ -647,7 +647,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
             desc("Alpha spec, Artifact").assertDoesNotExist()
 
             // Clearing the project destination drops project artifacts while keeping local matches.
-            compose.runOnIdle { model.selectDestination(target, DraftSendDestination()) }
+            onIdle { model.selectDestination(target, DraftSendDestination()) }
             waitDesc("Spec research, Project")
             assertEquals(3, catalogCalls)
             desc("Beta spec, Artifact").assertDoesNotExist()
@@ -831,7 +831,7 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
             onIdle { catalog.publish(ComposerWorkflowState(failed = true, accessGeneration = 1)) }
             waitExists(hasText("Workflows are temporarily unavailable"), 5_000)
 
-            compose.runOnIdle {
+            onIdle {
                 catalog.publish(
                     ComposerWorkflowState(
                         CatalogSnapshot(listOf(alpha), emptyList()),
@@ -908,7 +908,7 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
                 assertTrue(workflowBounds.top < node(revSkillRow).bounds().top)
 
                 // A stale workflow snapshot at tap time must dismiss without inserting text.
-                compose.runOnIdle {
+                onIdle {
                     catalog.currentOverride =
                         ComposerWorkflowState(CatalogSnapshot(emptyList(), emptyList()))
                 }
@@ -917,7 +917,7 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
                 assertEquals("/rev", model.uiState.value.entry(target).text)
 
                 // Skills already cached; a late workflow must stay below the active skill.
-                compose.runOnIdle {
+                onIdle {
                     catalog.currentOverride = null
                     catalog.publish(ComposerWorkflowState())
                 }
@@ -925,7 +925,7 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
                 waitExists(reviewSkillRow, 5_000)
                 val skillBounds = node(reviewSkillRow).bounds()
 
-                compose.runOnIdle {
+                onIdle {
                     catalog.publish(
                         ComposerWorkflowState(CatalogSnapshot(listOf(review), emptyList())),
                     )
@@ -935,13 +935,13 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
                 assertTrue(skillBounds.top < node(workflowRow).bounds().top)
 
                 // A stale destination at skill tap time must reject insertion until valid again.
-                compose.runOnIdle { allowCurrentProject = false }
+                onIdle { allowCurrentProject = false }
                 node(reviewSkillRow).performClick()
                 compose.waitForIdle()
                 assertTrue(model.uiState.value.mentions(target).isEmpty())
                 assertEquals("/review", model.uiState.value.entry(target).text)
 
-                compose.runOnIdle { allowCurrentProject = true }
+                onIdle { allowCurrentProject = true }
                 node(reviewSkillRow).performClick()
                 waitGone(hasTestTag("composer-workflow-popup"), 5_000)
                 assertEquals("review", model.uiState.value.mentions(target).single().target.title)
@@ -950,7 +950,7 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
                 input.performTextReplacement("")
                 input.performTextInput("/review")
                 waitExists(workflowRow, 5_000)
-                compose.runOnIdle { authorized.set(false) }
+                onIdle { authorized.set(false) }
                 node(workflowRow).performClick()
                 waitGone(hasTestTag("composer-workflow-popup"), 5_000)
                 assertEquals("/review", model.uiState.value.entry(target).text)
@@ -977,7 +977,7 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
 
             val row = hasText("/deploy-alpha") and hasAnyAncestor(isDialog())
             waitExists(row, 5_000)
-            compose.runOnIdle {
+            onIdle {
                 catalog.currentOverride =
                     ComposerWorkflowState(CatalogSnapshot(emptyList(), emptyList()))
             }
@@ -988,7 +988,7 @@ internal class ComposerWorkflowBoundaryUiTest : ActivityFileFixture() {
             assertEquals("/dep", model.uiState.value.entry(target).text)
             assertEquals(0, catalog.activeSubscribers)
 
-            compose.runOnIdle { catalog.currentOverride = null }
+            onIdle { catalog.currentOverride = null }
             input.performTextReplacement("/depl")
             waitExists(row, 5_000)
             compose.waitForIdle()

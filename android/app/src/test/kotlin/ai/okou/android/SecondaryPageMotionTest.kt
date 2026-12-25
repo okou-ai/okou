@@ -273,7 +273,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         awaitText("Peer transcript")
 
         duringExit(trigger = { desc("Back").performClick() }) {
-            compose.runOnIdle { assertTrue(ready.sharing.open(CHAT_PERSONAL)) }
+            onIdle { assertTrue(ready.sharing.open(CHAT_PERSONAL)) }
             nextFrameAndSettle()
             val actual = nodeCount(hasTestTag("conversation_share_create"), useUnmergedTree = true)
             assertEquals(1, actual)

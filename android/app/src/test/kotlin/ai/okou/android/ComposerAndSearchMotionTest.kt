@@ -126,8 +126,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             return opacity
         }
         fun advance(millis: Long) {
-            compose.mainClock.advanceTimeBy(millis)
-            compose.waitForIdle()
+            advanceAndSettle(millis)
         }
         fun startFade(show: Boolean): Float {
             var previous = opacityAtCurrentPhase()
@@ -839,8 +838,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         }
 
     private fun settlePopupMotion() {
-        compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong() + 32)
-        compose.waitForIdle()
+        advanceAndSettle(OkouMotion.pressMillis.toLong() + 32)
     }
 
     private fun SemanticsNodeInteraction.bottomInWindow(): Float =

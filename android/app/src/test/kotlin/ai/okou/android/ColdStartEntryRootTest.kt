@@ -161,7 +161,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         skeleton.assertIsDisplayed()
         compose.runWithManualClock {
-            compose.runOnIdle { app.organizationResponse.complete(Unit) }
+            onIdle { app.organizationResponse.complete(Unit) }
             compose.waitUntil(10_000) {
                 session.uiState.value.opening is OpeningWorkspace.Authorized
             }
@@ -174,7 +174,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             advanceFrame()
             skeleton.assertIsDisplayed()
         }
-        compose.runOnIdle {
+        onIdle {
             instructionsApp.instructionsResponse.complete(
                 PersonalInstructions(
                     "org-a",
@@ -286,7 +286,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         authorizeWorkspace()
         assertDisplayed(text(title), loading)
         assertMissing("Close profile")
-        compose.runOnIdle { app.preferencesResponse.complete(Unit) }
+        onIdle { app.preferencesResponse.complete(Unit) }
         waitExists(hasText("Close profile"))
         loading.assertDoesNotExist()
         text("Close profile").assertDisplayedAndClick()
@@ -312,7 +312,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun rejectedSignOutDuringAccessCheckKeepsSettingsAndLetsTheProfileOpen() {
-        compose.runOnIdle {
+        onIdle {
             (app.authentication as TestAuthentication).signOutAction = { error("Sign-out failed") }
         }
         desc("Settings").performClick()
@@ -403,7 +403,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     }
 
     private fun authorizeWorkspace() {
-        compose.runOnIdle {
+        onIdle {
             app.authorizationResponse.complete(Unit)
             app.membershipsResponse.complete(Unit)
             app.organizationResponse.complete(Unit)
@@ -413,7 +413,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
 
     private fun completeWorkspace() {
         authorizeWorkspace()
-        compose.runOnIdle { app.preferencesResponse.complete(Unit) }
+        onIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
     }
 
@@ -424,7 +424,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
 
     private fun back() {
         val activity = compose.activity
-        compose.runOnIdle { activity.onBackPressedDispatcher.onBackPressed() }
+        onIdle { activity.onBackPressedDispatcher.onBackPressed() }
     }
 
     private fun label(id: Int) = str(id)

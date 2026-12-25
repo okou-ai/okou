@@ -321,7 +321,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         } catch (failure: ComposeTimeoutException) {
             val previewSummary =
                 try {
-                    val preview = compose.runOnIdle { selectedAttachment() }
+                    val preview = onIdle { selectedAttachment() }
                     "${preview?.problem} ${preview?.content?.javaClass?.simpleName}"
                 } catch (error: Throwable) {
                     "diagnosticError=${error.javaClass.simpleName}: ${error.message}"
@@ -397,7 +397,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
                     .fetchSemanticsNode()
                     .config[SemanticsActions.CustomActions]
                     .single { it.label == "Zoom in" }
-            compose.runOnIdle { assertTrue(zoom.action()) }
+            onIdle { assertTrue(zoom.action()) }
             waitExists(image and hasImageAction("Fit image"), 5_000)
             waitDesc("Share image")
             fixture.denied = fixture.first

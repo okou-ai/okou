@@ -121,8 +121,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         assertDimmedRed(narrowFrame.sample(0.02f), 0.88f..0.97f)
         assertEquals(Color.Blue, narrowFrame.sample(0.75f))
         cancelBack()
-        compose.runOnIdle { containerWidth = 400.dp }
-        compose.waitForIdle()
+        compose.updateAndSettle { containerWidth = 400.dp }
         val wideInitial = pageLeft(1)
         drag(progress = 0.5f, edge = NavigationEvent.EDGE_LEFT)
         assertEquals(200f, pageLeft(1) - wideInitial, 2f)

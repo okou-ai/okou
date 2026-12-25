@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ContentComposeFixture
 import ai.okou.android.pixels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -7,20 +8,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-xxxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ConversationThinkingMarkTest {
-    @get:Rule val compose = createComposeRule()
+internal class ConversationThinkingMarkTest : ContentComposeFixture() {
 
     @Composable
     private fun TestMark(frame: LongState?, tag: String = "mark") {
@@ -126,10 +122,8 @@ class ConversationThinkingMarkTest {
         val initial = capturePixels("mark")
         assertMaskedCutoutAndCorners(initial)
 
-        compose.runOnIdle { shown = false }
-        compose.waitForIdle()
-        compose.runOnIdle { shown = true }
-        compose.waitForIdle()
+        updateAndSettle { shown = false }
+        updateAndSettle { shown = true }
 
         val remounted = capturePixels("mark")
         assertMaskedCutoutAndCorners(remounted)
@@ -137,8 +131,7 @@ class ConversationThinkingMarkTest {
     }
 
     private fun renderAt(frame: MutableLongState, nanos: Long): PixelMap {
-        compose.runOnIdle { frame.longValue = nanos }
-        compose.waitForIdle()
+        updateAndSettle { frame.longValue = nanos }
         return capturePixels("mark")
     }
 

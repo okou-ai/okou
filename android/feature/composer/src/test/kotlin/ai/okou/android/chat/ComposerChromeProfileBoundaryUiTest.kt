@@ -87,7 +87,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         withChromeDraft(draft, chrome) { model ->
             openProfiles(chrome, "2 · Mac")
 
-            compose.runOnIdle {
+            onIdle {
                 chrome.activeObservations.single().value =
                     ComposerChromeProfileRead.Available(listOf(work, personal), { true })
             }
@@ -116,7 +116,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         withChromeDraft(computerDraft(listOf(work)), chrome) { model ->
             openProfiles(chrome)
 
-            compose.runOnIdle {
+            onIdle {
                 chrome.activeObservations[0].value =
                     ComposerChromeProfileRead.Available(listOf(work, personal), stillValid::get)
             }
@@ -141,7 +141,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             waitMainIdle { chrome.cancelledCount == 1 }
 
             // Changing the draft cancels the retry observation and shows the changed notice.
-            compose.runOnIdle { model.edit(target, "Plain replacement") }
+            onIdle { model.edit(target, "Plain replacement") }
             waitExists(hasText(str(R.string.composer_chrome_changed)))
             waitMainIdle { chrome.cancelledCount == 2 }
         }
@@ -158,7 +158,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         withChromeDraft(computerDraft(saved), chrome) {
             openProfiles(chrome)
 
-            compose.runOnIdle {
+            onIdle {
                 chrome.activeObservations[0].value =
                     ComposerChromeProfileRead.Available(saved + extra, isCurrent = { true })
             }
@@ -189,7 +189,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             openProfiles(chrome)
             assertEquals(listOf(upperDeviceId), chrome.observedDevices)
 
-            compose.runOnIdle {
+            onIdle {
                 chrome.activeObservations.single().value =
                     ComposerChromeProfileRead.Available(
                         profiles = listOf(liveWork, sameName),
@@ -242,7 +242,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         withChromeDraft(computerDraft(listOf(upperA, lowerA)), chrome) { model ->
             openProfiles(chrome)
 
-            compose.runOnIdle {
+            onIdle {
                 chrome.activeObservations.single().value =
                     ComposerChromeProfileRead.Available(
                         profiles = listOf(lowerA, collidingB),

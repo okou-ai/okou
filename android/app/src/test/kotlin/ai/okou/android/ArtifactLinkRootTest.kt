@@ -96,7 +96,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         }
 
         assertLinkCopied()
-        compose.runOnIdle {
+        onIdle {
             clipboard.setPrimaryClip(ClipData.newPlainText(null, "previous"))
             shadow.rejection = CancellationException("Copy cancelled")
         }
@@ -104,13 +104,13 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         error.assertDoesNotExist()
         confirmation.assertIsDisplayed()
         assertEquals("previous", clipboardText(clipboard))
-        compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
+        onIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
         openMenu("Copy link", awaitButton = true)
         assertDisplayedWithout(error, confirmation)
         assertEquals("previous", clipboardText(clipboard))
         advance(5_500)
         assertMissing(error, confirmation)
-        compose.runOnIdle { shadow.rejection = null }
+        onIdle { shadow.rejection = null }
         assertLinkCopied()
     }
 
@@ -532,7 +532,7 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
         awaitText(current)
     }
 
-    private fun testClipboard() = compose.runOnIdle { compose.activity.clipboardManager() }
+    private fun testClipboard() = onIdle { compose.activity.clipboardManager() }
 
     private fun clipboardText(clipboard: ClipboardManager) = onIdle {
         clipboard.primaryClip?.getItemAt(0)?.text?.toString()

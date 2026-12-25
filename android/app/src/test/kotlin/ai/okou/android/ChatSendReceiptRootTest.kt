@@ -435,7 +435,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         assertMissing(node(stop), queue)
         rows.add(promptEvent(5, steer, claimedId, UUID.randomUUID().toString(), steerId))
         val history = readySession().history
-        compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
+        onIdle { history.invalidate(CHAT_PERSONAL) }
         waitTag("message_$claimedId")
         assertDisplayed(messageText(claimedId, steer), node(working))
         compose.onAllNodes(hasText(steer), useUnmergedTree = true).assertCountEquals(1)
@@ -535,7 +535,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             openChat("New Message", waitJournal = true)
             sendPrompt(prompt)
             awaitConversation { fixture.inputs.size == 1 }
-            compose.runOnIdle { readyChats().refresh() }
+            onIdle { readyChats().refresh() }
             waitExists(hasContentDescription("Copy reply"))
             val firstSend = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
             val rendered = unmergedText(url).textLayoutResult().layoutInput.text
@@ -553,7 +553,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             }
             val tableNode = node(hasTableCopy)
             verifyCopy(
-                { compose.runOnIdle { tableNode.copyTable() } },
+                { onIdle { tableNode.copyTable() } },
                 table,
                 UiR.string.conversation_table_copied,
             )

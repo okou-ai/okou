@@ -287,7 +287,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                 }
             }
             waitNode(card and hasText("Continue", substring = true))
-            compose.runOnIdle { showMember.value = true }
+            onIdle { showMember.value = true }
             waitText("Action unavailable", 5_000)
             onIdle {
                 history.value =
@@ -414,17 +414,17 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             openReview()
             val duration = text("Access duration")
             selectDuration("7 days")
-            compose.runOnIdle { visible.value = false }
+            onIdle { visible.value = false }
             node(card).assertDoesNotExist()
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+            onIdle { lifecycle.currentState = Lifecycle.State.STARTED }
             duration.assertTextContains("7 days")
             api.setGrant("slack", "messages:read")
-            compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+            onIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
             waitText("Currently allowed")
             duration.assertTextContains("7 days")
             assertTrue(api.writes.isEmpty())
             text("Allow").performClick()
-            compose.runOnIdle { visible.value = true }
+            onIdle { visible.value = true }
             waitText("Follow-up sent")
             assertEquals(listOf("github:7d"), api.writes.toList())
         }
@@ -542,14 +542,14 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             compose.onNodeWithText("Access expires", substring = true).assertIsDisplayed()
             text("Continue").assertDoesNotExist()
             text("Done").assertIsDisplayed()
-            compose.runOnIdle { visible.value = false }
+            onIdle { visible.value = false }
             node(card).assertDoesNotExist()
             apiFixture.setGrant("github", null)
             emitChange(changes, ChatChanges(connectorPermissions = true))
             waitNode(hasText("Allow") and hasClickAction())
             compose.onNodeWithText("Access expires", substring = true).assertDoesNotExist()
             text("Access duration").assertIsDisplayed()
-            compose.runOnIdle { visible.value = true }
+            onIdle { visible.value = true }
             apiFixture.missingGrantTarget = "github"
             emitChange(changes, ChatChanges(connectorSlugs = setOf("github")))
             waitText("Action unavailable", 5_000)
@@ -579,12 +579,12 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             node(card).assert(politeLiveRegion)
             openReview("Already allowed")
             // Hide the underlying card so "Already allowed" must come from the review sheet itself.
-            compose.runOnIdle { showSatisfied.value = false }
+            onIdle { showSatisfied.value = false }
             node(card).assertDoesNotExist()
             compose.onApprovalText("Already allowed").assertIsDisplayed().assert(politeLiveRegion)
             compose.closeApproval()
             apiFixture.setGrant("github", null)
-            compose.runOnIdle { showPending.value = true }
+            onIdle { showPending.value = true }
             openReview()
             selectDuration("7 days")
             text("Access duration").assertTextContains("7 days")
@@ -674,7 +674,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             selectDuration("Always")
             text("Access duration").assertTextContains("Always")
             // Dismissing overlays on navigation/chat switch also resets chosenDuration.
-            compose.runOnIdle { checkNotNull(cardsRef).dismissOverlays() }
+            onIdle { checkNotNull(cardsRef).dismissOverlays() }
             text("Access duration").assertDoesNotExist()
             openReview()
             text("Access duration").assertTextContains("24 hours")

@@ -109,7 +109,7 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
             waitMainIdle(5_000) { model.workflowCatalog?.current()?.snapshot != null }
             tag("composer-workflow-popup").assertDoesNotExist()
             promoteReview(repository)
-            compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
+            onIdle { feedback.currentSnackbarData?.dismiss() }
             waitTag("composer-workflow-popup", 5_000)
             assertDisplayed("Recently used", "/review-changes")
         }
@@ -139,7 +139,7 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
         val path = "/api/chat-drafts/composer"
         val text = skill.displayToken()
         drafts[path] = plainDraftDocument(text)
-        compose.runOnIdle { model.open(target) }
+        onIdle { model.open(target) }
         waitMainIdle(5_000) { model.uiState.value.entry(target).text == text }
         val input = tag("message_input")
         input.performSemanticsAction(SemanticsActions.SetSelection) { assertTrue(it(3, 3, false)) }
@@ -149,7 +149,7 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
         assertEquals(TextRange(3), selection())
         val binding = ComposerInlineMention(0, text.length, skill)
         drafts[path] = plainDraftDocument(text, mentions = listOf(binding))
-        compose.runOnIdle { model.open(target) }
+        onIdle { model.open(target) }
         waitMainIdle(5_000) { model.uiState.value.mentions(target).isNotEmpty() }
         waitGone(hasTestTag(suggestionTag), 5_000)
         input.assertIsFocused()
@@ -173,7 +173,7 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
                             feedbackBlocks = listOf(ComposerFeedbackBlock("q", quote, "/rel")),
                         )
                         .draftDocument()
-                compose.runOnIdle { model.open(target) }
+                onIdle { model.open(target) }
                 fun note() = model.uiState.value.draft(target)?.feedbackBlocks?.singleOrNull()
                 waitMainIdle(5_000) { note()?.quote == quote }
                 return checkNotNull(note())
@@ -204,7 +204,7 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
                     .draftDocument()
             fun draft() = model.uiState.value.draft(target)
             drafts[path] = document(emptyList())
-            compose.runOnIdle { model.open(target) }
+            onIdle { model.open(target) }
             waitMainIdle(5_000) { draft()?.hasFeedback == true }
             val initial = checkNotNull(draft())
             val noteId = initial.feedbackBlocks.single().id
@@ -213,7 +213,7 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
             input.performClick().performTextInputSelection(TextRange(3))
             waitTag("composer-workflow-popup", 5_000)
             drafts[path] = document(listOf(binding))
-            compose.runOnIdle { model.open(target) }
+            onIdle { model.open(target) }
             waitMainIdle(5_000) {
                 draft()?.feedbackBlocks?.single()?.noteMentions == listOf(binding)
             }
@@ -238,7 +238,7 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
             showNotice(model, feedback)
             tag("composer-workflow-popup").assertDoesNotExist()
             promoteReview(repository)
-            compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
+            onIdle { feedback.currentSnackbarData?.dismiss() }
             assertDisplayed("Recently used")
             text("/weekly-plan").assertIsNotDisplayed()
             input.press(Key.Enter)
@@ -248,7 +248,7 @@ internal class ComposerWorkflowHostPresentationTest : ActivityFileFixture() {
         }
 
     private fun showNotice(model: ChatComposerModel, feedback: SnackbarHostState) {
-        compose.runOnIdle {
+        onIdle {
             model.viewModelScope.launch {
                 feedback.showSnackbar("Notice", duration = SnackbarDuration.Indefinite)
             }

@@ -130,7 +130,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
 
     private fun dismissLatestDialog() {
         val dialog = onIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
-        compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
+        onIdle { dialog.onBackPressedDispatcher.onBackPressed() }
     }
 
     private fun chatListRow(text: String) = node(hasText(text) and inTag("chat_list"))
@@ -332,7 +332,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         back.performClick()
         assertMissing(text("Interviews"), tag("chat_$threadId"))
         app.fixture.chats.projectEvents = projectCreatedEventsHandler({ projectId })
-        compose.runOnIdle { chats.invalidateProjectMetadata() }
+        onIdle { chats.invalidateProjectMetadata() }
         waitExists(hasText("Interviews"))
         tag("chat_$threadId").assertIsDisplayed()
     }
@@ -491,7 +491,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             fixture.chats.projectEvents = projectCreatedEventsHandler({ projectId })
             releaseList.countDown()
             val chats = activeChats()
-            compose.runOnIdle { chats.refreshList() }
+            onIdle { chats.refreshList() }
             waitExists(hasText("New conversation"))
             input.assertTextContains("Newer draft")
             send.assertIsEnabled()
@@ -528,7 +528,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         tag("workspace_search_entry").performClick()
         assertDisplayedWithout(tag("chat_search_query"), tag("chat_list"))
         current.fixture.chats.projectEvents = projectCreatedEventsHandler({ projectId })
-        compose.runOnIdle { workspace.chats.invalidateProjectMetadata() }
+        onIdle { workspace.chats.invalidateProjectMetadata() }
         awaitProjectSettled(workspace, projectId)
         tag("chat_search_query").assertIsDisplayed()
     }
@@ -602,7 +602,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 editor?.uiState?.value?.entry(Target(projectId = CHAT_PROJECT))?.pending != null
         }
         val share = IncomingShare(text = "Shared question for a separate chat")
-        compose.runOnIdle { current.incomingShares.submit(share) }
+        onIdle { current.incomingShares.submit(share) }
         onIdle { assertEquals(share.id, current.incomingShares.pending.value?.id) }
         current.sendGate.countDown()
         waitExists(hasSetTextAction() and hasText(share.text))
@@ -629,7 +629,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val create = current.fixture.created.single()
         assertEquals(CHAT_PROJECT, create.str("projectId"))
         val threadId = create.str("clientThreadId")
-        compose.runOnIdle { chats.refreshList() }
+        onIdle { chats.refreshList() }
         awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
         val pending =
             checkNotNull(editor?.uiState?.value?.entry(Target(projectId = CHAT_PROJECT))?.pending)

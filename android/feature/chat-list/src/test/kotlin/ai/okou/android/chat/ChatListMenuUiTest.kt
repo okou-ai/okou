@@ -313,8 +313,7 @@ internal class ChatListMenuUiTest : ComposeRuleFixture {
                 state.value.copy(inFlightProjectMoves = mapOf(CHAT_PERSONAL to setOf(CHAT_PROJECT)))
         }
         dialogText("Delete project").assertIsNotEnabled()
-        compose.runOnIdle { showList.value = false }
-        compose.waitForIdle()
+        updateAndSettle { showList.value = false }
         assertEquals(1, dismissed)
         assertMissing("Delete project?")
     }

@@ -123,7 +123,7 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
     @Test
     fun aFailedCheckCannotHideRejectionOfTheLastKnownPackage() {
         offerLastKnownPackage()
-        compose.runOnIdle {
+        onIdle {
             app.fixture.failCheck = true
             app.updates.check()
         }
@@ -137,18 +137,18 @@ internal class UpdateRecoveryRootTest : MainActivityFixture() {
         offerLastKnownPackage()
         rejectDownload()
 
-        compose.runOnIdle { app.fixture.failCheck = true }
+        onIdle { app.fixture.failCheck = true }
         text("Retry check").performClick()
         text("Couldn’t check for updates.").scrollAndAssertDisplayed()
         assertPackageRejected()
-        compose.runOnIdle { app.fixture.failCheck = false }
+        onIdle { app.fixture.failCheck = false }
         text("Retry check").performClick()
         text("Couldn’t check for updates.").assertDoesNotExist()
         assertPackageRejected()
 
         val check = CompletableDeferred<Unit>()
         completeOnExit(check) {
-            compose.runOnIdle {
+            onIdle {
                 app.fixture.heldCheck = check
                 app.fixture.response = UpdateInfo(null, updateRelease("99.2.0"))
             }

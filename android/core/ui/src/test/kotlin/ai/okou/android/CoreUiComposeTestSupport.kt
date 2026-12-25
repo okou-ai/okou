@@ -49,6 +49,16 @@ internal inline fun <T> ComposeTestRule.withManualClock(block: () -> T): T {
 
 internal fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
+internal fun ComposeTestRule.advanceAndSettle(millis: Long) {
+    mainClock.advanceTimeBy(millis)
+    waitForIdle()
+}
+
+internal fun ComposeTestRule.updateAndSettle(action: () -> Unit) {
+    runOnIdle(action)
+    waitForIdle()
+}
+
 internal fun ComposeTestRule.drawFrame() {
     mainClock.advanceTimeByFrame()
     waitForIdle()

@@ -143,8 +143,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             assertDisplayedWithout("/deploy-alpha", "/deploy-beta")
             compose.runOnIdle { picker.visible = false }
             assertMissing("/deploy-alpha")
-            compose.runOnIdle { picker.visible = true }
-            compose.waitForIdle()
+            updateAndSettle { picker.visible = true }
             assertDisplayed("/deploy-beta", "/deploy-alpha")
         }
 
@@ -250,8 +249,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         }
 
         fun publish(updated: List<ComposerWorkflowChoice>, recentIds: List<String> = emptyList()) {
-            compose.runOnIdle { catalog.publish(updated, recentIds) }
-            compose.waitForIdle()
+            updateAndSettle { catalog.publish(updated, recentIds) }
             assertEquals(updated, catalog.current().snapshot?.workflows)
             assertEquals(recentIds, catalog.current().snapshot?.recent)
         }
@@ -262,13 +260,11 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         }
 
         fun deny() {
-            compose.runOnIdle { catalog.deny() }
-            compose.waitForIdle()
+            updateAndSettle { catalog.deny() }
         }
 
         fun replaceCatalog(rows: List<ComposerWorkflowChoice>) {
-            compose.runOnIdle { catalog = FakeCatalog(rows) }
-            compose.waitForIdle()
+            updateAndSettle { catalog = FakeCatalog(rows) }
         }
     }
 

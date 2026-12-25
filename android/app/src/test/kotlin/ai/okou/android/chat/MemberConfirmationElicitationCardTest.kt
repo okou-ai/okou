@@ -321,7 +321,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         )
         text("Always").performClick()
         await("Always allow Okou to read email conversations")
-        compose.runOnIdle { assertTrue(backend.answers.isEmpty()) }
+        onIdle { assertTrue(backend.answers.isEmpty()) }
         text("Always allow for this email").performClick()
         awaitSubmitted()
         onIdle {
@@ -354,7 +354,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         text("会議").assertIsDisplayed()
         text("External results (3)").performClick()
         assertMissing("Re: Budget, Q1", "会議")
-        compose.runOnIdle { assertTrue(backend.answers.isEmpty()) }
+        onIdle { assertTrue(backend.answers.isEmpty()) }
         text("Allow once").performClick()
         awaitSubmitted()
         onIdle {
@@ -487,7 +487,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         backend.onRead = { _, _ -> answeredMemberForm("Recovered approval", false, payload) }
         text("Submit").performClick()
         await("Tell Okou I approved")
-        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
+        onIdle { assertTrue(api.writes.isEmpty()) }
     }
 
     @Test
@@ -548,7 +548,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         await("Action unavailable")
         assertMissing(tag("elicitation-action-sheet"), tag("elicitation-action-card"))
         tag("conversation_unavailable_action_card").assertIsDisplayed()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(3, backend.reads.size)
             assertNull(cards.activeOverlay)
             assertTrue(backend.answers.isEmpty())
@@ -573,7 +573,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         await("Tell Okou I approved")
         assertMissing("Submit", "Decline")
-        compose.runOnIdle {
+        onIdle {
             assertEquals(2, backend.reads.size)
             assertTrue(backend.answers.isEmpty())
             assertTrue(api.writes.isEmpty())
@@ -751,10 +751,10 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         )
         await("Choose a plan")
         assertMissing(tag("options-action-card"), tag("conversation_code_card"))
-        compose.runOnIdle { source.value += "\n```" }
+        onIdle { source.value += "\n```" }
         await("Choose outreach angle")
         tag("options-action-card").assertIsDisplayed()
-        compose.runOnIdle { enabled.value = false }
+        onIdle { enabled.value = false }
         awaitTag("conversation_code_card")
         tag("options-action-card").assertDoesNotExist()
     }
@@ -770,7 +770,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         )
         awaitTag("conversation_unavailable_action_card")
         text("Inspect").performFirstLinkClick()
-        compose.runOnIdle { assertEquals(1, opened.size) }
+        onIdle { assertEquals(1, opened.size) }
     }
 
     @Test

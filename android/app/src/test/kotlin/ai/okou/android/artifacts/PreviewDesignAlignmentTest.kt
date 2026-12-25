@@ -253,9 +253,9 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             val title = tag("artifact_preview_title")
             waitForTextOnMain(fixture.summary.title)
             title.assertIsDisplayed().assertTextEquals(fixture.summary.title)
-            compose.runOnIdle { threadState.value = CHAT_PERSONAL }
+            onIdle { threadState.value = CHAT_PERSONAL }
             waitForTextOnMain(fixture.summary.title)
-            compose.runOnIdle {
+            onIdle {
                 linkState.value =
                     ChatAttachmentReference("att-1", "report.txt", "text/plain")
                         .attachmentPreviewId()
@@ -435,11 +435,11 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             val contentDescription = string(MediaR.string.artifact_preview_loading)
             assertPoliteLiveRegion("artifact_video_buffering", contentDescription)
             desc(pauseLabel).assertIsDisplayed()
-            compose.runOnIdle { checkNotNull(players.current).emitReady() }
+            onIdle { checkNotNull(players.current).emitReady() }
             advanceFrameAndIdle()
             tag("artifact_video_buffering").assertDoesNotExist()
             // Mid-playback/seek rebuffering shows the same delayed polite indicator on controls.
-            compose.runOnIdle { checkNotNull(players.current).emitBuffering() }
+            onIdle { checkNotNull(players.current).emitBuffering() }
             advanceAndIdle(100L)
             tag("artifact_video_buffering").assertDoesNotExist()
             advanceAndIdle(250L)
@@ -608,7 +608,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             val sourceUnavailable = string(MediaR.string.artifact_preview_source_unavailable)
             val accessDenied = string(MediaR.string.artifact_access_denied)
             fun showVisit(id: String, title: String, kind: ArtifactKind, errorText: String) {
-                compose.runOnIdle { visitState.value = singleVisit(id, title, kind) }
+                onIdle { visitState.value = singleVisit(id, title, kind) }
                 waitForTextOnMain(errorText)
             }
             fun clickMenuSource(menuDesc: String, expectedCount: Int) {

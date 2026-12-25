@@ -69,12 +69,12 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
             val top = row.assertDisplayedAndFocused().bounds().top
             row.press(Key.Enter)
             text("Preparing workspace…").assertIsDisplayed()
-            compose.runOnIdle { mode = InputMode.Touch }
+            onIdle { mode = InputMode.Touch }
             onIdle {
                 state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
             }
             assertEquals(top, row.assertIsDisplayed().assertIsNotFocused().bounds().top)
-            compose.runOnIdle { mode = InputMode.Keyboard }
+            onIdle { mode = InputMode.Keyboard }
             row.assertIsNotFocused()
             text("Sign out").assertIsNotFocused()
         }
@@ -85,18 +85,18 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         val signOut = text("Sign out").performScrollTo().focus(assertSuccess = false)
         signOut.assertIsFocused().press(Key.Enter)
         text("Sign out of Okou?").assertIsDisplayed()
-        compose.runOnIdle {
+        onIdle {
             windowFocused = false
             focus.clearFocus(force = true)
         }
         text("Cancel").performTouchInput { click() }
         text("Sign out of Okou?").assertDoesNotExist()
-        compose.runOnIdle {
+        onIdle {
             mode = InputMode.Touch
             windowFocused = true
         }
         signOut.assertIsNotFocused()
-        compose.runOnIdle { mode = InputMode.Keyboard }
+        onIdle { mode = InputMode.Keyboard }
         signOut.assertIsNotFocused()
     }
 }

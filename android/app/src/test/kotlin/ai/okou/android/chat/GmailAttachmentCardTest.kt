@@ -67,19 +67,19 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
             assertEquals("GET", read.method)
             assertEquals("/api/web/chats/$thread/gmail-attachments/$event", read.path)
 
-            compose.runOnIdle { history.value = historyWithInput(thread, otherInput) }
+            onIdle { history.value = historyWithInput(thread, otherInput) }
             text(approve).assertIsEnabled()
             onIdle {
                 history.value = historyWithInput("b0000000-0000-4000-a000-000000000802", input)
             }
             text(approve).assertIsEnabled()
 
-            compose.runOnIdle { history.value = historyWithInput(thread.uppercase(), input) }
+            onIdle { history.value = historyWithInput(thread.uppercase(), input) }
             compose.waitForCardText(submitted)
             text(approve).assertDoesNotExist()
-            compose.runOnIdle { visible.value = false }
+            onIdle { visible.value = false }
             text(submitted).assertDoesNotExist()
-            compose.runOnIdle { visible.value = true }
+            onIdle { visible.value = true }
             compose.waitForCardText(submitted)
             compose.reenterForeground()
             assertDisplayedWithout(text(submitted), text(approve))

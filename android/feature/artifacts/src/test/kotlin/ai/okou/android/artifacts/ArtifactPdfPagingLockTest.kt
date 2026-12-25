@@ -182,11 +182,9 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         // without lookups. PdfView.onLayout scales its own zoom proportionally on width changes,
         // so re-dispatch the same 1.6x viewport after each resize to check the viewport threshold.
         expectLock(false, pages = 2..2)
-        compose.runOnIdle { viewportWidth = 900.dp }
-        compose.waitForIdle()
+        updateAndSettle { viewportWidth = 900.dp }
         expectLock(true, pages = 2..2)
-        compose.runOnIdle { viewportWidth = 1_080.dp }
-        compose.waitForIdle()
+        updateAndSettle { viewportWidth = 1_080.dp }
         expectLock(false, pages = 2..2)
         assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
     }
@@ -227,8 +225,7 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         assertEquals(listOf(0, 1), handleA.pageInfoRequests.toList())
 
         // Switch to a different document at the same page indices 0..1 (612pt vs 792pt).
-        compose.runOnIdle { activeFile = fileB }
-        compose.waitForIdle()
+        updateAndSettle { activeFile = fileB }
         compose.waitUntil(5_000) { compose.runOnIdle { handleA.closed.get() } }
         val viewB = awaitInitialPdfLayout(handleB, widthsB.size, previousPdfView = viewA)
         dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, widthsB)
@@ -293,8 +290,7 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         // Toggling dark mode keeps the document open and reuses cached widths with zero extra
         // lookups.
         val layoutCallsBeforeDark = handle.layoutPageInfoRequests.size
-        compose.runOnIdle { darkMode = true }
-        compose.waitForIdle()
+        updateAndSettle { darkMode = true }
         val darkView =
             awaitInitialPdfLayout(
                 handle,

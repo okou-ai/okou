@@ -4,24 +4,18 @@ import ai.okou.android.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.actions.OkouFloatingIconButton
 import ai.okou.android.designsystem.foundations.OkouSpace
-import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
-@RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w360dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ConversationProjectSubtitleTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ConversationProjectSubtitleTest : ActivityComposeFixture() {
 
     @Test
     fun theProjectStandsUnderTheTitleAndGivesWayToTheMenu() {
@@ -43,22 +37,20 @@ class ConversationProjectSubtitleTest {
                 )
             }
         }
-        val title = text("Chat").bounds()
-        val back = compose.onNodeWithContentDescription("Back").bounds()
-        val more = compose.onNodeWithTag("more").bounds()
+        val title = unmergedText("Chat").bounds()
+        val back = desc("Back").bounds()
+        val more = tag("more").bounds()
         assertEquals(20.dp, back.left)
         assertEquals(12.dp, title.left - back.right)
         assertEquals(340.dp, more.right)
 
-        val short = text(project).assertIsDisplayed().assertHasNoClickAction()
+        val short = unmergedText(project).assertIsDisplayed().assertHasNoClickAction()
         assertEquals(title.left, short.bounds().left)
         assertTrue(short.bounds().top >= title.bottom)
 
-        compose.runOnIdle { project = "A longer project name than the available toolbar width" }
-        val long = text(project).assertIsDisplayed()
+        onIdle { project = "A longer project name than the available toolbar width" }
+        val long = unmergedText(project).assertIsDisplayed()
         assertTrue(long.textLayoutResult().isLineEllipsized(0))
         assertTrue(long.bounds().right <= more.left - DetailTitleGap)
     }
-
-    private fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)
 }

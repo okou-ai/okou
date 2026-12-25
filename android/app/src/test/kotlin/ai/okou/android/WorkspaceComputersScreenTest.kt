@@ -297,13 +297,13 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         )
         scrollDirectory(hasText("Connect a computer"))
         text("Connect a computer").assertIsNotEnabled()
-        compose.runOnIdle {
+        onIdle {
             devices = listOf(ownedDevice())
             model.onExternalChange()
         }
         scrollDirectory(hasText("Connect"))
         text("Connect").assertIsNotEnabled()
-        compose.runOnIdle { ready.value = true }
+        onIdle { ready.value = true }
         text("Connect").assertEnabledAndClick()
         partialText("You’ve reached the computer limit").assertIsDisplayed()
     }
@@ -422,7 +422,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         terminal.performClick()
         // A directory without a session backend keeps failed connection recovery in the viewer.
         assertDisplayed(text("Reconnect"), dialogText("Terminal"))
-        fun dispatchIme(heightPx: Int) = compose.runOnIdle {
+        fun dispatchIme(heightPx: Int) = onIdle {
             dispatchImeInsets(
                 checkNotNull(ShadowDialog.getLatestDialog().window).decorView,
                 heightPx,
@@ -801,9 +801,9 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
                 "Active sessions on this computer may briefly interrupt while it restarts."
             assertDisplayed("Update Mac Studio?", restartWarning)
             dialogText("Update").assertIsEnabled()
-            compose.runOnIdle { actionsEnabled.value = false }
+            onIdle { actionsEnabled.value = false }
             dialogText("Update").assertIsNotEnabled()
-            compose.runOnIdle { actionsEnabled.value = true }
+            onIdle { actionsEnabled.value = true }
             dialogText("Cancel").performClick()
             tag("computer-update-button").assertIsFocused()
         }

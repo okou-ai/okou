@@ -43,7 +43,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             // Until the directory resolves there is nothing to review.
             onCard("Loading request…").assertIsDisplayed()
             compose.onAllNodes(hasClickAction()).assertCountEquals(0)
-            compose.runOnIdle {
+            onIdle {
                 cards.onConversationChanged(threadId)
                 directoryGate.complete(DirectorySnapshot(listOf(batchHost())))
             }
@@ -58,9 +58,9 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             sheetText("1 hour").performClick()
             text("24 hours").performClick()
             sheetText("24 hours").assertIsDisplayed()
-            compose.runOnIdle { cards.onConversationChanged(otherThreadId) }
+            onIdle { cards.onConversationChanged(otherThreadId) }
             tag("remote_device_batch_sheet").assertDoesNotExist()
-            compose.runOnIdle { cards.onConversationChanged(threadId) }
+            onIdle { cards.onConversationChanged(threadId) }
             openCard()
             sheetText("1 hour").assertIsDisplayed()
         } finally {
@@ -228,9 +228,9 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Online }
         compose.onApprovalText("Allow").assertIsEnabled()
         // Scrolling offscreen and remounting must preserve the chosen duration from the model.
-        compose.runOnIdle { mounted = false }
+        onIdle { mounted = false }
         compose.onApprovalText("24 hours").assertDoesNotExist()
-        compose.runOnIdle { mounted = true }
+        onIdle { mounted = true }
         compose.openApproval("remote_device_approval_card")
         compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
         compose.onApprovalText("24 hours").scrollAndAssertDisplayed()

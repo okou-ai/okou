@@ -57,8 +57,7 @@ class TimezoneSelectionSheetTest : CoreUiActivityFixture() {
                 compose.waitUntil(5_000) { dispatcher.dispatchCount.get() == 1 }
 
                 // Delayed preparation skeleton keeps the same full-height sheet geometry.
-                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 16L)
-                compose.waitForIdle()
+                compose.advanceAndSettle(ContentReadFeedbackDelayMillis + 16L)
                 assertEquals(headingBounds, heading.bounds())
                 choiceNode("Shanghai (UTC+8)").assertDoesNotExist()
 

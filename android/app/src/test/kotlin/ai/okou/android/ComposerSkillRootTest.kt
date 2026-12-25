@@ -298,7 +298,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
         }
         openProjectChat()
         input().performClick()
-        compose.runOnIdle {
+        onIdle {
             val decor = compose.activity.window.decorView
             val height = decor.height - with(compose.density) { 200.dp.roundToPx() }
             dispatchImeInsets(decor, height, visible = true)
@@ -394,7 +394,7 @@ internal class ComposerSkillRootTest : ChatComposerRootTestFixture() {
             input().performClick().performTextInput("/rev")
             awaitConversation { request.started.count == 0L }
             input().performTextReplacement("/other")
-            compose.runOnIdle { model.selectDestination(newChat, DraftSendDestination()) }
+            onIdle { model.selectDestination(newChat, DraftSendDestination()) }
             request.release.countDown()
             awaitConversation { finished.count == 0L }
             waitExists(hasText("No matching workflows"))
