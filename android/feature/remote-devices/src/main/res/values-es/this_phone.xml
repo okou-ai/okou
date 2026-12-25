@@ -34,7 +34,6 @@
     <string name="phone_left_app">El teléfono se desconectó al salir de la app.</string>
     <string name="phone_pause_note">El acceso está en pausa. Al reanudar se mantiene la hora de fin original.</string>
     <string name="phone_expired">La sesión finalizó automáticamente.</string>
-    <string name="phone_disabled">Esta versión no permite conectar el teléfono.</string>
     <string name="phone_storage">No se pudo leer el vínculo. Inténtalo de nuevo.</string>
     <string name="phone_corrupt">El vínculo está dañado. Al desvincular solo se borra el registro local. Para liberar la plaza, quita el dispositivo anterior de la lista de ordenadores.</string>
     <string name="phone_limit">No quedan plazas. Quita otro dispositivo primero.</string>

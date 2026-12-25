@@ -399,13 +399,13 @@ in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
 The application context must reach both iroh DNS and rustls before opening
 endpoints. Keep viewer identities, streams and network callbacks session scoped.
 
-In Debug, open Computers → This phone to start a bounded Node session.
+In Debug, the website APK and the Play build, open Computers → This phone
+to start a bounded Node session.
 The visible app binds a private special-use service and posts its foreground
 notification before registration. If notifications are blocked, an explicit
 in-app session uses the last-window stop path. No session starts at boot or
-resumes after process death. Release and Play builds omit the service and
-its permissions and keep activation disabled. The host has no file or LAN
-handlers. Before distribution, verify cutoff enforcement at native request
+resumes after process death. The host has no file or LAN handlers.
+Before distribution, verify cutoff enforcement at native request
 and stream boundaries, sleep and network transitions, power and data costs
 on hardware, and foreground-service eligibility.
 

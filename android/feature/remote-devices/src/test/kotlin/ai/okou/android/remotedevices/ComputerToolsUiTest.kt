@@ -59,7 +59,6 @@ internal class ComputerToolsUiTest {
         engine: AndroidNodeHostControllerTest.FakeHostEngine,
         store: AndroidHostIdentityStore =
             FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "test-phone"),
-        activationEnabled: Boolean = true,
     ): ThisPhone {
         val host =
             AndroidNodeHostController(
@@ -69,7 +68,7 @@ internal class ComputerToolsUiTest {
                 { AndroidHostDeviceInfo("Pixel", "1.0.0", "Android 15") },
                 dispatcher = Dispatchers.Unconfined,
             )
-        return ThisPhone(host, activationEnabled)
+        return ThisPhone(host)
     }
 
     private fun phoneRow(id: String) =
@@ -340,13 +339,7 @@ internal class ComputerToolsUiTest {
                     file.clear()
                 }
             }
-        val phone =
-            testPhone(
-                api,
-                AndroidNodeHostControllerTest.FakeHostEngine(),
-                store,
-                activationEnabled = false,
-            )
+        val phone = testPhone(api, AndroidNodeHostControllerTest.FakeHostEngine(), store)
         val service = RemoteDeviceDirectoryFixture.FakeService()
         service.listDevicesHandler = { listOf(phoneRow(id)) }
         val model =
@@ -383,6 +376,7 @@ internal class ComputerToolsUiTest {
                 .assertExists()
             compose.onNodeWithTag("computer-manage").assertDoesNotExist()
             compose.onNodeWithTag("computer-agent-access-row").assertDoesNotExist()
+            compose.onNodeWithText("Go online").assertDoesNotExist()
             compose.runOnIdle {
                 assertNull(model.uiState.value.deviceById(id))
                 assertNull(deleted)
@@ -395,7 +389,8 @@ internal class ComputerToolsUiTest {
                 assertTrue(service.deleteCalls.isEmpty())
                 assertNull(file.read())
                 assertEquals(ThisPhoneId, deleted)
-                assertFalse(phone.link.value.available(phone.activationEnabled))
+                assertEquals(PhoneLink.Unlinked, phone.link.value)
+                assertTrue(api.registerCalls.isEmpty())
             }
         } finally {
             compose.runOnUiThread {

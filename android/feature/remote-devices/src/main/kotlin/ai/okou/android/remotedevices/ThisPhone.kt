@@ -27,7 +27,6 @@ internal interface PhoneNotification : AutoCloseable {
 /** One session per signed-in workspace. Views and the notification only send user actions. */
 class ThisPhone(
     private val host: AndroidNodeHostController,
-    internal val activationEnabled: Boolean,
     private val elapsed: () -> Long = SystemClock::elapsedRealtime,
 ) : AutoCloseable {
     internal val state = host.state
@@ -141,8 +140,7 @@ class ThisPhone(
 
     internal fun notificationDenied() {
         if (
-            activationEnabled &&
-                link.value.canStart &&
+            link.value.canStart &&
                 (deadline == null || state.value.status == AndroidNodeHostStatus.Paused)
         ) {
             notice = PhoneNotice.Background
@@ -151,7 +149,7 @@ class ThisPhone(
 
     internal fun start(background: PhoneNotification?) {
         val target = link.value
-        if (!activationEnabled || !target.canStart || promoting || expireIfDue()) return
+        if (!target.canStart || promoting || expireIfDue()) return
         if (
             state.value.status !in
                 listOf(

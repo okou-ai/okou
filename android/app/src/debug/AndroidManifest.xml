@@ -1,20 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <application
         android:label="@string/debug_app_name"
         tools:ignore_warning="true"
         tools:replace="android:label">
-        <service
-            android:name="ai.okou.android.remotedevices.PhoneHostService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-started, time-limited phone node session with a visible stop action while the screen is off" />
-        </service>
         <!-- The design system catalog, for design review in debug builds only. -->
         <activity
             android:name=".designsystem.catalog.DesignSystemCatalogActivity"

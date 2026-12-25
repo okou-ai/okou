@@ -34,7 +34,6 @@
     <string name="phone_left_app">已離開應用程式，這支手機已下線。</string>
     <string name="phone_pause_note">已暫停存取。繼續上線後，自動下線時間不變。</string>
     <string name="phone_expired">已到設定時間，這支手機已下線。</string>
-    <string name="phone_disabled">目前版本尚不支援上線。</string>
     <string name="phone_storage">無法讀取連結資訊，請再試一次。</string>
     <string name="phone_corrupt">連結資訊已損毀。解除連結只會清除本機記錄。如需釋出名額，請在電腦清單中移除原裝置。</string>
     <string name="phone_limit">裝置名額已滿，請先移除其他裝置。</string>

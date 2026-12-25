@@ -33,14 +33,6 @@ internal sealed interface PhoneLink {
     val canStart: Boolean
         get() = this == Unlinked || this is Removed || (this is Linked && !unlinkFailed)
 
-    fun available(activationEnabled: Boolean): Boolean =
-        when (this) {
-            Loading -> false
-            Unlinked,
-            is Removed -> activationEnabled
-            else -> true
-        }
-
     // First-time activation already confirmed the slot before asking for notifications.
     // A removed phone may have lost its link while the in-app option was visible.
     fun needsConfirmation(inApp: Boolean): Boolean = this is Removed || (this == Unlinked && !inApp)

@@ -34,7 +34,6 @@
     <string name="phone_left_app">Le téléphone s’est déconnecté à la fermeture de l’application.</string>
     <string name="phone_pause_note">L’accès est suspendu. La reprise conserve l’heure de fin prévue.</string>
     <string name="phone_expired">La session s’est terminée automatiquement.</string>
-    <string name="phone_disabled">Cette version ne permet pas de connecter le téléphone.</string>
     <string name="phone_storage">Impossible de lire l’association. Réessayez.</string>
     <string name="phone_corrupt">L’association est endommagée. La dissociation efface uniquement la trace locale. Retirez l’ancien appareil de la liste des ordinateurs pour libérer son emplacement.</string>
     <string name="phone_limit">Il ne reste aucun emplacement. Retirez d’abord un autre appareil.</string>

@@ -59,8 +59,7 @@ internal class PhoneUiState(
     val activeSessions: Int,
     val error: AndroidNodeHostError?,
 ) {
-    val available
-        get() = link.available(phone.activationEnabled)
+    val available = link != PhoneLink.Loading
 }
 
 @Composable
@@ -142,7 +141,7 @@ internal fun PhoneActions(
         else start(mode)
     }
 
-    val canStart = enabled && phone.activationEnabled && link.canStart && requesting == null
+    val canStart = enabled && link.canStart && requesting == null
     val goOnline = { requestStart(PhoneStartMode.Background) }
     val status = state.status
     val paused = status == AndroidNodeHostStatus.Paused
@@ -199,7 +198,7 @@ internal fun PhoneActions(
                 Modifier.fillMaxWidth(),
                 enabled,
             )
-        link.canStart && phone.activationEnabled ->
+        link.canStart ->
             OkouActionButton(
                 stringResource(R.string.phone_start),
                 goOnline,
@@ -296,7 +295,6 @@ private fun phoneMessage(state: PhoneUiState): Int? {
                         phone.deadline != null && !phone.promoting ->
                             if (phone.inBackgroundMode) R.string.phone_background
                             else R.string.phone_visible_only
-                        !phone.activationEnabled -> R.string.phone_disabled
                         link.linkedId == null && state.status == AndroidNodeHostStatus.Idle ->
                             R.string.phone_first
                         else -> null
@@ -327,11 +325,7 @@ internal fun PhoneConnection(
     val time = phone.deadline
     val title = stringResource(if (time == null) R.string.phone_duration else R.string.phone_cutoff)
     var choosing by remember(phone, time) { mutableStateOf(false) }
-    val editable =
-        enabled &&
-            phone.activationEnabled &&
-            !phone.promoting &&
-            state.status != AndroidNodeHostStatus.Stopping
+    val editable = enabled && !phone.promoting && state.status != AndroidNodeHostStatus.Stopping
     SettingsSection(stringResource(R.string.computers_connection_details)) {
         SettingsGroup {
             SettingsRow(

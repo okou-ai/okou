@@ -34,7 +34,6 @@
     <string name="phone_left_app">Il telefono si è disconnesso quando hai lasciato l’app.</string>
     <string name="phone_pause_note">L’accesso è in pausa. Alla ripresa l’orario di fine rimarrà invariato.</string>
     <string name="phone_expired">La sessione è terminata automaticamente.</string>
-    <string name="phone_disabled">Questa versione non consente di connettere il telefono.</string>
     <string name="phone_storage">Impossibile leggere l’associazione. Riprova.</string>
     <string name="phone_corrupt">L’associazione è danneggiata. La dissociazione elimina solo il record locale. Rimuovi il vecchio dispositivo dall’elenco dei computer per liberare il posto.</string>
     <string name="phone_limit">Non ci sono posti disponibili. Rimuovi prima un altro dispositivo.</string>

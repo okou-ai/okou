@@ -34,7 +34,6 @@
     <string name="phone_left_app">Ponsel offline saat Anda keluar dari aplikasi.</string>
     <string name="phone_pause_note">Akses dijeda. Waktu berakhir tetap sama saat dilanjutkan.</string>
     <string name="phone_expired">Sesi berakhir otomatis.</string>
-    <string name="phone_disabled">Versi ini tidak mendukung koneksi ponsel.</string>
     <string name="phone_storage">Tautan tidak dapat dibaca. Coba lagi.</string>
     <string name="phone_corrupt">Tautan rusak. Melepas tautan hanya menghapus catatan lokal. Hapus perangkat lama dari daftar komputer untuk mengosongkan slot.</string>
     <string name="phone_limit">Slot perangkat penuh. Hapus perangkat lain terlebih dahulu.</string>

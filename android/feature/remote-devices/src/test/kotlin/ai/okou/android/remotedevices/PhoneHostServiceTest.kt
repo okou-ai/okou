@@ -59,7 +59,7 @@ class PhoneHostServiceTest {
                 { AndroidHostDeviceInfo("Pixel", "1.0.0", "Android 15") },
                 dispatcher = Dispatchers.Unconfined,
             )
-        val phone = ThisPhone(host, true)
+        val phone = ThisPhone(host)
         try {
             phone.prepare()
             main.idle()

@@ -276,7 +276,7 @@ class AndroidNodeHostControllerTest {
         assertTrue(engine.createdIdentities.isEmpty())
 
         // Background notification while idle is a zero-cost no-op.
-        val phone = ThisPhone(controller, activationEnabled = true)
+        val phone = ThisPhone(controller)
         settleAfter { phone.onBackgrounded() }
         assertFalse(dir.exists())
         assertTrue(engine.closedHandles.isEmpty())
@@ -1068,12 +1068,11 @@ class AndroidNodeHostControllerTest {
     }
 
     private suspend fun TestScope.withPhone(
-        enabled: Boolean = true,
         block: suspend (ThisPhone, FakeHostApi, FakeHostEngine) -> Unit,
     ) {
         val (controller, api, engine) = newController()
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val phone = ThisPhone(controller, enabled) { testScheduler.currentTime }
+        val phone = ThisPhone(controller) { testScheduler.currentTime }
         try {
             phone.prepare()
             runCurrent()
@@ -1268,16 +1267,15 @@ class AndroidNodeHostControllerTest {
     }
 
     @Test
-    fun coldLinkIsManageableWithActivationOffAndFailedUnlinkPreservesSlot() = runTest {
+    fun restoringALinkStaysOfflineAndFailedUnlinkPreservesTheSlot() = runTest {
         withPhone { phone, _, _ ->
             phone.start(null)
             runCurrent()
             assertEquals("host-1", phone.state.value.hostId)
         }
-        withPhone(enabled = false) { phone, api, engine ->
-            phone.start(null)
-            runCurrent()
+        withPhone { phone, api, engine ->
             assertEquals("host-1", phone.state.value.hostId)
+            assertEquals(AndroidNodeHostStatus.Idle, phone.state.value.status)
             assertTrue(engine.createdIdentities.isEmpty())
             assertTrue(api.registerCalls.isEmpty())
             api.deleteHandler = { throw ApiFailure.Network(IOException("offline")) }
@@ -1285,13 +1283,17 @@ class AndroidNodeHostControllerTest {
             runCurrent()
             assertEquals("host-1", phone.state.value.hostId)
             assertTrue(phone.link.value.retryUnlink)
+            phone.start(null)
+            runCurrent()
+            assertTrue(api.registerCalls.isEmpty())
             api.deleteHandler = {}
             var removed: String? = null
             phone.unlink { removed = it }
             runCurrent()
             assertEquals("host-1", removed)
             assertNull(phone.state.value.hostId)
-            assertFalse(phone.link.value.available(phone.activationEnabled))
+            assertEquals(PhoneLink.Unlinked, phone.link.value)
+            assertTrue(phone.link.value.needsConfirmation(inApp = false))
         }
     }
 

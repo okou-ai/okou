@@ -46,8 +46,8 @@ off the phone entry.
 
 ### This phone on Android
 
-The Debug build adds a local entry to the unfiltered `All` and `My computers`
-lists. It uses no slot until registration. When an owned Android host matches
+Show **This phone** in the unfiltered `All` and `My computers` lists in every
+Android build. It uses no slot until registration. When an owned Android host matches
 the saved ID for this installation and workspace, show its existing card in
 the usual order, with a local label. A matching name or a shared row never
 gets local controls. The active workspace is implicit.

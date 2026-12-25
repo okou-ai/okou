@@ -34,7 +34,6 @@
     <string name="phone_left_app">Beim Verlassen der App ging das Smartphone offline.</string>
     <string name="phone_pause_note">Der Zugriff ist pausiert. Die ursprüngliche Endzeit bleibt beim Fortsetzen erhalten.</string>
     <string name="phone_expired">Die Sitzung wurde automatisch beendet.</string>
-    <string name="phone_disabled">Diese Version unterstützt den Onlinezugriff nicht.</string>
     <string name="phone_storage">Verknüpfung konnte nicht gelesen werden. Versuche es erneut.</string>
     <string name="phone_corrupt">Die Verknüpfung ist beschädigt. Beim Aufheben wird nur der lokale Eintrag gelöscht. Entferne das alte Gerät aus der Computerliste, um den Platz freizugeben.</string>
     <string name="phone_limit">Kein Geräteplatz frei. Entferne zuerst ein anderes Gerät.</string>

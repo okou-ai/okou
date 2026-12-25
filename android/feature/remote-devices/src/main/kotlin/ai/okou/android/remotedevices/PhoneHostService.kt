@@ -92,7 +92,7 @@ internal class PhoneServiceConnection(context: Context) : PhoneNotification, Ser
     }
 }
 
-/** Declared only for Debug. Intents can stop the matching session, never create or resume one. */
+/** Intents can stop the matching session, never create or resume one. */
 class PhoneHostService : Service() {
     internal inner class LocalBinder : Binder() {
         val service

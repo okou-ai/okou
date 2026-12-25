@@ -34,7 +34,6 @@
     <string name="phone_left_app">已离开应用，这台手机已下线。</string>
     <string name="phone_pause_note">已暂停访问。继续上线后，自动下线时间不变。</string>
     <string name="phone_expired">已到设定时间，这台手机已下线。</string>
-    <string name="phone_disabled">当前版本暂不支持上线。</string>
     <string name="phone_storage">无法读取关联信息，请重试。</string>
     <string name="phone_corrupt">关联信息已损坏。解除关联只会清除本机记录。如需释放名额，请在电脑列表中移除原设备。</string>
     <string name="phone_limit">设备名额已满，请先移除其他设备。</string>

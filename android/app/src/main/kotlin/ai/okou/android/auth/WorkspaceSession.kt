@@ -399,13 +399,14 @@ private constructor(
             .map { ComputerChromeProfile(it.profileId, it.name) }
     }
 
-    private val androidNodeHost: AndroidNodeHostController =
-        AndroidNodeHostController.create(
-            contextProvider = imageContext,
-            transport = transport,
-            workspaceStorageKey = identity.workspaceStorageKey(),
+    override val thisPhone =
+        ThisPhone(
+            AndroidNodeHostController.create(
+                contextProvider = imageContext,
+                transport = transport,
+                workspaceStorageKey = identity.workspaceStorageKey(),
+            ),
         )
-    override val thisPhone = ThisPhone(androidNodeHost, activationEnabled = BuildConfig.DEBUG)
     private val hostVisibilityRegistration = hostVisibility?.attach(thisPhone::onBackgrounded)
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
