@@ -22,8 +22,8 @@ struct WorkspaceApprovalCard<Status: View>: View {
         if let action, action.gmail, let account = action.account {
           gmailSummary(action, account: account)
         } else {
-          ChatCardHeader(title: approvalPrompt(form.title ?? form.source ?? ""), icon: "file-text")
-          {
+          let title = approvalPrompt(form.title ?? form.source ?? "")
+          ChatCardHeader(title: title, icon: "file-text") {
             if let context = form.toolContext { Text(verbatim: context) }
           }
           Text(verbatim: approvalPrompt(form.message))
