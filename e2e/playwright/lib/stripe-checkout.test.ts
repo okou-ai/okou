@@ -11,8 +11,67 @@ import { capturePaidOnboardingFailure } from "./paid-onboarding-diagnostics";
 import {
   collectStripeCheckoutState,
   fillStripeCheckout,
+  submitHostedCheckout,
 } from "./stripe-checkout";
 import { observeStripeCheckout } from "./stripe-checkout-observation";
+
+const CHECKOUT_URL = "https://checkout.stripe.com/c/pay/cs_test_fixture";
+const APP_ORIGIN = "https://app.example.test";
+
+test("hosted Checkout rejects non-test or off-origin links before navigation", async (context) => {
+  const browser = await chromium.launch();
+  context.after(() => browser.close());
+  const page = await browser.newPage();
+  const requests: string[] = [];
+  await page.route("**/*", (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  for (const url of [
+    "https://checkout.stripe.com/c/pay/cs_live_fixture?session=cs_test_fixture",
+    "https://checkout.stripe.com/c/pay/cs_live_fixture/cs_test_fixture",
+    "https://checkout.stripe.com/pay/other#cs_test_fixture",
+    "https://checkout.stripe.com.example.test/c/pay/cs_test_fixture",
+    "http://checkout.stripe.com/c/pay/cs_test_fixture",
+  ]) {
+    await assert.rejects(submitHostedCheckout(page, url, APP_ORIGIN), {
+      message: /^Expected the original hosted Stripe test Checkout session/,
+    });
+  }
+  assert.deepEqual(requests, []);
+});
+
+test("hosted Checkout verifies the return before the app consumes the session", async (context) => {
+  const browser = await chromium.launch();
+  context.after(() => browser.close());
+  const page = await browser.newPage();
+  const checkout = "https://checkout.stripe.com/pay/cs_test_fixture-1";
+  await page.route(checkout, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><form>
+        <input name="email"><input name="cardNumber">
+        <input name="cardExpiry"><input name="cardCvc">
+        <input name="billingName"><input name="billingPostalCode">
+        <button>Subscribe</button>
+      </form>
+      <script>
+        document.querySelector('form').onsubmit = event => {
+          event.preventDefault();
+          location.href = '${APP_ORIGIN}/?billing=pro&billing_session_id=cs_test_fixture-1';
+        };
+      </script>`,
+    }),
+  );
+  await page.route(`${APP_ORIGIN}/**`, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><script>history.replaceState(null, "", "/")</script>`,
+    }),
+  );
+  await submitHostedCheckout(page, checkout, APP_ORIGIN);
+  assert.equal(page.url(), `${APP_ORIGIN}/`);
+});
 
 function gate() {
   let resolve: () => void = () => {};
@@ -26,7 +85,7 @@ test("card checkout stays opted out of Link after email updates", async (context
   const browser = await chromium.launch();
   context.after(() => browser.close());
   const page = await browser.newPage();
-  await page.route("https://checkout.stripe.com/fixture", (route) =>
+  await page.route(CHECKOUT_URL, (route) =>
     route.fulfill({
       contentType: "text/html",
       body: `<!doctype html>
@@ -65,7 +124,7 @@ test("card checkout stays opted out of Link after email updates", async (context
         </script>`,
     }),
   );
-  await page.goto("https://checkout.stripe.com/fixture");
+  await page.goto(CHECKOUT_URL);
 
   await fillStripeCheckout(page);
 
@@ -110,7 +169,7 @@ for (const location of ["main", "descendant"] as const) {
             'Checkout completed with ' + activations + ' activation and ' + submissions + ' submission';
         });
       </script>`;
-    await page.route("https://checkout.stripe.com/fixture", (route) =>
+    await page.route(CHECKOUT_URL, (route) =>
       route.fulfill({
         contentType: "text/html",
         body:
@@ -122,7 +181,7 @@ for (const location of ["main", "descendant"] as const) {
     await page.route("https://js.stripe.com/form", (route) =>
       route.fulfill({ contentType: "text/html", body }),
     );
-    await page.goto("https://checkout.stripe.com/fixture");
+    await page.goto(CHECKOUT_URL);
 
     assert.equal(await fillStripeCheckout(page), location);
 
@@ -150,7 +209,7 @@ test("checkout completes in a late nested Stripe form with collapsed Card contro
   const attachReleased = gate();
   const cardRequested = gate();
   const cardReleased = gate();
-  await page.route("https://checkout.stripe.com/fixture", (route) =>
+  await page.route(CHECKOUT_URL, (route) =>
     route.fulfill({
       contentType: "text/html",
       body: `<!doctype html>
@@ -237,7 +296,7 @@ test("checkout completes in a late nested Stripe form with collapsed Card contro
   });
 
   try {
-    await page.goto("https://checkout.stripe.com/fixture", {
+    await page.goto(CHECKOUT_URL, {
       waitUntil: "domcontentloaded",
     });
     await attachRequested.promise;
@@ -269,11 +328,11 @@ test("missing submit readiness retains its cause and sanitized payment diagnosti
   const directory = await mkdtemp(join(tmpdir(), "checkout-diagnostics-"));
   context.after(() => rm(directory, { recursive: true, force: true }));
   const page = await browser.newPage();
-  const sentinel = "private-checkout-sentinel";
+  const sentinel = "privateCheckoutSentinel";
   await page.route("https://checkout.stripe.com/**", (route) =>
     route.fulfill({
       contentType: "text/html",
-      body: `<!doctype html><title>Checkout fixture</title>
+      body: `<!doctype html><title>${sentinel}</title>
         <label>Email<input value="${sentinel}@example.com"></label>
         <iframe src="https://js.stripe.com/${sentinel}?secret=${sentinel}"></iframe>`,
     }),
@@ -287,7 +346,7 @@ test("missing submit readiness retains its cause and sanitized payment diagnosti
     }),
   );
   await page.goto(
-    `https://checkout.stripe.com/c/pay/${sentinel}?secret=${sentinel}#${sentinel}`,
+    `https://checkout.stripe.com/c/pay/cs_test_${sentinel}?secret=${sentinel}#${sentinel}`,
   );
 
   await assert.rejects(fillStripeCheckout(page), (error: unknown) => {

@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 
+import { stripeTestSessionId } from "./stripe-checkout-url";
 import type { StripeInputName } from "./stripe-checkout-observation";
 
 const FIELD_TIMEOUT_MS = 10_000;
@@ -67,7 +68,6 @@ interface StripeFrameBaseline {
 export interface StripeCheckoutState {
   readonly frames: readonly StripeFrameState[];
   readonly pageOrigin: string;
-  readonly title: string;
 }
 
 const CARD_NUMBER_FIELD: StripeFieldDefinition = {
@@ -642,7 +642,6 @@ async function readStripeCheckoutState(
   return {
     frames,
     pageOrigin: sanitizedOrigin(page.url()),
-    title: await page.title(),
   };
 }
 
@@ -656,12 +655,45 @@ async function disableLinkSaveInfo(frame: Frame): Promise<void> {
   }
 }
 
+export async function submitHostedCheckout(
+  page: Page,
+  checkoutUrl: string,
+  appOrigin: string,
+): Promise<void> {
+  const sessionId = stripeTestSessionId(checkoutUrl);
+  // Playwright navigation errors include the full session capability.
+  await page
+    .goto(checkoutUrl, { waitUntil: "domcontentloaded", timeout: 30_000 })
+    .catch(() => {
+      throw new Error("Unable to open hosted Stripe test Checkout");
+    });
+
+  // Register before submission. App startup consumes the success parameters.
+  await Promise.all([
+    page
+      .waitForURL(
+        (url) =>
+          url.origin === appOrigin &&
+          url.searchParams.get("billing") === "pro" &&
+          url.searchParams.get("billing_session_id") === sessionId,
+        { timeout: 180_000, waitUntil: "domcontentloaded" },
+      )
+      .catch(() => {
+        throw new Error(
+          "Stripe did not return the matching Pro Checkout session to the preview",
+        );
+      }),
+    fillStripeCheckout(page, sessionId),
+  ]);
+}
+
 export async function fillStripeCheckout(
   page: Page,
+  expectedSessionId?: string,
 ): Promise<"main" | "descendant"> {
-  await expect(page).toHaveURL(/checkout\.stripe\.com/, { timeout: 30_000 });
-
+  const sessionId = stripeTestSessionId(page.url(), expectedSessionId);
   const formFrame = await waitForCheckoutFormReady(page);
+  stripeTestSessionId(page.url(), sessionId);
   await disableLinkSaveInfo(formFrame);
 
   const cardNumber = await fillCardNumber(page, "4242424242424242");
@@ -702,6 +734,7 @@ export async function fillStripeCheckout(
   const deadline = Date.now() + 30_000;
   await expect(submit).toBeVisible({ timeout: remainingTimeout(deadline) });
   await expect(submit).toBeEnabled({ timeout: remainingTimeout(deadline) });
+  stripeTestSessionId(page.url(), sessionId);
   // Email commit can reflow the form between pointerdown and pointerup. Native
   // keyboard activation focuses this button without depending on its position.
   await submit.press("Enter", { timeout: remainingTimeout(deadline) });

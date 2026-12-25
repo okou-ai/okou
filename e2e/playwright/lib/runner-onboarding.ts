@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { apiFailureMessage } from "./api-response";
-import { authHeadersForToken } from "./onboarding";
+import {
+  isObject,
+  previewHeaders,
+  requestJson,
+  RunnerApiError,
+} from "./api-response";
 
 interface RunnerOnboardingOptions {
   readonly apiUrl: string;
@@ -22,7 +26,9 @@ export async function completeRunnerOnboarding(
     result.onboardingComplete !== true ||
     result.needsOnboarding !== false
   ) {
-    throw new Error("Runner onboarding did not return completed onboarding");
+    throw new RunnerApiError(
+      "Runner onboarding did not return completed onboarding",
+    );
   }
 }
 
@@ -41,7 +47,9 @@ export async function enableRunnerDebugCapture(
     typeof result.debugRunUntil !== "string" ||
     !(Date.parse(result.debugRunUntil) > Date.now())
   ) {
-    throw new Error("Runner debug capture did not return an active window");
+    throw new RunnerApiError(
+      "Runner debug capture did not return an active window",
+    );
   }
 }
 
@@ -65,27 +73,73 @@ export async function createRunnerCheckout(
     },
   );
   if (!isObject(result) || typeof result.url !== "string") {
-    throw new Error("Runner checkout did not return a checkout URL");
+    throw new RunnerApiError("Runner checkout did not return a checkout URL");
   }
-  const url = new URL(result.url);
-  if (url.origin !== "https://checkout.stripe.com") {
-    throw new Error("Runner checkout did not return hosted Stripe Checkout");
+  const url = URL.parse(result.url);
+  if (
+    url?.origin !== "https://checkout.stripe.com" ||
+    url.username ||
+    url.password
+  ) {
+    throw new RunnerApiError(
+      "Runner checkout did not return hosted Stripe Checkout",
+    );
   }
   return url.toString();
 }
 
-export async function readRunnerPaidEntitlement(
-  options: RunnerOnboardingOptions,
-): Promise<boolean> {
-  const result = await requestRunnerApi(options, "/api/billing/status");
-  if (!isObject(result) || typeof result.tier !== "string") {
-    throw new Error("Runner billing status returned an invalid response");
+// Free onboarding bonuses do not establish that the invoice granted the
+// purchasing member a usage pack. Check both before and after Checkout.
+export async function readRunnerSubscription(
+  options: RunnerOnboardingOptions & {
+    readonly organizationId: string;
+    readonly memberId: string;
+  },
+): Promise<"none" | "pending" | "ready"> {
+  const [status, credits] = await Promise.all([
+    requestRunnerApi(options, "/api/billing/status"),
+    requestRunnerApi(options, "/api/billing/usage-pack-credits"),
+  ]);
+  if (!isObject(status) || status.orgId !== options.organizationId) {
+    throw new RunnerApiError(
+      "Runner billing organization does not match Clerk",
+    );
   }
-  return (
-    result.tier === "pro" &&
-    result.onboardingPaymentPending === false &&
-    result.restrictedBuiltInModels === false
-  );
+  if (
+    !isObject(credits) ||
+    !Array.isArray(credits.memberCredits) ||
+    typeof credits.purchasedCredits !== "number" ||
+    !Number.isSafeInteger(credits.purchasedCredits) ||
+    credits.purchasedCredits < 0
+  ) {
+    throw new RunnerApiError(
+      "Runner usage pack returned an invalid admin balance",
+    );
+  }
+  if (
+    status.hasSubscription === false &&
+    status.subscriptionStatus === null &&
+    credits.hasUsagePack === false &&
+    credits.purchasedCredits === 0
+  ) {
+    return "none";
+  }
+  return status.tier === "pro" &&
+    status.onboardingPaymentPending === false &&
+    status.restrictedBuiltInModels === false &&
+    status.status === "active" &&
+    status.hasSubscription === true &&
+    status.subscriptionStatus === "active" &&
+    credits.hasUsagePack === true &&
+    credits.purchasedCredits > 0 &&
+    credits.memberCredits.some(
+      (member: unknown) =>
+        isObject(member) &&
+        member.memberId === options.memberId &&
+        member.purchasedCredits === credits.purchasedCredits,
+    )
+    ? "ready"
+    : "pending";
 }
 
 async function requestRunnerApi(
@@ -93,33 +147,12 @@ async function requestRunnerApi(
   path: string,
   body?: unknown,
 ): Promise<unknown> {
-  const requestId = randomUUID();
-  const response = await fetch(new URL(path, options.apiUrl), {
+  const headers = previewHeaders(options.vercelAutomationBypassSecret);
+  headers.set("Authorization", `Bearer ${options.clerkSessionToken}`);
+  headers.set("x-client-request-id", randomUUID());
+  return await requestJson(path, new URL(path, options.apiUrl), {
     method: body === undefined ? "GET" : "POST",
-    headers: {
-      ...authHeadersForToken(
-        options.clerkSessionToken,
-        options.vercelAutomationBypassSecret,
-      ),
-      "Content-Type": "application/json",
-      "x-client-request-id": requestId,
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(
-      apiFailureMessage(
-        path,
-        response.status,
-        requestId,
-        response.headers.get("retry-after"),
-      ),
-    );
-  }
-  return await response.json();
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
