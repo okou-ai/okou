@@ -242,7 +242,7 @@ internal class ComputerToolsUiTest {
                     { deleted = it },
                 )
             }
-            compose.onNodeWithText("System").assertDoesNotExist()
+            compose.onNodeWithText("File and local network access", substring = true).assertExists()
             compose.onNodeWithText("Go online").performClick()
             compose.onNodeWithText("Bring this phone online").assertExists()
             compose.onNodeWithText("30 minutes").performScrollTo().performClick()
