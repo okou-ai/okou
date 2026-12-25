@@ -1,15 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.MentionDeviceId
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -28,10 +24,9 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
     private val computer = ComposerMentionTarget.Computer(MentionDeviceId, "Mac", profiles)
 
     private fun document(parts: String): ComposerDraft =
-        Json.parseToJsonElement(
-                """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
-            )
-            .jsonObject
+        parseJsonObject(
+            """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
+        )
 
     @Test
     fun bodyAndNoteKeepIdsAcrossEditAutosaveReopenAndRejectedDelivery() =
@@ -130,9 +125,7 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
             listOf(computer, computer.copy(chromeProfiles = emptyList())),
             draft.mentions.map { it.target },
         )
-        assertEquals(
-            Json.parseToJsonElement(persisted),
-            Json.encodeToJsonElement(decoded),
-        )
+        val expected = Json.parseToJsonElement(persisted)
+        assertEquals(expected, Json.encodeToJsonElement(decoded))
     }
 }

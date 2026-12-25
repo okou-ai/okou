@@ -22,7 +22,6 @@ import ai.okou.android.designsystem.components.content.OkouApprovalStatusRow
 import ai.okou.android.designsystem.components.content.OkouApprovalTone
 import ai.okou.android.designsystem.components.content.OkouCoverShape
 import ai.okou.android.designsystem.components.content.OkouImageStack
-import ai.okou.android.designsystem.components.content.OkouMediaThumbnail
 import ai.okou.android.designsystem.components.content.OkouPreviewState
 import ai.okou.android.designsystem.components.content.OkouResultCard
 import ai.okou.android.designsystem.components.content.OkouResultTile
@@ -32,7 +31,6 @@ import ai.okou.android.state.rememberSavedBoolean
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -123,17 +121,7 @@ internal fun CatalogContent() {
             }
         }
         OkouCatalogSection("Media tiles", source = "Okou") {
-            Row(horizontalArrangement = Arrangement.spacedBy(OkouSpace.sm)) {
-                OkouActionTile("Camera", AppR.drawable.ic_photo_camera, onClick = {})
-                OkouMediaThumbnail(
-                    painterResource(AppR.drawable.avatar_texture_drop_lightblue_blue),
-                    isSelected = true,
-                )
-                OkouMediaThumbnail(
-                    painterResource(AppR.drawable.avatar_texture_loop_yellow_orange),
-                    isSelected = false,
-                )
-            }
+            OkouActionTile("Camera", AppR.drawable.ic_photo_camera, onClick = {})
         }
         OkouCatalogSection("Results in the transcript", source = "Okou") { ResultStyles() }
     }

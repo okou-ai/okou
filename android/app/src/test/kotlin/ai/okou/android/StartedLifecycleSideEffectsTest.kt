@@ -14,37 +14,27 @@ import android.os.Looper
 import android.webkit.WebView
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.core.view.allViews
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
+import androidx.lifecycle.*
+import androidx.lifecycle.compose.*
+import androidx.navigationevent.*
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
@@ -451,7 +441,7 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun workspaceLogoKeepsFailureFallbackAcrossPause() {
+    fun workspaceLogoKeepsFailureFallbackAcrossPause(): Unit =
         withHttpsServer({ MockResponse().setResponseCode(500) }) { transport, paths ->
             val logoUrl = transport.server.url("/broken-logo.png").toString()
             val lifecycle = mountScoped { WorkspaceLogo("ws-failed", "Alpha", logoUrl, 32.dp) }
@@ -468,7 +458,6 @@ internal class StartedLifecycleSideEffectsTest : ActivityFileFixture() {
             fallback.assertIsDisplayed()
             compose.runOnIdle { assertEquals(1, paths.count { it == "/broken-logo.png" }) }
         }
-    }
 
     @Test
     fun workspaceChooserDefersRefreshWhileStartedAndRunsOnceOnResume() {

@@ -1,18 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
-import ai.okou.android.pixels
+import ai.okou.android.*
 import ai.okou.android.runWithManualClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -20,19 +15,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.*
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -44,11 +34,9 @@ internal class SendMotionTest {
     fun resolveFlightEndLayoutReusesUnchangedLayoutsAndMeasuresOnceOnWrapChange() {
         var measurer: TextMeasurer? = null
         var landingStyle: TextStyle? = null
-        compose.setContent {
-            OkouTheme {
-                measurer = rememberTextMeasurer(cacheSize = 1)
-                landingStyle = MaterialTheme.typography.userMessageBody
-            }
+        compose.setSystemThemedContent {
+            measurer = rememberTextMeasurer(cacheSize = 1)
+            landingStyle = MaterialTheme.typography.userMessageBody
         }
         compose.waitForIdle()
         val textMeasurer = checkNotNull(measurer)
@@ -62,12 +50,8 @@ internal class SendMotionTest {
                 constraints = Constraints(maxWidth = 300),
             )
         val shortWidth = shortLayout.getLineRight(0) - shortLayout.getLineLeft(0)
-        val shortDeparture =
-            Departure(
-                shortLayout,
-                Rect(0f, 0f, shortWidth, shortLayout.size.height.toFloat()),
-                shortLayout.getLineLeft(0),
-            )
+        val bounds = Rect(0f, 0f, shortWidth, shortLayout.size.height.toFloat())
+        val shortDeparture = Departure(shortLayout, bounds, shortLayout.getLineLeft(0))
         assertNull(resolveFlightEndLayout(shortDeparture, 0, style, textMeasurer))
         assertSame(
             shortLayout,
@@ -109,39 +93,37 @@ internal class SendMotionTest {
         var prompt by mutableStateOf(multiPrompt)
         var sourceLayout: TextLayoutResult? = null
         var showBubble by mutableStateOf(false)
-        compose.setContent {
-            OkouTheme {
-                Box(Modifier.size(320.dp, 240.dp).background(Color.White).testTag("stage")) {
-                    if (showBubble) {
-                        Box(
-                            Modifier.align(Alignment.TopEnd)
-                                .width(160.dp)
-                                .sendDestination(motion, "msg-1"),
-                        ) {
-                            Text(
-                                prompt,
-                                Modifier.padding(UserBubbleInset),
-                                style = MaterialTheme.typography.userMessageBody,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
+        compose.setSystemThemedContent {
+            Box(Modifier.size(320.dp, 240.dp).background(Color.White).testTag("stage")) {
+                if (showBubble) {
                     Box(
-                        Modifier.align(Alignment.BottomStart)
-                            .width(280.dp)
-                            .sendSource(motion, expansion = { 0f }, text = { sourceLayout }),
+                        Modifier.align(Alignment.TopEnd)
+                            .width(160.dp)
+                            .sendDestination(motion, "msg-1"),
                     ) {
                         Text(
                             prompt,
-                            style =
-                                MaterialTheme.typography.userMessageBody.copy(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                ),
-                            onTextLayout = { sourceLayout = it },
+                            Modifier.padding(UserBubbleInset),
+                            style = MaterialTheme.typography.userMessageBody,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
-                    SendFlightOverlay(motion)
                 }
+                Box(
+                    Modifier.align(Alignment.BottomStart)
+                        .width(280.dp)
+                        .sendSource(motion, expansion = { 0f }, text = { sourceLayout }),
+                ) {
+                    Text(
+                        prompt,
+                        style =
+                            MaterialTheme.typography.userMessageBody.copy(
+                                color = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        onTextLayout = { sourceLayout = it },
+                    )
+                }
+                SendFlightOverlay(motion)
             }
         }
         compose.waitForIdle()
@@ -246,29 +228,22 @@ internal class SendMotionTest {
     private lateinit var scope: CoroutineScope
     private var endSpacerPx = 0
 
-    private fun showReverseList(
-        count: Int,
-        height: Dp = 300.dp,
-        rowHeight: (Int) -> Dp,
-    ) {
-        compose.setContent {
-            OkouTheme {
-                state = rememberLazyListState()
-                scope = rememberCoroutineScope()
-                endSpacerPx = with(LocalDensity.current) { 16.dp.roundToPx() }
-                LazyColumn(
-                    Modifier.width(320.dp).height(height),
-                    state = state,
-                    reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
-                ) {
-                    items(count, key = { it }) { index ->
-                        Box(Modifier.fillMaxWidth().height(rowHeight(index)))
-                    }
+    private fun showReverseList(count: Int, height: Dp = 300.dp, rowHeight: (Int) -> Dp) =
+        compose.setSystemThemedContent {
+            state = rememberLazyListState()
+            scope = rememberCoroutineScope()
+            endSpacerPx = with(LocalDensity.current) { 16.dp.roundToPx() }
+            LazyColumn(
+                Modifier.width(320.dp).height(height),
+                state = state,
+                reverseLayout = true,
+                verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
+            ) {
+                items(count, key = { it }) { index ->
+                    Box(Modifier.fillMaxWidth().height(rowHeight(index)))
                 }
             }
         }
-    }
 
     private fun scrollTo(index: Int) {
         compose.runOnIdle { scope.launch { state.scrollToItem(index) } }
@@ -385,25 +360,23 @@ internal class SendMotionTest {
     fun moveWithSendUsesKnownEndSpacerWithoutPreScrollAndStopsOnUserScroll() {
         val motion = SendMotion()
         val composedIndices = mutableSetOf<Int>()
-        compose.setContent {
-            OkouTheme {
-                state = rememberLazyListState()
-                scope = rememberCoroutineScope()
-                endSpacerPx = with(LocalDensity.current) { 16.dp.roundToPx() }
-                Box(Modifier.fillMaxSize()) {
-                    LazyColumn(
-                        Modifier.width(320.dp).height(300.dp),
-                        state = state,
-                        reverseLayout = true,
-                        verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
-                    ) {
-                        items(10, key = { it }) { index ->
-                            composedIndices += index
-                            Box(Modifier.fillMaxWidth().height(if (index == 0) 16.dp else 120.dp))
-                        }
+        compose.setSystemThemedContent {
+            state = rememberLazyListState()
+            scope = rememberCoroutineScope()
+            endSpacerPx = with(LocalDensity.current) { 16.dp.roundToPx() }
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(
+                    Modifier.width(320.dp).height(300.dp),
+                    state = state,
+                    reverseLayout = true,
+                    verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
+                ) {
+                    items(10, key = { it }) { index ->
+                        composedIndices += index
+                        Box(Modifier.fillMaxWidth().height(if (index == 0) 16.dp else 120.dp))
                     }
-                    SendFlightOverlay(motion)
                 }
+                SendFlightOverlay(motion)
             }
         }
         compose.runOnIdle { state.requestScrollToItem(2, -endSpacerPx) }

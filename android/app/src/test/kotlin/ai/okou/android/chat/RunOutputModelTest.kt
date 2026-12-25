@@ -1,8 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.SessionOutputDelta
+import ai.okou.android.api.generated.*
 import ai.okou.android.designsystem.foundations.OkouMotion
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
@@ -163,10 +162,8 @@ class RunOutputModelTest {
         val text = "含中文 🐈".repeat(50_000)
         owner.receive(owner.target, delta(0, text))
         owner.receive(owner.target, delta(1, " complete"))
-        assertEquals(
-            text + " complete",
-            owner.model.state.value.messages.single().blocks.single().text,
-        )
+        val expected = text + " complete"
+        assertEquals(expected, owner.model.state.value.messages.single().blocks.single().text)
         val queued = Owner()
         queued.current =
             queued.current.copy(

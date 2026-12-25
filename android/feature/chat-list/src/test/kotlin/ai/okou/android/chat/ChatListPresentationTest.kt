@@ -2,11 +2,7 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.*
 import ai.okou.android.ChatReplayFixture.edit
 import ai.okou.android.ChatReplayFixture.event
 import ai.okou.android.ChatReplayFixture.projection
@@ -14,20 +10,10 @@ import ai.okou.android.ChatReplayFixture.replay
 import ai.okou.android.ChatReplayFixture.row
 import ai.okou.android.ChatReplayFixture.time
 import ai.okou.android.ChatReplayFixture.uuid as id
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ChatListFilter as Filter
-import ai.okou.android.testConfirmedChat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ChatListPresentationTest : ChatListTestFixture() {
@@ -117,10 +103,7 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
         val state =
             ChatListUiState(
                 threads = listOf(projectRow, outside),
-                projectList =
-                    ProjectListUiState(
-                        rows = listOf(researchProject()),
-                    ),
+                projectList = ProjectListUiState(listOf(researchProject())),
                 indicators =
                     Indicators(
                         mapOf(projectRow.id to IndicatorsThreadsValue.UNREAD),
@@ -319,11 +302,8 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                 selectedModel = "gpt-model",
                 serviceTier = ChatArchiveChatThreadsItemServiceTier.PRIORITY,
             )
-        val effort =
-            ConversationModelEdit(
-                SetThreadModelRequest("gpt-model", SetThreadModelRequestReasoningEffort.HIGH),
-                expectedModel = "gpt-model",
-            )
+        val request = SetThreadModelRequest("gpt-model", SetThreadModelRequestReasoningEffort.HIGH)
+        val effort = ConversationModelEdit(request, expectedModel = "gpt-model")
         val clear =
             ConversationModelEdit(
                 SetThreadModelRequest(
@@ -444,16 +424,10 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
 
     @Test
     fun hasPendingModelSwitchTracksPendingModelReplacementOnly() {
-        val effortOnly =
-            ConversationModelEdit(
-                SetThreadModelRequest("gpt-model", SetThreadModelRequestReasoningEffort.HIGH),
-                expectedModel = "gpt-model",
-            )
+        val request = SetThreadModelRequest("gpt-model", SetThreadModelRequestReasoningEffort.HIGH)
+        val effortOnly = ConversationModelEdit(request, expectedModel = "gpt-model")
         val modelSwitch =
-            ConversationModelEdit(
-                SetThreadModelRequest("next-model"),
-                expectedModel = null,
-            )
+            ConversationModelEdit(SetThreadModelRequest("next-model"), expectedModel = null)
         val state =
             ChatListUiState(
                 conversationModelEdits =
@@ -485,12 +459,10 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
             },
         ) { _, model ->
             assertTrue(model.isUnread(CHAT_PERSONAL))
+            val boundary = HistoryReadBoundary(CHAT_EVENT, 1L, CHAT_DATE)
             val clearProjection =
                 checkNotNull(
-                    model.projectAutomaticRead(
-                        CHAT_PERSONAL,
-                        HistoryReadBoundary(CHAT_EVENT, 1L, CHAT_DATE),
-                    ),
+                    model.projectAutomaticRead(CHAT_PERSONAL, boundary),
                 )
             assertFalse(model.isUnread(CHAT_PERSONAL))
             clearProjection()

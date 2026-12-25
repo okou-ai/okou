@@ -8,23 +8,17 @@ import ai.okou.android.runWithManualClock
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,7 +36,7 @@ class ComposerSurfaceBehaviorTest {
     private val editor
         get() = compose.onNodeWithTag("message_input")
 
-    private fun cardHeight(): Dp = card.getUnclippedBoundsInRoot().height
+    private fun cardHeight(): Dp = card.bounds().height
 
     private fun keyboard(height: Int) {
         val ime = WindowInsets.Type.ime()
@@ -111,7 +105,7 @@ class ComposerSurfaceBehaviorTest {
         val link = ConversationComposerLink().apply { publish(null, prompt) }
         withField(link) { model, target ->
             val accept = compose.activity.getString(R.string.composer_accept_followup)
-            compose.onNodeWithContentDescription(accept).assertIsDisplayed().performClick()
+            compose.onNodeWithContentDescription(accept).assertDisplayedAndClick()
             editor.assertTextContains(prompt)
             compose.onNodeWithContentDescription(accept).assertDoesNotExist()
             compose
@@ -156,8 +150,8 @@ class ComposerSurfaceBehaviorTest {
                     compose.activity.getString(R.string.chat_attachment_count, 1),
                 )
                 .assertIsDisplayed()
-            val chip = compose.onNodeWithTag("composer_destination").getUnclippedBoundsInRoot()
-            assertEquals(6f, (card.getUnclippedBoundsInRoot().top - chip.bottom).value, 1f)
+            val chip = compose.onNodeWithTag("composer_destination").bounds()
+            assertEquals(6f, (card.bounds().top - chip.bottom).value, 1f)
         }
     }
 
@@ -177,31 +171,29 @@ class ComposerSurfaceBehaviorTest {
         val expansion = mutableFloatStateOf(0f)
         val open = mutableStateOf(false)
         var contentMeasures = 0
-        compose.setContent {
-            OkouTheme {
-                OkouComposerSurfaceLayout(
-                    expansion = { expansion.floatValue },
-                    open = open.value,
-                    modifier = Modifier.fillMaxWidth().testTag("surface_layout"),
-                    compactContentHeight = 48.dp,
-                    openContentHeight = 60.dp,
-                    leading = { Box(Modifier.size(48.dp)) },
-                    trailing = { Box(Modifier.size(96.dp, 48.dp)) },
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth().layout { measurable, constraints ->
-                            contentMeasures++
-                            val placeable = measurable.measure(constraints)
-                            layout(placeable.width, placeable.height) {
-                                placeable.placeRelative(0, 0)
-                            }
-                        },
-                    )
-                }
+        compose.setSystemThemedContent {
+            OkouComposerSurfaceLayout(
+                expansion = { expansion.floatValue },
+                open = open.value,
+                modifier = Modifier.fillMaxWidth().testTag("surface_layout"),
+                compactContentHeight = 48.dp,
+                openContentHeight = 60.dp,
+                leading = { Box(Modifier.size(48.dp)) },
+                trailing = { Box(Modifier.size(96.dp, 48.dp)) },
+            ) {
+                Box(
+                    Modifier.fillMaxWidth().layout { measurable, constraints ->
+                        contentMeasures++
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    },
+                )
             }
         }
         val surface = compose.onNodeWithTag("surface_layout")
-        fun surfaceHeight(): Dp = surface.getUnclippedBoundsInRoot().height
+        fun surfaceHeight(): Dp = surface.bounds().height
 
         assertEquals(48.dp, surfaceHeight())
         compose.runOnIdle {

@@ -2,8 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.feature.chatlist.R as ChatListR
 import android.view.View
 import android.view.WindowManager
@@ -15,37 +14,27 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.*
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.*
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -73,10 +62,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         motion.scaleFactor = 0f
         setScaledContent { ContentReadProgress(ChatListR.string.chat_loading, visible = true) }
         val indicator = compose.onNodeWithContentDescription("Loading chats…")
-        assertEquals(
-            ProgressBarRangeInfo.Indeterminate,
-            indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo],
-        )
+        val actual = indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(ProgressBarRangeInfo.Indeterminate, actual)
         val pixels = indicator.pixels()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertEquals(colors.primary, pixels[pixels.width / 8, pixels.height / 2])
@@ -112,10 +99,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                             .testTag("reference"),
                     ) {
                         if (startReference.value) {
-                            LinearProgressIndicator(
-                                Modifier.fillMaxWidth().height(4.dp),
-                                strokeCap = StrokeCap.Round,
-                            )
+                            val modifier = Modifier.fillMaxWidth().height(4.dp)
+                            LinearProgressIndicator(modifier, strokeCap = StrokeCap.Round)
                         }
                     }
                 }
@@ -177,12 +162,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertTrue("Reversal starts during exit", reversal > 0f && reversal <= exiting)
             advance(32)
             val returning = opacityAtCurrentPhase()
-            assertEquals(
-                "Reversed entry at 48 ms",
-                0.47f,
-                (returning - reversal) / (1f - reversal),
-                0.05f,
-            )
+            val diagnostic = "Reversed entry at 48 ms"
+            assertEquals(diagnostic, 0.47f, (returning - reversal) / (1f - reversal), 0.05f)
             advance(112)
             assertEquals(1f, opacityAtCurrentPhase(), 0.01f)
             range.assertExists()
@@ -268,7 +249,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     fun rtlKeepsTheRightEdgeFixedAndExpandsTowardTheLeft() {
         renderSearchPane(direction = LayoutDirection.Rtl)
         // Home draws no field: the field grows from its empty slot as the home row fades out.
-        val closed = compose.onNodeWithTag("workspace_search_field").getUnclippedBoundsInRoot()
+        val closed = compose.onNodeWithTag("workspace_search_field").bounds()
         val startMarker = centerOf("leading")
         assertEquals(Color.Blue, pixel(frame(), startMarker))
         compose.runWithManualClock {
@@ -279,9 +260,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             assertEquals(1f, leavingMarker.blue, 0.02f)
             compose.mainClock.advanceTimeBy(64)
             val field = compose.onNodeWithTag("input")
-            val midway = field.getUnclippedBoundsInRoot()
+            val midway = field.bounds()
             compose.mainClock.advanceTimeBy(256)
-            val open = field.getUnclippedBoundsInRoot()
+            val open = field.bounds()
             assertEquals(closed.right, midway.right)
             assertEquals(closed.right, open.right)
             assertEquals(closed.top, open.top)
@@ -477,10 +458,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         setScaledContent {
             val editor = rememberTextFieldState()
             Box {
-                BasicTextField(
-                    state = editor,
-                    modifier = Modifier.focusRequester(editorFocus).testTag("editor"),
-                )
+                val modifier = Modifier.focusRequester(editorFocus).testTag("editor")
+                BasicTextField(state = editor, modifier = modifier)
                 TestPopup(
                     state = active,
                     onClick = { clicks++ },
@@ -499,14 +478,10 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             drawPopupFrame()
             tag("editor").assertIsFocused()
             val openWindow = testPopupWindows().single()
-            assertTrue(
-                "Suggestion popup must remain non-focusable",
-                openWindow.hasFlag(FLAG_NOT_FOCUSABLE),
-            )
-            assertFalse(
-                "Open suggestion popup must remain touchable",
-                openWindow.hasFlag(FLAG_NOT_TOUCHABLE),
-            )
+            val message = "Suggestion popup must remain non-focusable"
+            assertTrue(message, openWindow.hasFlag(FLAG_NOT_FOCUSABLE))
+            val failureMessage = "Open suggestion popup must remain touchable"
+            assertFalse(failureMessage, openWindow.hasFlag(FLAG_NOT_TOUCHABLE))
             val popupNode = tag("composer-workflow-popup")
             val midEnterBottom = popupNode.bottomInWindow()
             assertTrue(
@@ -593,11 +568,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         compose.runWithManualClock {
             updateAndSettle { active = TestSuggestion.Mention("@Design") }
             drawPopupFrame()
-            assertEquals(
-                "Switching suggestion modes must reuse one popup window without overlap",
-                1,
-                testPopupWindows().size,
-            )
+            val message = "Switching suggestion modes must reuse one popup window without overlap"
+            assertEquals(message, 1, testPopupWindows().size)
             tag("composer-workflow-popup").assertDoesNotExist()
             assertDisplayed(tag("composer-mention-popup"), text("@Design"))
         }
@@ -621,10 +593,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             updateAndSettle { active = null }
             drawPopupFrame()
             popupNode.assertDoesNotExist()
-            assertTrue(
-                "Zero animation scale must drop the suggestion popup immediately",
-                testPopupWindows().isEmpty(),
-            )
+            val message = "Zero animation scale must drop the suggestion popup immediately"
+            assertTrue(message, testPopupWindows().isEmpty())
         }
     }
 
@@ -720,46 +690,43 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     private fun renderSearchPane(
         direction: LayoutDirection = LayoutDirection.Ltr,
         home: @Composable () -> Unit = {},
-    ) {
-        compose.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                MaterialTheme(colorScheme = lightColorScheme()) {
-                    val transition = updateTransition(search.value)
-                    WorkspaceSearchPane(
-                        transition,
-                        Modifier.size(400.dp, 320.dp).background(Color.White).testTag("pane"),
-                        toolbar = {
-                            WorkspaceListSearchToolbar(
-                                widthDp = 400,
-                                listWidth = null,
-                                transition = it,
-                                avatar = { Swatch(Color.Blue, "leading") },
-                                searchBack = {
-                                    Swatch(Color.Red, "back")
-                                }, // The toolbar composes the field only for the search state.
-                                field = { modifier, _ ->
-                                    Box(modifier.fillMaxWidth().height(48.dp).testTag("input")) {
-                                        Box(
-                                            Modifier.align(Alignment.CenterStart)
-                                                .size(16.dp)
-                                                .background(Color.Red)
-                                                .testTag("input marker"),
-                                        )
-                                    }
-                                },
-                                actions = {
-                                    Swatch(Color.Magenta, "first action")
-                                    Swatch(Color.Magenta, "last action")
-                                },
-                            )
-                        },
-                    ) { searching ->
-                        Box(
-                            Modifier.fillMaxSize()
-                                .background(if (searching) Color.Blue else Color.Red),
-                        ) {
-                            if (!searching) home()
-                        }
+    ) = compose.setContent {
+        CompositionLocalProvider(LocalLayoutDirection provides direction) {
+            MaterialTheme(colorScheme = lightColorScheme()) {
+                val transition = updateTransition(search.value)
+                WorkspaceSearchPane(
+                    transition,
+                    Modifier.size(400.dp, 320.dp).background(Color.White).testTag("pane"),
+                    toolbar = {
+                        WorkspaceListSearchToolbar(
+                            widthDp = 400,
+                            listWidth = null,
+                            transition = it,
+                            avatar = { Swatch(Color.Blue, "leading") },
+                            searchBack = {
+                                Swatch(Color.Red, "back")
+                            }, // The toolbar composes the field only for the search state.
+                            field = { modifier, _ ->
+                                Box(modifier.fillMaxWidth().height(48.dp).testTag("input")) {
+                                    Box(
+                                        Modifier.align(Alignment.CenterStart)
+                                            .size(16.dp)
+                                            .background(Color.Red)
+                                            .testTag("input marker"),
+                                    )
+                                }
+                            },
+                            actions = {
+                                Swatch(Color.Magenta, "first action")
+                                Swatch(Color.Magenta, "last action")
+                            },
+                        )
+                    },
+                ) { searching ->
+                    Box(
+                        Modifier.fillMaxSize().background(if (searching) Color.Blue else Color.Red),
+                    ) {
+                        if (!searching) home()
                     }
                 }
             }
@@ -858,7 +825,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         state: TestSuggestion?,
         onClick: (() -> Unit)? = null,
         onRender: ((TestSuggestion, Boolean) -> Unit)? = null,
-    ) {
+    ) =
         ComposerSuggestionPopup(
             state = state,
             anchor = IntRect(16, 420, 360, 500),
@@ -880,7 +847,6 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                         ),
             )
         }
-    }
 
     private fun settlePopupMotion() {
         compose.mainClock.advanceTimeBy(OkouMotion.pressMillis.toLong() + 32)

@@ -3,21 +3,15 @@ package ai.okou.android.artifacts
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.ArtifactKind as Kind
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.isAttachmentArchive
-import ai.okou.android.chat.normalizeAttachmentFilename
+import ai.okou.android.chat.*
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
@@ -110,13 +104,12 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
     }
 
-    private suspend fun TestScope.whileBlocked(gate: RequestGate, block: suspend () -> Unit) {
+    private suspend fun TestScope.whileBlocked(gate: RequestGate, block: suspend () -> Unit): Unit =
         releaseLatches(gate.release) {
             testScheduler.runCurrent()
             gate.started.await()
             block()
         }
-    }
 
     private suspend fun ChatListApiFixture.cacheUploadedPng(
         id: String,
@@ -163,29 +156,27 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         resolveCount: AtomicInteger? = null,
         downloadCount: AtomicInteger? = null,
         beforeResolve: () -> Unit = {},
-    ) {
-        interceptCommand { request ->
-            val url = checkNotNull(request.requestUrl)
-            when {
-                url.encodedPath == "/api/web/file-url" &&
-                    url.queryParameter("file_id") == attachmentId -> {
-                    resolveCount?.incrementAndGet()
-                    beforeResolve()
-                    if (denied.get()) {
-                        MockResponse().setResponseCode(403)
-                    } else {
-                        val fileUrl = server.url("${checkNotNull(uploadPath)}?X-Amz-Signature=s1")
-                        jsonResponse(
-                            """{"url":"$fileUrl","downloadUrl":"$fileUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                        )
-                    }
+    ): Unit = interceptCommand { request ->
+        val url = checkNotNull(request.requestUrl)
+        when {
+            url.encodedPath == "/api/web/file-url" &&
+                url.queryParameter("file_id") == attachmentId -> {
+                resolveCount?.incrementAndGet()
+                beforeResolve()
+                if (denied.get()) {
+                    MockResponse().setResponseCode(403)
+                } else {
+                    val fileUrl = server.url("${checkNotNull(uploadPath)}?X-Amz-Signature=s1")
+                    jsonResponse(
+                        """{"url":"$fileUrl","downloadUrl":"$fileUrl","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                    )
                 }
-                uploadPath != null && url.encodedPath == uploadPath -> {
-                    downloadCount?.incrementAndGet()
-                    MockResponse().setResponseCode(500)
-                }
-                else -> null
             }
+            uploadPath != null && url.encodedPath == uploadPath -> {
+                downloadCount?.incrementAndGet()
+                MockResponse().setResponseCode(500)
+            }
+            else -> null
         }
     }
 
@@ -777,10 +768,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
 
         assertTrue(isAttachmentArchive("application/gzip", "bundle.tar.gz"))
         assertFalse(isAttachmentArchive("application/zip", "app.apk"))
-        assertEquals(
-            LocalFilePreviewKind.Zip,
-            localFilePreviewKind("application/gzip", "bundle.tar.gz"),
-        )
+        val actual = localFilePreviewKind("application/gzip", "bundle.tar.gz")
+        assertEquals(LocalFilePreviewKind.Zip, actual)
         assertNull(localFilePreviewKind("application/octet-stream", ".tar.gz"))
         assertEquals(Kind.Zip, fileArtifactKind("application/gzip", "bundle.tar.gz"))
         assertEquals(Kind.File, fileArtifactKind("application/octet-stream", ".tar.gz"))
@@ -794,14 +783,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         var bombId = ""
         withArtifactFileCatalog(
             setup = {
-                bombId =
-                    archiveFile(
-                        4,
-                        "bomb.tar.gz",
-                        "application/gzip",
-                        buildDeclaredBombTarGzBytes(),
-                        downloads,
-                    )
+                val bytes = buildDeclaredBombTarGzBytes()
+                bombId = archiveFile(4, "bomb.tar.gz", "application/gzip", bytes, downloads)
             },
         ) { model ->
             model.select(bombId, ArtifactItem(bombId, "bomb.tar.gz", Kind.File, null))

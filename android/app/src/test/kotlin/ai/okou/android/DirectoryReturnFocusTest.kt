@@ -2,13 +2,10 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.state.DirectoryOpeningRow
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
@@ -16,19 +13,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import androidx.navigationevent.DirectNavigationEventInput
-import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.*
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w840dp-h820dp")
+@Config(qualifiers = "en-rUS-w840dp-h820dp")
 internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
     @Test
@@ -517,9 +511,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         tag("expanded_code").assertIsDisplayed()
         updateAndSettle {
             back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
-            back.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.60f),
-            )
+            val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.60f)
+            back.backProgressed(event)
         }
 
         val frame = compose.onRoot().pixels()

@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 private fun copy(markdown: String, streaming: Boolean = false) =

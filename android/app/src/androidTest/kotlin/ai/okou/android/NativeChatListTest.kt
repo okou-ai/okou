@@ -11,19 +11,12 @@ import android.view.KeyEvent
 import androidx.test.core.app.takeScreenshot
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Direction
-import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.*
 import java.util.UUID
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -267,10 +260,8 @@ class NativeChatListTest {
                 "Expected workspace search IME visibility to be true"
             }
             text(R.string.chat_search_recent)
-            assertTrue(
-                "Blank workspace search made catalog requests: $searchRequests",
-                searchRequests.isEmpty(),
-            )
+            val diagnostic = "Blank workspace search made catalog requests: $searchRequests"
+            assertTrue(diagnostic, searchRequests.isEmpty())
             takeScreenshot().writeToTestStorage("android-list-search")
             chooseSearchType(R.string.chat_search_artifacts)
             awaitIme(scenario, visible = false) {
@@ -453,7 +444,7 @@ class NativeChatListTest {
             val message = app.pkgText(ChatListR.string.chat_undo_archived)
             val undo = app.pkgText(ChatListR.string.chat_undo)
             val dismiss = app.pkgDesc(UiR.string.chat_feedback_dismiss)
-            fun awaitUndoLayout(stacked: Boolean) {
+            fun awaitUndoLayout(stacked: Boolean) =
                 device.assertEventually(
                     "Expected the Undo action group to be ${if (stacked) "stacked" else "inline"}",
                 ) {
@@ -467,7 +458,6 @@ class NativeChatListTest {
                         if (stacked) body.bottom <= button.top
                         else body.centerY() in button.top until button.bottom
                 }
-            }
             awaitUndoLayout(stacked = false)
             device.assertGone(personalChat, "Archived chat stayed in Inbox")
             takeScreenshot().writeToTestStorage("android-chat-list-undo")

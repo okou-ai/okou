@@ -1,15 +1,10 @@
 package ai.okou.android.updates
 
+import ai.okou.android.*
 import ai.okou.android.api.*
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
 import ai.okou.android.updates.UpdateProblem as Problem
 import android.content.Context
-import android.content.pm.PackageInfo
-import android.content.pm.PackageInstaller
-import android.content.pm.PackageManager
-import android.content.pm.Signature
-import android.content.pm.SigningInfo
+import android.content.pm.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.*
@@ -17,19 +12,14 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 
 @Implements(PackageInstaller.SessionInfo::class)
@@ -70,34 +60,29 @@ class AndroidUpdateClientTest {
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "1"))
             server.enqueueBody(Json.encodeToString(info))
             val client = updateClient(server, directory)
-            AppUpdates(
-                    client,
-                    FileUpdateStore(directory),
-                    "0.12.0",
-                    35,
-                    StandardTestDispatcher(testScheduler),
-                )
-                .use { owner ->
-                    owner.check()
-                    val rejected =
-                        owner.state.first {
-                            it.check == UpdateCheck.Waiting || it.check == UpdateCheck.Failed
-                        }
-                    assertEquals(UpdateCheck.Waiting, rejected.check)
-                    advanceTimeBy(999)
-                    runCurrent()
-                    assertEquals(1, server.requestCount)
+            val store = FileUpdateStore(directory)
+            AppUpdates(client, store, "0.12.0", 35, StandardTestDispatcher(testScheduler)).use {
+                owner ->
+                owner.check()
+                val rejected =
+                    owner.state.first {
+                        it.check == UpdateCheck.Waiting || it.check == UpdateCheck.Failed
+                    }
+                assertEquals(UpdateCheck.Waiting, rejected.check)
+                advanceTimeBy(999)
+                runCurrent()
+                assertEquals(1, server.requestCount)
 
-                    advanceTimeBy(1)
-                    val confirmed =
-                        owner.state.first {
-                            it.check == UpdateCheck.Checked || it.check == UpdateCheck.Failed
-                        }
-                    assertEquals(UpdateCheck.Checked, confirmed.check)
-                    assertEquals(info.release, confirmed.candidate)
-                    assertEquals(2, server.requestCount)
-                    assertEquals(1_000L, testScheduler.currentTime)
-                }
+                advanceTimeBy(1)
+                val confirmed =
+                    owner.state.first {
+                        it.check == UpdateCheck.Checked || it.check == UpdateCheck.Failed
+                    }
+                assertEquals(UpdateCheck.Checked, confirmed.check)
+                assertEquals(info.release, confirmed.candidate)
+                assertEquals(2, server.requestCount)
+                assertEquals(1_000L, testScheduler.currentTime)
+            }
         }
     }
 
@@ -115,7 +100,7 @@ class AndroidUpdateClientTest {
         )
     }
 
-    private suspend fun assertDownloadFailure(response: MockResponse) {
+    private suspend fun assertDownloadFailure(response: MockResponse): Unit =
         withUpdateServer { server, directory ->
             val release = releaseOn(server)
             server.enqueueBody(Json.encodeToString(UpdateInfo(null, release)))
@@ -139,7 +124,6 @@ class AndroidUpdateClientTest {
                 )
             }
         }
-    }
 
     @Test
     fun publicGeneratedTransportWorksAfterBusinessClientIsExcludedWithoutCredentials() =

@@ -10,14 +10,11 @@ import ai.okou.android.state.rememberWorkspaceNavigation
 import android.graphics.Color
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import java.io.ByteArrayOutputStream
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -25,16 +22,10 @@ import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private fun sentFileEvent(parts: String, id: String = "input", seq: Long = 1) =
-    testHistoryEvent(
-        id,
-        seq,
-        type = "input.prompt",
-        payload = """{"userMessage":{"version":1,"parts":[$parts]}}""",
-    )
+    testHistoryEvent(id, seq, type = "input.prompt", payload = promptPartsPayload(parts))
 
 private fun pdfPart(id: String) =
     """{"type":"file","fileId":"$id","filenameSnapshot":"report.pdf","contentType":"application/pdf"}"""
@@ -50,10 +41,8 @@ internal class SentAttachmentSharingTest {
             assertEquals("photo.png", block.title)
             assertNull(block.attachment)
             val input = sentFileEvent("""{"type":"text","text":"Review"},$file""")
-            val history =
-                projectHistory(
-                    Checkpoint(CHAT_PERSONAL, listOf(input), Cursor(input.id, input.seqId)),
-                )
+            val checkpoint = Checkpoint(CHAT_PERSONAL, listOf(input), Cursor(input.id, input.seqId))
+            val history = projectHistory(checkpoint)
             assertTrue(conversationShareRows(history).isEmpty())
         }
     }
@@ -93,11 +82,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
 
     private fun message(parts: String): HistoryMessage {
         val event = sentFileEvent(parts)
-        return projectHistory(
-                Checkpoint(CHAT_PERSONAL, listOf(event), Cursor(event.id, event.seqId)),
-            )
-            .messages
-            .single()
+        val checkpoint = Checkpoint(CHAT_PERSONAL, listOf(event), Cursor(event.id, event.seqId))
+        return projectHistory(checkpoint).messages.single()
     }
 
     private fun withFiles(
@@ -242,9 +228,9 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             compose.setOkouContent { ConversationMessageRow(row, actions) }
             waitDesc("Try again")
             val retry = desc("Try again")
-            retry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            retry.focus()
             denied.set(false)
-            retry.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            retry.assertIsFocused().press(Key.Enter)
             waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
             retry.assertDoesNotExist()
             desc(marked.filename).assertIsFocused()
@@ -274,8 +260,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 }
                 waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
                 val tile = desc(marked.filename)
-                tile.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-                tile.performKeyInput { pressKey(Key.Enter) }
+                tile.focus()
+                tile.press(Key.Enter)
                 compose.runOnIdle {
                     row = ConversationMessage(message(part.replace("\"marked\"", "null")))
                     restoreKey = checkNotNull(openedKey)
@@ -380,10 +366,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             waitDesc("Try again")
             // The center of the tile retries the thumbnail. Tap beside it to open the viewer.
             desc(name).performTouchInput { click(percentOffset(.2f, .5f)) }
-            waitExists(
-                hasTestTag("artifact_image_transform") and hasContentDescription(name),
-                useUnmergedTree = true,
-            )
+            val matcher = hasTestTag("artifact_image_transform") and hasContentDescription(name)
+            waitExists(matcher, useUnmergedTree = true)
             val beforeBack = requests.size
             compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
             waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)

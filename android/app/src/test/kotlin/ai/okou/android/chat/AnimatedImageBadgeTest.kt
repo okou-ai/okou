@@ -10,8 +10,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import coil3.BitmapImage
@@ -21,17 +20,14 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import java.io.File
 import java.util.UUID
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 internal fun testAnimatedGifBytes(): ByteArray =
     Base64.decode(
@@ -47,9 +43,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         file: ChatAttachmentReference,
         images: InlineArtifactImages?,
         local: File? = null,
-    ) {
-        ChatAttachmentImage(file, images, CHAT_PERSONAL, local, Modifier.size(180.dp))
-    }
+    ) = ChatAttachmentImage(file, images, CHAT_PERSONAL, local, Modifier.size(180.dp))
 
     private fun b64(value: String): ByteArray = Base64.decode(value, Base64.DEFAULT)
 
@@ -230,12 +224,8 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
     @Test
     fun draftImageAttachmentShowsAnimatedBadgeOnlyAfterUploadCompletes() {
         val animatedDraft = draftAttachment("party.gif", animatedGif)
-        val staticDraft =
-            draftAttachment(
-                "still.gif",
-                staticGif,
-                reference = imageRef("uploaded-static", "still.gif", "image/gif", staticGif),
-            )
+        val reference = imageRef("uploaded-static", "still.gif", "image/gif", staticGif)
+        val staticDraft = draftAttachment("still.gif", staticGif, reference = reference)
         val displayed = mutableStateOf(listOf(animatedDraft, staticDraft))
         withDraftComposer(
             compose.activity,
@@ -537,7 +527,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
 
     private fun assertFocusOutlineOn(node: SemanticsNodeInteraction, message: String) {
         val unfocused = node.captureToImage().asAndroidBitmap()
-        node.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+        node.focus()
         node.assertIsFocused()
         val focused = node.captureToImage().asAndroidBitmap()
         assertTrue(message, hasBorderPixelDelta(unfocused, focused))
@@ -561,21 +551,19 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         query: String = "",
         onFileUrl: () -> MockResponse? = { null },
         onUpload: () -> MockResponse,
-    ) {
-        interceptCommand { request ->
-            val url = checkNotNull(request.requestUrl)
-            when {
-                url.encodedPath == "/api/web/file-url" && url.queryParameter("file_id") == fileId ->
-                    onFileUrl()
-                        ?: run {
-                            val signed = server.url("$uploadPath$query")
-                            jsonResponse(
-                                """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                            )
-                        }
-                url.encodedPath == uploadPath -> onUpload()
-                else -> null
-            }
+    ): Unit = interceptCommand { request ->
+        val url = checkNotNull(request.requestUrl)
+        when {
+            url.encodedPath == "/api/web/file-url" && url.queryParameter("file_id") == fileId ->
+                onFileUrl()
+                    ?: run {
+                        val signed = server.url("$uploadPath$query")
+                        jsonResponse(
+                            """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                        )
+                    }
+            url.encodedPath == uploadPath -> onUpload()
+            else -> null
         }
     }
 

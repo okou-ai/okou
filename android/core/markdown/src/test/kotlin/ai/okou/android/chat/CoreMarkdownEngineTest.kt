@@ -8,9 +8,7 @@ import io.ratex.DisplayItem
 import io.ratex.DisplayList
 import io.ratex.RaTeXColor
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.commonmark.node.FencedCodeBlock
-import org.commonmark.node.Node
-import org.commonmark.node.Paragraph
+import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -21,10 +19,8 @@ class CoreMarkdownEngineTest {
     fun conversationLinkClassifiesPlatformChatWebMailAndExclusions() {
         val expectedChat = ConversationLink.Chat(chatId, MessageLinkAnchor("evt-1", isRun = false))
         assertEquals(expectedChat, conversationLink("/chats/$chatId#event-evt-1"))
-        assertEquals(
-            ConversationLink.Chat(chatId, MessageLinkAnchor("run-9", isRun = true)),
-            conversationLink("https://app.okou.ai/chats/$chatId/#run-run-9"),
-        )
+        val expected = ConversationLink.Chat(chatId, MessageLinkAnchor("run-9", isRun = true))
+        assertEquals(expected, conversationLink("https://app.okou.ai/chats/$chatId/#run-run-9"))
         val expectedMail = ConversationLink.Mail("mailto:team@okou.ai")
         assertEquals(expectedMail, conversationLink("mailto:team@okou.ai"))
         assertNull(conversationLink("/computer-use/authorize/req-1"))
@@ -42,10 +38,8 @@ class CoreMarkdownEngineTest {
                 webOrigin = "https://staging.example.com",
             ),
         )
-        assertEquals(
-            ConversationLink.Web("https://staging.example.com/chats/$chatId".toHttpUrl()),
-            conversationLink("https://staging.example.com/chats/$chatId"),
-        )
+        val web = ConversationLink.Web("https://staging.example.com/chats/$chatId".toHttpUrl())
+        assertEquals(web, conversationLink("https://staging.example.com/chats/$chatId"))
     }
 
     @Test
@@ -318,11 +312,9 @@ class CoreMarkdownEngineTest {
 
     @Test
     fun quotedMathSkipsEmptyDisplayBlocksHandlesEscapedClosersAndStaysLinear() {
+        val text = QuotedMathPart.Text("$$\n$$\nHello")
         assertEquals(
-            listOf(
-                QuotedMathPart.Text("$$\n$$\nHello"),
-                QuotedMathPart.Formula(MathFormula("$$\nx^2\n$$", "x^2"), true),
-            ),
+            listOf(text, QuotedMathPart.Formula(MathFormula("$$\nx^2\n$$", "x^2"), true)),
             splitQuotedMath("$$\n$$\nHello\n$$\nx^2\n$$"),
         )
         assertEquals(
@@ -355,15 +347,11 @@ class CoreMarkdownEngineTest {
                 .filterIsInstance<MarkdownMathInline>()
                 .map { it.formula }
                 .toList()
-        assertEquals(
-            listOf(MathFormula("\\(  \\)", null), MathFormula("\\($oversized\\)", null)),
-            inline,
-        )
+        val expected = listOf(MathFormula("\\(  \\)", null), MathFormula("\\($oversized\\)", null))
+        assertEquals(expected, inline)
         assertNull(document.descendants().filterIsInstance<MathBlock>().single().formula.source)
-        assertEquals(
-            "x".repeat(MaxMathSourceLength),
-            renderableMathSource(" " + "x".repeat(MaxMathSourceLength)),
-        )
+        val expectedText = "x".repeat(MaxMathSourceLength)
+        assertEquals(expectedText, renderableMathSource(" " + "x".repeat(MaxMathSourceLength)))
         assertNull(renderableMathSource("x\u0000"))
     }
 

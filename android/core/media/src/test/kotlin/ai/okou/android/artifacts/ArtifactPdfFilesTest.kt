@@ -10,12 +10,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import coil3.disk.DiskCache
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.io.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
@@ -26,9 +22,8 @@ import okio.Buffer
 import okio.FileSystem
 import okio.Path
 import okio.Path.Companion.toOkioPath
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -459,14 +454,8 @@ class ArtifactPdfFilesTest {
 
                 val seekOffset = 3L * 1024 * 1024
                 val seekLength = 64 * 1024
-                val tail =
-                    readRange(
-                        reopened,
-                        Uri.parse(rotatedUrl.toString()),
-                        rotatedKey,
-                        seekOffset,
-                        seekLength,
-                    )
+                val uri = Uri.parse(rotatedUrl.toString())
+                val tail = readRange(reopened, uri, rotatedKey, seekOffset, seekLength)
                 assertArrayEquals(
                     payload.copyOfRange(seekOffset.toInt(), seekOffset.toInt() + seekLength),
                     tail,
@@ -504,12 +493,8 @@ class ArtifactPdfFilesTest {
                 .newBuilder()
                 .addInterceptor { error("Unexpected HTTP request") }
                 .build()
-        val cache =
-            ArtifactMediaCache(
-                mediaTestContext(),
-                temporary.root.resolve("media-local"),
-                http = http,
-            )
+        val context = mediaTestContext()
+        val cache = ArtifactMediaCache(context, temporary.root.resolve("media-local"), http = http)
         try {
             val read = readRange(cache, Uri.fromFile(localFile), cacheKey = null, 0, bytes.size)
             assertArrayEquals(bytes, read)
@@ -580,9 +565,8 @@ class ArtifactPdfFilesTest {
                 assertNull(sent.getHeader("X-Client-Platform"))
 
                 val cleartext = Request.Builder().url("http://example.com/clip.mp4").build()
-                expectFailure<IllegalArgumentException>(
-                    "Expected cleartext HTTP media URL to be rejected",
-                ) {
+                val message = "Expected cleartext HTTP media URL to be rejected"
+                expectFailure<IllegalArgumentException>(message) {
                     client.newCall(cleartext).execute().close()
                 }
             } finally {

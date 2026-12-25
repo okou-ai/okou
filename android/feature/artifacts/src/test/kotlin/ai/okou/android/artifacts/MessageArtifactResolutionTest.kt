@@ -2,18 +2,15 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.artifacts.ArtifactKind as Kind
-import ai.okou.android.chat.ConversationLink
-import ai.okou.android.chat.conversationLink
+import ai.okou.android.chat.*
 import ai.okou.android.jsonResponse
 import android.graphics.Bitmap
 import android.graphics.Color
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
@@ -134,11 +131,8 @@ class MessageArtifactResolutionTest {
                 badUuid,
                 "https://files.example.org/artifacts/j0cekeay38.png?signature=example#page=2",
             )) {
-            val access =
-                svc.fileAccess(
-                    ArtifactResource.File(link, "photo.png", "image/png", null),
-                    ArtifactItem(link, "Photo", Kind.Image, null),
-                )
+            val file = ArtifactResource.File(link, "photo.png", "image/png", null)
+            val access = svc.fileAccess(file, ArtifactItem(link, "Photo", Kind.Image, null))
             assertEquals(link, link, access.url?.toString())
         }
         assertTrue(seen.isEmpty())
@@ -306,11 +300,8 @@ class MessageArtifactResolutionTest {
             )) {
             val slide = svc.info(link)
             assertEquals(link, expected, slide.browserUrl?.toString())
-            assertEquals(
-                link,
-                ArtifactResource.ResolvedHtml(checkNotNull(slide.browserUrl)),
-                slide.resource,
-            )
+            val resolvedHtml = ArtifactResource.ResolvedHtml(checkNotNull(slide.browserUrl))
+            assertEquals(link, resolvedHtml, slide.resource)
         }
     }
 
@@ -506,10 +497,8 @@ class MessageArtifactResolutionTest {
             }
             assertNull(externalVideoMimeType("https://cdn.example.org/app.ts".toHttpUrl()))
             assertNull(externalVideoMimeType("https://cdn.example.org/photo.avif".toHttpUrl()))
-            assertEquals(
-                Kind.File,
-                model.knownArtifactKind("${fileApi}file-unknown", TEST_CHAT_PERSONAL),
-            )
+            val actual = model.knownArtifactKind("${fileApi}file-unknown", TEST_CHAT_PERSONAL)
+            assertEquals(Kind.File, actual)
 
             val imgBytes = samplePng()
             val imgEndpoint = api.server.url("/downloads/chart.png").toString()
@@ -662,10 +651,8 @@ class MessageArtifactResolutionTest {
             assertEquals("{\"ok\":true}", bomJson.text)
             val expectedFormattedJson = ArtifactStructuredText.FormattedJson("{\n  \"ok\": true\n}")
             assertEquals(expectedFormattedJson, bomJson.structured)
-            assertEquals(
-                ArtifactContent.Unsupported,
-                load("AndroidManifest.xml", "application/xml"),
-            )
+            val actual = load("AndroidManifest.xml", "application/xml")
+            assertEquals(ArtifactContent.Unsupported, actual)
 
             val log = load("app.log", "text/plain") as ArtifactContent.Text
             assertEquals(ArtifactTextTruncation(MAX_TEXT_BYTES, logTotal), log.truncation)
@@ -728,10 +715,8 @@ class MessageArtifactResolutionTest {
             assertEquals("shared-doc.md", access.name)
 
             val preview = ArtifactPreviewState(info.item.id, info.item, info, access)
-            assertEquals(
-                ArtifactQuoteMetadata("file-snap-1", "shared-doc.md", "art-snap-1"),
-                preview.resolveQuoteMetadata(api.artifacts::parseArtifact),
-            )
+            val expected = ArtifactQuoteMetadata("file-snap-1", "shared-doc.md", "art-snap-1")
+            assertEquals(expected, preview.resolveQuoteMetadata(api.artifacts::parseArtifact))
         }
 
     private fun withRemoteArtifacts(
@@ -749,10 +734,8 @@ class MessageArtifactResolutionTest {
         }
         block { name, mime ->
             val url = api.server.url("/artifact-bytes/$name")
-            api.artifacts.fileContent(
-                ArtifactResource.File(url.toString(), name, mime, null),
-                ArtifactAccess(url, mime, name),
-            )
+            val file = ArtifactResource.File(url.toString(), name, mime, null)
+            api.artifacts.fileContent(file, ArtifactAccess(url, mime, name))
         }
     }
 }

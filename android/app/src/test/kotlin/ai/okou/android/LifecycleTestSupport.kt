@@ -3,12 +3,9 @@ package ai.okou.android
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.job
+import kotlinx.coroutines.*
 import org.robolectric.Shadows.shadowOf
 
 internal fun <T : ViewModel> ViewModelStore.own(key: String, model: T): T = model.also {
@@ -50,11 +47,10 @@ internal class ComposeTestModels(
 }
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
-    .withViewModels(label: String, block: (ComposeTestModels) -> Unit) {
+    .withViewModels(label: String, block: (ComposeTestModels) -> Unit): Unit =
     ComposeTestModels(this, label).use { models ->
         activityRule.scenario.use { block(models) }
     }
-}
 
 internal fun <A : ComponentActivity, M : ViewModel> AndroidComposeTestRule<
     ActivityScenarioRule<A>,

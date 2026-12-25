@@ -4,8 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 

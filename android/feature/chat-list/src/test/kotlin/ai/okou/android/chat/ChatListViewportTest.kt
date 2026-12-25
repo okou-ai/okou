@@ -2,35 +2,25 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.designsystem.foundations.okouColors
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import kotlin.math.abs
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -81,10 +71,8 @@ internal class ChatListViewportTest : ComposeRuleFixture {
             "Disabled container keeps the floating surface",
             buttonPixels[buttonPixels.width / 2, buttonPixels.height / 6].matches(container),
         )
-        assertTrue(
-            "The capsule has no outline",
-            buttonPixels[buttonPixels.width / 2, 1].matches(container),
-        )
+        val diagnostic = "The capsule has no outline"
+        assertTrue(diagnostic, buttonPixels[buttonPixels.width / 2, 1].matches(container))
         assertTrue(
             "Disabled content uses 38% of the placeholder color over the container",
             (0 until buttonPixels.width).any { x ->
@@ -92,8 +80,8 @@ internal class ChatListViewportTest : ComposeRuleFixture {
             },
         )
         val viewport = tag("viewport")
-        val buttonBounds = action.getUnclippedBoundsInRoot()
-        val viewportBounds = viewport.getUnclippedBoundsInRoot()
+        val buttonBounds = action.bounds()
+        val viewportBounds = viewport.bounds()
         val pixels = viewport.pixels()
         with(compose.density) {
             val center = ((buttonBounds.left + buttonBounds.right) / 2 - viewportBounds.left)
@@ -138,18 +126,18 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         val feedbackBottom =
             if (floatingAction)
                 compose.onNode(hasText("New Message") and hasClickAction()).bounds().top - 8.dp
-            else tag("viewport").getUnclippedBoundsInRoot().bottom - 8.dp
+            else tag("viewport").bounds().bottom - 8.dp
         for (height in listOf(48.dp, 100.dp, 0.dp)) {
             compose.runOnIdle { feedbackHeight.value = height }
-            assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
+            assertEquals(rowBounds, row.bounds())
             if (height == 0.dp) feedback.assertDoesNotExist()
-            else assertEquals(feedbackBottom, feedback.getUnclippedBoundsInRoot().bottom)
+            else assertEquals(feedbackBottom, feedback.bounds().bottom)
         }
         rows.performScrollToIndex(7)
         val midList = compose.onNodeWithText(if (floatingAction) "Chat 7" else "Chat 6")
-        val midBounds = midList.getUnclippedBoundsInRoot()
+        val midBounds = midList.bounds()
         compose.runOnIdle { feedbackHeight.value = 100.dp }
-        assertEquals(midBounds, midList.getUnclippedBoundsInRoot())
+        assertEquals(midBounds, midList.bounds())
     }
 
     @Test
@@ -172,15 +160,15 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         }
         val action = compose.onNode(hasText("New Message") and hasClickAction())
         val row = tag("chat_row")
-        val viewport = tag("viewport").getUnclippedBoundsInRoot()
-        val floating = action.getUnclippedBoundsInRoot()
+        val viewport = tag("viewport").bounds()
+        val floating = action.bounds()
         assertEquals(114.dp, viewport.right - floating.right)
         assertEquals(16.dp, viewport.bottom - floating.bottom)
-        assertEquals(row.getUnclippedBoundsInRoot().right, floating.right)
+        assertEquals(row.bounds().right, floating.right)
         compose.runOnIdle { height.value = 200.dp }
-        val inline = action.getUnclippedBoundsInRoot()
+        val inline = action.bounds()
         assertEquals(floating.right, inline.right)
-        assertEquals(row.getUnclippedBoundsInRoot().right, inline.right)
+        assertEquals(row.bounds().right, inline.right)
     }
 
     @Test
@@ -224,15 +212,15 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         lastRow.assertIsDisplayed()
         compose.runOnIdle { height.value = 280.dp }
         lastRow.assertIsDisplayed()
-        val action = text("New Message").getUnclippedBoundsInRoot()
-        assertTrue(lastRow.getUnclippedBoundsInRoot().bottom < action.top)
+        val action = text("New Message").bounds()
+        assertTrue(lastRow.bounds().bottom < action.top)
         rows.performScrollToIndex(projectCount.value + 8)
         val visibleRow = tag("chat_8")
-        val position = visibleRow.getUnclippedBoundsInRoot().top
+        val position = visibleRow.bounds().top
         visibleRow.performTouchInput { click(Offset(center.x, 1.dp.toPx())) }
         compose.runOnIdle { assertEquals(8, clickedChat) }
         compose.runOnIdle { rowCount.value = 33 }
-        assertEquals(position, visibleRow.getUnclippedBoundsInRoot().top)
+        assertEquals(position, visibleRow.bounds().top)
     }
 
     private fun renderViewport(

@@ -1,24 +1,18 @@
 package ai.okou.android.chat
 
+import ai.okou.android.*
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.CreateThreadRequest
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ComposerTarget as Target
-import ai.okou.android.runStep
-import ai.okou.android.settleAfter
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.Intent
+import android.content.*
 import android.content.pm.ApplicationInfo
 import android.content.pm.ProviderInfo
 import android.net.Uri
 import android.os.Process
 import androidx.lifecycle.ViewModelStore
 import java.io.InputStream
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import java.util.concurrent.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Assert.*
@@ -73,7 +67,6 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             assertEquals("Existing note\n\nShared context", entry.text)
             assertEquals("proj-1", entry.sendDestination?.projectId)
             val attachments = state.attachments(Target())
-            assertEquals(2, attachments.size)
             assertEquals(listOf("existing.txt", "shared.txt"), attachments.map { it.filename })
             assertTrue(attachments.all { it.reference != null })
         }
@@ -272,10 +265,8 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         val authority = "com.external.receive.mixed"
         val image = Uri.parse("content://$authority/chart.png")
         val pdf = Uri.parse("content://$authority/notes.pdf")
-        registerTypedProvider(
-            authority,
-            mapOf("chart.png" to "image/png", "notes.pdf" to "application/pdf"),
-        )
+        val types = mapOf("chart.png" to "image/png", "notes.pdf" to "application/pdf")
+        registerTypedProvider(authority, types)
         val clip =
             clip(
                 "mixed",
@@ -441,11 +432,8 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
         val second = Uri.parse("content://$authority/report.pdf")
         registerTypedProvider(authority, mapOf("photo.png" to "image/png"))
 
-        val multiPartition =
-            partitionReceivedClipData(
-                app,
-                clip("image/png", ClipData.Item(first), ClipData.Item(second)),
-            )
+        val clipData = clip("image/png", ClipData.Item(first), ClipData.Item(second))
+        val multiPartition = partitionReceivedClipData(app, clipData)
         assertEquals(listOf(first, second), multiPartition.attachments.map { it.uri })
         assertEquals(setOf(0, 1), multiPartition.consumedItemIndices)
         assertTrue(multiPartition.attachments.all { it.clipMimeHint == null })
@@ -530,12 +518,11 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     private fun singleHint(clip: ClipData): String? =
         partitionReceivedClipData(app, clip).attachments.single().clipMimeHint
 
-    private fun registerTypedProvider(authority: String, types: Map<String, String>) {
+    private fun registerTypedProvider(authority: String, types: Map<String, String>): Unit =
         registerStubProvider(
             authority,
             object : StubContentProvider() {
                 override fun getType(uri: Uri): String? = types[uri.lastPathSegment]
             },
         )
-    }
 }

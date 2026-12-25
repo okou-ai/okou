@@ -3,15 +3,11 @@ package ai.okou.android.state
 import ai.okou.android.artifacts.*
 import ai.okou.android.artifacts.ArtifactFilter as Filter
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
-import androidx.compose.runtime.saveable.SaveableStateRegistry
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -52,11 +48,9 @@ class ArtifactsSavedStateTest {
             assertEquals("src-1", page.restoreSourceArtifactId)
             assertEquals("pick-1", page.pickerArtifactId)
             assertEquals(DirectoryOpeningRow(index = 4, offset = 32), page.openingRow)
+            val artifactQuery = ArtifactQuery(Filter.Files, "quarterly")
             assertEquals(
-                ArtifactCatalogOpening(
-                    query = ArtifactQuery(Filter.Files, "quarterly"),
-                    mode = ArtifactPreviewMode.Pdf,
-                ),
+                ArtifactCatalogOpening(query = artifactQuery, mode = ArtifactPreviewMode.Pdf),
                 page.catalogOpening,
             )
         }

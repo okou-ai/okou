@@ -2,21 +2,16 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.auth.*
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberPreferences
 import android.content.Intent
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
@@ -57,10 +52,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
     private val app
         get() = compose.activity.application as ModelUsageApplication
 
-    @After
-    fun close() {
-        app.transport.use { compose.closeAndDrainReadyJobs() }
-    }
+    @After fun close(): Unit = app.transport.use { compose.closeAndDrainReadyJobs() }
 
     private fun awaitText(
         label: String,
@@ -83,8 +75,8 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         beforeOpen()
         val row = text("Model usage").performScrollTo()
         if (keyboard) {
-            row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            row.focus()
+            row.assertIsFocused().press(Key.Enter)
         } else {
             row.performClick()
         }
@@ -107,10 +99,10 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             openModelUsage(keyboard = true)
             assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
             assertDisplayed("Total tokens", "170K", "Cache hit rate", "65.5%")
-            text("Claude Sonnet 4").performScrollTo().assertIsDisplayed()
-            text("GPT-5.4").performScrollTo().assertIsDisplayed()
+            text("Claude Sonnet 4").scrollAndAssertDisplayed()
+            text("GPT-5.4").scrollAndAssertDisplayed()
 
-            text("Last 7 days").performScrollTo().performClick()
+            text("Last 7 days").scrollAndClick()
             compose.waitUntil(10_000) {
                 app.fixture.modelUsageReads.any { it == ("7d" to "Asia/Tokyo") }
             }
@@ -160,7 +152,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         completeOnExit(release) {
             openModelUsage {
                 val row = hasText("Time zone") and isEnabled()
-                awaitMatch(row).performScrollTo().performClick()
+                awaitMatch(row).scrollAndClick()
                 node(hasScrollToIndexAction()).performScrollToKey("America/Los_Angeles")
                 val losAngeles = hasText("Los Angeles", substring = true)
                 node(losAngeles and isSelectable()).performClick()
@@ -184,28 +176,26 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         compose.withKeyboardInput {
             openModelUsage(keyboard = true)
             val chart = desc("Today: 170K tokens").performScrollTo()
-            chart.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            chart.performKeyInput { pressKey(Key.DirectionRight) }
+            chart.focus()
+            chart.press(Key.DirectionRight)
 
             awaitText("09:00", timeoutMillis = 5_000)
             partialText("90K tokens").assertIsDisplayed()
 
             // Closing the detail strip via keyboard returns focus to the chart.
             val close = desc("Close")
-            close.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            close.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            close.focus()
+            close.assertIsFocused().press(Key.Enter)
             assertMissing("09:00")
             desc("Today: 170K tokens").assertIsFocused()
 
             // Escape while focused inside the detail strip also dismisses and returns focus to the
             // chart.
-            desc("Today: 170K tokens").performKeyInput {
-                pressKey(Key.DirectionRight)
-            }
+            desc("Today: 170K tokens").press(Key.DirectionRight)
             awaitText("09:00", timeoutMillis = 5_000)
             val closeAgain = desc("Close")
-            closeAgain.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            closeAgain.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+            closeAgain.focus()
+            closeAgain.assertIsFocused().press(Key.Escape)
             assertMissing("09:00")
             desc("Today: 170K tokens").assertIsFocused()
 
@@ -219,7 +209,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
     fun http404AutoExitsToOverviewAndHidesModelUsageRow() {
         openModelUsage()
         app.fixture.modelUsageStatus = 404
-        text("Yesterday").performScrollTo().performClick()
+        text("Yesterday").scrollAndClick()
         awaitText("Default model")
         assertMissing("Model usage")
     }
@@ -228,7 +218,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
     fun emptyBillingPeriodShowsDistinctEmptyMessage() {
         app.fixture.modelUsageEmptyBillingPeriod = true
         openModelUsage()
-        text("Billing period").performScrollTo().performClick()
+        text("Billing period").scrollAndClick()
         awaitText("No active billing period for subscription token usage.")
         assertMissing("By model")
     }
@@ -239,7 +229,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
             section = "Model usage",
             open = { openModelUsage() },
             selectLast7Days = {
-                text("Last 7 days").performScrollTo().performClick()
+                text("Last 7 days").scrollAndClick()
                 compose.waitUntil(10_000) {
                     app.fixture.modelUsageReads.any { it == ("7d" to "Asia/Tokyo") }
                 }
@@ -263,12 +253,12 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         awaitText("Member balances")
         assertSingleTimeFormatReceiver()
 
-        text("Member balances").performScrollTo().performClick()
+        text("Member balances").scrollAndClick()
         awaitText("Alex Chen", substring = true)
-        partialText("Sam Patel").performScrollTo().assertIsDisplayed()
-        text("No active usage pack credits").performScrollTo().assertIsDisplayed()
-        text("Credit additions (1)").performScrollTo().performClick()
-        partialText("+800").performScrollTo().assertIsDisplayed()
+        partialText("Sam Patel").scrollAndAssertDisplayed()
+        text("No active usage pack credits").scrollAndAssertDisplayed()
+        text("Credit additions (1)").scrollAndClick()
+        partialText("+800").scrollAndAssertDisplayed()
         assertSingleTimeFormatReceiver()
 
         // Back from Member balances returns to Credit balance.
@@ -315,12 +305,12 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         }
         text("Credit usage").performClick()
         awaitText("Deleted sprint", substring = true)
-        partialText("Deleted sprint").performScrollTo().performClick()
+        partialText("Deleted sprint").scrollAndClick()
         awaitLabel("Open chat").performClick()
         awaitText("This conversation was deleted or is unavailable.")
 
         // Verify accessible thread closes Settings into the conversation.
-        partialText("Quarterly forecast").performScrollTo().performClick()
+        partialText("Quarterly forecast").scrollAndClick()
         awaitLabel("Open chat").performClick()
         awaitText("Personal chat")
     }
@@ -331,7 +321,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         awaitLabel("Credit balance").performClick()
         awaitText("860", substring = true)
         awaitText("2,400", substring = true)
-        awaitLabel("Member balances").performScrollTo().performClick()
+        awaitLabel("Member balances").scrollAndClick()
         awaitText("Alex Chen", substring = true)
 
         // Revoke admin access and trigger foreground refresh via activity recreation.
@@ -380,7 +370,7 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         awaitText(overviewAnchor)
         back()
         openSettings()
-        awaitLabel(section).performScrollTo().performClick()
+        awaitLabel(section).scrollAndClick()
         awaitReopened()
         text("Today").assertIsSelected()
     }

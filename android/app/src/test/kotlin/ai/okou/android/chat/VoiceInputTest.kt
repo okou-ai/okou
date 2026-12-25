@@ -12,12 +12,10 @@ import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
 import java.io.File
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl
 import org.junit.Assert.*
 import org.junit.Test
@@ -125,8 +123,8 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         check { service, _, create ->
             val remote = ServerDraftTarget()
             service.drafts[remote] =
-                Json.parseToJsonElement(
-                        """
+                parseJsonObject(
+                    """
                         {
                           "draftUserMessage":{"version":1,"parts":[
                             {"type":"voice","clips":[{"fileId":"${sampleClip.id}"}]},
@@ -139,8 +137,8 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                           ]
                         }
                         """,
-                    )
-                    .jsonObject
+                )
+
             val model = openIdle(create, home)
             val mentions = listOf(Mention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat")))
             val attachments = listOf(notesFile, sampleClip)
@@ -229,15 +227,9 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         val text = "before old after"
         model.edit(existing, text)
         val editor = JournalEditor(TextFieldState(text, TextRange(7, 10)))
-        startVoice(
-            voiceInput(
-                model,
-                editor = editor,
-                speech = Speech(transcript = { "new" }),
-                record = waveRecord(),
-            ),
-            idle = true,
-        )
+        val speech = Speech(transcript = { "new" })
+        val voice = voiceInput(model, editor = editor, speech = speech, record = waveRecord())
+        startVoice(voice, idle = true)
         assertEquals("before new after", editor.text)
         assertFalse(editor.keyboardRequested)
         assertEquals(TextRange(10), editor.selection)
@@ -1089,13 +1081,8 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             val thread = ComposerTarget(id)
             model.edit(project, "Keep in project")
             openAndRun(model, home)
-            val voice =
-                voiceInput(
-                    model,
-                    home,
-                    JournalEditor(TextFieldState(model.entry(home).text)),
-                    record = { null },
-                )
+            val editor = JournalEditor(TextFieldState(model.entry(home).text))
+            val voice = voiceInput(model, home, editor, record = { null })
             startVoice(voice)
             assertEquals(R.string.voice_record_failed, voice.error)
             completeAndRun(receipt)

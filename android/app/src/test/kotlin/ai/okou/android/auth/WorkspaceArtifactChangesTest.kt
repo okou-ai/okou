@@ -6,12 +6,9 @@ import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.chat.*
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.job
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -163,9 +160,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
                 val id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
                 api.rowEventTail() +=
                     41L to chatEventWire(id, 41, kind = "renamed", title = "Changed title")
-                api.interceptCommandPath(
-                    "/api/chat-threads/$CHAT_PERSONAL/relations/communications",
-                ) {
+                val path = "/api/chat-threads/$CHAT_PERSONAL/relations/communications"
+                api.interceptCommandPath(path) {
                     jsonResponse(
                         """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"Related","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
                     )
@@ -234,10 +230,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
         val visit = checkNotNull(owner.visit.value)
         visit.state.first { it.canCreate }
         withGate { gate ->
-            api.interceptCommandPath(
-                "/api/chat-threads/$CHAT_PERSONAL/shared-threads/visibility",
-                method = "POST",
-            ) {
+            val path = "/api/chat-threads/$CHAT_PERSONAL/shared-threads/visibility"
+            api.interceptCommandPath(path, method = "POST") {
                 gate.hold()
                 null
             }

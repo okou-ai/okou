@@ -96,8 +96,7 @@ class HistoryWorkflowRecapTest {
                 "input",
                 1,
                 type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":$content}]}}""",
+                payload = promptPartsPayload("""{"type":"text","text":$content}"""),
             )
         val completion =
             testHistoryEvent(
@@ -184,10 +183,8 @@ class HistoryWorkflowRecapTest {
                 canForkReply = true,
             )
         val copy = checkNotNull(actions?.activeCopyReply).copyText("Image", null, null)
-        assertEquals(
-            history.messages[1].blocks.single().text + "\n\nSaved as a private workflow",
-            copy,
-        )
+        val expected = history.messages[1].blocks.single().text + "\n\nSaved as a private workflow"
+        assertEquals(expected, copy)
     }
 
     @Test

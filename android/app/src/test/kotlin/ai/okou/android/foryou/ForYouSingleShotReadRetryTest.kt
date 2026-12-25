@@ -1,10 +1,9 @@
 package ai.okou.android.foryou
 
 import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.foryou.ForYouAction as Action

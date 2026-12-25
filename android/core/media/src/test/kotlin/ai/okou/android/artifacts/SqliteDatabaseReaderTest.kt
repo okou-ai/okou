@@ -8,9 +8,8 @@ import androidx.sqlite.execSQL
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class SqliteDatabaseReaderTest {
@@ -19,9 +18,7 @@ class SqliteDatabaseReaderTest {
     private fun createDatabase(name: String, vararg statements: String): File {
         val file = File(temporary.newFolder(), name)
         BundledSQLiteDriver().open(file.path).use { connection ->
-            for (sql in statements) {
-                connection.execSQL(sql)
-            }
+            for (sql in statements) connection.execSQL(sql)
         }
         return file
     }
@@ -153,7 +150,6 @@ class SqliteDatabaseReaderTest {
 
         val throughFolder = File(folder.toFile(), db.name)
         val inspect = DatabaseReader.inspectSchema(throughFolder)
-        assertTrue(inspect is InspectResult.Ready)
         val table = (inspect as InspectResult.Ready).index.tables.single()
         assertTrue(DatabaseReader.readTablePage(throughFolder, table) is TableResult.Ready)
         assertEquals(InspectResult.Corrupt, DatabaseReader.inspectSchema(file.toFile()))
@@ -316,10 +312,8 @@ class SqliteDatabaseReaderTest {
 
         val largeNonSqlite =
             temporary.newFile("large_legacy.db").apply { writeBytes(ByteArray(256) { 0x41 }) }
-        assertEquals(
-            InspectResult.NotSqlite,
-            DatabaseReader.inspectSchema(largeNonSqlite, maxBytes = 100L),
-        )
+        val actual = DatabaseReader.inspectSchema(largeNonSqlite, maxBytes = 100L)
+        assertEquals(InspectResult.NotSqlite, actual)
     }
 
     @Test

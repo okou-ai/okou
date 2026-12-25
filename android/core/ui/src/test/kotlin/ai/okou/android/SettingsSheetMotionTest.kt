@@ -6,17 +6,12 @@ import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedDispatcher
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
@@ -26,8 +21,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
@@ -56,11 +50,8 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             headingLabel = "Heading must stay anchored to sheet top",
             anchorFor = { _, bounds -> bounds.bottom },
             verifySettled = { tallHeight, restingAnchor, shortBounds, regrownBounds ->
-                assertDpClose(
-                    "Settled sheet bottom must stay anchored",
-                    restingAnchor,
-                    shortBounds.bottom,
-                )
+                val message = "Settled sheet bottom must stay anchored"
+                assertDpClose(message, restingAnchor, shortBounds.bottom)
                 assertDpClose(
                     "Regrown height must match original",
                     tallHeight,
@@ -242,10 +233,10 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
         val sheet = compose.onNodeWithTag(tag)
         val optionsHeading = compose.onNodeWithText("Options")
         val workflowHeading = compose.onNodeWithText("Workflow")
-        val tallBounds = sheet.getUnclippedBoundsInRoot()
+        val tallBounds = sheet.bounds()
         val tallHeight = tallBounds.height
         val restingAnchor = anchorFor(sheet, tallBounds)
-        val headingOffset = optionsHeading.getUnclippedBoundsInRoot().top - tallBounds.top
+        val headingOffset = optionsHeading.bounds().top - tallBounds.top
         compose.withManualClock {
             fun sample(
                 phase: String,
@@ -259,7 +250,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                     List(6) {
                         compose.drawFrame()
                         departing.assertDoesNotExist()
-                        val bounds = sheet.getUnclippedBoundsInRoot()
+                        val bounds = sheet.bounds()
                         assertDpClose(
                             "$anchorLabel while $phase",
                             restingAnchor,
@@ -268,7 +259,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                         assertDpClose(
                             "$headingLabel while $phase",
                             headingOffset,
-                            entering.getUnclippedBoundsInRoot().top - bounds.top,
+                            entering.bounds().top - bounds.top,
                         )
                         bounds.height
                     }
@@ -276,7 +267,7 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                 // past it.
                 compose.mainClock.advanceTimeBy(1_000)
                 compose.waitForIdle()
-                return heights to sheet.getUnclippedBoundsInRoot()
+                return heights to sheet.bounds()
             }
             // Frame 1 recomposes SettingsSheet and launches SeekableTransitionState.animateTo;
             // Frame 2 is the first rendered frame where Workflow enters and size animation starts.
@@ -472,9 +463,9 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
         openNextPage()
         val dialog = currentDialog()
         val toolbar = compose.onNodeWithTag("compact-panel-top-app-bar")
-        val toolbarBounds = toolbar.getUnclippedBoundsInRoot()
+        val toolbarBounds = toolbar.bounds()
         pressBackTo(0)
-        assertEquals(toolbarBounds, toolbar.getUnclippedBoundsInRoot())
+        assertEquals(toolbarBounds, toolbar.bounds())
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
         assertChildBackKeptDialog(dialog, expectedBacks = 1)
         pressBack()

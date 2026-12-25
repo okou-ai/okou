@@ -1,8 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
@@ -13,8 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -23,18 +21,13 @@ import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import kotlinx.serialization.json.*
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -273,7 +266,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 compose.runOnIdle { model.foreground(false) }
                 text(refreshError).assertDoesNotExist()
                 assertEquals(listTop, auto.bounds().top)
-                claude.assertIsEnabled().performClick()
+                claude.assertEnabledAndClick()
                 val chosen = tag("chat-model-list")
                 chosen.assertTextContains("Claude Sonnet 5")
                 assertTrue(fixture.writes.isEmpty())

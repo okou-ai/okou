@@ -1,8 +1,8 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.*
 import ai.okou.android.DirectoryReturnFocus.RowPosition
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.chat.RemoteDeviceAccessTarget as Target
 import ai.okou.android.remotedevices.RemoteDeviceDetailFeedback as DetailFeedback
 import ai.okou.android.remotedevices.RemoteDeviceFeedbackKind as FeedbackKind
@@ -18,18 +18,13 @@ import ai.okou.android.remotedevices.RemoteDevicePolicyChoice.StopNetwork
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Members
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Organization
 import ai.okou.android.remotedevices.RemoteDeviceSharingAudience.Private
-import ai.okou.android.requireRequest
 import ai.okou.android.state.ComputersDirectoryScope
-import ai.okou.android.withMockApiTransport
 import java.net.ConnectException
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -259,10 +254,8 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         // My computers with Connect, then Shared with me.
         val expected = RowPosition(key, 2)
         assertEquals(expected, computersReturnRowPosition(all, true, key, showConnect = true))
-        assertEquals(
-            RowPosition(key, 1),
-            computersReturnRowPosition(all, true, key, showConnect = false),
-        )
+        val position = RowPosition(key, 1)
+        assertEquals(position, computersReturnRowPosition(all, true, key, showConnect = false))
     }
 
     @Test
@@ -378,9 +371,8 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
             }
         }
 
-    private fun MockWebServer.enqueueCode(code: Int, body: String? = null) {
+    private fun MockWebServer.enqueueCode(code: Int, body: String? = null) =
         enqueue(MockResponse().setResponseCode(code).apply { if (body != null) setBody(body) })
-    }
 
     private fun RecordedRequest.bodyJson(): JsonObject =
         Json.parseToJsonElement(body.readUtf8()).jsonObject

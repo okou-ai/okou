@@ -6,9 +6,7 @@ import ai.okou.android.state.WorkflowTab
 import androidx.compose.ui.text.TextRange
 import java.time.LocalDate
 import java.time.ZoneOffset
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -107,10 +105,8 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         val latest = cronSchedule("*/15 * * * *").copy(timezone = "Europe/London")
         refreshRule(rule.copy(schedule = latest))
         assertEquals(TextRange(3), editing.expression.selection)
-        assertSchedule(
-            latest.copy(cronExpression = "*/13 * * * *"),
-            editing.draft.value.updateRequest(),
-        )
+        val expected = latest.copy(cronExpression = "*/13 * * * *")
+        assertSchedule(expected, editing.draft.value.updateRequest())
     }
 
     @Test
@@ -264,10 +260,8 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         assertFalse(editing.draft.canSave)
         pick("10:00")
         refreshRule(once("10"))
-        assertEquals(
-            "2099-06-02T10:00:47.123Z",
-            editing.draft.value.schedule.once?.instant.toString(),
-        )
+        val expectedText = "2099-06-02T10:00:47.123Z"
+        assertEquals(expectedText, editing.draft.value.schedule.once?.instant.toString())
         assertFalse(editing.draft.canSave)
         refreshRule(once("11"))
         assertEquals("11:00", editing.draft.value.schedule.time)
@@ -385,10 +379,8 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
                 """{"from":{"contains":"beta"},"body":{"doesNotContain":"internal"}}""",
             )
         service.updateRule = { _, request ->
-            assertEquals(
-                Json.encodeToJsonElement(expected.eventConfig),
-                Json.encodeToJsonElement(request).jsonObject["eventConfig"],
-            )
+            val expectedJson = Json.encodeToJsonElement(expected.eventConfig)
+            assertEquals(expectedJson, Json.encodeToJsonElement(request).jsonObject["eventConfig"])
             expected
         }
         saveAndRun(editing.draft)

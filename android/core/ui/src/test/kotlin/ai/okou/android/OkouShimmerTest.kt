@@ -2,37 +2,27 @@ package ai.okou.android
 
 import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerBrushCache
 import ai.okou.android.designsystem.components.statusandfeedback.okouShimmer
-import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.designsystem.foundations.*
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
@@ -70,13 +60,11 @@ internal class OkouShimmerTest {
 
         compose.waitForIdle()
         val clock = requireNotNull(capturedClock)
-        assertEquals(0, clock.subscriberCount)
-        assertFalse(clock.active.value)
+        clock.assertSubscribers(0)
 
         compose.withManualClock {
             stepSnapshot { count = 3 }
-            assertEquals(3, clock.subscriberCount)
-            assertTrue(clock.active.value)
+            clock.assertSubscribers(3)
 
             val compositionsBeforeTicks = blockCompositions
             val startFrameMillis = clock.frameMillisState.longValue
@@ -95,12 +83,10 @@ internal class OkouShimmerTest {
             assertNotEquals(pausedFrameMillis, clock.frameMillisState.longValue)
 
             stepSnapshot { count = 1 }
-            assertEquals(1, clock.subscriberCount)
-            assertTrue(clock.active.value)
+            clock.assertSubscribers(1)
 
             stepSnapshot { count = 0 }
-            assertEquals(0, clock.subscriberCount)
-            assertFalse(clock.active.value)
+            clock.assertSubscribers(0)
             assertEquals(0L, clock.frameMillisState.longValue)
         }
         compose.waitForIdle()
@@ -133,8 +119,7 @@ internal class OkouShimmerTest {
         // Settling idle under autoAdvance proves no infinite frame loop is active.
         compose.waitForIdle()
         val clock = requireNotNull(capturedClock)
-        assertEquals(0, clock.subscriberCount)
-        assertFalse(clock.active.value)
+        clock.assertSubscribers(0)
 
         val expectedSkeleton = OkouLightColors.tokens.skeleton
         val block = compose.onNodeWithTag("skeleton_0")
@@ -152,15 +137,13 @@ internal class OkouShimmerTest {
             }
         }
         compose.waitForIdle()
-        assertEquals(0, clock.subscriberCount)
-        assertFalse(clock.active.value)
+        clock.assertSubscribers(0)
         assertEquals(expectedSkeleton, sampleCenter(block))
 
         // Dynamic toggle to animated motion subscribes all blocks and sweeps; toggling back stops.
         compose.withManualClock {
             stepSnapshot { motion.state.floatValue = 1f }
-            assertEquals(4, clock.subscriberCount)
-            assertTrue(clock.active.value)
+            clock.assertSubscribers(4)
 
             val shades =
                 List(8) {
@@ -170,8 +153,7 @@ internal class OkouShimmerTest {
             assertTrue("Expected shimmer to vary across frames: $shades", shades.toSet().size > 1)
 
             stepSnapshot { platformScale.floatValue = 0f }
-            assertEquals(0, clock.subscriberCount)
-            assertFalse(clock.active.value)
+            clock.assertSubscribers(0)
             assertEquals(expectedSkeleton, sampleCenter(block))
         }
         compose.waitForIdle()
@@ -187,10 +169,8 @@ internal class OkouShimmerTest {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                     Surface(color = backdrop) {
                         Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-                            OkouSkeletonBlock(
-                                Modifier.size(160.dp, 48.dp).testTag("left_block"),
-                                cornerRadius = 16.dp,
-                            )
+                            val modifier = Modifier.size(160.dp, 48.dp).testTag("left_block")
+                            OkouSkeletonBlock(modifier, cornerRadius = 16.dp)
                             OkouSkeletonBlock(
                                 Modifier.size(160.dp, 48.dp).testTag("right_block"),
                                 cornerRadius = 16.dp,
@@ -315,7 +295,7 @@ internal class OkouShimmerTest {
 
             val stationary = compose.onNodeWithTag("stationary_block")
             val scrolled = compose.onNodeWithTag("scrolled_block")
-            assertEquals(0.dp, scrolled.getUnclippedBoundsInRoot().left)
+            assertEquals(0.dp, scrolled.bounds().left)
 
             val stationaryShades = mutableListOf<Color>()
             val scrolledShades = mutableListOf<Color>()
@@ -327,10 +307,8 @@ internal class OkouShimmerTest {
 
             val diagnostic = "Stationary block did not shimmer: $stationaryShades"
             assertTrue(diagnostic, stationaryShades.toSet().size > 1)
-            assertTrue(
-                "Scrolled block did not shimmer: $scrolledShades",
-                scrolledShades.toSet().size > 1,
-            )
+            val message = "Scrolled block did not shimmer: $scrolledShades"
+            assertTrue(message, scrolledShades.toSet().size > 1)
             val stationaryPeak = stationaryShades.indices.maxBy { luminance(stationaryShades[it]) }
             val scrolledPeak = scrolledShades.indices.maxBy { luminance(scrolledShades[it]) }
             assertTrue(
@@ -374,20 +352,17 @@ internal class OkouShimmerTest {
         // Settling idle under autoAdvance proves a CREATED destination does not hold the clock.
         compose.waitForIdle()
         val clock = requireNotNull(capturedClock)
-        assertEquals(0, clock.subscriberCount)
-        assertFalse(clock.active.value)
+        clock.assertSubscribers(0)
 
         compose.withManualClock {
             stepSnapshot { destinationLifecycle = Lifecycle.State.STARTED }
-            assertEquals(2, clock.subscriberCount)
-            assertTrue(clock.active.value)
+            clock.assertSubscribers(2)
 
             compose.mainClock.advanceTimeBy(OkouMotion.shimmerMillis / 4L)
             assertNotEquals(0L, clock.frameMillisState.longValue)
 
             stepSnapshot { destinationLifecycle = Lifecycle.State.CREATED }
-            assertEquals(0, clock.subscriberCount)
-            assertFalse(clock.active.value)
+            clock.assertSubscribers(0)
         }
         compose.waitForIdle()
     }

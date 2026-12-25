@@ -47,11 +47,8 @@ open class ArtifactsTestApplication :
     override val zipDiskCache by zipDiskCacheLazy
 
     private val mediaCacheLazy = lazy {
-        ArtifactMediaCache(
-            this,
-            cacheDir.resolve("test-media-${UUID.randomUUID()}"),
-            allowLoopbackCleartext = true,
-        )
+        val directory = cacheDir.resolve("test-media-${UUID.randomUUID()}")
+        ArtifactMediaCache(this, directory, allowLoopbackCleartext = true)
     }
     private val imageLoaderLazy = lazy {
         ImageLoader.Builder(this)
@@ -83,9 +80,7 @@ open class ArtifactsTestApplication :
 
     override fun createZipExtractDir(layerId: Long): File = File(zipReadDirectory, "layer-$layerId")
 
-    override fun deleteZipExtractDirs(dirs: List<File>) {
-        dirs.forEach { it.deleteRecursively() }
-    }
+    override fun deleteZipExtractDirs(dirs: List<File>) = dirs.forEach { it.deleteRecursively() }
 
     @OptIn(DelicateCoilApi::class)
     override fun onCreate() {

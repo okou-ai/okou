@@ -12,18 +12,15 @@ import ai.okou.android.auth.workspaceChats
 import ai.okou.android.chat.RecoveryResetOutcome as ResetOutcome
 import ai.okou.android.errorResponse
 import ai.okou.android.runChatApiTest
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -486,10 +483,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             f.remote.reset = { outcomeResponse("reset") }
             f.recoverAndWait(reset = true)
             assertEquals(2, f.remote.resets.size)
-            assertNotEquals(
-                f.remote.resets[0].second.getValue("idempotencyKey"),
-                f.remote.resets[1].second.getValue("idempotencyKey"),
-            )
+            val expected = f.remote.resets[0].second.getValue("idempotencyKey")
+            assertNotEquals(expected, f.remote.resets[1].second.getValue("idempotencyKey"))
             assertEquals(checkNotNull(original.send).clientEventId, f.singleInputId)
         }
         withRecovery { f ->
@@ -997,10 +992,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
             f.assertCounts(resets = 1, inputs = 0)
             val peerRecovery = peer.uiState.value.entry(target).recovery!!
             assertEquals(ResetOutcome.RESET, peerRecovery.outcome)
-            assertEquals(
-                peerRecovery.selection,
-                f.composer.uiState.value.recoveryResetNewerMessage[target.key],
-            )
+            val expected = peerRecovery.selection
+            assertEquals(expected, f.composer.uiState.value.recoveryResetNewerMessage[target.key])
             assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
         }
     }
@@ -1009,11 +1002,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
 class AssistantFailureTest {
     private fun checkpoint(vararg wire: String): HistoryCheckpoint {
         val rows = wire.map(HistoryEvent::decode)
-        return HistoryCheckpoint(
-            CHAT_PERSONAL,
-            rows,
-            HistoryCursor(rows.last().id, rows.last().seqId),
-        )
+        val cursor = HistoryCursor(rows.last().id, rows.last().seqId)
+        return HistoryCheckpoint(CHAT_PERSONAL, rows, cursor)
     }
 
     private fun latest(vararg wire: String) = latestAssistantFailure(checkpoint(*wire))
@@ -1123,10 +1113,7 @@ class AssistantFailureTest {
     }
 }
 
-private suspend fun withCleanups(
-    vararg cleanups: suspend () -> Unit,
-    block: suspend () -> Unit,
-) {
+private suspend fun withCleanups(vararg cleanups: suspend () -> Unit, block: suspend () -> Unit) {
     var primary: Throwable? = null
     try {
         block()

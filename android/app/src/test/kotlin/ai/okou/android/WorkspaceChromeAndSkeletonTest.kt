@@ -3,34 +3,26 @@ package ai.okou.android
 import ai.okou.android.artifacts.*
 import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
 import ai.okou.android.chat.*
-import ai.okou.android.connectors.ConnectorDetails
-import ai.okou.android.connectors.ConnectorDirectorySkeleton
-import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.chat.ConversationUiState
+import ai.okou.android.connectors.*
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.designsystem.foundations.OkouLightColors
+import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.settings.*
-import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.state.ChatSearchState
-import ai.okou.android.state.rememberChatSearchHost
+import ai.okou.android.state.*
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.background
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusManager
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
@@ -39,15 +31,13 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.ViewModelStore
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -391,8 +381,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         compose.waitUntil(5_000) { ime.connection != null }
         val remountedConnection = checkNotNull(ime.connection)
         val latest = alpha.copy(displayName = "Latest workflow")
-        compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
-        compose.waitForIdle()
+        updateAndSettle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
         compose.runOnIdle {
             state.value =
                 ComposerWorkflowState(
@@ -464,13 +453,13 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             assertEquals("Release", search.input.text.toString())
             assertEquals("Release", search.savedQuery().text)
         }
-        tag("search_type_Connectors").performScrollTo().performClick()
+        tag("search_type_Connectors").scrollAndClick()
         desc("Clear search").performClick()
         workspaceField.assertIsFocused()
         editViaIme(committed = "Calendar", composing = " ri")
         compose.runOnIdle { focusManager.clearFocus() }
         workspaceField.assertTextEquals("Calendar")
-        tag("search_type_Artifacts").performScrollTo().performClick()
+        tag("search_type_Artifacts").scrollAndClick()
         desc("Clear search").performClick()
         workspaceField.assertIsFocused()
         editViaIme(committed = "Launch", composing = "bu")
@@ -561,7 +550,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w840dp-h800dp")
-    fun chatResourceRowLeadingContainerMatchesPlaceholderAndWideToolbarUses28DpInset() {
+    fun chatResourceRowLeadingContainerMatchesPlaceholderAndWideToolbarUses28DpInset(): Unit =
         compose.withForwardedChatArtifactResources(
             wide = true,
             configureApi = { api, artifacts ->
@@ -571,11 +560,8 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 }
             },
             extraContent = {
-                ArtifactRowPlaceholder(
-                    SegmentedRowPosition(0, 1),
-                    chatResources = true,
-                    hasSubtitle = false,
-                )
+                val segmented = SegmentedRowPosition(0, 1)
+                ArtifactRowPlaceholder(segmented, chatResources = true, hasSubtitle = false)
             },
         ) {
             compose.waitUntilExactlyOneExists(hasText("Origin chat") and hasClickAction(), 8_000)
@@ -611,7 +597,6 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             assertEquals(tile, leadingBounds.height)
             assertEquals(placeholderLeading.left, leadingBounds.left)
         }
-    }
 
     @Test
     fun workflowDirectorySkeletonStartsAtZeroTopOffset() {
@@ -766,7 +751,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
             text("Reset all").assertIsDisplayed().press(Key.Escape)
             compose.waitForIdle()
             more.assertIsFocused().performClick()
-            text("Reset all").assertIsDisplayed().performClick()
+            text("Reset all").assertDisplayedAndClick()
             assertDisplayed("Reset all feature switches?")
             compose.runOnIdle { focusManager.clearFocus(force = true) }
             more.assertIsNotFocused()
@@ -811,7 +796,7 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
         tag: String,
         selectedId: String,
         openingMode: PreviewMode,
-    ) {
+    ) =
         Box(Modifier.fillMaxWidth().height(120.dp).testTag(tag)) {
             ArtifactDetailPane(
                 model = null,
@@ -826,7 +811,6 @@ internal class WorkspaceChromeAndSkeletonTest : ActivityFileFixture() {
                 actions = rememberArtifactPreviewActions(onSource = {}),
             )
         }
-    }
 
     private fun sampleFeatureCatalog() =
         LabFeatureSwitchCatalog(
@@ -899,13 +883,8 @@ internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtif
         val originRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
         val forwardedPart =
             """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":"Origin chat","runId":"$originRun"}"""
-        val launch =
-            testHistoryEvent(
-                id = HISTORY_RUN,
-                seq = 1,
-                type = "input.prompt",
-                payload = """{"userMessage":{"version":1,"parts":[$forwardedPart]}}""",
-            )
+        val payload = promptPartsPayload(forwardedPart)
+        val launch = testHistoryEvent(HISTORY_RUN, 1, type = "input.prompt", payload = payload)
         val transcript = projectEvents(launch)
         val store = ViewModelStore()
         try {

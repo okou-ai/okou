@@ -8,9 +8,7 @@ import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
 import android.os.Looper
-import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
+import androidx.compose.foundation.text.contextmenu.data.*
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.runtime.*
@@ -18,8 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
@@ -93,13 +90,8 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
                 fileId = fileId,
             )
         val info = ArtifactInfo(item = item, sourceChatId = sourceChatId, resource = resource)
-        val access =
-            ArtifactAccess(
-                url = "https://cdn.okou.io/$filename".toHttpUrl(),
-                type = contentType,
-                name = filename,
-                fileId = fileId,
-            )
+        val url = "https://cdn.okou.io/$filename".toHttpUrl()
+        val access = ArtifactAccess(url = url, type = contentType, name = filename, fileId = fileId)
         return ArtifactPreviewState(id, item, info, access, content = content, problem = problem)
     }
 
@@ -226,12 +218,12 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         assertTrue(translateIndex > selectAllIndex)
         assertFalse(items.any { it.key == MenuKeys.Fork })
         invokeMenuItem(provider, items[quoteIndex])
-        assertEquals(1, quoted.size)
+        val selectionQuote = quoted.single()
         assertEquals(1, acceptedCount)
-        assertEquals(target.source, quoted.single().source)
-        assertNull(quoted.single().eventId)
-        assertNull(quoted.single().range)
-        assertTrue(quoted.single().quote.isNotEmpty())
+        assertEquals(target.source, selectionQuote.source)
+        assertNull(selectionQuote.eventId)
+        assertNull(selectionQuote.range)
+        assertTrue(selectionQuote.quote.isNotEmpty())
     }
 
     @Test
@@ -251,9 +243,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
             val before = quoted.size
             invokeMenuItem(provider, items[quoteIdx])
             assertEquals(before + 1, quoted.size)
-            if (forbiddenHeader != null) {
-                assertFalse(quoted.last().quote.contains(forbiddenHeader))
-            }
+            if (forbiddenHeader != null) assertFalse(quoted.last().quote.contains(forbiddenHeader))
         }
         fun show(preview: ArtifactPreviewState) = updateAndSettle { previewState.value = preview }
         // 1. Source code preview
@@ -379,7 +369,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
     }
 
     @Test
-    fun chatQuoteAppendsMultipleArtifactPassagesPreservesDraftTextSetsFocusAndCloses() {
+    fun chatQuoteAppendsMultipleArtifactPassagesPreservesDraftTextSetsFocusAndCloses(): Unit =
         withComposerModel(
             initialDrafts =
                 mapOf(
@@ -437,10 +427,9 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
             assertEquals(expectedArtifact, afterSecond.feedbackBlocks[1].source)
             assertEquals(afterSecond.feedbackBlocks[1].id, composer.blockFocusRequest?.blockId)
         }
-    }
 
     @Test
-    fun hubQuoteNavigatesToAuthorizedSourceChatAndHidesWhenSourceChatHiddenOrMissing() {
+    fun hubQuoteNavigatesToAuthorizedSourceChatAndHidesWhenSourceChatHiddenOrMissing(): Unit =
         withComposerModel { _, composer ->
             val threads =
                 mutableStateOf(
@@ -493,7 +482,6 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
             }
             assertNull(resolvedTarget)
         }
-    }
 
     @Test
     fun chatOriginDocumentOverlayAllowsQuotingWhileHubOverlayDisablesQuoting() {
@@ -714,7 +702,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
     }
 
     @Test
-    fun staleClickRejectsAfterChatQuoteDisabledOrTargetCleared() {
+    fun staleClickRejectsAfterChatQuoteDisabledOrTargetCleared(): Unit =
         withComposerModel { _, composer ->
             val enabledState = mutableStateOf(true)
             var chatAccepted = 0
@@ -787,7 +775,6 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
             assertEquals(0, modifierAccepted)
             assertEquals(0, pdfAccepted)
         }
-    }
 
     @Test
     fun markdownArtifactPreviewExcludesCodeMermaidAndTableControlsFromCopyAndQuote() {
@@ -828,10 +815,8 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         }
         fun assertSelectAllClean() {
             resetClipboard()
-            invokeMenuItem(
-                provider,
-                selectAllMenu().single { it.key == TextContextMenuKeys.CopyKey },
-            )
+            val item = selectAllMenu().single { it.key == TextContextMenuKeys.CopyKey }
+            invokeMenuItem(provider, item)
             assertCleanText(awaitClipboardUpdate())
             invokeMenuItem(provider, selectAllMenu().single { it.key == MenuKeys.Quote })
             assertCleanText(quoted.last().quote)
@@ -853,7 +838,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
             hasTestTag("conversation_code_source") and hasText(substring, substring = true)
         fun sourceShown(substring: String) = hasAny(sourceNode(substring))
         val sourceRow = text("Diagram source")
-        sourceRow.performScrollTo().performClick()
+        sourceRow.scrollAndClick()
         waitMainIdle(5_000) { sourceShown("flowchart LR") }
         assertSelectAllClean()
         val copiedMermaid = copySelectedCode(provider, "flowchart LR")
@@ -862,7 +847,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         assertTrue(copiedCode.isNotBlank() && kotlinSource.contains(copiedCode))
         // Dedicated card actions continue to work.
         resetClipboard()
-        compose.onAllNodesWithContentDescription("Copy code")[0].performScrollTo().performClick()
+        compose.onAllNodesWithContentDescription("Copy code")[0].scrollAndClick()
         assertEquals(kotlinSource, awaitClipboardUpdate())
         resetClipboard()
         val table = node(hasTableCopy).performScrollTo()
@@ -871,7 +856,7 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
 
         text("View full code").performScrollTo().clickAndSettle()
         assertEquals(1, openedFullCode.size)
-        sourceRow.performScrollTo().performClick()
+        sourceRow.scrollAndClick()
         waitMainIdle(5_000) { !sourceShown("flowchart LR") }
         sourceRow.assertExists()
     }
@@ -903,10 +888,8 @@ internal class ArtifactSelectionQuoteUiTest : TextSelectionFixture() {
         }
         assertNotNull(provider.dataProvider)
         resetClipboard()
-        invokeMenuItem(
-            provider,
-            readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey },
-        )
+        val item = readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey }
+        invokeMenuItem(provider, item)
         val copied = awaitClipboardUpdate()
         for (expected in listOf("Read-only intro.", "Key", "Readonly")) {
             assertTrue(copied.contains(expected))

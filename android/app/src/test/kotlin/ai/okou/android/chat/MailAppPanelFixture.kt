@@ -1,11 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.WorkspaceKeyboardInputModeManager
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.setOkouContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -13,10 +11,11 @@ import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.flow
+import org.robolectric.annotation.Config
 
+@Config(application = TestOkouApplication::class)
 internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
 
     protected fun withMailFixture(
@@ -30,18 +29,10 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         onFinally: () -> Unit = {},
         block: (Fixture) -> Unit,
     ) {
-        val fixture =
-            Fixture(
-                draft = draft,
-                authorization = authorization,
-                batchFailure = batchFailure,
-                providerMark = providerMark,
-            )
+        val fixture = Fixture(draft, authorization, batchFailure, providerMark)
         try {
             configure(fixture)
-            if (mount) {
-                content(fixture, keyboard = keyboard)
-            }
+            if (mount) content(fixture, keyboard = keyboard)
             block(fixture)
         } finally {
             try {
@@ -62,27 +53,26 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         fixture: Fixture,
         keyboard: Boolean = false,
         extraProviders: List<ProvidedValue<*>> = emptyList(),
-    ) {
-        compose.setOkouContent {
-            val providers = buildList {
-                add(LocalConversationActionCards provides fixture.cards)
-                if (keyboard) add(LocalInputModeManager provides WorkspaceKeyboardInputModeManager)
-                addAll(extraProviders)
+    ) = compose.setOkouContent {
+        val providers = buildList {
+            add(LocalConversationActionCards provides fixture.cards)
+            if (keyboard) add(LocalInputModeManager provides WorkspaceKeyboardInputModeManager)
+            addAll(extraProviders)
+        }
+        CompositionLocalProvider(*providers.toTypedArray()) {
+            val linkHost =
+                rememberConversationLinkHost(
+                    "thread",
+                    historyAvailable = true,
+                    overlayDismissEpoch = 0,
+                )
+            val onLink: (ConversationLink, ConversationLinkSource) -> Unit = { link, _ ->
+                fixture.externalLinks += (link as ConversationLink.Web).url.toString()
             }
-            CompositionLocalProvider(*providers.toTypedArray()) {
-                val linkHost =
-                    rememberConversationLinkHost(
-                        "thread",
-                        historyAvailable = true,
-                        overlayDismissEpoch = 0,
-                    )
-                val onLink: (ConversationLink, ConversationLinkSource) -> Unit = { link, _ ->
-                    fixture.externalLinks += (link as ConversationLink.Web).url.toString()
-                }
-                Column {
-                    ActionCardMarkdown(
-                        source =
-                            """
+            Column {
+                ActionCardMarkdown(
+                    source =
+                        """
                             /mail/drafts/$firstMailId
 
                             Read the [inline draft](/mail/drafts/$firstMailId) here.
@@ -91,24 +81,23 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
 
                             [Release campaign](/mail/drafts/batch?batch=$mailBatchId)
                             """
-                                .trimIndent(),
-                        messageId = "reply-1",
-                        links =
-                            linkHost.actions(
-                                onLink = onLink,
-                                readingAnchor = { null },
-                                restoreKey = linkHost.restoreKey,
-                                restored = linkHost::restored,
-                                canOpenTrigger = { true },
-                            ),
-                        actionContext = ConversationActionContext("thread"),
-                    )
-                    if (fixture.showReview) {
-                        linkHost.Overlay(missing = false, onLink = onLink, onQuoteSelection = null)
-                    }
+                            .trimIndent(),
+                    messageId = "reply-1",
+                    links =
+                        linkHost.actions(
+                            onLink = onLink,
+                            readingAnchor = { null },
+                            restoreKey = linkHost.restoreKey,
+                            restored = linkHost::restored,
+                            canOpenTrigger = { true },
+                        ),
+                    actionContext = ConversationActionContext("thread"),
+                )
+                if (fixture.showReview) {
+                    linkHost.Overlay(missing = false, onLink = onLink, onQuoteSelection = null)
                 }
-                ConversationCardOverlayHost(fixture.cards)
             }
+            ConversationCardOverlayHost(fixture.cards)
         }
     }
 

@@ -8,18 +8,13 @@ import ai.okou.android.feature.settings.R as SettingsR
 import android.icu.util.TimeZone
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import androidx.compose.ui.unit.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -214,9 +209,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
     @Test
     fun rejectedTimezoneRestoresTheRowAndTheNextSelectionClearsFeedback() {
         app.preferenceWrite = { update, save ->
-            if (update.timezone == kathmandu) {
-                throw httpError(400, "BAD_REQUEST")
-            }
+            if (update.timezone == kathmandu) throw httpError(400, "BAD_REQUEST")
             save().also { app.proactive.morningNeedsTimezone = false }
         }
         openProactiveWithMissingTimezone()
@@ -225,8 +218,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         waitForNode(notice)
         node(hasText("Time zone") and hasText("Shanghai (UTC+8)"))
             .assertIsDisplayed()
-            .assertIsEnabled()
-            .performClick()
+            .assertEnabledAndClick()
         timezoneChoice("Shanghai (UTC+8)").assertIsSelected().performClick()
         waitForNode(switchMatcher("Morning Brief", enabled = true))
         node(notice).assertDoesNotExist()
@@ -238,9 +230,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         app.preferenceWrite = { _, save ->
             save().also {
                 app.proactive.morningNeedsTimezone = false
-                if (writes.incrementAndGet() == 1) {
-                    throw httpError(409, "CONFLICT")
-                }
+                if (writes.incrementAndGet() == 1) throw httpError(409, "CONFLICT")
             }
         }
         openProactiveWithMissingTimezone()
@@ -252,11 +242,11 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         node(notice).assertIsDisplayed()
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
         clickBack()
-        text("Time zone").performScrollTo().performClick()
+        text("Time zone").scrollAndClick()
         timezoneChoice("Kathmandu (UTC+5:45)").assertIsSelected().performClick()
         waitIdle { writes.get() == 2 }
         waitGone(notice)
-        text(title).performScrollTo().performClick()
+        text(title).scrollAndClick()
         waitForNode(enabledMorning)
         node(notice).assertDoesNotExist()
         compose.runOnIdle {
@@ -342,7 +332,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
         app.proactive.cardsEnabled = true
         openProactive()
         waitForNode(hasText("Partially enabled")).performClick()
-        text("Turn both on").assertIsDisplayed().assertIsFocused()
+        text("Turn both on").assertDisplayedAndFocused()
     }
 
     private fun withKeyboardProactiveReturn(
@@ -395,7 +385,7 @@ internal class ProactiveSettingsPageTest : MainActivityFixture() {
 
     private fun openProactive() {
         openOverview()
-        text(title).performScrollTo().performClick()
+        text(title).scrollAndClick()
     }
 
     private fun openProactiveWithMissingTimezone() {

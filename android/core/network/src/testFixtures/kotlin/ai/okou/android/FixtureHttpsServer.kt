@@ -41,9 +41,7 @@ class FixtureHttpsServer : Closeable {
         }
     }
 
-    override fun close() {
-        trust.use { server.close() }
-    }
+    override fun close(): Unit = trust.use { server.close() }
 }
 
 private object FixtureServerSocketFactory : ServerSocketFactory() {

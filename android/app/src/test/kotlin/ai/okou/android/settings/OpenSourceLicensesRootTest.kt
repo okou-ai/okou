@@ -2,8 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionStage
+import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import androidx.compose.ui.input.key.Key
@@ -11,13 +10,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Before
-import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
 @Config(
@@ -27,10 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 )
 internal class OpenSourceLicensesRootTest : MainActivityFixture() {
 
-    @Before
-    fun resetLicenseCache() {
-        PackagedOpenSourceLicenses.setCachedForTest(null)
-    }
+    @Before fun resetLicenseCache(): Unit = PackagedOpenSourceLicenses.setCachedForTest(null)
 
     @After
     fun close() {
@@ -51,9 +44,8 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
         compose.withKeyboardInput {
             val session = compose.runOnIdle {
                 val app = compose.activity.application as PendingWorkspaceApplication
-                app.authorizationResponse.completeExceptionally(
-                    ApiFailure.Http(400, "BAD_REQUEST", null, null),
-                )
+                val failure = ApiFailure.Http(400, "BAD_REQUEST", null, null)
+                app.authorizationResponse.completeExceptionally(failure)
                 compose.activity.sessionModel()
             }
             waitIdle {
@@ -65,9 +57,9 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             compose.openChatListSettings()
             val label = compose.activity.getString(SettingsR.string.settings_open_source_licenses)
             val entry = text(label).performScrollTo().assertIsEnabled().requestFocus()
-            val entryBounds = entry.assertIsFocused().getUnclippedBoundsInRoot()
+            val entryBounds = entry.assertIsFocused().bounds()
             assertNull(PackagedOpenSourceLicenses.cached)
-            entry.performKeyInput { pressKey(Key.Enter) }
+            entry.press(Key.Enter)
 
             val search = awaitSearch()
             search.performTextReplacement("no installed library matches this")
@@ -76,17 +68,16 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             assertMissing("No matching licenses")
             search.performTextReplacement("org.commonmark:commonmark")
             val library = text("CommonMark").requestFocus()
-            val libraryBounds = library.assertIsFocused().getUnclippedBoundsInRoot()
-            library.performKeyInput { pressKey(Key.Enter) }
-            text("License text").performScrollTo().assertIsDisplayed()
+            val libraryBounds = library.assertIsFocused().bounds()
+            library.press(Key.Enter)
+            text("License text").scrollAndAssertDisplayed()
             assertTrue(hasAny(hasText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)))
             val app = compose.activity.application as PendingWorkspaceApplication
             val android = shadowOf(app)
             android.checkActivities(true)
             try {
                 text(compose.activity.getString(SettingsR.string.settings_license_website))
-                    .performScrollTo()
-                    .performClick()
+                    .scrollAndClick()
                 waitExists(hasText(compose.activity.getString(UiR.string.browser_unavailable)))
             } finally {
                 android.checkActivities(false)
@@ -95,10 +86,10 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             clickBack()
             search.assertTextContains("org.commonmark:commonmark")
             waitExists(hasText("CommonMark") and isFocused())
-            assertEquals(libraryBounds, library.getUnclippedBoundsInRoot())
+            assertEquals(libraryBounds, library.bounds())
             clickBack()
             entry.assertIsFocused().assertIsDisplayed()
-            assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
+            assertEquals(entryBounds, entry.bounds())
         }
 
     @Test
@@ -114,8 +105,8 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             assertEquals(2f, configuration.fontScale)
             val search = openReadyWorkspaceLicenses()
             assertTitleWraps("Open source licenses")
-            val searchBounds = search.getUnclippedBoundsInRoot()
-            val pageBounds = compose.onRoot().getUnclippedBoundsInRoot()
+            val searchBounds = search.bounds()
+            val pageBounds = compose.onRoot().bounds()
             assertEquals(16.dp, searchBounds.left - pageBounds.left)
             assertEquals(16.dp, pageBounds.right - searchBounds.right)
 
@@ -139,7 +130,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
     fun returnsToListWhenRecreatedDetailIdIsAbsentFromInstalledCatalog() {
         openReadyWorkspaceLicenses().performTextReplacement("Unicode-3.0")
         text("Mermaid Native").performClick()
-        text("Notices").performScrollTo().assertIsDisplayed()
+        text("Notices").scrollAndAssertDisplayed()
         assertTrue(hasAny(hasText("Copyright © 1991-2026 Unicode, Inc.", substring = true)))
         val installed = checkNotNull(PackagedOpenSourceLicenses.cached)
         PackagedOpenSourceLicenses.setCachedForTest(
@@ -161,8 +152,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
         waitIdle { session.uiState.value.stage == SessionStage.Ready }
         compose.openChatListSettings()
         text(compose.activity.getString(SettingsR.string.settings_open_source_licenses))
-            .performScrollTo()
-            .performClick()
+            .scrollAndClick()
         return awaitSearch()
     }
 

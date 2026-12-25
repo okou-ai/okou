@@ -5,19 +5,15 @@ import android.provider.Settings
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import android.view.WindowInsets
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.*
+import org.robolectric.annotation.*
 
 /** Every page's own ground fills the window behind the system bars; only its content is inset. */
 @RunWith(RobolectricTestRunner::class)
@@ -41,10 +37,10 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
     fun settingsContentClearsTheStatusBarAndScrollsUnderTheGestureBar() {
         openInbox()
         compose.openChatListSettings()
-        val root = compose.onRoot().getUnclippedBoundsInRoot()
-        assertTrue(text("Settings").getUnclippedBoundsInRoot().top >= StatusBar)
+        val root = compose.onRoot().bounds()
+        assertTrue(text("Settings").bounds().top >= StatusBar)
         val page = compose.onNode(hasVerticalScroll)
-        assertEquals(root.bottom, page.getUnclippedBoundsInRoot().bottom)
+        assertEquals(root.bottom, page.bounds().bottom)
 
         page.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(0f, 100_000f)) }
         compose.waitForIdle()
@@ -84,14 +80,11 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
     fun eachPaneOfAWideWindowKeepsItsGroundToBothEdges() {
         openInbox()
         text("Personal chat").performClick()
-        val pane = tag("conversation").getUnclippedBoundsInRoot().left
+        val pane = tag("conversation").bounds().left
         val split = with(compose.density) { pane.roundToPx() }
         for ((row, colors) in edgeRows()) {
-            assertEquals(
-                "List pane, $row",
-                setOf(Color(0xFFFCF9F8)),
-                colors.take(split - 1).toSet(),
-            )
+            val diagnostic = "List pane, $row"
+            assertEquals(diagnostic, setOf(Color(0xFFFCF9F8)), colors.take(split - 1).toSet())
             assertEquals("Detail pane, $row", setOf(Color.White), colors.drop(split).toSet())
         }
     }
@@ -130,10 +123,8 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         val back = PredictiveBackGesture(compose)
         back.start(progress = 0.11f)
         val dragged = edgeRows().first().second.first()
-        assertTrue(
-            "Expected predictive back ground between $search and $inbox, saw $dragged",
-            dragged != search && dragged != inbox,
-        )
+        val diagnostic = "Expected predictive back ground between $search and $inbox, saw $dragged"
+        assertTrue(diagnostic, dragged != search && dragged != inbox)
         assertEdges("Predictive back", dragged)
         back.cancel()
         assertEdges("Cancelled predictive back", search)
@@ -163,10 +154,8 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
                 repeat(3) {
                     advanceFrame()
                     val pixel = edgeRows().first().second.first()
-                    assertTrue(
-                        "Reduced-motion Search drew intermediate ground $pixel",
-                        pixel == inbox || pixel == search,
-                    )
+                    val diagnostic = "Reduced-motion Search drew intermediate ground $pixel"
+                    assertTrue(diagnostic, pixel == inbox || pixel == search)
                 }
                 assertEdges("Reduced-motion Search", search)
             }
@@ -179,10 +168,8 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
                 repeat(3) {
                     advanceFrame()
                     val pixel = edgeRows().first().second.first()
-                    assertTrue(
-                        "Reduced-motion Inbox drew intermediate ground $pixel",
-                        pixel == inbox || pixel == search,
-                    )
+                    val diagnostic = "Reduced-motion Inbox drew intermediate ground $pixel"
+                    assertTrue(diagnostic, pixel == inbox || pixel == search)
                 }
                 assertEdges("Reduced-motion Inbox", inbox)
             }
@@ -194,7 +181,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun assertInboxAndSettingsGrounds(inbox: Color, grouped: Color) {
         openInbox()
-        assertTrue(tag("chat_list").getUnclippedBoundsInRoot().top >= StatusBar)
+        assertTrue(tag("chat_list").bounds().top >= StatusBar)
         assertEdges("Inbox", inbox)
         compose.openChatListSettings()
         text("Settings").assertIsDisplayed()

@@ -3,29 +3,22 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.connectors.ConnectorAuthorization
-import ai.okou.android.connectors.ConnectorBrandIcon
-import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.connectors.*
 import android.os.Looper
 import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class MailAppIntegrationTest : MailAppPanelFixture() {
     private val mailCard = hasTestTag("mail-review-card")
 
@@ -138,13 +131,13 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
             withMailFixture(reconnectDraft(MailDraftStatus.QUEUED, false), authorization) {
                 waitDisplayed(mailCard and hasText("Reconnect required"))
                 openBatch()
-                node(batchRow and hasText("Reconnect required")).assertIsDisplayed().performClick()
+                node(batchRow and hasText("Reconnect required")).assertDisplayedAndClick()
                 compose
                     .onAllNodes(hasText("Reconnect required") and inPanel)
                     .onFirst()
                     .assertIsDisplayed()
                 assertDisplayed("Reconnect", "Check status")
-                text("Draft details are unavailable.").performScrollTo().assertIsDisplayed()
+                text("Draft details are unavailable.").scrollAndAssertDisplayed()
                 assertMissing(
                     "Queued to send shortly. Status updates automatically once sent.",
                     "Send",
@@ -264,7 +257,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
             withMailFixture(reconnectDraft(), authorization, keyboard = true) { fixture ->
                 openReconnectDraft()
                 val reconnectButton = node(hasText("Reconnect") and hasClickAction() and inPanel)
-                reconnectButton.assertIsDisplayed().performClick()
+                reconnectButton.assertDisplayedAndClick()
                 waitNode(hasText("Draft mailbox") and inSheet)
                 if (deleteDraft)
                     compose.runOnIdle {

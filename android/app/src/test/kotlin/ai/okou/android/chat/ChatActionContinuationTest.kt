@@ -1,20 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.chat.FollowupDelivery as Delivery
 import ai.okou.android.chat.FollowupState as Followup
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.SubscriptionResetResult
+import ai.okou.android.settings.*
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -60,10 +56,8 @@ class ChatActionContinuationTest {
             val history = MutableStateFlow(historyWithInput(thread, webId, Delivery.Revoked))
             val prompt = block.request.callbackPrompt
             val action = ChatActionContinuation(api.service, history)
-            assertEquals(
-                Delivery.Revoked,
-                action.send(thread, first.clientEventId, prompt, first.sortEventId),
-            )
+            val actual = action.send(thread, first.clientEventId, prompt, first.sortEventId)
+            assertEquals(Delivery.Revoked, actual)
             assertEquals(0, api.requests.count { it.method == "POST" })
             assertEquals(
                 Delivery.Sent,
@@ -74,9 +68,7 @@ class ChatActionContinuationTest {
                 "4c1d2b33-2b00-335a-b4c1-857c882a9bf4",
                 api.inputs
                     .getValue("fbcf4413-d6be-35b9-83ea-f1b5f9430aa5")
-                    .getValue("chatThreadSortEventId")
-                    .jsonPrimitive
-                    .content,
+                    .str("chatThreadSortEventId"),
             )
         }
     }
@@ -113,10 +105,8 @@ class ChatActionContinuationTest {
                 val continuation = ChatActionContinuation(api.service, history)
                 assertEquals(Delivery.Sent, continuation.send(thread, id, prompt))
                 assertEquals(1, api.requests.count { it.method == "POST" })
-                assertEquals(
-                    webId,
-                    api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
-                )
+                val actual = api.inputs.getValue(id).str("chatThreadSortEventId")
+                assertEquals(webId, actual)
                 history.value = historyWithInput(thread, id, Delivery.Rejected)
                 assertEquals(Delivery.Rejected, continuation.send(thread, id, prompt))
                 assertEquals(1, api.requests.count { it.method == "POST" })
@@ -322,10 +312,8 @@ class ChatActionContinuationTest {
             activateReady(questionForm)
             assertTrue(model.open(questionForm))
             model.edit(questionForm, "name", JsonPrimitive("Ada"))
-            model.submit(
-                questionForm,
-                labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过"),
-            )
+            val labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过")
+            model.submit(questionForm, labels = labels)
             runCurrent()
 
             val acceptWrite = api.writes.single()

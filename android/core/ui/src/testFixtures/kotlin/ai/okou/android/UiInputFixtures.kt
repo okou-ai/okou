@@ -2,8 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.web.AuthenticatedWebOpener
 import androidx.annotation.RequiresApi
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.*
 import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.HttpUrl
 

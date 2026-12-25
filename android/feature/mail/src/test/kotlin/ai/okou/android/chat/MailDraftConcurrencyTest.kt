@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.expectFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*

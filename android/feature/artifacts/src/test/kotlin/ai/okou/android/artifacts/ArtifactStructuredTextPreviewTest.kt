@@ -1,16 +1,13 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LocalPagerSettled
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactDocumentFormat as DocumentFormat
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -21,22 +18,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.style.ResolvedTextDirection
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ArtifactsTestApplication::class)
@@ -54,10 +46,8 @@ internal abstract class ArtifactPreviewFixture {
     ) = compose.setContent {
         val themed: @Composable () -> Unit = { OkouTheme(dark = dark, content = content) }
         if (rtl) {
-            CompositionLocalProvider(
-                LocalLayoutDirection provides LayoutDirection.Rtl,
-                content = themed,
-            )
+            val layoutDirectionOverride = LocalLayoutDirection provides LayoutDirection.Rtl
+            CompositionLocalProvider(layoutDirectionOverride, content = themed)
         } else {
             themed()
         }
@@ -825,11 +815,10 @@ internal class ArtifactStructuredTextPreviewTest : ArtifactPreviewFixture() {
         structured: ArtifactStructuredText?,
         active: Boolean = true,
         dark: Boolean = false,
-    ) {
+    ) =
         setThemedContent(dark = dark) {
             StructuredPreview("doc-$title", title, text, structured = structured, active = active)
         }
-    }
 
     private companion object {
         const val WIDE_CSV =

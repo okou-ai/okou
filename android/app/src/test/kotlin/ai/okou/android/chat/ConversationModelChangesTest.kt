@@ -4,8 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.generated.*
 import ai.okou.android.artifacts.inlineImageSource
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -156,10 +155,8 @@ class ConversationModelChangesTest {
             val block = projectEvents(event).messages.single().blocks.single()
             assertEquals(part, HistoryBlockKind.Unsupported, block.kind)
             assertEquals(Json.parseToJsonElement(part).toString(), block.text)
-            assertEquals(
-                event.archiveJson(),
-                HistoryEvent.decode(event.archiveJson()).archiveJson(),
-            )
+            val expected = event.archiveJson()
+            assertEquals(expected, HistoryEvent.decode(event.archiveJson()).archiveJson())
         }
     }
 
@@ -214,7 +211,9 @@ class ConversationModelChangesTest {
                 2,
                 type = "input.prompt",
                 payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"hello"},{"type":"future","data":[null,7]}]}}""",
+                    promptPartsPayload(
+                        """{"type":"text","text":"hello"},{"type":"future","data":[null,7]}""",
+                    ),
             )
         val rejected =
             testHistoryEvent(
@@ -331,7 +330,7 @@ class ConversationModelChangesTest {
             HISTORY_RUN,
             1,
             type = "input.prompt",
-            payload = """{"userMessage":{"version":1,"parts":[${parts.joinToString(",")}]}}""",
+            payload = promptPartsPayload(parts.joinToString(",")),
         )
 
     private fun input(

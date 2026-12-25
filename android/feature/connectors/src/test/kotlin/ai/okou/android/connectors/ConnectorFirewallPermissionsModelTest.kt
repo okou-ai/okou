@@ -35,11 +35,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         invalidations: Flow<Invalidation> = emptyFlow(),
         exercise: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) =
-        withModel(
-            CONNECTOR_CALENDAR,
-            configure = configure,
-            permissionInvalidations = invalidations,
-        ) { f, m ->
+        withModel(CONNECTOR_CALENDAR, configure, permissionInvalidations = invalidations) { f, m ->
             m.openPermissions()
             exercise(f, m)
         }

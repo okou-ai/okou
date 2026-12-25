@@ -13,24 +13,21 @@ internal class ChatFilePreviewFixture(private val api: ChatListApiFixture) {
 
     fun install() {
         val fileId = "51446000-0000-4000-8000-000000000001"
-        api.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                historyEventWire(
-                    id = "51446000-0000-4000-8000-000000000002",
-                    seq = 1,
-                    type = "input.prompt",
-                    payload =
-                        """
+        api.setChatHistory(
+            historyEventWire(
+                "51446000-0000-4000-8000-000000000002",
+                1,
+                type = "input.prompt",
+                payload =
+                    """
                         {"userMessage":{"version":1,"parts":[
                           {"type":"text","text":"$prompt"},
                           {"type":"file","fileId":"$fileId","filenameSnapshot":"$filename","contentType":"text/plain"}
                         ]}}
                         """
-                            .trimIndent(),
-                ),
-                completedEventWire("51446000-0000-4000-8000-000000000003", 2),
+                        .trimIndent(),
             ),
+            completedEventWire("51446000-0000-4000-8000-000000000003", 2),
         )
         val previewUrl = api.server.url("/chat-file/preview")
         val originalUrl = api.server.url("/chat-file/download")

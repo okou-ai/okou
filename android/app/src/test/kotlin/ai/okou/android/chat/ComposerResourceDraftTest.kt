@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.SaveThreadDraft
-import ai.okou.android.api.generated.SaveWorkspaceDraft
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.EditableComposerDraft as Draft
+import ai.okou.android.parseJsonObject
 import androidx.compose.ui.text.TextRange
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -28,10 +28,9 @@ internal class ComposerResourceDraftTest {
         """{"type":"template","titleSnapshot":"Style","template":{"type":"$kind","selection":$selection}}"""
 
     private fun document(parts: String) =
-        Json.parseToJsonElement(
-                """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
-            )
-            .jsonObject
+        parseJsonObject(
+            """{"draftUserMessage":{"version":1,"parts":[$parts]},"draftAttachments":null}""",
+        )
 
     private fun assertSentMessage(expected: JsonObject, draft: Draft) =
         assertEquals(
@@ -78,8 +77,8 @@ internal class ComposerResourceDraftTest {
     @Test
     fun quoteNotesKeepScopedSkillAndTemplateAlongsideVoiceAndAnUploadedFile() {
         fun withNote(refs: String) =
-            Json.parseToJsonElement(
-                    """{
+            parseJsonObject(
+                """{
               "draftUserMessage":{"version":1,"parts":[
                 {"type":"voice","clips":[{"fileId":"$id"}]},
                 $file,
@@ -89,8 +88,8 @@ internal class ComposerResourceDraftTest {
               ]},
               "draftAttachments":[{"id":"file-1","filename":"note","contentType":"text/plain","size":8,"url":"/artifacts/note"}]
             }""",
-                )
-                .jsonObject
+            )
+
         val original = withNote("$artifact,$directory,$skill,$deck")
         val draft = original.restore()
         assertEquals(listOf("@src/main.kt", "/review"), draft.textGaps.map { it.text })
@@ -310,13 +309,13 @@ internal class ComposerResourceDraftTest {
             type: String = "text/plain",
             size: String = "8",
         ) =
-            Json.parseToJsonElement(
-                    """{"draftUserMessage":{"version":1,"parts":[$skill,
+            parseJsonObject(
+                """{"draftUserMessage":{"version":1,"parts":[$skill,
                     {"type":"file","fileId":"$id","filenameSnapshot":"$name","contentType":"$type"}]},
                     "draftAttachments":[
                     {"id":"$id","url":"/notes","filename":"$name","contentType":"$type","size":$size}]}""",
-                )
-                .jsonObject
+            )
+
         val valid = snapshot()
         assertEquals(valid, valid.restore().draftDocument())
         for (draft in
@@ -341,10 +340,9 @@ internal class ComposerResourceDraftTest {
 
     @Test
     fun suggestionContextCannotHideMissingOrMismatchedUploads() {
-        val context =
-            Json.parseToJsonElement("""{"type":"additional_info","text":"Try"}""").jsonObject
+        val context = parseJsonObject("""{"type":"additional_info","text":"Try"}""")
         val upload = ChatAttachmentReference("f", "Notes", "text/plain", 8, "/notes")
-        val parts = listOf(context, Json.parseToJsonElement(skill).jsonObject, upload.draftPart())
+        val parts = listOf(context, parseJsonObject(skill), upload.draftPart())
         val files = listOf(upload)
         assertNull(handoffDraftContent(parts + upload.draftPart(), files))
         assertNull(handoffDraftContent(parts, files + upload))

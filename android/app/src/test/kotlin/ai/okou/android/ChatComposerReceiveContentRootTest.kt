@@ -7,33 +7,21 @@ import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
 import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.PendingComposerEntryKind
 import ai.okou.android.state.JournalEditor
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ContentResolver
+import android.content.*
 import android.content.Context
 import android.content.pm.ProviderInfo
 import android.net.Uri
 import android.os.Looper
-import android.view.DragEvent
-import android.view.InputDevice
-import android.view.KeyCharacterMap
-import android.view.KeyEvent
+import android.view.*
 import android.view.View
-import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
-import android.view.inputmethod.InputContentInfo
+import android.view.inputmethod.*
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldBuffer
-import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.*
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.core.view.inputmethod.EditorInfoCompat
@@ -46,8 +34,7 @@ import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowContentResolver
 
 open class ComposerReceiveContentApplication : ComposerRootApplication() {
@@ -60,11 +47,7 @@ open class ComposerReceiveContentApplication : ComposerRootApplication() {
 }
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ComposerReceiveContentApplication::class,
-)
+@Config(application = ComposerReceiveContentApplication::class)
 internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture() {
     @Test
     fun pastingMediaOnlyClipAttachesImageAndPreservesDraftTextAndSelection() {
@@ -92,12 +75,11 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             )
         val captionUri = registerExternalFile("com.external.ui.singlemixed", "caption.png")
         val input = openFocusedInput()
+        val clipDescription = ClipDescription("mixed", arrayOf("text/plain", "application/pdf"))
         val mixed =
-            ClipData(
-                    ClipDescription("mixed", arrayOf("text/plain", "application/pdf")),
-                    ClipData.Item("Please review"),
-                )
-                .apply { addItem(ClipData.Item(pdfUri)) }
+            ClipData(clipDescription, ClipData.Item("Please review")).apply {
+                addItem(ClipData.Item(pdfUri))
+            }
         pasteClip(input, mixed)
         val pdfAttachment = awaitUploadedAttachment("spec.pdf")
         input.assertTextContains("Please review")
@@ -301,7 +283,7 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
             waitMainIdle(5_000) { model.uiState.value.journal != null }
             tag("message_input").assertIsNotEnabled()
             compose.runOnIdle { editable = true }
-            tag("message_input").assertIsDisplayed().performClick()
+            tag("message_input").assertDisplayedAndClick()
             val editorInfo = EditorInfo()
             val connection = onIdle {
                 focusedInputConnection(compose.activity, editorInfo)
@@ -484,11 +466,9 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
     private fun JournalEditor.applyInput(
         transform: InputTransformation,
         change: TextFieldBuffer.() -> Unit,
-    ) {
-        state.edit {
-            change()
-            with(transform) { transformInput() }
-        }
+    ): Unit = state.edit {
+        change()
+        with(transform) { transformInput() }
     }
 
     @Test
@@ -795,12 +775,8 @@ private fun dropPdf(
             Offset(node.size.width / 2f, node.size.height / 2f),
         )
     val description = ClipDescription("drop", arrayOf("application/pdf"))
-    return dispatchDrop(
-        findAndroidComposeView(activity.window.decorView),
-        center,
-        description,
-        ClipData(description, item),
-    )
+    val composeView = findAndroidComposeView(activity.window.decorView)
+    return dispatchDrop(composeView, center, description, ClipData(description, item))
 }
 
 private fun dispatchDrop(

@@ -1,12 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.httpError
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.api.*
+import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.SearchMessageHit as MessageHit
 import ai.okou.android.chat.WorkspaceSearchModel as SearchModel
@@ -26,9 +22,8 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -299,10 +294,8 @@ class WorkspaceSearchModelTest {
                 listOf("chat2", "chat9", "chat8", "chat7", "chat6", "chat5", "chat4", "chat3"),
                 store.observe(identity.copy(sessionId = "renewed")).first(),
             )
-            assertEquals(
-                listOf("other-chat"),
-                store.observe(identity.copy(workspaceId = "other")).first(),
-            )
+            val expectedList = listOf("other-chat")
+            assertEquals(expectedList, store.observe(identity.copy(workspaceId = "other")).first())
             assertEquals(
                 emptyList<String>(),
                 store.observe(identity.copy(userId = "other")).first(),
@@ -473,10 +466,8 @@ class WorkspaceSearchModelTest {
         assertEquals(expectedList, searchHits.rows.map { it.target })
 
         val customScope = checkNotNull(state.connectorCatalog(Scope.Custom, null, "").sections)
-        assertEquals(
-            listOf(Target.Custom("custom-billing")),
-            customScope.discover.map { it.target },
-        )
+        val expected = listOf(Target.Custom("custom-billing"))
+        assertEquals(expected, customScope.discover.map { it.target })
         assertNull(customScope.discoverHeading)
     }
 
@@ -680,11 +671,10 @@ class WorkspaceSearchModelTest {
     private suspend fun withStore(file: File, run: suspend (SearchRecentChatsStore) -> Unit) =
         coroutineScope {
             val job = Job(coroutineContext[Job])
+            val scope = CoroutineScope(coroutineContext + job)
             val store =
                 SearchRecentChatsStore(
-                    PreferenceDataStoreFactory.create(
-                        scope = CoroutineScope(coroutineContext + job),
-                    ) {
+                    PreferenceDataStoreFactory.create(scope = scope) {
                         file
                     },
                 )

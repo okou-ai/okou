@@ -8,14 +8,11 @@ import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.politeLiveRegion
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -194,10 +191,10 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
             )
         render { ElicitationActionCard(form) }
         openSheet()
-        text("Select an option").performScrollTo().performClick()
+        text("Select an option").scrollAndClick()
         awaitCardText("APAC").performClick()
         listOf("Work", "Home", "Notify me", "Clear").forEach {
-            text(it).performScrollTo().performClick()
+            text(it).scrollAndClick()
         }
         text("Submit").performClick()
         awaitSubmitted()
@@ -222,10 +219,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         node(hasText("Couldn’t submit your response. Try again.") and inSheet).assertIsDisplayed()
         assertMissing("Check status")
         api.send = {}
-        node(hasText("Submit") and inSheet).assertIsEnabled().performClick()
+        node(hasText("Submit") and inSheet).assertEnabledAndClick()
         awaitSubmitted()
         compose.runOnIdle {
-            assertEquals(2, api.writes.size)
             val expected = listOf(form.requestId, form.requestId)
             assertEquals(expected, api.writes.map { it.clientEventId })
             assertTrue(api.writes.last().prompt.orEmpty().contains(""""name":"Ada""""))
@@ -360,21 +356,19 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         }
 
     @Test
-    fun sheetBackedSubmitShowsItsProgressOnTheCard() {
-        withHeldSend {
-            render {
-                ElicitationActionCard(
-                    elicitationFixtureRequest(""""owner":{"type":"string","title":"Owner"}"""),
-                )
-            }
-            openSheet()
-            node(hasSetTextAction()).performTextInput("ops")
-            node(hasText("Submit") and hasClickAction() and inSheet).performClick()
-            await(
-                hasTestTag("elicitation-action-card") and hasText("Submitting…", substring = true),
+    fun sheetBackedSubmitShowsItsProgressOnTheCard(): Unit = withHeldSend {
+        render {
+            ElicitationActionCard(
+                elicitationFixtureRequest(""""owner":{"type":"string","title":"Owner"}"""),
             )
-            assertSheetAnswers { assertIsNotEnabled() }
         }
+        openSheet()
+        node(hasSetTextAction()).performTextInput("ops")
+        node(hasText("Submit") and hasClickAction() and inSheet).performClick()
+        await(
+            hasTestTag("elicitation-action-card") and hasText("Submitting…", substring = true),
+        )
+        assertSheetAnswers { assertIsNotEnabled() }
     }
 
     @Test
@@ -409,7 +403,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         render { ElicitationActionCard(envForm()) }
         awaitCardText("Couldn’t check this request. You can still submit.").assert(politeLiveRegion)
         text("prod").performClick()
-        text("Submit").assertIsEnabled().performClick()
+        text("Submit").assertEnabledAndClick()
         awaitSubmitted()
         compose.runOnIdle { assertEquals(1, api.writes.size) }
     }
@@ -445,21 +439,16 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         )
         // Share preview renders the same structured block cleanly in light mode.
         compose.runOnUiThread { renderShare = true }
-        assertDisplayed(
-            tag("user_question_answer"),
-            text("Target environment"),
-            text("API\nMobile"),
-        )
+        val answerNode = tag("user_question_answer")
+        assertDisplayed(answerNode, text("Target environment"), text("API\nMobile"))
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
     fun questionAnswerAndReadFailureCardRemainReadableAtCompact320dpAnd200PercentFontScale() {
         api.observe = { _, _ -> throw httpError(503, retryAfter = 0) }
-        val block =
-            questionAnswerBlock(
-                HistoryQuestionAnswerItem("deploy", "Deployment region", listOf("us-east-1")),
-            )
+        val item = HistoryQuestionAnswerItem("deploy", "Deployment region", listOf("us-east-1"))
+        val block = questionAnswerBlock(item)
         render(fontScale = 2f) {
             Column {
                 ElicitationActionCard(envForm())
@@ -604,7 +593,7 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         renderQuestion(form)
         openSheet()
         node(singleWriteIn).performTextInput("Japan")
-        text("Select an option").performScrollTo().performClick()
+        text("Select an option").scrollAndClick()
         awaitCardText("APAC").performClick()
         assertMissing("Japan")
         text("Submit").performClick()
@@ -727,16 +716,11 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         openSheet()
         node(hasSetTextAction()).performTextInput("Send tomorrow")
         if (dropdown) {
-            text("Select an option").performScrollTo().performClick()
+            text("Select an option").scrollAndClick()
             await("A")
         }
         text("A").performClick()
-        compose
-            .onAllNodesWithText("Clear")
-            .assertCountEquals(2)
-            .onFirst()
-            .performScrollTo()
-            .performClick()
+        compose.onAllNodesWithText("Clear").assertCountEquals(2).onFirst().scrollAndClick()
         text("Send tomorrow").assertExists()
         text("Submit").performClick()
         checkQuestionReceipt("accept", """{"notes":"Send tomorrow"}""")
@@ -757,16 +741,16 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
         closeSheet()
         compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
         openSheet()
-        text("A").performScrollTo().performClick()
+        text("A").scrollAndClick()
         assertDisplayed("Submit")
-        text("Clear").performScrollTo().performClick()
+        text("Clear").scrollAndClick()
         assertDisplayed("Skip all")
         node(hasSetTextAction()).performScrollTo().performTextInput("x")
         text("Submit").performClick()
         compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
         node(hasSetTextAction()).performTextClearance()
         withHeldSend {
-            text("Skip all").assertIsDisplayed().performClick()
+            text("Skip all").assertDisplayedAndClick()
             awaitIn("Submitting…", inSheet)
             node(hasText("Submitting…") and inSheet).assertIsNotEnabled()
             node(hasText("Decline to answer") and inSheet).assertIsNotEnabled()
@@ -817,9 +801,9 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
                     sent.userMessage,
                 )
             val parts = document.jsonObject.getValue("parts").jsonArray
-            val context = parts.first().jsonObject.getValue("text").jsonPrimitive.content
+            val context = parts.first().jsonObject.str("text")
             for (json in listOf(wire, context.removePrefix(QuestionAnswerContextPrefix))) {
-                val decision = Json.parseToJsonElement(json).jsonObject
+                val decision = parseJsonObject(json)
                 assertEquals(JsonPrimitive(action), decision["action"])
                 assertEquals(content?.let { Json.parseToJsonElement(it) }, decision["content"])
             }

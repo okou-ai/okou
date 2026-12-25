@@ -195,7 +195,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 }
                 path.endsWith("/subscription-reset") && request.method == "POST" -> {
                     val id = request.requestUrl!!.pathSegments[3]
-                    val key = request.jsonBody().getValue("idempotencyKey").jsonPrimitive.content
+                    val key = request.jsonBody().str("idempotencyKey")
                     resetRequests += id to key
                     val redeemKey = "$id:$key"
                     val alreadyRedeemed = redeemKey in redeemedResetKeys
@@ -265,8 +265,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     billingReads.incrementAndGet()
                     if (billingStatus != 200) failed(billingStatus)
                     else {
-                        val previous =
-                            Json.parseToJsonElement(RecoveryApiFixture.billing).jsonObject
+                        val previous = parseJsonObject(RecoveryApiFixture.billing)
                         val breakdown =
                             Json.parseToJsonElement(
                                 """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]""",
@@ -345,10 +344,9 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     ""","modelWindows":[$items]"""
                 }
                 .orEmpty()
-        return Json.parseToJsonElement(
-                """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":$resetSupport$resetCreditsField$resetExpiryField,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week$modelWindowsField}$credits}""",
-            )
-            .jsonObject
+        return parseJsonObject(
+            """{"id":"$id","type":"$provider","framework":"$framework","isActive":$active,"accountEmail":"$email","planType":"pro","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":$resetSupport$resetCreditsField$resetExpiryField,"subscriptionUsage":{"fiveHour":$shortWindow,"weekly":$week$modelWindowsField}$credits}""",
+        )
     }
 
     private fun modelWindowJson(item: ModelWindowFixture): String {

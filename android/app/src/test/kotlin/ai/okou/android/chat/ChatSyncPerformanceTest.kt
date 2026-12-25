@@ -15,8 +15,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.viewModelScope
-import java.io.File
-import java.io.IOException
+import java.io.*
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -25,9 +24,8 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -506,11 +504,10 @@ class ChatSyncPerformanceTest {
     ) = coroutineScope {
         val job = Job(coroutineContext[Job])
         try {
+            val scope = CoroutineScope(coroutineContext + job)
             val store =
                 ProjectExpansionStore(
-                    PreferenceDataStoreFactory.create(
-                        scope = CoroutineScope(coroutineContext + job),
-                    ) {
+                    PreferenceDataStoreFactory.create(scope = scope) {
                         file
                     },
                 )

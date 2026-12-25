@@ -1,8 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.SettingsApiFixture
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.settings.QuotaPeriod as Period
 import ai.okou.android.settings.SettingsNotice as Notice
@@ -12,8 +11,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -443,13 +441,9 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
 
     @Test
     fun modelWindowsOnlyAccountDoesNotFallBackToLegacyResetAt() {
+        val models = arrayOf(modelWindow("Fable", remaining = 45.0, resetAt = fableReset))
         val quota =
-            claudeQuotas(
-                    models = arrayOf(modelWindow("Fable", remaining = 45.0, resetAt = fableReset)),
-                    resetPeriod = "weekly",
-                    nextResetAt = weekReset,
-                )
-                .single()
+            claudeQuotas(models = models, resetPeriod = "weekly", nextResetAt = weekReset).single()
 
         assertEquals(Period.ModelWeek, quota.period)
         assertEquals("Fable", quota.modelLabel)

@@ -134,7 +134,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
     }
 
     @Test
-    fun sendReceiptKeepsActivityUntilTheSortEventOrAnExplicitReconciliation() {
+    fun sendReceiptKeepsActivityUntilTheSortEventOrAnExplicitReconciliation(): Unit =
         refreshedModelTest(
             settle = true,
             setup = { listRead = { page(chatEventWire(), laterChatEvent()) } },
@@ -177,7 +177,6 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
             model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
             assertEquals(baseline, model.state.threadIds())
         }
-    }
 
     @Test
     fun delayedMissingChatReceiptReachesTheReplacementAfterTheOlderEditorDetaches() {
@@ -575,9 +574,7 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
                     detailRead = { ThreadDetail(null) }
                     historyRowsRead = { _, cursor -> HistoryPage(emptyList(), cursor, false) }
                     eventsRead = { since ->
-                        if (deletion != null) {
-                            readbackGate.hold()
-                        }
+                        if (deletion != null) readbackGate.hold()
                         when {
                             readbackUnavailable -> throw IOException("List readback unavailable")
                             since == null -> page()
@@ -616,10 +613,8 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
                 if (status != 400) {
                     readbackGate.started.await()
                     completeOnExit(readbackGate.release) {
-                        assertEquals(
-                            if (status == 204) null else position,
-                            workspaceHistory.restoreAnchor(),
-                        )
+                        val expected = if (status == 204) null else position
+                        assertEquals(expected, workspaceHistory.restoreAnchor())
                         assertEquals(
                             status == 204,
                             workspaceHistory.uiState.value.transcript == null,
@@ -818,10 +813,8 @@ internal class ChatListWorkspaceIntegrationTest : ChatListWorkspaceTestFixture()
 
             wallNow = 1_700_000_123_000L
             warming.warmThread(CHAT_IN_PROJECT)
-            assertEquals(
-                1_700_000_123_000L,
-                workspaceCache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt,
-            )
+            val actual = workspaceCache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt
+            assertEquals(1_700_000_123_000L, actual)
         }
     }
 }

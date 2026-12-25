@@ -21,13 +21,10 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.io.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -183,10 +180,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             ) {
                 tapAttachment("demo.mp4")
                 waitDesc("Play")
-                assertDisplayed(
-                    tag("artifact_video_controls"),
-                    unmergedTag("artifact_video_play_overlay"),
-                )
+                val videoControls = tag("artifact_video_controls")
+                assertDisplayed(videoControls, unmergedTag("artifact_video_play_overlay"))
                 assertMissing("Open with")
                 assertEquals(0, players.created.size)
                 val activePlayer = assertActiveMediaPlayer(players, true, videoFile)
@@ -260,10 +255,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                 // Share stands in the bar; the menu holds Open with and Save file.
                 desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
                 desc(str(UiR.string.chat_more_actions)).performClick()
-                assertDisplayed(
-                    text(str(MediaR.string.artifact_open_with)),
-                    text(str(MediaR.string.artifact_save)),
-                )
+                val openWith = text(str(MediaR.string.artifact_open_with))
+                assertDisplayed(openWith, text(str(MediaR.string.artifact_save)))
             }
             // JSON opens formatted reader card with Copy code and dismisses via toolbar Back.
             tapAttachment("config.json")
@@ -359,11 +352,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val videoRef = ChatAttachmentReference("file-vid", "remote.mp4", "video/mp4", 1024L)
         val audioRef = ChatAttachmentReference("file-aud", "remote.mp3", "audio/mpeg", 512L)
         val textRef = ChatAttachmentReference("file-txt", "remote.txt", "text/plain", 128L)
-        withDraftHost(
-            videoRef.restoredAttachment(),
-            audioRef.restoredAttachment(),
-            textRef.restoredAttachment(),
-        ) {
+        val initial = videoRef.restoredAttachment()
+        withDraftHost(initial, audioRef.restoredAttachment(), textRef.restoredAttachment()) {
             tapAttachment("remote.mp4")
             waitIdle(5_000) { openedUploaded.size == 1 }
             tapAttachment("remote.mp3")
@@ -391,7 +381,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             assertFalse(expandHost.expanded)
             val expandLabel = str(MediaR.string.artifact_preview_expand)
             val collapseLabel = str(MediaR.string.artifact_preview_collapse)
-            desc(expandLabel).assertIsDisplayed().performClick()
+            desc(expandLabel).assertDisplayedAndClick()
             waitDesc(collapseLabel)
             assertTrue(expandHost.expanded)
             desc(collapseLabel).performClick()
@@ -539,10 +529,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             setAttachments(second)
             waitText(unavailableLabel)
             desc(imageActions).assertDoesNotExist()
-            performCustomAction(
-                hasContentDescription(unavailableLabel),
-                str(MediaR.string.artifact_image_next_page),
-            )
+            val matcher = hasContentDescription(unavailableLabel)
+            performCustomAction(matcher, str(MediaR.string.artifact_image_next_page))
             waitImage("second.png")
             desc(imageActions).assertIsDisplayed()
         }
@@ -715,7 +703,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
 
         partialText("Thread").performFirstLinkClick()
         waitText(str(R.string.conversation_link_unavailable))
-        desc(str(UiR.string.conversation_code_copy)).assertIsDisplayed().performClick()
+        desc(str(UiR.string.conversation_code_copy)).assertDisplayedAndClick()
         assertClipboardText("val greeting = \"hello\"\n")
     }
 

@@ -6,8 +6,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlinx.coroutines.flow.flow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 

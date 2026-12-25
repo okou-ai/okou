@@ -7,23 +7,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.*
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w800dp-h1000dp")
@@ -51,10 +47,8 @@ class MarkdownLayoutTest {
         assertTrue(widths[1] > widths[0])
 
         val exactFloors = listOf(120.dp, 180.dp)
-        assertEquals(
-            exactFloors,
-            sharedColumnWidths(listOf(200.dp, 500.dp), exactFloors, available = 300.dp),
-        )
+        val actual = sharedColumnWidths(listOf(200.dp, 500.dp), exactFloors, available = 300.dp)
+        assertEquals(exactFloors, actual)
 
         val words = listOf(400.dp, 400.dp)
         assertEquals(words, sharedColumnWidths(natural.map { it + 400.dp }, words, 300.dp))
@@ -123,22 +117,16 @@ class MarkdownLayoutTest {
         for (available in listOf(320.dp, 400.dp, 760.dp)) {
             val zhWidths = metrics.widths(chineseRows, available)
             val enWidths = metrics.widths(englishRows, available)
-            assertTrue(
-                "Chinese table exceeded $available: $zhWidths",
-                zhWidths.totalDp() <= available + 0.5.dp,
-            )
-            assertTrue(
-                "English table exceeded $available: $enWidths",
-                enWidths.totalDp() <= available + 0.5.dp,
-            )
+            val message = "Chinese table exceeded $available: $zhWidths"
+            assertTrue(message, zhWidths.totalDp() <= available + 0.5.dp)
+            val failureMessage = "English table exceeded $available: $enWidths"
+            assertTrue(failureMessage, enWidths.totalDp() <= available + 0.5.dp)
         }
 
         val largeFont = Density(metrics.baseDensity.density, fontScale = 2f)
         val zhLarge = metrics.widths(chineseRows, 320.dp, largeFont)
-        assertTrue(
-            "Chinese table at 200% font scale exceeded 320dp: $zhLarge",
-            zhLarge.totalDp() <= 320.5.dp,
-        )
+        val message = "Chinese table at 200% font scale exceeded 320dp: $zhLarge"
+        assertTrue(message, zhLarge.totalDp() <= 320.5.dp)
     }
 
     @Test
@@ -187,11 +175,8 @@ class MarkdownLayoutTest {
                 ),
                 TextAlign.Start,
             )
-        val longTextCell =
-            MarkdownCell(
-                MarkdownContent(AnnotatedString("这是一段很长的中文说明用于保证表格总宽度大于屏幕")),
-                TextAlign.Start,
-            )
+        val content = MarkdownContent(AnnotatedString("这是一段很长的中文说明用于保证表格总宽度大于屏幕"))
+        val longTextCell = MarkdownCell(content, TextAlign.Start)
         val mediaRows = listOf(listOf(imageCell, cardCell, longTextCell))
         val fiveColRows = parseTableRows(fiveColumnMarkdown)
         val wideTokenRows = parseTableRows(wideTokenMarkdown)
@@ -250,10 +235,8 @@ class MarkdownLayoutTest {
         val largeDensity = Density(metrics.baseDensity.density, fontScale = 2f)
         val compact1x = metrics.widths(compactRows, 400.dp)
         val compact2x = metrics.widths(compactRows, 400.dp, largeDensity)
-        assertTrue(
-            "Expected 200% font scale to widen compact table ($compact1x vs $compact2x)",
-            compact2x.totalDp() > compact1x.totalDp(),
-        )
+        val message = "Expected 200% font scale to widen compact table ($compact1x vs $compact2x)"
+        assertTrue(message, compact2x.totalDp() > compact1x.totalDp())
     }
 
     @Test
@@ -344,10 +327,8 @@ class MarkdownLayoutTest {
 
         val plainColorWidth = widthOf(colorPlain)
         val swatchColorWidth = widthOf(colorAnnotated)
-        assertTrue(
-            "Expected color swatch to add width ($swatchColorWidth vs $plainColorWidth)",
-            swatchColorWidth > plainColorWidth,
-        )
+        val message = "Expected color swatch to add width ($swatchColorWidth vs $plainColorWidth)"
+        assertTrue(message, swatchColorWidth > plainColorWidth)
 
         val readOnlyChatWidth = widthOf(chatLinkText)
         val interactiveChatWidth = widthOf(chatLinkText, actions)
@@ -429,11 +410,8 @@ class MarkdownLayoutTest {
         compose.waitForIdle()
         assertEquals(1, cache.size())
         val remountBounds = tagBounds("conversation_table")
-        assertEquals(
-            (firstBounds.right - firstBounds.left).value,
-            (remountBounds.right - remountBounds.left).value,
-            0.5f,
-        )
+        val expected = (firstBounds.right - firstBounds.left).value
+        assertEquals(expected, (remountBounds.right - remountBounds.left).value, 0.5f)
 
         compose.runOnIdle { width.value = 400.dp }
         compose.waitForIdle()
@@ -628,19 +606,15 @@ class MarkdownLayoutTest {
                     addStringAnnotation("artifact", "https://example.com/quoted", 0, length)
                 },
             )
+        val text = AnnotatedString("Unavailable mail link")
         val fallbackActionContent =
-            MarkdownContent(
-                AnnotatedString("Unavailable mail link"),
-                actions = listOf(MarkdownInsert.Action(0, 21, "fallback")),
-            )
+            MarkdownContent(text, actions = listOf(MarkdownInsert.Action(0, 21, "fallback")))
         val continuationInsert =
             MarkdownInsert.Image(0, 6, 1, "https://example.com/b.png", "Photo2", null)
+        val annotatedString = AnnotatedString("Photo2Continuation caption")
         val continuationBlock =
             MarkdownBlock.Paragraph(
-                MarkdownContent(
-                    AnnotatedString("Photo2Continuation caption"),
-                    images = listOf(continuationInsert),
-                ),
+                MarkdownContent(annotatedString, images = listOf(continuationInsert)),
                 heading = 0,
             )
         val continuationSpan =

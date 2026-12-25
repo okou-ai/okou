@@ -1,33 +1,25 @@
 package ai.okou.android.settings
 
-import ai.okou.android.MemorySnapshotClock
-import ai.okou.android.OkouTheme
-import ai.okou.android.api.generated.settings.ImageToolVendor
-import ai.okou.android.api.generated.settings.imageToolOptions
-import ai.okou.android.api.generated.settings.publicImageToolOptions
+import ai.okou.android.*
+import ai.okou.android.api.generated.settings.*
 import ai.okou.android.auth.WorkspaceIdentity
 import android.graphics.Insets
 import android.view.WindowInsets as PlatformInsets
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
 
@@ -136,11 +128,8 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         for ((id, title) in sampleByVendor) {
             list.performScrollToKey(id)
             val row = compose.onNode(dialogSelectable(title)).assertIsDisplayed()
-            assertLeadingIconRow(
-                label = title,
-                row = row,
-                textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true),
-            )
+            val textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true)
+            assertLeadingIconRow(label = title, row = row, textNode = textNode)
         }
     }
 
@@ -160,11 +149,8 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         val disabledRow = compose.onNode(disabledMatcher).assertIsDisplayed().assertIsNotEnabled()
         val rows = listOf("Nano Banana 3" to enabledRow, "GPT Image 2.6 Sunburst" to disabledRow)
         for ((title, row) in rows) {
-            assertLeadingIconRow(
-                label = title,
-                row = row,
-                textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true),
-            )
+            val textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true)
+            assertLeadingIconRow(label = title, row = row, textNode = textNode)
         }
     }
 
@@ -178,9 +164,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 ModelAccounts("Test workspace", state.value, 800.dp, {})
             }
         }
-        for (title in listOf("ChatGPT", "Claude")) {
-            assertMergedIconHeading(title)
-        }
+        for (title in listOf("ChatGPT", "Claude")) assertMergedIconHeading(title)
         val chatGpt =
             accountItem(
                 "chatgpt-1",
@@ -201,9 +185,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
                 WorkspaceSettingsState(accounts = SettingsRead(listOf(chatGpt, claude, googleAi)))
         }
         val allProviders = listOf("ChatGPT", "Claude", "Google AI")
-        for (title in allProviders) {
-            assertMergedIconHeading(title)
-        }
+        for (title in allProviders) assertMergedIconHeading(title)
         assertNoOverlapAtNarrowLargeFont(
             width = width,
             fontScale = fontScale,

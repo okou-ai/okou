@@ -3,29 +3,22 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL as VALID_ICON
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction as CardAction
 import ai.okou.android.chat.ConnectorConversationRequest as CardRequest
 import ai.okou.android.chat.CustomConnectorTestApi as TestApi
-import ai.okou.android.connectors.ConnectorProblem
-import ai.okou.android.connectors.CustomConnectorAuthorizationStep
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import ai.okou.android.connectors.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.test.*
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -146,13 +139,9 @@ internal class CustomConnectorTestApi(
                 valuesWriteBodies += body
                 failValuesWriteStatus?.let { httpStatusResponse(it) }
                     ?: run {
+                        val account = parseJsonObject(body)["account"]?.jsonObject
                         val targetId =
-                            Json.parseToJsonElement(body)
-                                .jsonObject["account"]
-                                ?.jsonObject
-                                ?.get("connectionId")
-                                ?.jsonPrimitive
-                                ?.content ?: connectionId
+                            account?.get("connectionId")?.jsonPrimitive?.content ?: connectionId
                         markConnected(targetId)
                         jsonResponse(connectorObjectJson(""","connectionId":"$targetId""""))
                     }
@@ -251,7 +240,7 @@ class CustomConnectorConversationModelTest {
             )
             awaitFollowup(id, FollowupState.Sent)
 
-            val writeBody = parseJson(api.valuesWriteBodies.single())
+            val writeBody = parseJsonObject(api.valuesWriteBodies.single())
             val writeAccount = writeBody.getValue("account").jsonObject
             assertEquals("add", writeAccount.str("intent"))
             assertNull(writeAccount["connectionId"])
@@ -276,7 +265,7 @@ class CustomConnectorConversationModelTest {
             customAuth.submitValues(emptyMap())
             awaitPhase(id, Phase.Applied)
 
-            val writeBody = parseJson(api.valuesWriteBodies.single())
+            val writeBody = parseJsonObject(api.valuesWriteBodies.single())
             assertEquals("add", accountIntent(writeBody))
             assertEquals(0, writeBody.getValue("values").jsonArray.size)
         }
@@ -290,11 +279,9 @@ class CustomConnectorConversationModelTest {
             val browser =
                 customAuth.state.first { it?.step is CustomConnectorAuthorizationStep.Browser }
             assertTrue(browser?.step is CustomConnectorAuthorizationStep.Browser)
-            assertEquals(
-                listOf<String?>("android-https"),
-                api.oauthStartNativeCallbackHeaders.toList(),
-            )
-            assertEquals("add", accountIntent(parseJson(api.oauthStartBodies.single())))
+            val expected = listOf<String?>("android-https")
+            assertEquals(expected, api.oauthStartNativeCallbackHeaders.toList())
+            assertEquals("add", accountIntent(parseJsonObject(api.oauthStartBodies.single())))
 
             customAuth.openBrowser { true }
             assertFalse(
@@ -392,7 +379,7 @@ class CustomConnectorConversationModelTest {
             awaitFollowup(id, FollowupState.Sent)
 
             val writeAccount =
-                parseJson(api.valuesWriteBodies.single()).getValue("account").jsonObject
+                parseJsonObject(api.valuesWriteBodies.single()).getValue("account").jsonObject
             assertEquals("reconnect", writeAccount.str("intent"))
             assertEquals(connectionId, writeAccount.str("connectionId"))
             assertEquals("Resume reconnect", sent.single().prompt)
@@ -445,7 +432,7 @@ class CustomConnectorConversationModelTest {
             awaitFollowup(connectId, FollowupState.Sent)
 
             assertEquals(0, api.connectionsReadCount.get())
-            assertEquals("add", accountIntent(parseJson(api.oauthStartBodies.single())))
+            assertEquals("add", accountIntent(parseJsonObject(api.oauthStartBodies.single())))
             assertEquals("Continue with Feishu", sent.single().prompt)
 
             // Already-connected integration-managed connector continues directly without sheet.
@@ -479,7 +466,8 @@ class CustomConnectorConversationModelTest {
             awaitPhase(id, Phase.Applied)
 
             assertEquals(0, api.connectionsReadCount.get())
-            val actual = parseJson(api.valuesWriteBodies.single()).getValue("values").jsonArray.size
+            val actual =
+                parseJsonObject(api.valuesWriteBodies.single()).getValue("values").jsonArray.size
             assertEquals(1, actual)
         }
 
@@ -489,9 +477,8 @@ class CustomConnectorConversationModelTest {
             val id = "uncertain-write"
             val entry = openCustomAuth(id, connectRequest())
 
-            customAuth.submitValues(
-                mapOf("api_token" to "secret-1", "base_url" to "https://crm.example"),
-            )
+            val rawValues = mapOf("api_token" to "secret-1", "base_url" to "https://crm.example")
+            customAuth.submitValues(rawValues)
             val unconfirmed =
                 customAuth.state.first { it?.problem == ConnectorProblem.AuthorizationUnconfirmed }
             assertEquals(ConnectorProblem.AuthorizationUnconfirmed, unconfirmed?.problem)
@@ -546,10 +533,8 @@ class CustomConnectorConversationModelTest {
                 model.entries.first { it[id]?.customConnector?.displayName == name }
             }
             emitAndAwaitName("Renamed CRM", ChatChanges(connectorSlugs = setOf("_crm")))
-            emitAndAwaitName(
-                "Updated By Custom ID",
-                ChatChanges(connectorSlugs = setOf("custom:$customId")),
-            )
+            val chatChanges = ChatChanges(connectorSlugs = setOf("custom:$customId"))
+            emitAndAwaitName("Updated By Custom ID", chatChanges)
             emitAndAwaitName("Updated By Access Change", ChatChanges(connectorAccountAccess = true))
 
             history.value =
@@ -572,9 +557,8 @@ class CustomConnectorConversationModelTest {
 
             customAuth.pause()
             api.failConnectionsReadStatus = 503
-            customAuth.submitValues(
-                mapOf("api_token" to "tok", "base_url" to "https://crm.example"),
-            )
+            val rawValues = mapOf("api_token" to "tok", "base_url" to "https://crm.example")
+            customAuth.submitValues(rawValues)
             awaitReceiptIdle()
 
             model.hideAuthorizationForNavigation()
@@ -861,8 +845,6 @@ class CustomConnectorConversationModelTest {
             assertTrue(overlay.canDismiss)
         }
     }
-
-    private fun parseJson(raw: String) = Json.parseToJsonElement(raw).jsonObject
 
     private fun accountIntent(body: JsonObject) = body.getValue("account").jsonObject.str("intent")
 

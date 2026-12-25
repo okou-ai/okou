@@ -4,8 +4,7 @@ import ai.okou.android.WorkspaceFallbackBackStep as FallbackStep
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.chat.*
-import ai.okou.android.connectors.ConnectorBrowseFilter
-import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.connectors.*
 import ai.okou.android.remotedevices.*
 import ai.okou.android.state.*
 import ai.okou.android.state.SettingsDestination as Dest
@@ -124,10 +123,8 @@ internal class WorkspaceBackStackTransitionsTest {
         fun directoryFilter(scope: ConnectorDirectoryScope, open: Boolean = true) =
             connectorFilter(open, WorkspaceSearchType.Connectors, scope = scope)
         assertNull(directoryFilter(ConnectorDirectoryScope.All, open = false))
-        assertEquals(
-            ConnectorBrowseFilter.of("", "dev"),
-            directoryFilter(ConnectorDirectoryScope.Connected),
-        )
+        val expected = ConnectorBrowseFilter.of("", "dev")
+        assertEquals(expected, directoryFilter(ConnectorDirectoryScope.Connected))
         assertNull(directoryFilter(ConnectorDirectoryScope.Custom))
         assertEquals(ConnectorBrowseFilter.of("git", null), connectorFilter())
         assertNull(connectorFilter(keyword = ""))
@@ -202,10 +199,8 @@ internal class WorkspaceBackStackTransitionsTest {
                 forYou = true,
             ),
         )
-        assertEquals(
-            listOf(WorkspaceDetailPage.Hub(HubDetailKind.Artifact)),
-            contextualBack(target = Target.Chat("chat-a")),
-        )
+        val expected = listOf(WorkspaceDetailPage.Hub(HubDetailKind.Artifact))
+        assertEquals(expected, contextualBack(target = Target.Chat("chat-a")))
         val ancestor = WorkspaceDetailRoute(mainPage(Target.ForYou), 0, 0)
         val mainRoute = WorkspaceDetailRoute(mainPage(Target.Chat("chat-a")), 0, 0)
         val resPage = WorkspaceDetailPage.Resources("chat-a")
@@ -230,16 +225,10 @@ internal class WorkspaceBackStackTransitionsTest {
         assertEquals(mainPage(Target.Chat("chat-a")), linkReturnPage(plain))
         val visit =
             ArtifactPreviewVisit("chat-a", listOf(ArtifactPreviewEntry("artifact://1", "a")), 0)
-        val resEntry =
-            plain.copy(
-                navigation = Navigation(chatResourcesId = "chat-a"),
-                fromPreview = true,
-                preview = visit,
-            )
-        assertEquals(
-            WorkspaceDetailPage.Resources("chat-a", retainedPreviewVisit = visit),
-            linkReturnPage(resEntry),
-        )
+        val navigation = Navigation(chatResourcesId = "chat-a")
+        val resEntry = plain.copy(navigation = navigation, fromPreview = true, preview = visit)
+        val expected = WorkspaceDetailPage.Resources("chat-a", retainedPreviewVisit = visit)
+        assertEquals(expected, linkReturnPage(resEntry))
         assertNull(linkReturnPage(resEntry, hasArtifacts = false))
     }
 
@@ -253,12 +242,8 @@ internal class WorkspaceBackStackTransitionsTest {
         assertEquals("https://img.example/1.png", resolvedExt.link)
         val mermaid = linkReturn(artifact = MermaidChatImageSource)
         assertNull(linkReturnPage(mermaid, activeLink = { MermaidChatImageSource }))
-        val visit =
-            ArtifactPreviewVisit(
-                "chat-a",
-                listOf(ArtifactPreviewEntry(MermaidChatImageSource, "diagram")),
-                0,
-            )
+        val entries = listOf(ArtifactPreviewEntry(MermaidChatImageSource, "diagram"))
+        val visit = ArtifactPreviewVisit("chat-a", entries, 0)
         val resolvedMermaid =
             linkReturnPage(mermaid.copy(preview = visit), activeLink = { MermaidChatImageSource })
                 as WorkspaceDetailPage.InlineArtifact
@@ -294,12 +279,9 @@ internal class WorkspaceBackStackTransitionsTest {
     fun resolveWorkspaceDetailPageRespectsSubpagePrecedenceAndMissingConversation() {
         val main = mainPage(Target.Chat("chat-1"))
         val code = codeVisit(false)
+        val images = ChatDraftPreviewTarget.Images(listOf("img-1"), 0)
         val draft =
-            ChatDraftPreviewVisit(
-                draftKey = "draft-1",
-                target = ChatDraftPreviewTarget.Images(listOf("img-1"), 0),
-                restoreKeyboard = false,
-            )
+            ChatDraftPreviewVisit(draftKey = "draft-1", target = images, restoreKeyboard = false)
         val find =
             ConversationFindVisit(
                 null,
@@ -344,13 +326,9 @@ internal class WorkspaceBackStackTransitionsTest {
         assertTrue(searchPredictiveBack(wide = true, find = true, guards = editing))
         assertFalse(searchPredictiveBack(wide = false, find = true))
         // Search's own exit follows the gesture only from its first page.
+        val guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false)
         assertFalse(
-            searchPredictiveBack(
-                wide = true,
-                find = true,
-                guards = WorkspaceWorkflowGuards(editing = true, writing = false, dirty = false),
-                all = false,
-            ),
+            searchPredictiveBack(wide = true, find = true, guards = guards, all = false),
         )
         assertFalse(
             searchPredictiveBack(wide = true, find = false, guards = editing.copy(dirty = true)),

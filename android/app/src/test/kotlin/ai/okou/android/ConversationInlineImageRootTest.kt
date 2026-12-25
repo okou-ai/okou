@@ -2,20 +2,17 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.chat.ChatChanges
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.lifecycleScope
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private val noImageState = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
 
@@ -172,7 +169,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val denied = unavailableImage(fixture.deniedAlt)
         compose.waitUntil(8_000) { listOf(mainImage, linked, denied).all { hasAny(it) } }
         val references = fixture.references.toList()
-        desc("Copy reply").assertIsDisplayed().performClick()
+        desc("Copy reply").assertDisplayedAndClick()
         val clipboard = compose.activity.clipboardManager()
         compose.waitUntil(5_000) { clipboard.primaryClip != null }
         assertEquals(
@@ -202,7 +199,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         fixture.beforeReadyReference = { check(releaseViewerGrant.await(10, TimeUnit.SECONDS)) }
         val viewer = viewerImage(fixture.readyAlt)
         releaseLatches(releaseViewerGrant) {
-            node(image).assertIsDisplayed().performClick()
+            node(image).assertDisplayedAndClick()
             awaitMatch(viewer).assertIsDisplayed()
             tag("artifact_preview_title").assertIsDisplayed()
             assertTrue(fixture.originals.isEmpty())
@@ -249,7 +246,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         back()
         waitExists(first and isFocused())
         val card = hasContentDescription("Preview List chart") and hasClickAction()
-        node(card).performScrollTo().performClick()
+        node(card).scrollAndClick()
         awaitImage("List chart")
         val actions =
             node(viewerImage("List chart"))
@@ -264,7 +261,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         back()
         waitExists(card and isFocused())
         val last = hasContentDescription("Table chart") and hasClickAction()
-        node(last).performScrollTo().performClick()
+        node(last).scrollAndClick()
         awaitImage("Table chart")
         back()
         waitExists(last and isFocused())

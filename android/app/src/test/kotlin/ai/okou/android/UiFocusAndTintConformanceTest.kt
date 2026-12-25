@@ -1,21 +1,17 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ChatListSource as Source
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.connectors.CustomConnectorMark
-import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.designsystem.foundations.okouColors
+import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
@@ -23,26 +19,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.viewmodel.*
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private const val ACTION_COLOR_DATE = "2026-12-06T00:00:00.000Z"
 private const val ACTION_COLOR_PROJECT = "33333333-3333-4333-8333-333333333333"
@@ -73,11 +63,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 Column {
                     UpdateSettingsRow("1.0.0", null, false, open) { open = true }
                     if (open) {
-                        UpdateControl(
-                            Modifier,
-                            if (checking) "Checking…" else "Retry check",
-                            onClick = if (checking) null else retry,
-                        )
+                        val label = if (checking) "Checking…" else "Retry check"
+                        UpdateControl(Modifier, label, onClick = if (checking) null else retry)
                     }
                 }
             }
@@ -119,9 +106,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         }
         val ring = okouColors(true).onPrimaryAction
         val before = host.pixels()
-        text("Download update")
-            .performSemanticsAction(SemanticsActions.RequestFocus)
-            .assertIsFocused()
+        text("Download update").focus(assertSuccess = false).assertIsFocused()
         val after = host.pixels()
         assertTrue(after.countColor(ring, tolerance = 0f) > before.countColor(ring, tolerance = 0f))
     }
@@ -241,15 +226,11 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         assertFalse(diagnostic, resting.containsColor(variantBlue, tolerance = 0.04f))
         compose.runOnIdle { selectedId.value = threadId }
         val selected = row.pixels()
-        assertNearColor(
-            selected[selected.width / 2, 4],
-            okou.tokens.stateSelected.compositeOver(Color.White),
-        )
+        val actual = selected[selected.width / 2, 4]
+        assertNearColor(actual, okou.tokens.stateSelected.compositeOver(Color.White))
         assertMarks(selected, okou.quietMark, "Selected")
-        assertFalse(
-            "Selected ChatRow marks must not switch to the scheme's onSecondaryContainer",
-            selected.containsColor(selectedRed, tolerance = 0.04f),
-        )
+        val message = "Selected ChatRow marks must not switch to the scheme's onSecondaryContainer"
+        assertFalse(message, selected.containsColor(selectedRed, tolerance = 0.04f))
         compose.runOnIdle {
             selectedId.value = null
             actionsEnabled.value = false
@@ -343,7 +324,7 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         val cornerArcX = 4..7
         val cornerArcY = 4..7
         host.pixels().assertColor(colors.onSurface, false, cornerArcX, cornerArcY)
-        summary.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        summary.focus(assertSuccess = false).assertIsFocused()
         host.pixels().assertColor(colors.onSurface, true, cornerArcX, cornerArcY)
     }
 
@@ -437,10 +418,8 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
             }
             for (i in closed.indices) {
                 assertTrue("Icon $i continues moving", reversing[i] != closing[i])
-                assertTrue(
-                    "Icon $i reverses in place",
-                    reversing[i] != closed[i] && reversing[i] != open[i],
-                )
+                val diagnostic = "Icon $i reverses in place"
+                assertTrue(diagnostic, reversing[i] != closed[i] && reversing[i] != open[i])
             }
             compose.runOnIdle { animationScale.floatValue = 0f }
             advanceFrame()
@@ -495,9 +474,9 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
                 val tokens = okouColors(isDark).tokens
                 val quiet = tokens.mutedForeground
                 text("Your inbox is empty").assertIsDisplayed()
-                action.assertIsDisplayed().assertIsEnabled()
+                action.assertDisplayedAndEnabled()
                 assertEquals(quiet, label.textLayoutResult().layoutInput.style.color)
-                action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                action.focus(assertSuccess = false).assertIsFocused()
                 assertFocusOutline(action, tokens.sidebar, quiet)
                 val hover = tokens.sidebarForeground.copy(alpha = 0.08f)
                 action.performMouseInput { moveTo(center) }
@@ -531,18 +510,16 @@ internal class UiFocusAndTintConformanceTest : ComposeRuleFixture {
         qualifiers = "en-rUS-w400dp-h800dp-xhdpi",
         instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
     )
-    fun collapsedAndClosingProjectBadgesAlignCutoutsInLtr() {
+    fun collapsedAndClosingProjectBadgesAlignCutoutsInLtr() =
         assertProjectBadgeCutouts(LayoutDirection.Ltr)
-    }
 
     @Test
     @Config(
         qualifiers = "en-rUS-w400dp-h800dp-xhdpi",
         instrumentedPackages = ["androidx.vectordrawable.graphics.drawable"],
     )
-    fun collapsedAndClosingProjectBadgesAlignCutoutsInRtl() {
+    fun collapsedAndClosingProjectBadgesAlignCutoutsInRtl() =
         assertProjectBadgeCutouts(LayoutDirection.Rtl)
-    }
 
     private fun assertProjectBadgeCutouts(direction: LayoutDirection) {
         val child =

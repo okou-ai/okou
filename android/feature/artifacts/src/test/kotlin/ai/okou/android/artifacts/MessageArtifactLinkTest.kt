@@ -148,10 +148,8 @@ class MessageArtifactLinkTest {
             )) {
             assertNull(inlineBad, inlineImageSource(inlineBad))
         }
-        assertEquals(
-            "external-image:https://files.example.org/photo.png?signature=example",
-            inlineImageSource("https://files.example.org/a/../photo.png?signature=example"),
-        )
+        val actual = inlineImageSource("https://files.example.org/a/../photo.png?signature=example")
+        assertEquals("external-image:https://files.example.org/photo.png?signature=example", actual)
     }
 
     @Test
@@ -396,11 +394,8 @@ class MessageArtifactLinkTest {
             "${fileApi}file-7&filename=Chart%20v1.png",
             "${fileApi}file-7",
         )
-        assertSameId(
-            "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf",
-            "/f/reader/id/report.pdf#page=1",
-            "/f/reader/id/report.pdf#page=2",
-        )
+        val expected = "https://cdn.vm0.io/artifacts/user_reader/id/report.pdf"
+        assertSameId(expected, "/f/reader/id/report.pdf#page=1", "/f/reader/id/report.pdf#page=2")
 
         val pv = "https://pv-demo.okou.app/"
         val slide = parseMessageArtifact("${pv}#slide-2") as? MessageArtifact.PublishedSite
@@ -495,10 +490,8 @@ class MessageArtifactLinkTest {
                 fileId = "file-ref-1",
                 artifactId = "art-ref-1",
             )
-        assertEquals(
-            ArtifactQuoteMetadata("file-ref-1", "spec.pdf", "art-ref-1"),
-            preview.resolveQuoteMetadata(),
-        )
+        val expected = ArtifactQuoteMetadata("file-ref-1", "spec.pdf", "art-ref-1")
+        assertEquals(expected, preview.resolveQuoteMetadata())
 
         val withoutArtifactId = preview.copy(access = preview.access?.copy(artifactId = null))
         assertEquals(
@@ -522,12 +515,9 @@ class MessageArtifactLinkTest {
             ),
         )
         val externalId = externalMediaPreviewId("https://cdn.example.com/photo.png")
-        checkAbsent(
-            ArtifactPreviewState(
-                id = externalId,
-                item = ArtifactItem(externalId, "photo.png", ArtifactKind.Image, null),
-            ),
-        )
+        val item = ArtifactItem(externalId, "photo.png", ArtifactKind.Image, null)
+        val state = ArtifactPreviewState(id = externalId, item = item)
+        checkAbsent(state)
         checkAbsent(previewWithAccess("art-1", fileId = "  "))
         checkAbsent(previewWithAccess("art-2", title = " ", fileId = "file-2"))
         for (problem in

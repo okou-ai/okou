@@ -2,11 +2,9 @@ package ai.okou.android.settings
 
 import ai.okou.android.OkouTheme
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -16,8 +14,7 @@ import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -109,10 +106,8 @@ internal fun ComposeContentTestRule.setScaledContent(
         if (dark != null) OkouTheme(dark = dark(), content = body) else OkouTheme(content = body)
     }
     if (fontScale != null) {
-        CompositionLocalProvider(
-            LocalDensity provides Density(LocalDensity.current.density, fontScale),
-            content = themed,
-        )
+        val densityOverride = LocalDensity provides Density(LocalDensity.current.density, fontScale)
+        CompositionLocalProvider(densityOverride, content = themed)
     } else {
         themed()
     }

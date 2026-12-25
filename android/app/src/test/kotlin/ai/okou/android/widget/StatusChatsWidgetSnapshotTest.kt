@@ -1,23 +1,17 @@
 package ai.okou.android.widget
 
 import ai.okou.android.SuspendGate
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ProjectListUiState
-import ai.okou.android.entry.homeSurfaceChat
-import ai.okou.android.entry.homeSurfaceIdentity
-import ai.okou.android.entry.homeSurfaceProject
+import ai.okou.android.api.generated.*
+import ai.okou.android.chat.*
+import ai.okou.android.entry.*
 import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus as RunStatus
 import ai.okou.android.widget.WidgetChatState as ChatState
 import java.io.File
 import kotlinx.coroutines.*
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class StatusChatsWidgetSnapshotTest {
@@ -201,11 +195,8 @@ class StatusChatsWidgetSnapshotTest {
         val store = InMemoryWidgetSnapshotStore()
         val refreshed = mutableListOf<StatusChatsWidgetSnapshot?>()
         val publisher = publisher(store, onChanged = { refreshed += it })
-        val storedOrgA =
-            widgetSnapshot(
-                unreadCount = 1,
-                chats = listOf(widgetRow("t-old", "Private org A chat", 900L, ChatState.Unread)),
-            )
+        val chats = listOf(widgetRow("t-old", "Private org A chat", 900L, ChatState.Unread))
+        val storedOrgA = widgetSnapshot(unreadCount = 1, chats = chats)
         store.write(storedOrgA)
 
         // Matching user + workspace stays intact with no clear or refresh flicker.
@@ -281,10 +272,8 @@ class StatusChatsWidgetSnapshotTest {
         val afterFailed = checkNotNull(lastSnapshot)
         assertEquals(2, afterFailed.unreadCount)
         assertEquals(0, afterFailed.workingCount)
-        assertEquals(
-            listOf("t-failed", "t-running", "t-pinned-old", "t-recent-new"),
-            afterFailed.chats.map { it.threadId },
-        )
+        val expected = listOf("t-failed", "t-running", "t-pinned-old", "t-recent-new")
+        assertEquals(expected, afterFailed.chats.map { it.threadId })
         assertEquals("Nightly check", afterFailed.chats.first().title)
     }
 
@@ -391,9 +380,7 @@ class StatusChatsWidgetSnapshotTest {
         val store =
             InMemoryWidgetSnapshotStore(
                 beforeWrite = {
-                    if (++writeCalls == 1) {
-                        writeGate.hold()
-                    }
+                    if (++writeCalls == 1) writeGate.hold()
                 },
             )
         val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()

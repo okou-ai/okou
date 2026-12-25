@@ -9,8 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -18,19 +17,16 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp-mdpi")
@@ -120,7 +116,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
         attachment: DraftChatAttachment,
         fontScale: Float = 1f,
         check: (ChatComposerModel) -> Unit,
-    ) {
+    ): Unit =
         withDraft(Draft(attachments = listOf(attachment))) { model ->
             restoration.setContent {
                 OkouTheme {
@@ -138,7 +134,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             }
             check(model)
         }
-    }
 
     // Flush layout after each frame so the paused host measures the transition as it draws.
     private fun advanceVoiceFrames() =
@@ -307,13 +302,8 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                         LocalVoicePlayback provides playback,
                     ) {
                         Box(Modifier.width(if (narrow.value) 320.dp else 360.dp).testTag("clips")) {
-                            VoiceDrafts(
-                                input,
-                                model,
-                                listOf(current.value),
-                                enabled = true,
-                                source = null,
-                            )
+                            val clips = listOf(current.value)
+                            VoiceDrafts(input, model, clips, enabled = true, source = null)
                         }
                     }
                 }
@@ -419,10 +409,10 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
         withDraft(draft) { model ->
             val target = openField(model)
             waitExists(hasText("Upload failed"))
-            desc("Send").assertIsEnabled().performClick()
+            desc("Send").assertEnabledAndClick()
             assertDisplayed("Voice message · Clip 2 of 2")
             text("Return to editing").performClick()
-            text("Upload failed").performScrollTo().assertIsDisplayed()
+            text("Upload failed").scrollAndAssertDisplayed()
             onIdle {
                 assertEquals(draft.attachments, model.uiState.value.attachments(target))
             }
@@ -455,10 +445,8 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                         LocalDensity provides Density(LocalDensity.current.density, 1.6f),
                     ) {
                         // The space left between the top bar and keyboard in a narrow window.
-                        Box(
-                            Modifier.width(320.dp).height(204.dp).testTag("viewport"),
-                            Alignment.BottomCenter,
-                        ) {
+                        val modifier = Modifier.width(320.dp).height(204.dp).testTag("viewport")
+                        Box(modifier, Alignment.BottomCenter) {
                             ChatComposerField(model, it, sendProjects = emptyList())
                         }
                     }

@@ -8,12 +8,8 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.RemoteDeviceActionModel as ActionModel
-import ai.okou.android.connectors.ConnectorAuthorization
-import ai.okou.android.connectors.ConnectorResult
-import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.instructions.InstructionsPhase
-import ai.okou.android.instructions.PersonalInstructions
-import ai.okou.android.instructions.PersonalInstructionsDraftStore
+import ai.okou.android.connectors.*
+import ai.okou.android.instructions.*
 import ai.okou.android.preferences.*
 import ai.okou.android.push.*
 import ai.okou.android.remotedevices.RemoteDeviceDuration
@@ -21,25 +17,16 @@ import ai.okou.android.settings.*
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.testImageContext
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.io.*
+import java.util.concurrent.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.*
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.*
 import org.junit.Test
@@ -200,11 +187,8 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
                             }
                         val expansion =
                             ProjectExpansionStore(prefsStore("project-expansion.preferences_pb"))
-                        val defaultModelStore =
-                            DefaultModelStore(
-                                prefsStore("default-model.preferences_pb"),
-                                backgroundScope,
-                            )
+                        val preferences = prefsStore("default-model.preferences_pb")
+                        val defaultModelStore = DefaultModelStore(preferences, backgroundScope)
                         val factory = WorkspaceSessionFactory { identity, tokens ->
                             Resource(identity, tokens, composerService).also {
                                 configure(it)
@@ -574,15 +558,11 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     }
 
     private fun resetKey(call: RecordedRequest): String =
-        Json.parseToJsonElement(call.body.readUtf8())
-            .jsonObject
-            .getValue("idempotencyKey")
-            .jsonPrimitive
-            .content
+        parseJsonObject(call.body.readUtf8()).str("idempotencyKey")
 
-    private fun codexSubscription(credits: Int, accountEmail: String = "codex@example.test") =
+    private fun codexSubscription(credits: Int) =
         jsonResponse(
-            """{"id":"${codexResetRequest.accountId}","type":"codex-oauth-token","framework":"codex","accountEmail":"$accountEmail","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits}""",
+            """{"id":"${codexResetRequest.accountId}","type":"codex-oauth-token","framework":"codex","accountEmail":"codex@example.test","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits}""",
         )
 
     @Test
@@ -927,9 +907,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
             val eventId = requireNotNull(request.clientEventId)
             sends += eventId
-            if (!acceptsFollowup) {
-                throw httpError(401)
-            }
+            if (!acceptsFollowup) throw httpError(401)
             return AcceptedInput(requireNotNull(request.threadId))
         }
 
@@ -1328,10 +1306,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     private fun assertWorkspaceMemory(model: SessionModel, retained: Boolean) {
         val ready = model.readyWorkspace()
         assertEquals(if (retained) Filter.Muted else Filter.Inbox, ready.chats.uiState.value.filter)
-        assertEquals(
-            if (retained) "Asia/Shanghai" else "UTC",
-            ready.preferences.uiState.value.timezone,
-        )
+        val expected = if (retained) "Asia/Shanghai" else "UTC"
+        assertEquals(expected, ready.preferences.uiState.value.timezone)
     }
 
     private class RecordingPushService : TestAndroidPushService() {
@@ -1348,9 +1324,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         override suspend fun unregister(
             session: NativeSession,
             request: PushUnregistrationRequest,
-        ) {
-            unregisterAction(session, request)
-        }
+        ): Unit = unregisterAction(session, request)
     }
 
     @Test
@@ -1633,13 +1607,9 @@ class SessionEntryModelTest : SessionModelTestFixture() {
                     )
                 open(identity) { true }
                     .use { lease ->
+                        val archive = ChatArchive(listOf(chat))
                         val checkpoint =
-                            ChatCheckpoint(
-                                ChatArchive(listOf(chat)),
-                                ChatCursor(),
-                                emptyList(),
-                                ChatCursor(),
-                            )
+                            ChatCheckpoint(archive, ChatCursor(), emptyList(), ChatCursor())
                         assertTrue(lease.save(checkpoint, 1234))
                         assertTrue(lease.saveUnread(unread))
                     }
@@ -2296,10 +2266,8 @@ class SessionModelTest : SessionModelTestFixture() {
         auth.membershipsAction = { memberships.await() }
         checkHeldRefreshTransition(auth, refreshed = { memberAccess() }) {
             assertEquals(Stage.Ready, model.stage)
-            assertEquals(
-                scopeHash(listOf("org:member", "org:member", "known")),
-                resources.last().identity.authorizationScope,
-            )
+            val expected = scopeHash(listOf("org:member", "org:member", "known"))
+            assertEquals(expected, resources.last().identity.authorizationScope)
             assertEquals(listOf("org-a"), model.state.memberships.map { it.id })
             step { memberships.complete(auth.available) }
             assertEquals(auth.available, model.state.memberships)

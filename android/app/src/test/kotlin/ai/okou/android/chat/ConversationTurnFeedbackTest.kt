@@ -6,48 +6,37 @@ import ai.okou.android.chat.HistoryMessage as Message
 import ai.okou.android.chat.HistoryRole as Role
 import ai.okou.android.chat.ReplyPhase as Phase
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.settings.ModelAccountFramework
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.ModelAccountType
+import ai.okou.android.settings.*
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.LocaleList
 import android.provider.Settings
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.Instant
 import java.util.TimeZone
 import java.util.UUID
 import kotlinx.coroutines.cancel
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS")
+@Config(qualifiers = "en-rUS")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
     private fun setScaledContent(fontScale: () -> Float, content: @Composable () -> Unit) =
@@ -57,11 +46,9 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         }
 
     @Composable
-    private fun MessageRows(messages: List<Message>) {
-        Column {
-            for (entry in conversationTurns(messages, emptySet()).messages) {
-                key(entry.key) { ConversationMessageRow(entry) }
-            }
+    private fun MessageRows(messages: List<Message>) = Column {
+        for (entry in conversationTurns(messages, emptySet()).messages) {
+            key(entry.key) { ConversationMessageRow(entry) }
         }
     }
 
@@ -76,8 +63,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             run = run,
         )
 
-    private fun assertScrolledTextDisplayed(label: String) =
-        text(label).performScrollTo().assertIsDisplayed()
+    private fun assertScrolledTextDisplayed(label: String) = text(label).scrollAndAssertDisplayed()
 
     private fun RecoveryUiHarness.awaitReady(
         description: String,
@@ -283,11 +269,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         val regularValue = value.bounds()
         assertEquals(12.dp, regularValue.left - regularLabel.right)
         // iOS `OkouValueRow`: the label and its value share one vertical centre.
-        assertEquals(
-            (regularLabel.top + regularLabel.bottom).value / 2f,
-            (regularValue.top + regularValue.bottom).value / 2f,
-            1f,
-        )
+        val expected = (regularLabel.top + regularLabel.bottom).value / 2f
+        assertEquals(expected, (regularValue.top + regularValue.bottom).value / 2f, 1f)
         assertEquals(8.dp, nextLabel.bounds().top - maxOf(regularLabel.bottom, regularValue.bottom))
         fun assertStacked() {
             val stackedLabel = label.bounds()
@@ -325,10 +308,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 )
         }
         compose.setOkouContent {
-            CompositionLocalProvider(
-                LocalConfiguration provides configuration,
-                LocalResources provides resources,
-            ) {
+            val configurationOverride = LocalConfiguration provides configuration
+            CompositionLocalProvider(configurationOverride, LocalResources provides resources) {
                 ConversationMessageRow(entry.value)
             }
         }
@@ -533,13 +514,11 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 assertMissing("Reset usage and continue", "Open Subscriptions", "Continue")
                 continueButton.performClick()
                 waitIdle("Continuation sent for $providerName") { harness.remote.inputs.size == 1 }
-                val actual = harness.remote.inputs.single().getValue("prompt").jsonPrimitive.content
+                val actual = harness.remote.inputs.single().str("prompt")
                 assertEquals("continue", actual)
                 compose.runOnIdle {
-                    assertEquals(
-                        "Preserve draft",
-                        harness.composer.uiState.value.entry(harness.target).text,
-                    )
+                    val actualText = harness.composer.uiState.value.entry(harness.target).text
+                    assertEquals("Preserve draft", actualText)
                 }
             }
         }
@@ -677,10 +656,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             val pixels = mark.pixels()
             val diagnostic = "dark=$isDark completion mark uses OnSurfaceVariant at 80 %"
             assertTrue(diagnostic, pixels.containsColor(expected, tolerance = 2f / 255f))
-            assertFalse(
-                "dark=$isDark completion mark does not use full OnSurfaceVariant",
-                pixels.containsColor(colors.onSurfaceVariant),
-            )
+            val message = "dark=$isDark completion mark does not use full OnSurfaceVariant"
+            assertFalse(message, pixels.containsColor(colors.onSurfaceVariant))
         }
     }
 }

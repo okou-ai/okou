@@ -7,13 +7,10 @@ import androidx.compose.runtime.*
 import androidx.test.core.app.ApplicationProvider
 import java.util.Locale
 import kotlinx.coroutines.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.robolectric.annotation.Config
 
-@Config(sdk = [35])
 internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
     @get:Rule val temporary = TemporaryFolder()
 
@@ -312,11 +309,7 @@ internal class ReplyMarkdownCacheTest : ContentComposeFixture() {
         val cache = ReplyMarkdownCache()
         val personalKey = key(messageId = "m1", actionContext = ActionContext(CHAT_PERSONAL))
         val personalOptionsKey =
-            key(
-                messageId = "m2",
-                actionContext = null,
-                readOnlyOptions = OptionsText(CHAT_PERSONAL),
-            )
+            key("m2", actionContext = null, readOnlyOptions = OptionsText(CHAT_PERSONAL))
         val projectKey = key(messageId = "m3", actionContext = ActionContext(CHAT_IN_PROJECT))
         val unattributedKey = key(messageId = "m4", actionContext = null, readOnlyOptions = null)
         val blankThreadKey = key(messageId = "m5", actionContext = null, readOnlyOptions = null)

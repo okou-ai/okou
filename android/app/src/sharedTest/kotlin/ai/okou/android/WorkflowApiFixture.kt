@@ -5,9 +5,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import org.junit.Assert.assertNull
 
 internal const val WORKFLOW_RELEASE = "a1111111-1111-4111-8111-111111111111"
@@ -25,13 +23,7 @@ internal class WorkflowApiFixture(
     @Volatile
     var gmailConfig =
         WorkflowGmailFixtureConfig(
-            match =
-                WorkflowGmailFixtureMatch(
-                    subject =
-                        WorkflowGmailFixtureTextMatch(
-                            contains = "Release",
-                        ),
-                ),
+            match = WorkflowGmailFixtureMatch(subject = WorkflowGmailFixtureTextMatch("Release")),
         )
     private val githubEnabled = AtomicBoolean(false)
     @Volatile private var sharedAutomation: SharedSchedule? = null
@@ -116,8 +108,7 @@ internal class WorkflowApiFixture(
                     body["files"]?.jsonArray?.let { rows ->
                         releaseFiles = rows.associate {
                             val file = it.jsonObject
-                            file.getValue("path").jsonPrimitive.content to
-                                file.getValue("content").jsonPrimitive.content
+                            file.str("path") to file.str("content")
                         }
                     }
                 }
@@ -196,14 +187,7 @@ internal class WorkflowApiFixture(
             "/api/workflows/$WORKFLOW_RELEASE/automations" -> {
                 if (request.method != "POST") return null
                 val body = request.jsonBody()
-                calendarEvent =
-                    body
-                        .getValue("eventType")
-                        .jsonPrimitive
-                        .content
-                        .removePrefix(
-                            "google-calendar-event-",
-                        )
+                calendarEvent = body.str("eventType").removePrefix("google-calendar-event-")
                 calendarEnabled = body.getValue("enabled").jsonPrimitive.boolean
                 val savedId = calendarIdFromRequest(body)
                 calendarId = savedId
@@ -225,11 +209,8 @@ internal class WorkflowApiFixture(
                     githubEnabled.set(true)
                     jsonResponse(github())
                 } else {
-                    errorResponse(
-                        "BAD_REQUEST",
-                        "Install GitHub before creating GitHub webhook automations",
-                        400,
-                    )
+                    val errorMessage = "Install GitHub before creating GitHub webhook automations"
+                    errorResponse("BAD_REQUEST", errorMessage, 400)
                 }
             }
             "/api/onboarding/status" ->
@@ -351,11 +332,7 @@ internal class WorkflowApiFixture(
 
     private fun readSharedSchedule(body: JsonObject, enabled: Boolean): SharedSchedule {
         val schedule = body.getValue("schedule").jsonObject
-        return SharedSchedule(
-            schedule.getValue("cronExpression").jsonPrimitive.content,
-            schedule.getValue("timezone").jsonPrimitive.content,
-            enabled,
-        )
+        return SharedSchedule(schedule.str("cronExpression"), schedule.str("timezone"), enabled)
     }
 
     private fun SharedSchedule.response() = schedule("shared-weekday", enabled, cron, timezone)
@@ -371,7 +348,7 @@ internal class WorkflowApiFixture(
 
     private fun chatRule(workflow: String, rule: String): String {
         val summary =
-            Json.parseToJsonElement(workflow).jsonObject.filterKeys {
+            parseJsonObject(workflow).filterKeys {
                 it in setOf("id", "name", "displayName", "description")
             }
         return rule.dropLast(1) + ""","workflow":${JsonObject(summary)}}"""
@@ -385,10 +362,7 @@ internal class WorkflowApiFixture(
         val match = checkNotNull(config.match)
         gmailConfig =
             config.copy(
-                match =
-                    match.copy(
-                        from = WorkflowGmailFixtureTextMatch(contains = sender),
-                    ),
+                match = match.copy(from = WorkflowGmailFixtureTextMatch(contains = sender)),
             )
     }
 
@@ -399,7 +373,7 @@ internal class WorkflowApiFixture(
         """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
 
     private fun calendarIdFromRequest(body: JsonObject) =
-        body.getValue("eventConfig").jsonObject.getValue("calendarId").jsonPrimitive.content
+        body.getValue("eventConfig").jsonObject.str("calendarId")
 
     private fun calendar(id: String): String {
         val event = calendarEvent

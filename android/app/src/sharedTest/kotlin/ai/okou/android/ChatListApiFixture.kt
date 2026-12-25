@@ -1,35 +1,29 @@
 package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.auth.CanonicalWorkspaceSession
-import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.*
 import ai.okou.android.chat.plainDraftDocument
 import java.io.Closeable
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.assertEquals
 
-internal fun RecordedRequest.jsonBody(): JsonObject =
-    Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
+internal fun parseJsonObject(raw: String) = Json.parseToJsonElement(raw).jsonObject
+
+internal fun JsonObject.str(key: String) = getValue(key).jsonPrimitive.content
+
+internal fun RecordedRequest.jsonBody(): JsonObject = parseJsonObject(body.clone().readUtf8())
 
 internal fun FixtureHttpsServer.openSession(
     authorizationScope: String = "",
 ): Pair<WorkspaceIdentity, CanonicalWorkspaceSession> =
     try {
         server.start()
+        val apiOrigin = server.url("/").toString()
         val identity =
-            WorkspaceIdentity(
-                server.url("/").toString(),
-                "user-a",
-                "session-a",
-                "org-a",
-                authorizationScope,
-            )
+            WorkspaceIdentity(apiOrigin, "user-a", "session-a", "org-a", authorizationScope)
         val service =
             CanonicalWorkspaceSession(
                 identity,
@@ -114,8 +108,11 @@ class ChatListApiFixture : Closeable {
 
     private val historyByThread = ConcurrentHashMap<String, List<JsonObject>>()
 
+    internal fun setChatHistory(vararg events: String, thread: String = CHAT_PERSONAL) =
+        setHistoryEvents(thread, events.asList())
+
     internal fun setHistoryEvents(thread: String, rows: List<String>) {
-        historyByThread[thread] = rows.map { Json.parseToJsonElement(it).jsonObject }
+        historyByThread[thread] = rows.map { parseJsonObject(it) }
     }
 
     internal fun hasHistoryEvents(thread: String): Boolean = historyByThread.containsKey(thread)
@@ -133,7 +130,7 @@ class ChatListApiFixture : Closeable {
                     replyEventWire("output", 23, historyReply, thread = thread),
                     historyEventWire(HISTORY_LAST_EVENT, 37, thread, "run.completed", "null"),
                 )
-                .map { Json.parseToJsonElement(it).jsonObject }
+                .map { parseJsonObject(it) }
 
     private fun historyAfter(rows: List<JsonObject>, sequence: Long) =
         JsonArray(rows.filter { it.getValue("seqId").jsonPrimitive.long > sequence })
@@ -318,7 +315,5 @@ class ChatListApiFixture : Closeable {
         service = openedService
     }
 
-    override fun close() {
-        transport.use { service.close() }
-    }
+    override fun close(): Unit = transport.use { service.close() }
 }

@@ -3,9 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.instructions.InstructionsPhase
-import ai.okou.android.instructions.PersonalInstructionsDraftStore
-import ai.okou.android.instructions.PersonalInstructionsModel
+import ai.okou.android.instructions.*
 import android.app.Instrumentation
 import android.content.Context
 import android.os.Build
@@ -18,14 +16,11 @@ import android.view.inputmethod.InputConnection
 import android.view.inspector.WindowInspector
 import androidx.annotation.RequiresApi
 import androidx.core.view.children
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.UiDevice
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,9 +62,7 @@ class NativeInstructionsTest {
                 instrumentation.uiAutomation.windows.any {
                     it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
                 }
-            fun awaitIme(visible: Boolean) {
-                device.assertEventually { imeVisible() == visible }
-            }
+            fun awaitIme(visible: Boolean) = device.assertEventually { imeVisible() == visible }
             device.openChatListSettings(app)
             text(R.string.settings)
             reveal(SettingsR.string.appearance)

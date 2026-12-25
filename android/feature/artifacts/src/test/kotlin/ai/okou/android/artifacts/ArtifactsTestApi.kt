@@ -2,23 +2,18 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.*
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.chat.ConversationCodeSource
-import ai.okou.android.chat.ConversationCodeTarget
+import ai.okou.android.chat.*
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.text.TextStyle
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import androidx.pdf.view.PdfView
-import java.io.ByteArrayOutputStream
-import java.io.Closeable
-import java.io.File
+import java.io.*
 import java.lang.reflect.Field
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -402,9 +397,7 @@ internal class TestArtifactMarkdownContent(
     override fun codeAt(target: ConversationCodeTarget): ConversationCodeSource? = null
 
     @Composable
-    override fun Content(style: TextStyle, actions: ArtifactDocumentActions?) {
-        render(style)
-    }
+    override fun Content(style: TextStyle, actions: ArtifactDocumentActions?) = render(style)
 }
 
 internal fun samplePng(size: Int = 16, color: Int? = null): ByteArray {

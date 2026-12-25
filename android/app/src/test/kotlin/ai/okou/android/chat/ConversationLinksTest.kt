@@ -39,11 +39,9 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
             "https://app.okou.ai/chats/$CHAT_IN_PROJECT/#run-run-id",
             MessageLinkAnchor("run-id", true),
         )
+        val messageLinkAnchor = MessageLinkAnchor("MixedCase", false)
         assertEquals(
-            ConversationLink.Chat(
-                "abcdef01-2345-4abc-8def-abcdef012345",
-                MessageLinkAnchor("MixedCase", false),
-            ),
+            ConversationLink.Chat("abcdef01-2345-4abc-8def-abcdef012345", messageLinkAnchor),
             conversationLink(
                 "https://app.okou.ai/chats/ABCDEF01-2345-4ABC-8DEF-ABCDEF012345/#event-MixedCase",
             ),
@@ -158,9 +156,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 "remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Build",
             )
         for (query in queries) {
-            for (slash in listOf("", "/")) {
-                assertWebPath("/chats/$CHAT_IN_PROJECT$slash?$query")
-            }
+            for (slash in listOf("", "/")) assertWebPath("/chats/$CHAT_IN_PROJECT$slash?$query")
         }
         for (path in listOf("/connectors/github/connect", "/artifacts/artifacts2.md")) {
             assertNull(path, ChatResourceOrigin.External("slack", path, null).sourceLink())

@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.chat.WorkDuration
-import ai.okou.android.chat.formatWorkDuration
+import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -21,8 +20,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -143,17 +141,13 @@ class LocalizedResourcesTest {
         assertEquals("1 hour", formatRemainingDuration(Locale.US, 1.hours))
         val withHours = formatRemainingDuration(Locale.US, 6.days + 23.hours + 16.minutes)
         assertTrue(withHours.contains("6 days") && withHours.contains("23 hours"))
-        assertEquals(
-            "2 hours, 30 minutes",
-            formatRemainingDuration(Locale.US, 2.hours + 30.minutes),
-        )
+        val expectedText = "2 hours, 30 minutes"
+        assertEquals(expectedText, formatRemainingDuration(Locale.US, 2.hours + 30.minutes))
         assertEquals("1 day, 2 hours", formatRemainingDuration(Locale.US, 26.hours))
         val withMinutes = formatRemainingDuration(Locale.US, 1.hours + 3.minutes)
         assertTrue(withMinutes.contains("1 hour") && withMinutes.contains("3 minutes"))
-        assertEquals(
-            "允许 · 剩余 7天",
-            resourcesFor("zh-Hans").getString(UiR.string.okou_access_timed, "7天"),
-        )
+        val actual = resourcesFor("zh-Hans").getString(UiR.string.okou_access_timed, "7天")
+        assertEquals("允许 · 剩余 7天", actual)
         assertEquals(
             "允許 · 剩餘 7天",
             resourcesFor("zh-Hant").getString(UiR.string.okou_access_timed, "7天"),

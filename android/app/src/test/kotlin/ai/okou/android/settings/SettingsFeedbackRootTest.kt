@@ -13,26 +13,21 @@ import ai.okou.android.pressSystemBack
 import ai.okou.android.state.SettingsDestination
 import android.content.Intent
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.*
 import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
@@ -90,7 +85,7 @@ internal abstract class SettingsFeedbackRootFixture : MainActivityFixture() {
     }
 
     protected fun openSection(title: String) {
-        text(title).performScrollTo().performClick()
+        text(title).scrollAndClick()
     }
 
     protected fun sessionReady() = compose.activity.sessionModel().uiState.value.ready
@@ -170,7 +165,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     fun shortWindowProfileDismissalReturnsToSettings() {
         openSettings()
         openSection("Account and security")
-        awaitLabel("Close profile").assertIsDisplayed().performClick()
+        awaitLabel("Close profile").assertDisplayedAndClick()
         assertDisplayed("Account and security")
     }
 
@@ -181,7 +176,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         val row = text("Email updates").performScrollTo()
         row.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
         awaitClick("Check your account email")
-        awaitLabel("Close profile").assertIsDisplayed().performClick()
+        awaitLabel("Close profile").assertDisplayedAndClick()
         row.assertIsFocused()
     }
 
@@ -234,7 +229,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         openSettings()
         openSection("Subscriptions")
         val more = hasContentDescription("More actions for ChatGPT, work@example.com")
-        awaitMatch(more).performScrollTo().performClick()
+        awaitMatch(more).scrollAndClick()
         awaitClick("Disconnect")
         val title = "Disconnect ChatGPT account?"
         awaitShown(title)
@@ -305,22 +300,20 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         await("Restart sign-in")
         node(hasSetTextAction()).assertIsFocused()
         text("Connect").assertIsEnabled()
-        text("Restart sign-in").performScrollTo().performClick()
+        text("Restart sign-in").scrollAndClick()
         awaitClick("Open Claude")
-        assertEquals(
-            authUrl("new-attempt"),
-            shadowOf(compose.activity).nextStartedActivity?.dataString,
-        )
+        val expected = authUrl("new-attempt")
+        assertEquals(expected, shadowOf(compose.activity).nextStartedActivity?.dataString)
         text("Connect").assertIsNotEnabled()
         node(hasSetTextAction()).performTextInput("pasted-code")
-        text("Connect").assertIsEnabled().performClick()
+        text("Connect").assertEnabledAndClick()
         await("claude@example.com")
         val models = settingsModel().defaultModel
         waitIdle("Connected subscription updates the workspace model") {
             models.state.value.selectedModel == "claude-test"
         }
         val more = hasContentDescription("More actions for Claude, claude@example.com")
-        node(more).performScrollTo().performClick()
+        node(more).scrollAndClick()
         awaitClick("Disconnect")
         awaitShown("Disconnect Claude account?")
         assertTrue(linked.get())
@@ -405,10 +398,8 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
     }
 
     private fun openRecoveryFailure(reason: String, selectedModel: String? = null) {
-        app.transport.setChatHistory(
-            RecoveryApi.input(selectedModel = selectedModel),
-            RecoveryApi.failure(reason),
-        )
+        val inputEvent = RecoveryApi.input(selectedModel = selectedModel)
+        app.transport.setChatHistory(inputEvent, RecoveryApi.failure(reason))
         app.fixtureReady.countDown()
         awaitClick("Personal chat")
     }
@@ -429,7 +420,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         val settings = settingsModel()
         app.settings.activationStatus = 400
         app.failAccounts.set(true)
-        text(account).assertIsEnabled().performClick()
+        text(account).assertEnabledAndClick()
         waitIdle("Account switch failure reaches the pane") {
             settings.uiState.value.actionFailures.isNotEmpty()
         }
@@ -542,7 +533,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         openSection("Subscriptions")
         await("google-work@example.com")
         // One card per account puts the second Google AI account below the fold.
-        text("google-work@example.com").performScrollTo().assertIsEnabled().performClick()
+        text("google-work@example.com").performScrollTo().assertEnabledAndClick()
         waitIdle("Google AI account switch confirmed") {
             app.settings.activeGoogleAiAccount == SettingsApiFixture.alternateGoogleAiAccount
         }
@@ -568,20 +559,20 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         await("Developer options")
         openSection("Developer options")
         await("Run debug logs")
-        text(str(SettingsR.string.settings_debug_run_warning)).performScrollTo().assertIsDisplayed()
+        text(str(SettingsR.string.settings_debug_run_warning)).scrollAndAssertDisplayed()
         waitExists(hasText("5min") and isEnabled())
         try {
-            text("5min").performScrollTo().performClick()
+            text("5min").scrollAndClick()
             for (label in listOf("1min", "5min", "1h", "24h", "7d")) {
-                text(label).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+                text(label).scrollAndAssertDisplayed().assertIsNotEnabled()
             }
-            text("No cutoff set").performScrollTo().assertIsDisplayed()
+            text("No cutoff set").scrollAndAssertDisplayed()
         } finally {
             gate.complete(Unit)
         }
         val cutoff =
             hasText("Cutoff time:", substring = true) and hasText(":05:37", substring = true)
-        awaitMatch(cutoff).performScrollTo().assertIsDisplayed()
+        awaitMatch(cutoff).scrollAndAssertDisplayed()
         text("5min").assertIsEnabled()
     }
 
@@ -622,9 +613,9 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
             awaitMatch(developerRow).performScrollTo().focus().assertIsFocused().press(Key.Enter)
             await(str(SettingsR.string.settings_developer_build_commit))
             assertDisplayed(commitSha)
-            text("Push diagnostics").performScrollTo().assertIsDisplayed()
-            text("Registration result").performScrollTo().assertIsDisplayed()
-            text("Push handling").performScrollTo().assertIsDisplayed()
+            text("Push diagnostics").scrollAndAssertDisplayed()
+            text("Registration result").scrollAndAssertDisplayed()
+            text("Push handling").scrollAndAssertDisplayed()
             clickBack()
             waitExists(developerRow and isFocused())
             node(developerRow).assertIsFocused().press(Key.Enter)
@@ -655,7 +646,7 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
             desc("Clear search").performClick()
             desc("Search feature switches").assertIsFocused()
             text("_debug").assertExists()
-            text("Maintainer: All maintainers").performScrollTo().performClick()
+            text("Maintainer: All maintainers").scrollAndClick()
             text("liangyou@okou.ai").performClick()
             assertMissing("_debug")
             text("futureFeature").assertExists()
@@ -689,14 +680,14 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
     fun debugDisableRequiresConfirmationThenLeavesBothDeveloperDestinations() {
         app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
         openFeatureSwitches()
-        text("_debug").performScrollTo().performClick()
+        text("_debug").scrollAndClick()
         assertDisplayed("Turn off Developer options?")
         assertDisplayed(
             "Developer options will disappear from Settings. You can’t turn them back on in the app.",
         )
         text("Cancel").performClick()
         assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
-        text("_debug").performScrollTo().performClick()
+        text("_debug").scrollAndClick()
         text("Turn off").performClick()
         await("Default model")
         assertMissing("Developer options")

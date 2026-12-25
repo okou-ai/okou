@@ -11,7 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h640dp")
+@Config(qualifiers = "en-rUS-w400dp-h640dp")
 internal class SessionEntryFocusTest : ActivityComposeFixture() {
     private var mode by mutableStateOf(InputMode.Keyboard)
     private var windowFocused by mutableStateOf(true)
@@ -58,7 +58,7 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         onIdle {
             state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
         }
-        row.assertIsDisplayed().assertIsFocused()
+        row.assertDisplayedAndFocused()
     }
 
     @Test
@@ -66,7 +66,7 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         compose.withKeyboardInput {
             render()
             val row = text("Team 15").performScrollTo().focus(assertSuccess = false)
-            val top = row.assertIsDisplayed().assertIsFocused().bounds().top
+            val top = row.assertDisplayedAndFocused().bounds().top
             row.press(Key.Enter)
             text("Preparing workspace…").assertIsDisplayed()
             compose.runOnIdle { mode = InputMode.Touch }

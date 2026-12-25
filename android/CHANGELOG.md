@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.214.5](https://github.com/okou-ai/okou/compare/android-v0.214.4...android-v0.214.5) (2026-12-25)
+
+
+### Refactoring
+
+* **android:** remove unused OkouMediaThumbnail and OkouSelectionMark ([#59586](https://github.com/okou-ai/okou/issues/59586)) ([a9fe770](https://github.com/okou-ai/okou/commit/a9fe770d71fb68a5b093dd48badbf4f6857972bf))
+
 ## [0.214.4](https://github.com/okou-ai/okou/compare/android-v0.214.3...android-v0.214.4) (2026-12-25)
 
 

@@ -1,50 +1,27 @@
 package ai.okou.android
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
+import ai.okou.android.api.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.updates.R as UpdatesR
-import ai.okou.android.updates.AppUpdates
-import ai.okou.android.updates.UpdateCheck
-import ai.okou.android.updates.UpdateInfo
-import ai.okou.android.updates.UpdateRecord
-import ai.okou.android.updates.UpdateRelease
-import ai.okou.android.updates.UpdateService
-import ai.okou.android.updates.UpdateStore
-import ai.okou.android.updates.UpdateTransfer
+import ai.okou.android.updates.*
 import android.app.UiModeManager
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.text.format.Formatter
 import android.view.KeyEvent
 import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.takeScreenshot
+import androidx.test.core.app.*
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.Direction
-import androidx.test.uiautomator.Searchable
-import androidx.test.uiautomator.StaleObjectException
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
-import androidx.test.uiautomator.UiWindow
-import androidx.test.uiautomator.Until
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
+import androidx.test.uiautomator.*
+import java.io.*
+import java.util.concurrent.atomic.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -113,11 +90,10 @@ class NativeUpdateTest {
             find(app.pkgText(UpdatesR.string.updates_ready))
             instrumentation.runOnMainSync { owner.installation.install(release) }
             val waiting = app.pkgText(UpdatesR.string.updates_waiting_to_install)
-            fun assertNoWaitAction(control: UiObject2) {
+            fun assertNoWaitAction(control: UiObject2) =
                 assertFalse(
                     generateSequence(control) { it.parent }.any { it.isClickable && it.isEnabled },
                 )
-            }
             assertNoWaitAction(find(waiting))
             device.awaitKeyboardFocus(app.pkgText(UiR.string.updates_close))
             captureUpdate(device, "details-waiting-to-install")
@@ -134,10 +110,7 @@ class NativeUpdateTest {
 
     @Test
     fun updateSharesProgressPreservesSearchAndKeepsTheRequiredGateAcrossRecreation() =
-        runNativeCase(
-            screenshotName = "android-update-failure",
-            hierarchyName = "android-update-failure-hierarchy.xml",
-        ) {
+        runNativeCase("android-update-failure", "android-update-failure-hierarchy.xml") {
             val initialization = CompletableDeferred<Unit>()
             val gate = CompletableDeferred<Unit>()
             val heldCheck = AtomicReference<CompletableDeferred<Unit>?>(null)
@@ -247,10 +220,8 @@ class NativeUpdateTest {
                 val focused = By.copy(reader).focused(true)
                 repeat(3) {
                     if (device.hasObject(focused)) return
-                    assertTrue(
-                        "Could not send Tab to the update window",
-                        device.pressKeyCode(KeyEvent.KEYCODE_TAB),
-                    )
+                    val diagnostic = "Could not send Tab to the update window"
+                    assertTrue(diagnostic, device.pressKeyCode(KeyEvent.KEYCODE_TAB))
                     if (device.wait(Until.hasObject(focused), 1_000)) return
                 }
                 assertNotNull("Expected keyboard focus on $reader", find(focused))
@@ -425,20 +396,12 @@ class NativeUpdateTest {
                 val details =
                     "initial=$settingsUpdateBounds (viewport=${initialSettingsUpdate.viewport}), " +
                         "current=$bounds (viewport=${current.viewport})"
-                assertTrue(
-                    "Expected App updates row to stay fully inside viewport: $details",
-                    current.viewport.strictlyContains(bounds),
-                )
-                assertEquals(
-                    "App updates row width changed: $details",
-                    settingsUpdateBounds.width(),
-                    bounds.width(),
-                )
-                assertEquals(
-                    "App updates row height changed: $details",
-                    settingsUpdateBounds.height(),
-                    bounds.height(),
-                )
+                val diagnostic = "Expected App updates row to stay fully inside viewport: $details"
+                assertTrue(diagnostic, current.viewport.strictlyContains(bounds))
+                val message = "App updates row width changed: $details"
+                assertEquals(message, settingsUpdateBounds.width(), bounds.width())
+                val failureMessage = "App updates row height changed: $details"
+                assertEquals(failureMessage, settingsUpdateBounds.height(), bounds.height())
             }
             assertFalse(device.hasObject(app.pkgText(noUpdateNeeded)))
             captureState("settings-unchecked")
@@ -548,10 +511,8 @@ class NativeUpdateTest {
                 assertEquals(filterBounds, button(filterAction).visibleBounds)
                 assertEquals(settingsBounds, button(settingsAction).visibleBounds)
                 assertEquals(searchBounds, button(search).visibleBounds)
-                assertEquals(
-                    newMessageBounds,
-                    button(app.pkgText(ChatListR.string.chat_new_message)).visibleBounds,
-                )
+                val actual = button(app.pkgText(ChatListR.string.chat_new_message)).visibleBounds
+                assertEquals(newMessageBounds, actual)
                 assertFalse(device.hasObject(moreAction))
             }
             assertControlsStay()
@@ -761,10 +722,8 @@ class NativeUpdateTest {
                 val minTouchHeight = (48 * density).roundToInt() - 1
                 for (label in listOf(later, installSettings)) {
                     val action = device.enabledUpdateControl(label, within = dialog)
-                    assertTrue(
-                        "Expected a visible 48dp target for $label",
-                        action.visibleBounds.height() >= minTouchHeight,
-                    )
+                    val diagnostic = "Expected a visible 48dp target for $label"
+                    assertTrue(diagnostic, action.visibleBounds.height() >= minTouchHeight)
                 }
                 // Read keyboard focus from the active accessibility tree. The heading scopes
                 // the search to the permission dialog even if other window roots are retained.
@@ -773,10 +732,8 @@ class NativeUpdateTest {
                         .scrollable(true)
                         .hasAncestor(By.hasDescendant(By.copy(permissionHeading)))
                 instrumentation.setInTouchMode(false)
-                assertNotNull(
-                    "Expected a keyboard-focusable permission reading region",
-                    find(By.copy(reader).focusable(true)),
-                )
+                val diagnostic = "Expected a keyboard-focusable permission reading region"
+                assertNotNull(diagnostic, find(By.copy(reader).focusable(true)))
                 focusReadingRegion(permissionHeading, reader)
                 captureState("install-permission-short")
                 val focusedDialog = awaitFocusedWindowShowing(permissionHeading)
@@ -964,12 +921,7 @@ private fun NativeCaseScope.revealSettingsUpdate(label: String): SettingsRowMeas
                         }
                     }
                 if (direction != null) {
-                    scrolled =
-                        scroll.swipe(
-                            settings,
-                            direction,
-                            if (nudge != null) 0.4f else 0.75f,
-                        )
+                    scrolled = scroll.swipe(settings, direction, if (nudge != null) 0.4f else 0.75f)
                 }
             }
         } catch (_: StaleObjectException) {

@@ -1,16 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
@@ -18,9 +16,8 @@ import okhttp3.HttpUrl
 import okhttp3.MultipartReader
 import okhttp3.mockwebserver.*
 import okio.Buffer
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class VoiceMessageTest {
@@ -52,8 +49,7 @@ class VoiceMessageTest {
         val clip = voiceReference(first)
         val parts =
             listOf(
-                Json.parseToJsonElement("""{"type":"additional_info","text":"Context"}""")
-                    .jsonObject,
+                parseJsonObject("""{"type":"additional_info","text":"Context"}"""),
                 voicePart(listOf(clip)),
                 textDraftPart("Hello"),
             )

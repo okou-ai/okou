@@ -8,24 +8,18 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private val WAVEFORM_HOST_COLOR = Color(0xFF1E88E5)
 private val FILTER_ROW_BACKDROP = Color(0xFF00FF00)
@@ -133,11 +127,8 @@ class OkouLiveWaveformAndFilterRowTest : CoreUiActivityFixture() {
         // LTR start: no leading fade, trailing fade active.
         val ltrStart = capturePixels("filter-row")
         assertColorNear(ltrStart[0, 2], FILTER_ROW_BACKDROP, "LTR start left edge unmasked")
-        assertColorNear(
-            ltrStart[ltrStart.width - 1, 2],
-            FILTER_ROW_GROUND,
-            "LTR start right edge faded",
-        )
+        val actual = ltrStart[ltrStart.width - 1, 2]
+        assertColorNear(actual, FILTER_ROW_GROUND, "LTR start right edge faded")
 
         // LTR middle: both edges faded.
         compose.runOnIdle { selected = options[4] }

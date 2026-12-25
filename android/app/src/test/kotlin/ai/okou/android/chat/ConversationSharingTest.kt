@@ -10,8 +10,7 @@ import ai.okou.android.chat.ConversationShareVisit as ShareVisit
 import androidx.lifecycle.ViewModelStore
 import java.net.SocketTimeoutException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test

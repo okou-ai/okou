@@ -1,20 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiClient
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.api.*
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.FollowupState.*
 import ai.okou.android.chat.MemberConfirmationState.*
 import ai.okou.android.connectors.*
 import ai.okou.android.connectors.MemberConfirmationCallback as Confirmation
 import java.io.IOException
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockWebServer
@@ -34,10 +30,8 @@ internal class FakeMemberConfirmationBackend {
     var onReverify: suspend () -> Unit = {}
     var onAnswer: suspend (String, String, String, ElicitationResponse) -> Confirmation =
         { _, _, _, response ->
-            Confirmation(
-                message = "Saved callback (${response.action})",
-                refused = response !is ElicitationResponse.Accept,
-            )
+            val message = "Saved callback (${response.action})"
+            Confirmation(message = message, refused = response !is ElicitationResponse.Accept)
         }
 
     data class AnsweredCall(
@@ -84,7 +78,7 @@ internal fun memberPayload(
     val contextPart = toolContext?.let { """"toolContext":"$it",""" }.orEmpty()
     val json =
         """{"v":1,$sourcePart$titlePart$contextPart"message":"$message","requestedSchema":{"type":"object","properties":{$fields},"required":[$required]}}"""
-    return parseMemberConfirmationPayload(Json.parseToJsonElement(json).jsonObject)
+    return parseMemberConfirmationPayload(parseJsonObject(json))
 }
 
 internal fun pendingMemberForm(
@@ -377,10 +371,8 @@ class MemberConfirmationElicitationModelTest {
             val afterCancel = card(grant)
             assertEquals(Idle, afterCancel.entry)
             assertEquals(JsonPrimitive("7d"), afterCancel.inlineDraft["duration"])
-            assertEquals(
-                MemberAnswerStatus.Ready,
-                (afterCancel.memberConfirmation as Pending).answerStatus,
-            )
+            val actual = (afterCancel.memberConfirmation as Pending).answerStatus
+            assertEquals(MemberAnswerStatus.Ready, actual)
             assertTrue(backend.answers.isEmpty())
 
             backend.onReverify = { networkFail("reverify failed") }
@@ -388,10 +380,8 @@ class MemberConfirmationElicitationModelTest {
             val afterError = card(grant)
             assertEquals(Failed, afterError.entry)
             assertEquals(JsonPrimitive("7d"), afterError.inlineDraft["duration"])
-            assertEquals(
-                MemberAnswerStatus.Ready,
-                (afterError.memberConfirmation as Pending).answerStatus,
-            )
+            val actualAnswerStatus = (afterError.memberConfirmation as Pending).answerStatus
+            assertEquals(MemberAnswerStatus.Ready, actualAnswerStatus)
             assertTrue(backend.answers.isEmpty())
 
             backend.onReverify = {}
@@ -433,10 +423,8 @@ class MemberConfirmationElicitationModelTest {
         assertEquals(2, composer.writes.size)
         val lastWrite = composer.writes.last()
         assertEquals("Saved approval body", lastWrite.prompt)
-        assertEquals(
-            questionAnswerDocument("Saved approval body", "I approved this request."),
-            lastWrite.userMessage,
-        )
+        val expected = questionAnswerDocument("Saved approval body", "I approved this request.")
+        assertEquals(expected, lastWrite.userMessage)
         assertEquals(request.requestId, lastWrite.clientEventId)
     }
 
@@ -450,10 +438,8 @@ class MemberConfirmationElicitationModelTest {
             submit(grant)
             val afterDrop = card(grant)
             assertEquals(Failed, afterDrop.entry)
-            assertEquals(
-                MemberAnswerStatus.Unconfirmed,
-                (afterDrop.memberConfirmation as Pending).answerStatus,
-            )
+            val actualAnswerStatus = (afterDrop.memberConfirmation as Pending).answerStatus
+            assertEquals(MemberAnswerStatus.Unconfirmed, actualAnswerStatus)
 
             // Server already recorded the answer: reconcile without re-verifying or re-POSTing.
             onRead { answeredMemberForm(savedCallback, memberGrantForm().payload) }

@@ -1,14 +1,11 @@
 package ai.okou.android.auth
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ProactiveSettingsApiFixture
+import ai.okou.android.*
 import ai.okou.android.api.generated.ForYouCards
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.foryou.ForYouService
-import ai.okou.android.runStep
 import ai.okou.android.settings.ProactiveSetting
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.*
