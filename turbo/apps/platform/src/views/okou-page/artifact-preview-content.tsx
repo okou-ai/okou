@@ -732,13 +732,12 @@ function DocumentFrame({
 }) {
   const dialog = surface === "dialog";
   return (
-    <Stage surface={surface} flush={flush} scrollable={false}>
+    <Stage surface={surface} flush={dialog && flush} scrollable={false}>
       <div
         className={cn(
           "flex h-full min-h-0 w-full flex-1 overflow-hidden",
           (!dialog || !pdf) && "bg-background",
-          !flush &&
-            (!dialog || !pdf) &&
+          (!dialog || (!pdf && !flush)) &&
             "rounded-xl border border-border/70 shadow-sm",
         )}
         data-testid={
@@ -770,7 +769,7 @@ function PdfBody({
   // Remount on URL changes so iframe navigation doesn't add a second Back step.
   // Hide Chromium's side rail, keeping explicit open parameters in the dialog.
   return (
-    <DocumentFrame surface={surface} flush={dialog && fullscreen} pdf>
+    <DocumentFrame surface={surface} flush={fullscreen} pdf>
       {src === null ? (
         <Spinner surface={surface} />
       ) : (
@@ -810,7 +809,7 @@ function OfficeBody({
   return (
     <DocumentFrame
       surface={surface}
-      flush={(surface === "dialog" && fullscreen) || fullBleedPresentation}
+      flush={fullscreen || fullBleedPresentation}
     >
       <OfficeDocumentPreview
         resourceUrl={shareUrl === undefined ? null : (shareUrl ?? src)}

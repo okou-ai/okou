@@ -81,43 +81,36 @@ test.each([
     expect(frame).toHaveFocus();
   },
 );
-test.each([false, true])(
-  "sidebar PPTX preview follows the fullBleedPresentationPreview switch enabled=%s",
-  async (enabled) => {
-    const styles = document.createElement("style");
-    styles.textContent = previewStyles;
-    document.head.append(styles);
-    context.signal.addEventListener(
-      "abort",
-      () => {
-        styles.remove();
-      },
-      { once: true },
-    );
-    context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-      return respond(200, {
-        enabled: enabled ? [FeatureSwitchKey.FullBleedPresentationPreview] : [],
-      });
+test("sidebar PPTX preview keeps its framed spacing when fullBleedPresentationPreview is enabled", async () => {
+  const styles = document.createElement("style");
+  styles.textContent = previewStyles;
+  document.head.append(styles);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      styles.remove();
+    },
+    { once: true },
+  );
+  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
+    return respond(200, {
+      enabled: [FeatureSwitchKey.FullBleedPresentationPreview],
     });
-    const url = "https://cdn.okou.io/artifacts/field/outputs/brief.pptx";
-    await conversation(context, {
-      chatEvents: [assistantRow("[Generated brief](" + url + ")")],
-    });
-    click(await findAction("link", "Generated brief"));
-    const sidebar = await screen.findByTestId("artifact-sidebar");
-    const frame = await within(sidebar).findByTitle("brief.pptx preview");
-    const stage = within(sidebar).getByTestId("artifact-sidebar-stage");
-    const content = stage.firstElementChild;
-    expect.assert(content);
-    expect(content).toContainElement(frame);
-    await waitFor(() => {
-      expect(getComputedStyle(content).maxWidth).toBe(
-        enabled ? "none" : "900px",
-      );
-      expect(getComputedStyle(stage).padding === "0px").toBe(enabled);
-    });
-  },
-);
+  });
+  const url = "https://cdn.okou.io/artifacts/field/outputs/brief.pptx";
+  await conversation(context, {
+    chatEvents: [assistantRow("[Generated brief](" + url + ")")],
+  });
+  click(await findAction("link", "Generated brief"));
+  const sidebar = await screen.findByTestId("artifact-sidebar");
+  const frame = await within(sidebar).findByTitle("brief.pptx preview");
+  const stage = within(sidebar).getByTestId("artifact-sidebar-stage");
+  const content = stage.firstElementChild;
+  expect.assert(content);
+  expect(content).toContainElement(frame);
+  expect(getComputedStyle(content).maxWidth).toBe("900px");
+  expect(getComputedStyle(stage).padding).not.toBe("0px");
+});
 test("chat-navigation-artifact-sidebar-007 the embedded thumbnail transforms the public image but opens its original", async () => {
   const url = "https://a.okou.io/a1b2c3d4e5.png";
   await conversation(context, {

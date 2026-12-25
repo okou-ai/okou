@@ -214,7 +214,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.FullBleedPresentationPreview]: {
     maintainer: "bingjie@okou.ai",
     description:
-      "Fill the available preview area with Office presentation slides across shared pages, preview dialogs, and the chat sidebar.",
+      "Fill the available preview area with Office presentation slides on shared pages and preview dialogs.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
