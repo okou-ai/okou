@@ -1108,8 +1108,8 @@
       "title": "{{plan}} योजना पुनर्स्थापित करें?"
     },
     "sidebar": {
-      "description": "ज़्यादा क्रेडिट और क्लाउड कंप्यूटर",
       "getPlan": "{{plan}} पर अपग्रेड करें",
+      "proDescription": "हर महीने ज़्यादा क्रेडिट",
       "topUpFrom": "{{amount}} से टॉप-अप करें"
     },
     "toasts": {
@@ -5411,12 +5411,9 @@
     "upgrade": {
       "action": "{{plan}} में अपग्रेड करें",
       "features": {
-        "creditsPerMonth": "{{credits}} क्रेडिट/माह",
-        "emailSupport": "ई - मेल समर्थन",
         "keepUsagePacks": "मौजूदा सदस्य उपयोग पैक बनाए रखें",
         "prioritySupport": "प्राथमिकता सपोर्ट"
       },
-      "proDescription": "{{price}} के सदस्य उपयोग पैक के साथ Pro प्लान।",
       "recommended": "अनुशंसित",
       "teamDescription": "Team के साथ अधिक कार्य एक साथ चलाएँ।"
     }

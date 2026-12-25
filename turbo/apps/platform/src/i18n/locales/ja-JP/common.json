@@ -1105,8 +1105,8 @@
       "title": "{{plan}} プランを復元しますか?"
     },
     "sidebar": {
-      "description": "クレジットとクラウドコンピュータを追加",
       "getPlan": "{{plan}} にアップグレード",
+      "proDescription": "毎月のクレジットが増えます",
       "topUpFrom": "{{amount}} からチャージ"
     },
     "toasts": {
@@ -5384,12 +5384,9 @@
     "upgrade": {
       "action": "{{plan}} にアップグレードする",
       "features": {
-        "creditsPerMonth": "{{credits}} クレジット / 月",
-        "emailSupport": "メールサポート",
         "keepUsagePacks": "現在のメンバー使用量パックを維持",
         "prioritySupport": "優先サポート"
       },
-      "proDescription": "{{price}} のメンバー使用量パック付き Pro プラン。",
       "recommended": "おすすめ",
       "teamDescription": "Team でより多くのタスクを並行実行。"
     }

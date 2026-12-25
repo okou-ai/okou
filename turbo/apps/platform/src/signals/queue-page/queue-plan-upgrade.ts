@@ -75,13 +75,12 @@ export const startQueuePlanUpgrade$ = command(
       await set(
         startUsagePackCheckout$,
         {
-          tier: "pro",
+          tier: "team",
           memberUsagePacks: [
             ...members.map((member) => {
               return {
                 memberId: member.userId,
-                usagePackUsd:
-                  member.userId === user.id ? (20 as const) : (0 as const),
+                usagePackUsd: 0 as const,
               };
             }),
             ...invitations.map((invitation) => {

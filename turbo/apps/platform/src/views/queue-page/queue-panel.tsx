@@ -1,5 +1,5 @@
 import { Link } from "../router/link.tsx";
-import { useGet, useSet, useLastLoadable } from "ccstate-react";
+import { useGet, useSet, useLastLoadable, useLoadable } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
@@ -34,9 +34,10 @@ import {
   type ConcurrencyConfirmDialogState,
   openConcurrencyChangeReview$,
   openConcurrencyPurchaseReview$,
-  memberUsagePackOptionsAsync$,
   startConcurrencyCheckout$,
+  usagePackCatalogResponse$,
 } from "../../signals/okou-page/billing.ts";
+import { TEAM_CLOUD_COMPUTERS } from "../../signals/okou-page/settings/usage-pack-pricing-state.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { startQueuePlanUpgrade$ } from "../../signals/queue-page/queue-plan-upgrade.ts";
 import { ThreadPanelHeader } from "../okou-page/workspace-panel-header.tsx";
@@ -48,33 +49,6 @@ import {
 } from "../../signals/locale-formatters.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { orgPlanCapabilitiesFromBilling } from "../../signals/okou-page/org-plan-capabilities.ts";
-
-// ---------------------------------------------------------------------------
-// Upgrade path config: free → pro, pro → team
-// ---------------------------------------------------------------------------
-
-interface UpgradePath {
-  targetTier: "pro" | "team";
-  targetLabel: string;
-  concurrentRuns: number;
-  monthlyPriceUsd: number | null;
-  available: boolean;
-  description: string;
-  features: readonly string[];
-}
-
-const UPGRADE_PATHS = {
-  "limited-free-1": {
-    targetTier: "pro",
-    targetLabel: "Pro",
-    concurrentRuns: 3,
-  },
-  pro: {
-    targetTier: "team",
-    targetLabel: "Team",
-    concurrentRuns: 10,
-  },
-} as const;
 
 function concurrencyMonthlyTotalCents(
   quantity: number,
@@ -98,81 +72,6 @@ function formatConcurrencyMonthlyTotal(
   }
   const format = monthlyTotalCents % 100 === 0 ? usdWholeFormat : usdFormat;
   return format.format(monthlyTotalCents / 100);
-}
-
-function useUpgradePath(tier: string): UpgradePath | undefined {
-  const { t } = useTranslation();
-  const catalog = useLastLoadable(memberUsagePackOptionsAsync$);
-  const starterPack =
-    catalog.state === "hasData"
-      ? catalog.data.find((item) => {
-          return item.usagePackUsd === 20;
-        })
-      : undefined;
-  const numberFormat = useGet(numberFormat$);
-  const usdWholeFormat = useGet(usdWholeFormat$);
-  const base =
-    tier in UPGRADE_PATHS
-      ? UPGRADE_PATHS[tier as keyof typeof UPGRADE_PATHS]
-      : undefined;
-  if (!base) {
-    return undefined;
-  }
-  const startsPro = base.targetTier === "pro";
-  const price = starterPack ? usdWholeFormat.format(starterPack.priceUsd) : "";
-  const support =
-    base.targetTier === "pro"
-      ? t(($) => {
-          return $.queue.upgrade.features.emailSupport;
-        })
-      : t(($) => {
-          return $.queue.upgrade.features.prioritySupport;
-        });
-  return {
-    ...base,
-    monthlyPriceUsd: startsPro ? (starterPack?.priceUsd ?? null) : null,
-    available: !startsPro || starterPack !== undefined,
-    description:
-      base.targetTier === "pro" && starterPack
-        ? t(
-            ($) => {
-              return $.queue.upgrade.proDescription;
-            },
-            { price },
-          )
-        : startsPro
-          ? ""
-          : t(($) => {
-              return $.queue.upgrade.teamDescription;
-            }),
-    features: [
-      ...(startsPro
-        ? starterPack
-          ? [
-              t(
-                ($) => {
-                  return $.queue.upgrade.features.creditsPerMonth;
-                },
-                {
-                  credits: numberFormat.format(starterPack.totalCredits),
-                },
-              ),
-            ]
-          : []
-        : [
-            t(($) => {
-              return $.queue.upgrade.features.keepUsagePacks;
-            }),
-          ]),
-      t(
-        ($) => {
-          return $.computers.quantity;
-        },
-        { count: base.concurrentRuns },
-      ),
-      support,
-    ],
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -296,24 +195,42 @@ function CurrentPlanStatus({
   );
 }
 
-function UpgradeCard({
+function TeamUpgradeCard({
   loading,
   onCheckout,
-  tierColor,
-  upgrade,
+  tier,
 }: {
   readonly loading: boolean;
   readonly onCheckout: (newTab: boolean) => void;
-  readonly tierColor: string;
-  readonly upgrade: UpgradePath;
+  readonly tier: "limited-free-1" | "pro";
 }) {
   const { t } = useTranslation();
   const currencyFormat = useGet(usdWholeFormat$);
+  const catalog = useLoadable(usagePackCatalogResponse$);
+  const free = tier === "limited-free-1";
+  const plan = t(($) => {
+    return $.billing.plans.team.name;
+  });
+  const features = [
+    free
+      ? t(($) => {
+          return $.billing.plans.highlights.memberManagement;
+        })
+      : t(($) => {
+          return $.queue.upgrade.features.keepUsagePacks;
+        }),
+    t(($) => {
+      return $.billing.plans.highlights.sharedWorkflows;
+    }),
+    t(($) => {
+      return $.queue.upgrade.features.prioritySupport;
+    }),
+  ];
   return (
     <div className="flex-1 flex flex-col rounded-[var(--okou-card-radius)] border border-surface-border p-5">
       <div className="mb-2 flex flex-wrap items-start justify-between gap-1">
         <h3 className={`text-sm font-mono font-semibold ${tierColor}`}>
-          {upgrade.targetLabel}
+          {plan}
         </h3>
         <Badge className="text-xs font-medium text-muted-foreground">
           <Crown className="text-amber-500" />
@@ -328,21 +245,29 @@ function UpgradeCard({
           ($) => {
             return $.computers.quantity;
           },
-          { count: upgrade.concurrentRuns },
+          { count: TEAM_CLOUD_COMPUTERS },
         )}
       </p>
-      {upgrade.available ? (
-        <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
-          {upgrade.description}
-        </p>
-      ) : (
-        <div className="mb-4 h-10 animate-pulse rounded bg-muted/20" />
-      )}
+      <p className="text-[13px] font-light text-muted-foreground leading-relaxed mb-4">
+        {t(($) => {
+          return $.queue.upgrade.teamDescription;
+        })}
+      </p>
 
-      {upgrade.monthlyPriceUsd !== null && (
+      {free && catalog.state === "loading" && (
+        <Skeleton className="mb-4 h-8 w-32" aria-busy="true" />
+      )}
+      {free && catalog.state === "hasError" && (
+        <p role="alert" className="mb-4 text-sm text-destructive">
+          {t(($) => {
+            return $.billing.plans.loadError;
+          })}
+        </p>
+      )}
+      {free && catalog.state === "hasData" && (
         <div className="flex items-baseline gap-1.5 mb-4">
           <span className="text-2xl font-light tracking-tight text-foreground">
-            {currencyFormat.format(upgrade.monthlyPriceUsd)}
+            {currencyFormat.format(catalog.data.teamBasePriceUsd)}
           </span>
           <span className="text-sm font-light text-muted-foreground">
             {t(($) => {
@@ -353,7 +278,7 @@ function UpgradeCard({
       )}
 
       <ul className="flex flex-col gap-2">
-        {upgrade.features.map((feature: string) => {
+        {features.map((feature) => {
           return (
             <li key={feature} className="flex items-center gap-2">
               <CheckCircleIcon />
@@ -368,7 +293,7 @@ function UpgradeCard({
       <div className="mt-auto pt-5">
         <Button
           className="h-auto min-h-11 w-full py-2 text-sm font-medium whitespace-normal"
-          disabled={loading || !upgrade.available}
+          disabled={loading || (free && catalog.state !== "hasData")}
           onClick={(e) => {
             onCheckout(e.metaKey || e.ctrlKey);
           }}
@@ -381,7 +306,7 @@ function UpgradeCard({
                 ($) => {
                   return $.queue.upgrade.action;
                 },
-                { plan: upgrade.targetLabel },
+                { plan },
               )}
         </Button>
       </div>
@@ -752,12 +677,12 @@ function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
     startQueuePlanUpgrade$,
   );
   const planCheckoutLoading = planCheckoutLoadable.state === "loading";
-  const upgrade = useUpgradePath(tier);
+  const offerTeam = tier === "limited-free-1" || tier === "pro";
 
   return (
     <>
-      {upgrade && (
-        <UpgradeCard
+      {offerTeam && (
+        <TeamUpgradeCard
           loading={planCheckoutLoading}
           onCheckout={(newTab) => {
             detach(
@@ -765,8 +690,7 @@ function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
               Reason.DomCallback,
             );
           }}
-          tierColor={tierColor}
-          upgrade={upgrade}
+          tier={tier}
         />
       )}
 
@@ -777,7 +701,7 @@ function QueueOffers({ tier }: { readonly tier: ConcurrencyInfo["tier"] }) {
           })}
         </p>
       )}
-      <ConcurrencyPurchaseCardMount showStatus={inDialog && !upgrade} />
+      <ConcurrencyPurchaseCardMount showStatus={inDialog && !offerTeam} />
     </>
   );
 }

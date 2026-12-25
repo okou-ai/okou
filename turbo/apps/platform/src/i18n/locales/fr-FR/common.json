@@ -1116,8 +1116,8 @@
       "title": "Restaurer le forfait {{plan}} ?"
     },
     "sidebar": {
-      "description": "Plus de crédits et d’ordinateurs cloud",
       "getPlan": "Passer à {{plan}}",
+      "proDescription": "Plus de crédits chaque mois",
       "topUpFrom": "Recharger dès {{amount}}"
     },
     "toasts": {
@@ -5463,12 +5463,9 @@
     "upgrade": {
       "action": "Passer à {{plan}}",
       "features": {
-        "creditsPerMonth": "{{credits}} crédits / mois",
-        "emailSupport": "Support par e-mail",
         "keepUsagePacks": "Conservez vos packs d’utilisation membres actuels",
         "prioritySupport": "Support prioritaire"
       },
-      "proDescription": "Forfait Pro avec un pack d’utilisation membre à {{price}}.",
       "recommended": "Recommandé",
       "teamDescription": "Exécutez plus de tâches en parallèle avec Team."
     }

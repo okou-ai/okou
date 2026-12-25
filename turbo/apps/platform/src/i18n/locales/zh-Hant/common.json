@@ -1105,8 +1105,8 @@
       "title": "恢復{{plan}}套餐？"
     },
     "sidebar": {
-      "description": "更多積分和雲端電腦",
       "getPlan": "升級至 {{plan}}",
+      "proDescription": "每月獲得更多積分",
       "topUpFrom": "{{amount}} 起儲值"
     },
     "toasts": {
@@ -5384,12 +5384,9 @@
     "upgrade": {
       "action": "升級到{{plan}}",
       "features": {
-        "creditsPerMonth": "每月 {{credits}} 積分",
-        "emailSupport": "郵件支援",
         "keepUsagePacks": "保留目前的成員用量包設定",
         "prioritySupport": "優先支援"
       },
-      "proDescription": "Pro 方案，包含 {{price}} 的成員用量包。",
       "recommended": "推薦",
       "teamDescription": "升級 Team，支援更多任務並行。"
     }

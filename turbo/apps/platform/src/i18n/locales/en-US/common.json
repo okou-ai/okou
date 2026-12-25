@@ -1108,8 +1108,8 @@
       "title": "Restore {{plan}} plan?"
     },
     "sidebar": {
-      "description": "More credits & cloud computers",
       "getPlan": "Get {{plan}}",
+      "proDescription": "More credits every month",
       "topUpFrom": "Top up from {{amount}}"
     },
     "toasts": {
@@ -5411,12 +5411,9 @@
     "upgrade": {
       "action": "Upgrade to {{plan}}",
       "features": {
-        "creditsPerMonth": "{{credits}} credits / month",
-        "emailSupport": "Email support",
         "keepUsagePacks": "Keep your current member usage packs",
         "prioritySupport": "Priority support"
       },
-      "proDescription": "Pro plan with a {{price}} member usage pack.",
       "recommended": "Recommended",
       "teamDescription": "Run more tasks in parallel with Team."
     }

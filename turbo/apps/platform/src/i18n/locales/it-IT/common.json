@@ -1116,8 +1116,8 @@
       "title": "Ripristinare il piano {{plan}}?"
     },
     "sidebar": {
-      "description": "Più crediti e computer cloud",
       "getPlan": "Passa a {{plan}}",
+      "proDescription": "Più crediti ogni mese",
       "topUpFrom": "Ricarica da {{amount}}"
     },
     "toasts": {
@@ -5463,12 +5463,9 @@
     "upgrade": {
       "action": "Passa a {{plan}}",
       "features": {
-        "creditsPerMonth": "{{credits}} crediti/mese",
-        "emailSupport": "Supporto via e-mail",
         "keepUsagePacks": "Mantieni gli attuali pacchetti di utilizzo dei membri",
         "prioritySupport": "Supporto prioritario"
       },
-      "proDescription": "Piano Pro con un pacchetto di utilizzo membro da {{price}}.",
       "recommended": "Consigliato",
       "teamDescription": "Esegui più attività in parallelo con Team."
     }

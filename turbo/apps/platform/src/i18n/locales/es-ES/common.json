@@ -1116,8 +1116,8 @@
       "title": "¿Restaurar el plan {{plan}}?"
     },
     "sidebar": {
-      "description": "Más créditos y ordenadores en la nube",
       "getPlan": "Pasar a {{plan}}",
+      "proDescription": "Más créditos cada mes",
       "topUpFrom": "Recargar desde {{amount}}"
     },
     "toasts": {
@@ -5463,12 +5463,9 @@
     "upgrade": {
       "action": "Actualizar a {{plan}}",
       "features": {
-        "creditsPerMonth": "{{credits}} créditos / mes",
-        "emailSupport": "Soporte por correo electrónico",
         "keepUsagePacks": "Conserva los paquetes de uso actuales de tus miembros",
         "prioritySupport": "Soporte prioritario"
       },
-      "proDescription": "Plan Pro con un paquete de uso por miembro de {{price}}.",
       "recommended": "Recomendado",
       "teamDescription": "Ejecuta más tareas en paralelo con Team."
     }
