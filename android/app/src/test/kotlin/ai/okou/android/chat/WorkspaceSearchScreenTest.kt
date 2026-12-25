@@ -1394,14 +1394,13 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         compose.runOnIdle { assertEquals(13, reads) }
 
         // Refreshing the list drops revoked and archived saved rows and falls back to eight rows.
-        val refreshed =
-            rows.mapNotNull { chat ->
-                when (chat.id) {
-                    "chat-12" -> null
-                    "chat-2" -> chat.copy(archived = true)
-                    else -> chat
-                }
+        val refreshed = rows.mapNotNull { chat ->
+            when (chat.id) {
+                "chat-12" -> null
+                "chat-2" -> chat.copy(archived = true)
+                else -> chat
             }
+        }
         compose.runOnIdle {
             reads = 0
             list = chatState(countingList(refreshed), confirmedAt = 2)
