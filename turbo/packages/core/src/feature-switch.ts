@@ -343,7 +343,8 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   },
   [FeatureSwitchKey.GoogleOAuthRemediation]: {
     maintainer: "yuma@okou.ai",
-    description: "Reserved for upcoming Google OAuth changes.",
+    description:
+      "Require Google's official MCP tools for Gmail agent actions only.",
     enabled: false,
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
