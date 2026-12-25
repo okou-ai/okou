@@ -219,7 +219,7 @@ internal constructor(
             val archive =
                 ChatArchive(
                     dao.snapshot(key).map {
-                        OkouPersistenceJson.decodeFromString<ConfirmedChat>(it.payload)
+                        OkouPersistenceJson.decodeFromString<ConfirmedChat>(it)
                     },
                 )
             val events =
