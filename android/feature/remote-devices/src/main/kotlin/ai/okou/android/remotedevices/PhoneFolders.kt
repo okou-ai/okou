@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +107,8 @@ internal constructor(
     internal val resolver by lazy { context().contentResolver }
     private val mutableState = MutableStateFlow(FolderState())
     internal val state = mutableState.asStateFlow()
+    private val nextRevision = AtomicLong()
+    private var publishedRevision = 0L
     private val mutableActivity = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     internal val activity = mutableActivity.asStateFlow()
 
@@ -135,20 +138,22 @@ internal constructor(
         old?.stop()
     }
 
-    internal suspend fun refresh() =
+    internal suspend fun refresh() {
+        val revision = nextRevision.incrementAndGet()
         withContext(io) {
             try {
                 val folders = store.data.data.first().folders(key)
                 val entries = resolveEntries(folders, refresh = true)
                 store.lock.withLock {
-                    if (store.data.data.first().folders(key) == folders) publish(entries)
+                    if (store.data.data.first().folders(key) == folders) publish(entries, revision)
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                publish(emptyList(), failed = true)
+                publish(emptyList(), revision, failed = true)
             }
         }
+    }
 
     private fun resolveEntries(folders: List<PhoneFolder>, refresh: Boolean): List<FolderEntry> {
         val previous = state.value.entries.orEmpty().associateBy { it.folder.mount }
@@ -178,9 +183,15 @@ internal constructor(
         }
     }
 
-    private fun publish(entries: List<FolderEntry>, failed: Boolean = false) {
+    private fun publish(entries: List<FolderEntry>, revision: Long, failed: Boolean = false) {
         val next = FolderState(entries, failed)
-        synchronized(commitLock) { mutableState.value = next }
+        synchronized(commitLock) {
+            // Startup and foreground reads can overlap. A late result must not revoke a
+            // newer grant, but a cancelled screen refresh must not discard startup's result.
+            if (revision <= publishedRevision) return
+            publishedRevision = revision
+            mutableState.value = next
+        }
         session?.revokeChanged(next)
     }
 
@@ -287,7 +298,7 @@ internal constructor(
                             releaseUnused(added, store.data.data.first())
                             throw failure
                         }
-                    publish(resolveEntries(next, refresh = false))
+                    publish(resolveEntries(next, refresh = false), nextRevision.incrementAndGet())
                     releaseUnused(
                         current.filter { old -> next.none { it.tree == old.tree } },
                         saved,

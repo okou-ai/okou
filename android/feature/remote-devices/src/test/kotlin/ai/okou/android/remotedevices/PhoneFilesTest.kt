@@ -20,6 +20,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
 import java.io.FileNotFoundException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -75,6 +77,7 @@ internal class PhoneFilesTest {
     private var rootFiles = 0
     private var duplicate = false
     private var secondName = "Projects"
+    private var onRootQuery: (() -> Unit)? = null
 
     private fun installProvider(listedSize: Long? = null) {
         val note = File(context.cacheDir, "note.txt").apply { writeText("hello") }
@@ -125,8 +128,13 @@ internal class PhoneFilesTest {
                         )
                 }
 
-                override fun queryDocument(documentId: String, projection: Array<out String>?) =
-                    MatrixCursor(requireNotNull(projection)).apply { document(documentId) }
+                override fun queryDocument(
+                    documentId: String,
+                    projection: Array<out String>?,
+                ): MatrixCursor {
+                    if (documentId == "r") onRootQuery?.invoke()
+                    return MatrixCursor(requireNotNull(projection)).apply { document(documentId) }
+                }
 
                 override fun queryChildDocuments(
                     parentDocumentId: String,
@@ -251,6 +259,46 @@ internal class PhoneFilesTest {
         assertEquals(tree, phone.resolver.persistedUriPermissions.single().uri)
         other.clear()
         assertTrue(phone.resolver.persistedUriPermissions.isEmpty())
+    }
+
+    @Test
+    fun lateProviderFailureCannotHideARecoveredFolderOrStopItsRead() = runTest {
+        installProvider()
+        val store =
+            FolderStore(
+                PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                    File(context.cacheDir, "refresh.preferences_pb")
+                },
+            )
+        val phone = PhoneFolders({ context }, "one") { store }
+        val selection = phone.inspectSelection(tree, flags, null)
+        phone.add(selection, true)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        onRootQuery = {
+            if (started.complete(Unit)) {
+                runBlocking { finish.await() }
+                throw FileNotFoundException()
+            }
+        }
+        val older = launch { phone.refresh() }
+        try {
+            started.await()
+            phone.refresh()
+            phone.activate(Long.MAX_VALUE)
+            val session = checkNotNull(phone.session)
+            val read = session.transfer()
+            val path = "/${selection.entry.folder.mount}/Reports/note.txt"
+            assertEquals(200, read.open("read", path).status)
+            finish.complete(Unit)
+            older.join()
+            assertEquals("hello", checkNotNull(read.read()).decodeToString())
+            val home = session.transfer().open("list", "~").body
+            assertEquals(1, home.getValue("directories").jsonArray.size)
+        } finally {
+            finish.complete(Unit)
+            phone.deactivate()
+        }
     }
 
     @Test
