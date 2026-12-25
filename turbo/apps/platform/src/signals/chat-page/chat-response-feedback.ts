@@ -1,14 +1,17 @@
-import { chatResponseFeedbackContract } from "@okouai/api-contracts/client/chat-response-feedback";
 import type {
-  ChatResponseFeedback,
+  ChatResponseFeedbackRating,
   ChatResponseFeedbackReason,
   ChatResponseFeedbackRequest,
 } from "@okouai/api-contracts/contracts/chat-response-feedback";
 import { command, computed, state, type Computed } from "ccstate";
 import { timeout } from "signal-timers";
-import { accept } from "../../lib/accept.ts";
-import { apiClient$ } from "../api-client.ts";
-import { resetSignal, throttleCommand } from "../utils.ts";
+import { captureChatResponseFeedback } from "../../lib/posthog.ts";
+import { authenticatedIdentity$ } from "../auth.ts";
+import {
+  readResponseFeedback,
+  writeResponseFeedback,
+} from "../external/response-feedback-store.ts";
+import { resetSignal } from "../utils.ts";
 
 interface FeedbackDraft {
   readonly runId: string;
@@ -22,15 +25,17 @@ interface FeedbackMutation {
 }
 
 function createFeedbackStorage(threadId: string) {
-  const serverFeedback$ = computed(async (get) => {
-    const client = get(apiClient$)(chatResponseFeedbackContract);
-    const result = await accept(client.list({ params: { threadId } }), [200]);
-    return result.body.feedback;
+  const owner$ = computed(async (get) => {
+    const { userId, orgId } = await get(authenticatedIdentity$);
+    return { userId, orgId, threadId };
+  });
+  const savedFeedback$ = computed(async (get) => {
+    return readResponseFeedback(await get(owner$));
   });
   // Mutation receipts take precedence over an older read without another request.
-  const confirmed$ = state<ReadonlyMap<string, ChatResponseFeedback | null>>(
-    new Map(),
-  );
+  const confirmed$ = state<
+    ReadonlyMap<string, ChatResponseFeedbackRating | null>
+  >(new Map());
   const localFeedback$ = computed((get) => {
     return new Map(
       [...get(confirmed$)].flatMap(([runId, item]) => {
@@ -41,8 +46,8 @@ function createFeedbackStorage(threadId: string) {
   const feedback$ = computed(async (get) => {
     const confirmed = get(confirmed$);
     const feedback = new Map(
-      (await get(serverFeedback$)).map((item) => {
-        return [item.runId, item] as const;
+      (await get(savedFeedback$)).map((item) => {
+        return [item.runId, item.rating] as const;
       }),
     );
     for (const [runId, item] of confirmed) {
@@ -62,47 +67,23 @@ function createFeedbackStorage(threadId: string) {
       body: ChatResponseFeedbackRequest | null,
       signal: AbortSignal,
     ) => {
-      const client = get(apiClient$)(chatResponseFeedbackContract);
-      let feedback: ChatResponseFeedback | null = null;
-      if (body) {
-        const result = await accept(
-          client.upsert({
-            params: { threadId, runId },
-            body,
-            fetchOptions: { signal },
-          }),
-          [200],
-          signal,
-          { showErrorToast: body.rating !== "down" },
-        );
-        feedback = result.body;
-      } else {
-        await accept(
-          client.remove({
-            params: { threadId, runId },
-            fetchOptions: { signal },
-          }),
-          [204],
-          signal,
-        );
-      }
-      set(confirmed$, new Map(get(confirmed$)).set(runId, feedback));
+      const owner = await get(owner$);
+      signal.throwIfAborted();
+      const rating = body?.rating ?? null;
+      await writeResponseFeedback(owner, runId, rating, signal);
+      signal.throwIfAborted();
+      set(confirmed$, new Map(get(confirmed$)).set(runId, rating));
+      captureChatResponseFeedback(owner.orgId, threadId, runId, body);
     },
   );
-  // A second tap can undo a like before the first write finishes. Serialize
-  // writes per reply and keep only the latest choice behind the active write.
-  const writeLike$ = throttleCommand(write$, 0, (runId) => {
-    return runId;
-  });
-  return { feedback$, localFeedback$, write$, writeLike$ };
+  return { feedback$, localFeedback$, write$ };
 }
 
 export function createChatResponseFeedbackSignals(
   threadId: string,
   newResponseRunIds$: Computed<ReadonlySet<string>>,
 ) {
-  const { feedback$, localFeedback$, write$, writeLike$ } =
-    createFeedbackStorage(threadId);
+  const { feedback$, localFeedback$, write$ } = createFeedbackStorage(threadId);
   const change$ = state<FeedbackMutation | undefined>(undefined);
   const mutation$ = computed((get) => {
     return get(change$)?.request;
@@ -164,7 +145,7 @@ export function createChatResponseFeedbackSignals(
           set(celebration$, null);
         }
         const request = set(
-          writeLike$,
+          write$,
           runId,
           liked ? { rating: "up", reasons: [], comment: "" } : null,
           signal,
