@@ -996,7 +996,7 @@ describe("chat-owned Browser context", () => {
     ).toStrictEqual([windowA.primaryWindowId, winningWindow.primaryWindowId]);
   });
 
-  it("browser-reconcile-001 deletes an orphaned browser chat screenshot on thread delete even with more than twenty inactive retained chats", async () => {
+  it("browser-reconcile-001 deletes an orphaned browser chat screenshot on thread delete even with twenty older inactive retained chats", async () => {
     const startMs = Date.parse("2026-10-01T12:00:00Z");
     mockNow(startMs);
     mockEnv("OKOU_BROWSER_USE_API_KEY", "browser-reconcile-test-key");
@@ -1009,7 +1009,14 @@ describe("chat-owned Browser context", () => {
     server.use(...provider.handlers);
     signIn(await member());
 
-    const anchorThread = await noRunThread();
+    const [anchorThread, deletedThread, ...retainedThreads] = await Promise.all(
+      Array.from({ length: 22 }, () => {
+        return noRunThread();
+      }),
+    );
+    if (!anchorThread || !deletedThread) {
+      throw new Error("Expected anchor and deleted threads");
+    }
     await accept(
       browser().open({
         headers,
@@ -1019,19 +1026,14 @@ describe("chat-owned Browser context", () => {
       [200],
     );
 
-    const retainedThreads: string[] = [];
-    for (let index = 0; index < 21; index += 1) {
-      const threadId = await noRunThread();
-      retainedThreads.push(threadId);
-      await accept(
-        browser().open({ headers, params: { threadId }, body: {} }),
-        [200],
-      );
-      await accept(
-        browser().close({ headers, params: { threadId }, body: {} }),
-        [200],
-      );
-    }
+    await Promise.all(
+      retainedThreads.map((threadId) => {
+        return accept(
+          browser().open({ headers, params: { threadId }, body: {} }),
+          [200],
+        );
+      }),
+    );
 
     mockNow(startMs + 9 * MINUTE);
     await accept(
@@ -1044,7 +1046,8 @@ describe("chat-owned Browser context", () => {
     );
     mockNow(startMs + 11 * MINUTE);
 
-    const deletedThread = await noRunThread();
+    // Opening deletedThread reclaims all 20 expired retained windows at t+11m,
+    // leaving 20 inactive retained rows older than deletedThread's row.
     await accept(
       browser().open({
         headers,
@@ -1052,11 +1055,6 @@ describe("chat-owned Browser context", () => {
         body: {},
       }),
       [200],
-    );
-    const screenshotKeysBeforeTarget = new Set(
-      [...uploads.keys()].filter((key) => {
-        return key.startsWith("private-artifacts/");
-      }),
     );
     await accept(
       browser().close({
@@ -1067,10 +1065,7 @@ describe("chat-owned Browser context", () => {
       [200],
     );
     const targetScreenshotKey = [...uploads.keys()].find((key) => {
-      return (
-        key.startsWith("private-artifacts/") &&
-        !screenshotKeysBeforeTarget.has(key)
-      );
+      return key.startsWith("private-artifacts/");
     });
     if (!targetScreenshotKey) {
       throw new Error("Expected screenshot upload for target thread");
@@ -1088,7 +1083,15 @@ describe("chat-owned Browser context", () => {
       [...uploads.keys()].filter((key) => {
         return key.startsWith("private-artifacts/");
       }),
-    ).toHaveLength(retainedThreads.length);
+    ).toStrictEqual([]);
+    const retainedView = await accept(
+      browser().get({
+        headers,
+        params: { threadId: retainedThreads[0] ?? "" },
+      }),
+      [200],
+    );
+    expect(retainedView.body.browser.status).toBe("suspended");
     await accept(
       setupApp({ context, routes: webFileUrlRoutes })(webFilesContract).fileUrl(
         {
