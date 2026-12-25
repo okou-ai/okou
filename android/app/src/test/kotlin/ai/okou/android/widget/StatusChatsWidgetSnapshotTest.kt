@@ -934,7 +934,7 @@ class StatusChatsWidgetSnapshotTest {
         val file = temp.newFolder().resolve("widget-push-auth.preferences_pb")
         val initial =
             widgetSnapshot(
-                unreadCount = 1,
+                unreadThreadIds = setOf("t-private"),
                 chats = listOf(widgetRow("t-private", "private-A", 1_000L, ChatState.Unread)),
             )
         withStore(file) { writer -> assertTrue(writer.write(initial)) }
@@ -985,7 +985,7 @@ class StatusChatsWidgetSnapshotTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val expected =
             widgetSnapshot(
-                unreadCount = 1,
+                unreadThreadIds = setOf("t-private"),
                 chats = listOf(widgetRow("t-private", "private-A", 1_000L, ChatState.Unread)),
             )
 
@@ -1095,7 +1095,7 @@ class StatusChatsWidgetSnapshotTest {
         val confirmed = confirmedThread()
         val privateSnapshot =
             widgetSnapshot(
-                unreadCount = 1,
+                unreadThreadIds = setOf("t-private"),
                 chats = listOf(widgetRow("t-private", "private-A", 1_000L, ChatState.Unread)),
             )
 
