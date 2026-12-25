@@ -325,7 +325,18 @@ internal constructor(
         val updated = current as? ForYouCard.Suggestion ?: return null
         if (responses.attempt(editor.cardId).submitted) return editor
         val id = updated.content.customOption.threadId
-        if (id == editor.card.content.customOption.threadId) return editor.copy(card = updated)
+        if (id == editor.card.content.customOption.threadId) {
+            val chat = editor.chat
+            return if (chat != null && chat.id in unavailableSources) {
+                editor.copy(
+                    card = updated,
+                    chat = ChatThreadMetadata(chat.id, null),
+                    verified = false,
+                )
+            } else {
+                editor.copy(card = updated)
+            }
+        }
         if (id == null) return ForYouDirection(updated, null)
         val title =
             if (id in unavailableSources) null else sourceTitles[id] ?: responses.sourceTitle(id)
@@ -404,7 +415,10 @@ internal constructor(
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 val owner = currentCoroutineContext()[Job]
                 try {
-                    source(id, ::canReadDeck)
+                    val result = source(id, ::canReadDeck)
+                    if (result?.hidden == true && mutable.value.unverifiedChatId == id) {
+                        announce(R.string.for_you_chat_failed, cardId = mutable.value.selectedId)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -506,7 +520,7 @@ internal constructor(
                             val suggestion = card as ForYouCard.Suggestion
                             val id = suggestion.content.customOption.threadId
                             val chat =
-                                if (!attempt.submitted) id?.let { source(it) }
+                                if (!attempt.submitted) id?.let { directionSource(it) }
                                 else
                                     attempt.pendingThreadId?.let { threadId ->
                                         ChatThreadMetadata(
@@ -578,10 +592,7 @@ internal constructor(
                                 val targetId =
                                     (action as? ForYouAction.SendDirection)?.direction?.chat?.id
                                 if (
-                                    error is ApiFailure.Http &&
-                                        error.status == 403 &&
-                                        targetId != null &&
-                                        mutable.value.unverifiedChatId == targetId
+                                    targetId != null && mutable.value.unverifiedChatId == targetId
                                 ) {
                                     deniedDirectionId = targetId
                                 }
@@ -629,7 +640,7 @@ internal constructor(
         submit: SubmitDirection,
         targetThreadId: String? = null,
     ) {
-        val chat = if (!attempt.submitted) targetThreadId?.let { source(it) } else null
+        val chat = if (!attempt.submitted) targetThreadId?.let { directionSource(it) } else null
         requireCurrent()
         submit(card, chat?.id)
         remove(card, retainReceipt = true)
@@ -701,8 +712,15 @@ internal constructor(
         try {
             val result = readWithBoundedRetry(canRead) { service.source(id) }
             requireCurrent()
-            checkedSources += id
-            mutable.update { it.reconcileSource(id, SourceResolution.Accepted(result), responses) }
+            val resolution =
+                if (result?.hidden == true) {
+                    checkedSources -= id
+                    SourceResolution.Denied
+                } else {
+                    checkedSources += id
+                    SourceResolution.Accepted(result)
+                }
+            mutable.update { it.reconcileSource(id, resolution, responses) }
             return result
         } catch (error: ApiFailure.Http) {
             requireCurrent()
@@ -735,8 +753,7 @@ internal constructor(
                 copy(
                     direction = nextDirection,
                     unavailableSources =
-                        if (result == null || result.hidden == true) unavailableSources + id
-                        else unavailableSources - id,
+                        if (result == null) unavailableSources + id else unavailableSources - id,
                     sourceTitles =
                         result?.title?.takeIf(String::isNotBlank)?.let { title ->
                             sourceTitles + (id to title)
@@ -752,8 +769,11 @@ internal constructor(
         }
     }
 
+    private suspend fun directionSource(id: String): ChatThreadMetadata? =
+        source(id)?.also { if (it.hidden == true) throw ApiFailure.IncompatibleResponse() }
+
     private suspend fun requiredSource(id: String) =
-        source(id)?.takeUnless { it.hidden == true } ?: throw ApiFailure.IncompatibleResponse()
+        directionSource(id) ?: throw ApiFailure.IncompatibleResponse()
 
     private suspend fun checkAvailableChat(id: String) {
         val available = responsesReady.await().resolveVisibleChat(id)
