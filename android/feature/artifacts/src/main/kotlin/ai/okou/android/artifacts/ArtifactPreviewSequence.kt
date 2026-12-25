@@ -493,7 +493,7 @@ internal fun ArtifactPreviewPages(
                                     preview?.hasReadResult == true &&
                                     (restoreSourceFocus ||
                                         (pendingSourceReturn &&
-                                            preview.problem.isImageUnavailable &&
+                                            preview?.problem.isImageUnavailable &&
                                             !browserFocus.returned &&
                                             !browserFocus.restorePending))
                             val effectiveLocalFile =
