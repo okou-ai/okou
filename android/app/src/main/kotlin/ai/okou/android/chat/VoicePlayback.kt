@@ -6,6 +6,7 @@ import ai.okou.android.R
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.MediaStream
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
@@ -41,15 +42,54 @@ internal class VoicePlayback(
     private val authorized: () -> Boolean = { true },
     private val onSessionFailure: (Exception) -> Unit = {},
     val sentVoiceSeconds: (String) -> Int? = { null },
-) {
+) : ComposerVoicePlayback {
     private val resolvedService =
         (service as? CanonicalVoiceService)?.withReadGate(authorized) ?: service
 
     // A capture owns the same exclusive slot as a player until the microphone is released.
     var active by mutableStateOf<Any?>(null)
+    private var captureOwner by mutableStateOf<Any?>(null)
+
+    override val isRecording: Boolean
+        get() = captureOwner != null && active === captureOwner
 
     val recording: Boolean
-        get() = active is VoiceCapture
+        get() = isRecording
+
+    override fun beginCapture(owner: Any) {
+        captureOwner = owner
+        active = owner
+    }
+
+    override fun endCapture(owner: Any) {
+        if (captureOwner === owner) captureOwner = null
+        if (active === owner) active = null
+    }
+
+    override fun stopPlayback() {
+        captureOwner = null
+        active = null
+    }
+
+    @Composable
+    override fun DraftClip(
+        fileIds: List<String>,
+        localFile: File?,
+        durationSeconds: Int?,
+        modifier: Modifier,
+        enabled: Boolean,
+        onRetry: (() -> Unit)?,
+    ) {
+        VoicePlayer(
+            ids = fileIds,
+            local = localFile,
+            duration = durationSeconds,
+            style = VoiceClipStyle.Compact,
+            modifier = modifier,
+            enabled = enabled,
+            onRetry = onRetry,
+        )
+    }
 
     internal fun isAuthorized(): Boolean = authorized()
 
@@ -71,6 +111,37 @@ internal class VoicePlayback(
 }
 
 internal val LocalVoicePlayback = staticCompositionLocalOf<VoicePlayback?> { null }
+
+internal val UnboundComposerVoicePlayback: ComposerVoicePlayback =
+    object : ComposerVoicePlayback {
+        override val isRecording: Boolean = false
+
+        override fun beginCapture(owner: Any) = Unit
+
+        override fun endCapture(owner: Any) = Unit
+
+        override fun stopPlayback() = Unit
+
+        @Composable
+        override fun DraftClip(
+            fileIds: List<String>,
+            localFile: File?,
+            durationSeconds: Int?,
+            modifier: Modifier,
+            enabled: Boolean,
+            onRetry: (() -> Unit)?,
+        ) {
+            VoicePlayer(
+                ids = fileIds,
+                local = localFile,
+                duration = durationSeconds,
+                style = VoiceClipStyle.Compact,
+                modifier = modifier,
+                enabled = enabled,
+                onRetry = onRetry,
+            )
+        }
+    }
 
 /** A sent voice message. */
 @Composable
@@ -255,7 +326,7 @@ internal fun VoicePlayer(
     val description =
         listOfNotNull(
                 if (failed) stringResource(R.string.voice_play_failed) else null,
-                if (ids.size > 1) stringResource(R.string.voice_clip, index + 1, ids.size)
+                if (ids.size > 1) stringResource(UiR.string.voice_clip, index + 1, ids.size)
                 else null,
             )
             .joinToString(", ")

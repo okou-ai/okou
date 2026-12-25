@@ -195,7 +195,7 @@ internal fun ChatAttachmentFilePreview(
             )
         }
         when {
-            tooLarge -> SettingsSheetDescription(stringResource(R.string.chat_attachment_too_large))
+            tooLarge -> SettingsSheetDescription(stringResource(MediaR.string.chat_attachment_too_large))
             unavailable ->
                 SettingsSheetDescription(
                     stringResource(R.string.chat_attachment_preview_unavailable),

@@ -5,6 +5,7 @@ import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.foryou.*
 import android.graphics.Insets
@@ -152,7 +153,7 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
     }
 
     protected fun awaitDestination(name: String) {
-        val label = str(R.string.composer_project_destination, str(R.string.for_you_note), name)
+        val label = str(ComposerR.string.composer_project_destination, str(R.string.for_you_note), name)
         awaitDescription(label).assertIsDisplayed()
         tag("composer_destination")
             .assertIsDisplayed()
@@ -386,7 +387,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     @Test
     fun directionFailureMovesIntoOptionsAndBackWithOneSnackbar() {
         startRejectedNewDirection()
-        val failure = hasText(str(R.string.composer_first_send_rejected))
+        val failure = hasText(str(ComposerR.string.composer_first_send_rejected))
         val sheet = inTag("connector-sheet")
         optionsButton.performClick()
         node(failure and sheet).assertIsDisplayed()
@@ -498,7 +499,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         feed.composer.inputDisposition = "rejected"
         startDirectionDraft()
         send.performClick()
-        awaitIdlingText(str(R.string.composer_first_send_rejected))
+        awaitIdlingText(str(ComposerR.string.composer_first_send_rejected))
         assertFailureKeepsNote()
         assertEquals(1, sentRequests().size)
     }
@@ -666,7 +667,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
     }
 
     private fun assertFailureKeepsNote() {
-        val message = str(R.string.composer_first_send_rejected)
+        val message = str(ComposerR.string.composer_first_send_rejected)
         awaitText(message)
         compose.onAllNodes(hasText(message)).assertCountEquals(1)
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
@@ -684,7 +685,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         send.assertIsNotEnabled()
         optionsButton.assertIsDisplayed().assertIsNotEnabled()
         notesAttachment.assertIsDisplayed()
-        desc(str(R.string.chat_attachment_remove, "notes.txt")).assertIsNotEnabled()
+        desc(str(ComposerR.string.chat_attachment_remove, "notes.txt")).assertIsNotEnabled()
     }
 
     private fun awaitIdlingText(label: String) =
@@ -1138,14 +1139,14 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         if (keepListPane) tag("for_you_entry").assertIsDisplayed()
         if (attachment != null) {
             compose
-                .onNodeWithContentDescription(label(R.string.chat_attachment_count, 1))
+                .onNodeWithContentDescription(label(ComposerR.string.chat_attachment_count, 1))
                 .assertDisplayedAndClick()
             attachment.assertIsDisplayed()
         }
         setImeHeight(0.dp)
         if (attachment != null) {
             attachment.assertIsDisplayed()
-            text(label(R.string.chat_attachment_done)).performClick()
+            text(label(UiR.string.chat_attachment_done)).performClick()
             // A failed file's chip is as tall as on iOS; in a short window its top scrolls in.
             tag("chat-draft-attachments").performScrollTo()
             attachment.assertIsDisplayed()
@@ -1174,10 +1175,10 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         input.performTextInput(SUGGESTION_NOTE)
         val attachment = addUnreadableDirectionAttachment().assertIsEnabled()
         send.performClick()
-        val title = str(R.string.composer_skip_attachments_title)
+        val title = str(ComposerR.string.composer_skip_attachments_title)
         awaitText(title)
-        val edit = text(str(R.string.composer_skip_attachments_edit)).clickAction()
-        val proceed = text(str(R.string.composer_skip_attachments_send)).clickAction()
+        val edit = text(str(ComposerR.string.composer_skip_attachments_edit)).clickAction()
+        val proceed = text(str(ComposerR.string.composer_skip_attachments_send)).clickAction()
         compose.runOnIdle {
             assertTrue(edit())
             assertTrue(proceed())
@@ -1190,7 +1191,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
 
         send.assertEnabledAndClick()
         awaitText(title)
-        text(str(R.string.composer_skip_attachments_send)).performClick()
+        text(str(ComposerR.string.composer_skip_attachments_send)).performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
         val accepted = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
@@ -1211,12 +1212,12 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         feed.composer.beforeSendReturn = { submissionGate.hold() }
         releaseLatches(submissionGate.release) {
             desc(label(UiR.string.composer_send)).performClick()
-            awaitText(label(R.string.composer_skip_attachments_title))
-            text(label(R.string.composer_skip_attachments_send)).performClick()
+            awaitText(label(ComposerR.string.composer_skip_attachments_title))
+            text(label(ComposerR.string.composer_skip_attachments_send)).performClick()
             waitUntilMainIdle { submissionGate.started.count == 0L }
             attachment.assertDoesNotExist()
         }
-        awaitText(label(R.string.composer_first_send_rejected))
+        awaitText(label(ComposerR.string.composer_first_send_rejected))
         tag("message_input").assertTextContains(SUGGESTION_NOTE)
         attachment.assertDoesNotExist()
         assertTrue(feed.composer.inputs.isEmpty())
@@ -1360,8 +1361,8 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         openDirectionEditor()
         input.performTextInput(SUGGESTION_NOTE)
         val attachment = addUnreadableDirectionAttachment()
-        val title = str(R.string.composer_skip_attachments_title)
-        val confirm = text(str(R.string.composer_skip_attachments_send))
+        val title = str(ComposerR.string.composer_skip_attachments_title)
+        val confirm = text(str(ComposerR.string.composer_skip_attachments_send))
         send.performClick()
         awaitText(title)
         confirm.assertIsEnabled()
@@ -1554,7 +1555,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
                 .addAttachments(DraftInput(target.key), listOf(selection))
         }
         val attachment = desc("unavailable.txt")
-        attachment.awaitStateDescription(label(R.string.chat_attachment_failed))
+        attachment.awaitStateDescription(label(ComposerR.string.chat_attachment_failed))
         return attachment
     }
 }

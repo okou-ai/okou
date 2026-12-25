@@ -214,7 +214,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) {
             openAttachment("archive.mp4")
-            val matcher = hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet
+            val matcher = hasText(str(MediaR.string.chat_attachment_too_large)) and inAttachmentSheet
             waitExists(matcher, 5_000)
             val videoSummary =
                 attachmentSummary(MediaR.string.artifact_video, MaxChatAttachmentBytes + 1L)

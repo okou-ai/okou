@@ -27,6 +27,8 @@ fun Char.isWebWhitespace() =
 
 fun String.trimJsWhitespace(): String = trim(Char::isWebWhitespace)
 
+fun String.isBlankWebDraft(): Boolean = all(Char::isWebWhitespace)
+
 // The public schemas count Unicode code points. Most strings fit without a second pass.
 fun String.hasAtMostCodePoints(limit: Int): Boolean =
     length <= limit || codePointCount(0, length) <= limit
@@ -41,6 +43,9 @@ fun parseStrictJsonObject(json: String, maxDepth: Int = ChatPayloadMaxJsonDepth)
 }
 
 fun JsonObject.text(key: String): String? = (get(key) as? JsonPrimitive)?.contentOrNull
+
+fun JsonObject.stringField(key: String): String? =
+    (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 fun JsonElement?.messageParts(): JsonArray? {
     val document = this as? JsonObject ?: return null

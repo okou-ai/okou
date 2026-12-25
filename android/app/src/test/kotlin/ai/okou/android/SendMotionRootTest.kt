@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.ui.test.*
 import java.util.UUID
@@ -55,7 +56,7 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
             desc("Send").performClick()
             compose.mainClock.advanceTimeBy(OkouMotion.sendingIndicatorDelayMillis - 200L)
             val eventId = pendingId()
-            val sending = str(ai.okou.android.core.ui.R.string.composer_sending)
+            val sending = str(ai.okou.android.core.ui.UiR.string.composer_sending)
             messageDelivery(eventId, sending).assertDoesNotExist()
             tag("message_delivery_indicator", useUnmergedTree = true).assertDoesNotExist()
             compose.mainClock.advanceTimeBy(500)

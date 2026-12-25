@@ -143,4 +143,21 @@
     <string name="conversation_action_cancel_request">अनुरोध रद्द करें</string>
     <string name="for_you">आपके लिए</string>
     <string name="recovery_retry">फिर से कोशिश करें</string>
+    <string name="chat_attachment_done">हो गया</string>
+    <string name="chat_search_loading">खोज जारी है…</string>
+    <string name="chat_search_workflow_match">वर्कफ़्लो</string>
+    <string name="conversation_feedback_email_draft">एक ईमेल ड्राफ्ट</string>
+    <string name="conversation_feedback_sent_email">एक भेजा गया ईमेल</string>
+    <string name="conversation_feedback_source_one">%1$s से उद्धृत</string>
+    <string name="inline_reference_artifact">आर्टिफ़ैक्ट</string>
+    <string name="inline_reference_chat">चैट</string>
+    <string name="inline_reference_computer">कंप्यूटर</string>
+    <string name="inline_reference_file">फ़ाइल</string>
+    <string name="inline_reference_folder">फ़ोल्डर</string>
+    <string name="inline_reference_project">प्रोजेक्ट</string>
+    <string name="inline_reference_skill">स्किल</string>
+    <string name="inline_reference_template">टेम्प्लेट</string>
+    <string name="updates_open_settings">सेटिंग खोलें</string>
+    <string name="voice_clip">क्लिप %1$d / %2$d</string>
+    <string name="voice_message">वॉइस मैसेज</string>
 </resources>

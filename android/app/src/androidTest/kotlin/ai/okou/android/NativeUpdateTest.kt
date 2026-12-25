@@ -684,7 +684,7 @@ class NativeUpdateTest {
             val searchWithQuery = By.copy(searchEditor).text(searchQuery)
             val permissionHeading = app.pkgText(UpdatesR.string.updates_allow_install)
             val later = app.pkgText(UpdatesR.string.updates_later)
-            val installSettings = app.pkgText(R.string.updates_open_settings)
+            val installSettings = app.pkgText(UiR.string.updates_open_settings)
             withShortWindowAndLargeText(width = 1000, height = 900) {
                 // Complete the download after search has returned at the compact size.
                 awaitFocusedWindowShowing(searchWithQuery)

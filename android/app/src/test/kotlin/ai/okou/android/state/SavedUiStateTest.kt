@@ -10,8 +10,6 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -20,7 +18,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.platform.app.InstrumentationRegistry
@@ -452,30 +449,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
     @Test
-    fun restoredSelectionWaitsForTheJournalBody() {
-        val restoration = StateRestorationTester(compose)
-        var text by mutableStateOf<String?>("Journal-owned draft")
-        restoration.setContent {
-            DisposableEffect(Unit) { onDispose { text = null } }
-            val editing = rememberJournalEditor(text, "thread")
-            OkouTheme(false) {
-                OutlinedTextField(
-                    state = editing.state,
-                    enabled = text != null,
-                    modifier = Modifier.testTag("journal_editor"),
-                )
-            }
-        }
-        val field = tag("journal_editor")
-        field.performTextInputSelection(TextRange(7))
-        restoration.emulateSavedInstanceStateRestore()
-        field.assertIsNotEnabled()
-        idle { text = "Journal-owned draft" }
-        field.assertTextContains("Journal-owned draft")
-        assertEquals(TextRange(7), field.selectionRange())
-    }
-
-    @Test
     fun recentConversationScrollRestoresAndOldPresentationIsEvicted() {
         val restoration = StateRestorationTester(compose)
         var next = 0
@@ -556,89 +529,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         }
         assertDisplayed("Restore browser focus")
         idle { verifySavedState(compose.activity) }
-    }
-
-    @Test
-    fun aPendingComposingRegionDoesNotReplaceTheInsertedSuggestion() {
-        pendingImeUpdate { it.setComposingRegion(10, 15) }
-    }
-
-    @Test
-    fun aPendingSelectionDoesNotReplaceTheInsertedSuggestion() {
-        pendingImeUpdate { it.setSelection(10, 15) }
-    }
-
-    @Test
-    fun nativeEditsAndDeletionBeforeACompositionRemainObservable() {
-        val original = "Keep this draft"
-        val editor = JournalEditor(TextFieldState(original))
-        editor.recordCommittedText(original)
-        editor.state.edit { append("a") }
-        assertEquals(original + "a", editor.text)
-        editor.recordCommittedText(editor.text)
-        editor.state.edit { replace(original.length, length, "") }
-        assertEquals(original, editor.text)
-        editor.recordCommittedText(editor.text)
-        editor.select(TextRange(10, 15))
-        editor.adoptExternal(original, TextRange(original.length))
-        assertEquals(original, editor.text)
-        assertEquals(TextRange(10, 15), editor.selection)
-    }
-
-    private fun pendingImeUpdate(update: (InputConnection) -> Boolean) {
-        val original = "Keep this draft"
-        val expected = "$original\nReview the release."
-        var journal by mutableStateOf(original)
-        val ime = TestImeController()
-        compose.setContent {
-            val editor = rememberJournalEditor(journal, "thread")
-            LaunchedEffect(editor.state) {
-                snapshotFlow { editor.text }
-                    .collect { current ->
-                        if (current != journal) {
-                            editor.recordCommittedText(current)
-                            journal = current
-                        }
-                    }
-            }
-            OkouTheme(false) {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    Column {
-                        BasicTextField(state = editor.state, modifier = Modifier.testTag("draft"))
-                        Button(
-                            onClick = {
-                                val inserted =
-                                    ComposerInlineContent(editor.text)
-                                        .insertConversationFollowup("Review the release.")
-                                editor.replace(inserted.content.text, inserted.selection)
-                                journal = inserted.content.text
-                            },
-                        ) {
-                            Text("Use suggestion")
-                        }
-                    }
-                }
-            }
-        }
-        val draft = tag("draft")
-        draft.performClick()
-        draft.assertTextEquals(original).assertIsFocused()
-        val insert =
-            checkNotNull(
-                text("Use suggestion").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
-            )
-        idle {
-            val input = checkNotNull(ime.connection)
-            assertTrue(input.beginBatchEdit())
-            try {
-                assertTrue(update(input))
-                assertTrue(insert())
-            } finally {
-                input.endBatchEdit()
-            }
-        }
-        draft.assertTextEquals(expected).assertIsFocused()
-        idle { assertEquals(expected, journal) }
     }
 }
 

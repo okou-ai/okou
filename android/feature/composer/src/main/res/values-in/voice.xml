@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dictation_changed">Teks berubah.</string>
+    <string name="dictation_failed">Gagal menyalin.</string>
+    <string name="dictation_no_speech">Suara tidak terdeteksi.</string>
+    <string name="dictation_quota">Batas dikte tercapai.</string>
+    <string name="voice_changed">Teks berubah. Rekaman disimpan.</string>
+    <string name="voice_converting">Menyiapkan teks…</string>
+    <string name="voice_delete">Hapus draf suara</string>
+    <string name="voice_dictation_failed">Gagal menyalin. Rekaman disimpan.</string>
+    <string name="voice_discard">Buang rekaman</string>
+    <string name="voice_hold_again">Tekan dan tahan mikrofon lagi.</string>
+    <string name="voice_limit">Maksimal 32 klip dan 25 MB audio per pesan.</string>
+    <string name="voice_no_speech">Suara tidak terdeteksi. Rekaman disimpan.</string>
+    <string name="voice_permission">Izinkan akses mikrofon untuk merekam.</string>
+    <string name="voice_quota">Batas dikte tercapai. Rekaman disimpan.</string>
+    <string name="voice_record">Rekam suara</string>
+    <string name="voice_record_failed">Gagal merekam. Coba lagi.</string>
+    <string name="voice_recording">Merekam</string>
+    <string name="voice_release_draft">Lepaskan untuk menyimpan draf</string>
+    <string name="voice_release_send">Lepaskan untuk mengirim</string>
+    <string name="voice_release_text">Lepaskan untuk menyalin</string>
+    <string name="voice_send_recording">Kirim rekaman</string>
+    <string name="voice_text">Ke teks</string>
+    <string name="voice_time">%1$02d / %2$d dtk</string>
+    <string name="voice_transcribe">Transkripsikan rekaman</string>
+    <string name="voice_uploading">Mengunggah rekaman…</string>
+</resources>

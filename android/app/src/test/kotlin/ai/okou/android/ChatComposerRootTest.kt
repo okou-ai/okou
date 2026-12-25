@@ -8,6 +8,7 @@ import ai.okou.android.chat.ComposerPersistence as Persistence
 import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.preferences.MemberPreferences
 import android.app.Activity
 import android.content.Intent
@@ -887,7 +888,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         text("Personal chat").performClick()
         awaitLabel("No messages yet").assertExists()
         val input = input().assertIsEnabled()
-        val mic = desc(app.getString(R.string.voice_record)).shown().assertIsEnabled()
+        val mic = desc(app.getString(ComposerR.string.voice_record)).shown().assertIsEnabled()
         // Focus opens the surface; Send waits beside the microphone, and typing enables it without
         // moving either or changing the editor's width.
         input.focus(assertSuccess = false)

@@ -4,6 +4,7 @@ import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.foryou.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
@@ -79,7 +80,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
             assertTrue(openChat())
             assertTrue(oldSend())
         }
-        waitDesc(str(R.string.composer_message))
+        waitDesc(str(ComposerR.string.composer_message))
         assertTrue(feed.composer.inputs.isEmpty())
         assertTrue(feed.consumes.isEmpty())
 
@@ -142,7 +143,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         input.performTextInput("Card note")
         val chat = awaitTagNode("chat_$CHAT_PERSONAL")
         chat.performClick()
-        waitDesc(str(R.string.composer_message))
+        waitDesc(str(ComposerR.string.composer_message))
         input.performTextInput("Chat draft")
 
         val openCard = tag("for_you_entry").clickAction()
@@ -158,7 +159,7 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         awaitText(NEXT_SUGGESTION_TITLE)
 
         chat.performClick()
-        waitDesc(str(R.string.composer_message))
+        waitDesc(str(ComposerR.string.composer_message))
         input.assertTextContains("Chat draft")
         val accepted = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
@@ -173,7 +174,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     fun directionCanSendAChatReferenceWithoutOtherText() {
         openDirection()
         input.performTextInput("@pers")
-        val choice = str(R.string.composer_mention_chat_item, "Personal chat")
+        val choice = str(ComposerR.string.composer_mention_chat_item, "Personal chat")
         awaitDescription(choice, 8_000).performClick()
         input.assertRawDraft("@Personal chat ")
         input.assertTextContains("Chat", substring = true)
@@ -454,7 +455,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             tag("composer-workflow-popup").assertDoesNotExist()
             tag("message_input").assertIsNotEnabled().assertTextContains("/rel")
         }
-        awaitText(label(R.string.composer_first_send_rejected))
+        awaitText(label(ComposerR.string.composer_first_send_rejected))
         tag("message_input").assertIsEnabled().assertTextContains("/rel")
         tag("chat-options-button").assertIsEnabled()
         tag("chat-options-files").assertDoesNotExist()
@@ -601,11 +602,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         node(chat).performClick()
         waitExists(hasTestTag("chat_input_card"))
         if (imeHeight > 0.dp) applyIme(imeHeight)
-        val existingChat = frame(R.string.voice_record)
+        val existingChat = frame(ComposerR.string.voice_record)
         returnToInbox()
         tag("chat_list_new_chat").performClick()
         if (imeHeight > 0.dp) applyIme(imeHeight)
-        val newChat = frame(R.string.voice_record)
+        val newChat = frame(ComposerR.string.voice_record)
         val editorBeforeFocus = tag("message_input").bounds()
         val plusBeforeFocus = tag("chat-options-button").bounds()
         tag("message_input").performClick().assertIsFocused()
@@ -633,15 +634,15 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         node(writeDirection).performClick()
         val directionLabel =
             label(
-                R.string.composer_project_destination,
+                ComposerR.string.composer_project_destination,
                 label(R.string.for_you_note),
                 "Personal chat",
             )
         waitExists(hasContentDescription(directionLabel))
         if (imeHeight > 0.dp) applyIme(imeHeight)
         val forYou =
-            if (opensOnFocus) openFrame(R.string.voice_record) else frame(R.string.voice_record)
-        desc(label(R.string.voice_record)).assertIsEnabled()
+            if (opensOnFocus) openFrame(ComposerR.string.voice_record) else frame(ComposerR.string.voice_record)
+        desc(label(ComposerR.string.voice_record)).assertIsEnabled()
         desc(label(UiR.string.composer_send)).assertIsNotEnabled()
         assertEquals(existingChat.left, newChat.left)
         assertEquals(existingChat.right, newChat.right)

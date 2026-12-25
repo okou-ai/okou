@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.composer.R as ComposerR
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -124,7 +125,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         afterDisplayed: (String) -> Unit = {},
     ) {
         withCheckedActivities(targetApp) {
-            val unavailable = targetApp.getString(R.string.chat_attachment_camera_unavailable)
+            val unavailable = targetApp.getString(ComposerR.string.chat_attachment_camera_unavailable)
             tag("chat-options-camera").performClick()
             waitMainIdle { hasAny(hasText(unavailable)) && captureDirCount(targetApp) == 0 }
             text(unavailable).assertIsDisplayed()
@@ -322,7 +323,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             val photos = tag("chat-options-photos").displayedBounds()
             val camera = tag("chat-options-camera").displayedBounds()
             val files = tag("chat-options-files").displayedBounds()
-            text(app.getString(R.string.chat_attachment_camera)).assertIsDisplayed()
+            text(app.getString(ComposerR.string.chat_attachment_camera)).assertIsDisplayed()
             // iOS: the camera tile leads the strip, then the photo and file rows.
             assertTrue("Expected the camera above photos", camera.bottom <= photos.top)
             assertTrue("Expected photos above files", photos.bottom <= files.top)
@@ -622,7 +623,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             withNewChatScenario {
                 tag("chat-options-button").performClick()
                 tag("chat-options-camera").assertDisplayedAndEnabled().assertHeightIsAtLeast(48.dp)
-                text(app.getString(R.string.chat_attachment_camera)).assertIsDisplayed()
+                text(app.getString(ComposerR.string.chat_attachment_camera)).assertIsDisplayed()
             }
         }
 

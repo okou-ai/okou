@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerTarget as Target
+import ai.okou.android.feature.composer.R as ComposerR
 import android.view.KeyEvent
 import android.view.View
 import androidx.compose.ui.geometry.Offset
@@ -519,7 +520,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             val pending = checkNotNull(editor?.uiState?.value?.entry(Target())?.pending)
             assertSlowSendShown(pending.eventId)
             node(auto).assertIsNotEnabled()
-            desc(app.getString(R.string.voice_record)).assertDisplayedAndEnabled()
+            desc(app.getString(ComposerR.string.voice_record)).assertDisplayedAndEnabled()
             input.assertDisplayedAndEnabled().performTextReplacement(next)
             send.assertIsNotEnabled()
             app.sendGate.countDown()

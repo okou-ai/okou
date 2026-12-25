@@ -9,6 +9,7 @@ import ai.okou.android.chat.listOnlyModel
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.browser.R as BrowserR
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.foryou.*
 import ai.okou.android.state.*
 import ai.okou.android.updates.*
@@ -246,7 +247,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     }
                 }
                 compose.waitUntil(5_000) { keyboardShows == 1 }
-                val message = desc(compose.activity.getString(R.string.composer_message))
+                val message = desc(compose.activity.getString(ComposerR.string.composer_message))
                 message.assertIsFocused()
                 compose.runOnIdle { assertTrue(otherFocus.requestFocus()) }
                 tag("other_control").assertIsFocused()

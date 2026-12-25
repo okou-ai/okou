@@ -13,7 +13,6 @@ import ai.okou.android.designsystem.foundations.LocalOkouColors
 import android.content.*
 import android.content.pm.*
 import android.os.Looper
-import android.widget.Magnifier
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.contextmenu.data.*
@@ -1006,26 +1005,4 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 after[x, y].toArgb() == targetArgb && before[x, y].toArgb() != targetArgb
             }
         }
-}
-
-/** Robolectric API 35 lacks a Surface-backed Magnifier popup; avoid NPE on selection dismiss. */
-@Implements(Magnifier::class)
-class NoOpMagnifierShadow {
-    @Implementation fun show(sourceCenterX: Float, sourceCenterY: Float) = Unit
-
-    @Implementation
-    fun show(
-        sourceCenterX: Float,
-        sourceCenterY: Float,
-        magnifierCenterX: Float,
-        magnifierCenterY: Float,
-    ) = Unit
-
-    @Implementation fun update() = Unit
-
-    @Implementation fun dismiss() = Unit
-
-    @Implementation fun getWidth(): Int = 100
-
-    @Implementation fun getHeight(): Int = 48
 }

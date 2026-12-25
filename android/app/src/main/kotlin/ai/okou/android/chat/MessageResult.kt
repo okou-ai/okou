@@ -42,7 +42,7 @@ internal data class MessageResult(
         ),
         Image(UiR.drawable.okou_ic_image, ArtifactsR.string.artifact_image),
         Video(UiR.drawable.okou_ic_video, MediaR.string.artifact_video),
-        Audio(R.drawable.ic_speech_to_text, MediaR.string.artifact_audio),
+        Audio(UiR.drawable.okou_ic_speech_to_text, MediaR.string.artifact_audio),
         Pdf(UiR.drawable.okou_ic_description, null, OkouCoverShape.Document),
         /** A word processor's file, whose first page is worth a cover. */
         Document(

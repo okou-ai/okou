@@ -15,6 +15,7 @@ import ai.okou.android.artifacts.LocalFilePreviewScreen
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.ReadOnlyPreviewMarkdown
 import ai.okou.android.artifacts.localFilePreviewKind
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
@@ -185,7 +186,7 @@ internal fun ChatDraftPreviewViewer(
             if (visit.target is ChatDraftPreviewTarget.Images) {
                 R.string.artifact_scope_unsent_images
             } else {
-                R.string.chat_attachments
+                MediaR.string.chat_attachments
             },
         )
     LocalFileViewer(

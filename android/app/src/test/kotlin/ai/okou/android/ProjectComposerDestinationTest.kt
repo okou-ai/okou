@@ -4,6 +4,7 @@ import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ComposerTarget as Target
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.share.IncomingShare
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
@@ -379,9 +380,9 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             checkNotNull(app.journalStore).registerAttachment("notes.txt", failingInputStream())
         onIdle { composer.addAttachments(DraftInput(target.key), listOf(file)) }
         val failed =
-            hasContentDescription("notes.txt") and stateDesc(str(R.string.chat_attachment_failed))
+            hasContentDescription("notes.txt") and stateDesc(str(ComposerR.string.chat_attachment_failed))
         waitExists(failed)
-        val confirmation = str(R.string.composer_skip_attachments_title)
+        val confirmation = str(ComposerR.string.composer_skip_attachments_title)
         send.performClick()
         awaitLabel(confirmation).assertIsDisplayed()
         onIdle { assertTrue(composer.recoverDeletedProjectDraft(target) { it == CHAT_PROJECT }) }
@@ -391,7 +392,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         node(failed).assertIsDisplayed()
         assertTrue(app.fixture.inputs.isEmpty())
         send.assertEnabledAndClick()
-        awaitLabel(str(R.string.composer_skip_attachments_send)).performClick()
+        awaitLabel(str(ComposerR.string.composer_skip_attachments_send)).performClick()
         assertSentOutside(draft)
     }
 
@@ -412,7 +413,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val prompt = "Keep my Project draft"
         input.performTextInput(prompt)
         send.assertEnabledAndClick()
-        val message = str(R.string.composer_project_target_unavailable)
+        val message = str(ComposerR.string.composer_project_target_unavailable)
         val inFeedback = hasText(message) and inTag("conversation_feedback")
         val notice = awaitMatch(inFeedback).assertIsDisplayed()
         assertDestination("Research")
@@ -475,7 +476,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             hint.assertDoesNotExist()
             input.assertContentDescriptionEquals("Message")
             assertMissing("Interviews")
-            desc(current.getString(R.string.voice_record)).assertDisplayedAndEnabled()
+            desc(current.getString(ComposerR.string.voice_record)).assertDisplayedAndEnabled()
             send.assertIsNotEnabled()
             assertSlowSendShown(eventId)
             input.assertIsEnabled().performTextReplacement("Newer draft")

@@ -256,10 +256,11 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
     fun recordingStopsHistoryPlaybackAndOnlyAnExplicitRetryResolvesAgain() =
         withMessage(listOf(first)) { playback ->
             playFirstAndAwaitPlayback()
-            compose.runOnIdle { playback.active = VoiceCapture(holding = false) }
+            val capture = Any()
+            compose.runOnIdle { playback.beginCapture(capture) }
             play().assertIsNotEnabled()
             assertEquals(0, players.activeCount)
-            compose.runOnIdle { playback.active = null }
+            compose.runOnIdle { playback.endCapture(capture) }
             play().assertIsEnabled()
             assertEquals(listOf(first), resolved)
             playFirstAndAwaitPlayback()

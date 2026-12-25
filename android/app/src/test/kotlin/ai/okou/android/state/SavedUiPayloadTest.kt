@@ -7,7 +7,6 @@ import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
 import ai.okou.android.chat.*
 import ai.okou.android.chat.ConversationLinkSource as LinkSource
 import android.os.Parcel
-import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -84,69 +83,6 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             initialTarget = target,
             initialFocusOnEntry = focusOnEntry,
         )
-
-    private fun boundDraft(): Pair<FollowUpDraft, DraftInput> {
-        val followUp = FollowUpDraft("new:project")
-        return followUp to DraftInput("new:", "new:project").apply { bind(null, followUp) }
-    }
-
-    @Test
-    fun externalResultsFollowTheLiveDraftWhenConfirmationComesAfterRecreation() {
-        lateinit var selection: MutableState<AttachmentPickerSelection?>
-        lateinit var camera: MutableState<PendingCameraCapture?>
-        fun attach() {
-            compose.activityRule.scenario.onActivity { activity ->
-                activity.setContent {
-                    val p = rememberAttachmentPickerSelection()
-                    val c = rememberPendingCameraCapture()
-                    SideEffect {
-                        selection = p
-                        camera = c
-                    }
-                }
-            }
-        }
-        val (followUp, draft) = boundDraft()
-        attach()
-        compose.runOnIdle {
-            selection.value = AttachmentPickerSelection(draft, "replace")
-            camera.value = PendingCameraCapture("workspace", draft, "photo", "image.jpg")
-        }
-        val previous = selection
-        compose.activityRule.scenario.recreate()
-        attach()
-        compose.runOnIdle {
-            assertNotSame(previous, selection)
-            followUp.moveTo("created")
-            assertEquals("thread:created", selection.value?.draft?.key)
-            assertEquals("replace", selection.value?.replacing)
-            assertEquals("thread:created", camera.value?.draft?.key)
-            assertEquals("photo", camera.value?.captureId)
-        }
-    }
-
-    @Test
-    fun externalResultsRestoreFromSavedKeysWithoutALiveComposer() {
-        val (followUp, draft) = boundDraft()
-        withParcel({ rememberAttachmentPickerSelection() to rememberPendingCameraCapture() }) {
-            mutate { (selection, camera) ->
-                selection.value = AttachmentPickerSelection(draft, null)
-                camera.value = PendingCameraCapture("workspace", draft, "photo", "image.jpg", true)
-                followUp.moveTo("created")
-            }
-            restore { (selection, camera) ->
-                val file = checkNotNull(selection.value)
-                val photo = checkNotNull(camera.value)
-                for ((label, restored) in listOf("file" to file.draft, "photo" to photo.draft)) {
-                    assertNotSame(label, draft, restored)
-                    assertEquals(label, "thread:created", restored.key)
-                    assertEquals(label, "new:project", restored.source)
-                }
-                assertNull(file.replacing)
-                assertTrue(photo.captured)
-            }
-        }
-    }
 
     @Test
     fun navigationAndReturnRecordsRoundTripNestedFieldsAndDocumentOriginsThroughParcel() {

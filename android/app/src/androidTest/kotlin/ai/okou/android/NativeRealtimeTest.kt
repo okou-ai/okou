@@ -5,6 +5,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
 import ai.okou.android.chat.RealtimePhase as Phase
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.composer.R as ComposerR
 import android.graphics.*
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
@@ -99,7 +100,7 @@ class NativeRealtimeTest {
                 }
             }
             onFailure { error ->
-                val button = device.findObject(app.pkgDesc(R.string.controls_stop))
+                val button = device.findObject(app.pkgDesc(ComposerR.string.controls_stop))
                 val summary =
                     diagnostics() +
                         "currentStopEnabled=${button?.isEnabled}; currentStopBounds=${button?.visibleBounds}\n"
@@ -125,7 +126,7 @@ class NativeRealtimeTest {
                 step = description
                 if (!device.waitCondition { check() }) throw AssertionError(diagnostics())
             }
-            val stopAction = app.pkgDesc(R.string.controls_stop)
+            val stopAction = app.pkgDesc(ComposerR.string.controls_stop)
             fun clickStop() {
                 step = "Locate enabled Stop button"
                 val button = checkNotNull(device.waitObject(stopAction))
@@ -161,7 +162,7 @@ class NativeRealtimeTest {
             ime(true)
             // The composer offers the follow-up in the place of Send while its draft is empty.
             step = "Accept the suggested follow-up in the composer"
-            val accept = app.pkgDesc(R.string.composer_accept_followup)
+            val accept = app.pkgDesc(ComposerR.string.composer_accept_followup)
             checkNotNull(device.waitObject(accept)).click()
             condition("The suggestion fills the draft and focuses it") {
                 val input = device.findObject(editText())

@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.*
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.settings.*
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -273,9 +274,9 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         waitExists(hasTestTag("chat-options-button") and isEnabled())
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
-        text(str(R.string.chat_options_title)).assertIsDisplayed()
+        text(str(ComposerR.string.chat_options_title)).assertIsDisplayed()
         val row = tag("chat-options-files").displayedBounds()
-        val title = unmergedText(str(R.string.chat_attachment_files)).bounds()
+        val title = unmergedText(str(ComposerR.string.chat_attachment_files)).bounds()
         // 16 dp row edge, the 28 dp icon slot and the 12 dp gap after it.
         assertEquals(56.dp, title.left - row.left)
         assertMissing(tag("chat-options-model"), tag("chat-options-clear"))
@@ -337,8 +338,8 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
         waitGone(hasTestTag("chat-options-model"))
-        text(str(R.string.chat_options_title)).assertIsDisplayed()
-        text(str(R.string.visualization_title)).assertIsEnabled()
+        text(str(ComposerR.string.chat_options_title)).assertIsDisplayed()
+        text(str(ComposerR.string.visualization_title)).assertIsEnabled()
     }
 
     private inline fun <reified A : DraftModelRootApplication> startApp(

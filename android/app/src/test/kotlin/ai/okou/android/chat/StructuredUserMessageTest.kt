@@ -179,7 +179,7 @@ class StructuredUserMessageTest {
                     ),
                 )
                 .preview(sending = true)
-        assertNull(preview.blocks)
+        assertNull(preview.structuredUserMessage)
         assertEquals("Plain hello", preview.text)
     }
 
@@ -640,7 +640,7 @@ class StructuredUserMessageTest {
                     ),
                 )
                 .preview(sending = true)
-        assertNull(preview.blocks)
+        assertNull(preview.structuredUserMessage)
         val expectedList = listOf(HistoryBlock(HistoryBlockKind.Text, "Preset card title"))
         assertEquals(expectedList, optimisticMessage(preview).blocks)
     }
