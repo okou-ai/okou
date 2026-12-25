@@ -171,7 +171,8 @@ final class ConversationCollectionController<Content: View>: UIViewController,
     super.viewWillLayoutSubviews()
     let gutter = (collection.bounds.width - collection.conversationRowWidth) / 2
     if layout.sectionInset.left != gutter {
-      layout.sectionInset = UIEdgeInsets(top: 0, left: gutter, bottom: 0, right: gutter)
+      layout.sectionInset = UIEdgeInsets(
+        top: 0, left: gutter, bottom: layout.sectionInset.bottom, right: gutter)
     }
   }
 
