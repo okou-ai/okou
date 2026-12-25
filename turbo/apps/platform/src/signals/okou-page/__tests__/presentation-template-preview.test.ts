@@ -38,7 +38,9 @@ test("frame loads mark loaded, repaint connected frames on theme change, and pru
   });
 
   const stageFrame = mountPreviewFrame('<section class="slide">One</section>');
-  const thumbFrame = mountPreviewFrame('<section class="slide">Thumb</section>');
+  const thumbFrame = mountPreviewFrame(
+    '<section class="slide">Thumb</section>',
+  );
   const detachedThumb = mountPreviewFrame(
     '<section class="slide">Detached</section>',
   );
@@ -93,7 +95,9 @@ test("beat metadata updates only when a slide gains, changes, or loses beats", (
   ).toHaveClass("arrived");
 
   // Reloading the slide without beats clears its beat presence.
-  const plainSlide = mountPreviewFrame('<section class="slide">Plain</section>');
+  const plainSlide = mountPreviewFrame(
+    '<section class="slide">Plain</section>',
+  );
   store.set(preview.onOpenedTemplateFrameLoad$, plainSlide, 0);
   expect(store.get(preview.openedTemplateActiveSlideHasBeats$)).toBeFalsy();
 
