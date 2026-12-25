@@ -97,10 +97,9 @@ internal sealed class ComputerEditor(val deviceId: String) {
             visibleMemberIds: Set<String>?,
         ) {
             result = null
-            draft =
-                next.takeIf {
-                    sharingForm(it, confirmed, visibleMemberIds, enabled = true).changed
-                }
+            draft = next.takeIf {
+                sharingForm(it, confirmed, visibleMemberIds, enabled = true).changed
+            }
         }
     }
 }
@@ -172,8 +171,7 @@ internal fun sharingForm(
         when (active.mode) {
             SharingAudienceMode.Private -> RemoteDeviceSharingAudience.Private
             SharingAudienceMode.Organization -> RemoteDeviceSharingAudience.Organization
-            SharingAudienceMode.Members ->
-                RemoteDeviceSharingAudience.Members(selectedIds.sorted())
+            SharingAudienceMode.Members -> RemoteDeviceSharingAudience.Members(selectedIds.sorted())
         }
     val changed = audience != confirmedAudience
     val valid =
