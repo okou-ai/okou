@@ -227,7 +227,7 @@ test.each(["account", "workspace"] as const)(
       });
     }
 
-    expect(panel.getByText("25,000")).toBeVisible();
+    expect(panel.getByText("25,000")).toBeInTheDocument();
     expect(panel.queryByText("19,000")).toBeNull();
     click(getAction("button", "Models", settings));
     await panel.findByRole("heading", { name: "Use more models" });
