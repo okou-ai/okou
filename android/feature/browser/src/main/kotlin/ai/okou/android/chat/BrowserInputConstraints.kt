@@ -59,13 +59,19 @@ private fun browserCalendar(): GregorianCalendar =
         clear()
     }
 
+private const val MillisPerDay = 86_400_000L
+// Chromium caps HTML temporal inputs at ECMAScript's Date ceiling: 275760-09-13T00:00:00.000Z.
 private const val MaxBrowserYear = 275_760
+private const val MaxBrowserMonth = 9
+private const val MaxBrowserEpochMillis = 100_000_000L * MillisPerDay
 
 internal fun browserDateMillis(value: String): Long? {
     val parts = browserDate.matchEntire(value)?.groupValues ?: return null
     val year = parts[1].toInt().takeIf { it in 1..MaxBrowserYear } ?: return null
     return try {
-        browserCalendar().apply { set(year, parts[2].toInt() - 1, parts[3].toInt()) }.timeInMillis
+        val calendar = browserCalendar()
+        calendar.set(year, parts[2].toInt() - 1, parts[3].toInt())
+        calendar.timeInMillis.takeIf { it <= MaxBrowserEpochMillis }
     } catch (_: IllegalArgumentException) {
         null
     }
@@ -114,13 +120,13 @@ private fun browserWeekStart(value: String): Long? {
     val year = parts[1].toInt().takeIf { it in 1..MaxBrowserYear } ?: return null
     val week = parts[2].toInt().takeIf { it in 1..53 } ?: return null
     return try {
-        browserCalendar().apply { setWeekDate(year, week, Calendar.MONDAY) }.timeInMillis
+        val calendar = browserCalendar()
+        calendar.setWeekDate(year, week, Calendar.MONDAY)
+        calendar.timeInMillis.takeIf { it <= MaxBrowserEpochMillis }
     } catch (_: IllegalArgumentException) {
         null
     }
 }
-
-private const val MillisPerDay = 86_400_000L
 
 private fun browserTemporalValue(type: InputType, value: String): BigDecimal? {
     return when (type) {
@@ -129,14 +135,15 @@ private fun browserTemporalValue(type: InputType, value: String): BigDecimal? {
         InputType.DATETIME_LOCAL -> {
             val date = browserDateMillis(value.substringBefore('T')) ?: return null
             val time = browserLocalTime(value.substringAfter('T', "")) ?: return null
-            date.toBigDecimal() + time.millisOfDay.toBigDecimal()
+            (date + time.millisOfDay).takeIf { it <= MaxBrowserEpochMillis }?.toBigDecimal()
         }
         InputType.MONTH ->
             browserMonth.matchEntire(value)?.groupValues?.let { parts ->
                 val year = parts[1].toLong()
                 val month = parts[2].toInt()
+                val maxMonth = if (year == MaxBrowserYear.toLong()) MaxBrowserMonth else 12
                 (year * 12 + month - 1).toBigDecimal().takeIf {
-                    year in 1L..MaxBrowserYear.toLong() && month in 1..12
+                    year in 1L..MaxBrowserYear.toLong() && month in 1..maxMonth
                 }
             }
         InputType.WEEK -> browserWeekStart(value)?.div(MillisPerDay)?.toBigDecimal()
