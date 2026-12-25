@@ -19,7 +19,12 @@ import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
 import { meModelProvidersListRoutes } from "../me-model-providers-list";
 import { webhooksSubscriptionUsageRoutes } from "../webhooks-subscription-usage";
 import type { ApiTestUser } from "./helpers/api-bdd";
-import { makeCodexAuthJson, makeCodexJwt } from "./helpers/api-bdd-auth-device";
+import {
+  createAuthDeviceApiActions,
+  makeCodexAuthJson,
+  makeCodexJwt,
+  mockCodexDeviceAuthProvider,
+} from "./helpers/api-bdd-auth-device";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -323,72 +328,79 @@ describe("Codex runtime OAuth refresh", () => {
     const owner = await createCodexChatActor();
     const runs = createRunsApi(context);
     const firewall = createFirewallApi(context);
+    const authDevice = createAuthDeviceApiActions(context);
 
     const expFutureSeconds = Math.floor((BASE_TIME + 5 * DAY_MS) / 1000);
     const refreshedExpSeconds = Math.floor((BASE_TIME + 10 * DAY_MS) / 1000);
     const rtOne = `rt_activate_1_${randomUUID()}`;
-    const rtTwo = `rt_paste_2_${randomUUID()}`;
+    const rtTwo = `rt_activate_2_${randomUUID()}`;
+    const rtPaste = `rt_paste_3_${randomUUID()}`;
     const acctOne = `acct_activate_1_${randomUUID()}`;
-    const acctTwo = `acct_paste_2_${randomUUID()}`;
-    const refreshedAtOne = makeCodexJwt({
+    const acctTwo = `acct_activate_2_${randomUUID()}`;
+    const acctTwoEmail = `two-${randomUUID()}@example.test`;
+    const refreshedAtTwo = makeCodexJwt({
       exp: refreshedExpSeconds,
       jti: `at_act_ref_${randomUUID()}`,
     });
-    const refreshedAtTwo = makeCodexJwt({
+    const refreshedAtPaste = makeCodexJwt({
       exp: refreshedExpSeconds,
       jti: `at_paste_ref_${randomUUID()}`,
     });
 
-    const { providerId: firstId } = await runs.createPersonalModelProvider(
-      owner.actor,
-      {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: {
-          CODEX_AUTH_JSON: makeCodexAuthJson({
-            accountId: acctOne,
-            rawAccountId: acctOne,
-            email: `one-${randomUUID()}@example.test`,
-            refreshToken: rtOne,
-            accessTokenExpiresAt: expFutureSeconds,
-            idTokenExpiresAt: expFutureSeconds,
-          }),
-        },
+    await runs.createPersonalModelProvider(owner.actor, {
+      type: "codex-oauth-token",
+      authMethod: "auth_json",
+      secrets: {
+        CODEX_AUTH_JSON: makeCodexAuthJson({
+          accountId: acctOne,
+          rawAccountId: acctOne,
+          email: `one-${randomUUID()}@example.test`,
+          refreshToken: rtOne,
+          accessTokenExpiresAt: expFutureSeconds,
+          idTokenExpiresAt: expFutureSeconds,
+        }),
       },
-    );
-    const { providerId: secondId } = await runs.createPersonalModelProvider(
+    });
+    mockCodexDeviceAuthProvider({
+      accountId: acctTwo,
+      email: acctTwoEmail,
+      refreshToken: rtTwo,
+      accessTokenExpiresAt: expFutureSeconds,
+    });
+    const started = await authDevice.requestCodexStart(
       owner.actor,
-      {
-        type: "codex-oauth-token",
-        authMethod: "auth_json",
-        secrets: {
-          CODEX_AUTH_JSON: makeCodexAuthJson({
-            accountId: acctTwo,
-            rawAccountId: acctTwo,
-            email: `two-${randomUUID()}@example.test`,
-            refreshToken: rtTwo,
-            accessTokenExpiresAt: expFutureSeconds,
-            idTokenExpiresAt: expFutureSeconds,
-          }),
-        },
-      },
+      "personal",
+      [200],
+      { mode: "add" },
     );
+    if (started.status !== 200) {
+      throw new Error("Expected second Codex account connection to start");
+    }
+    const completed = await authDevice.requestCodexComplete(
+      owner.actor,
+      started.body.sessionToken,
+      [200],
+    );
+    if (!("status" in completed.body) || completed.body.status !== "complete") {
+      throw new Error("Expected second Codex account connection to complete");
+    }
+    const secondId = completed.body.provider.id;
 
     const refreshCalls: string[] = [];
     server.use(
-      codexRefreshHandler([rtOne, rtTwo], (refreshToken) => {
+      codexRefreshHandler([rtTwo, rtPaste], (refreshToken) => {
         refreshCalls.push(refreshToken);
         return HttpResponse.json({
           access_token:
-            refreshToken === rtOne ? refreshedAtOne : refreshedAtTwo,
+            refreshToken === rtTwo ? refreshedAtTwo : refreshedAtPaste,
           refresh_token: `rt_new_${randomUUID()}`,
         });
       }),
     );
 
-    // Activating the first binding updates model_provider_accounts.updated_at
+    // Activating the inactive second binding updates model_provider_accounts.updated_at
     // immediately before the run, yet forceRefresh must still call OpenAI.
-    await activatePersonalAccount(owner.actor, firstId);
+    await activatePersonalAccount(owner.actor, secondId);
     const run1 = await owner.sendChatRun(owner.actor, {
       model: "gpt-6-sol",
       prompt: "Force refresh right after activation",
@@ -400,12 +412,13 @@ describe("Codex runtime OAuth refresh", () => {
       [200],
     );
     expect(res1.body).toMatchObject({
-      headers: { Authorization: `Bearer ${refreshedAtOne}` },
+      headers: { Authorization: `Bearer ${refreshedAtTwo}` },
       refreshedConnectors: ["codex-oauth-token"],
     });
 
-    // Re-pasting a stale auth_json updates secret rows immediately before the
-    // run, yet forceRefresh must still call OpenAI instead of hitting cooldown.
+    // Re-pasting a stale auth_json over the active binding (even within 2 minutes
+    // of the previous refresh) resets subscriptionUsageCache so forceRefresh still
+    // calls OpenAI instead of hitting the refresh cooldown.
     await runs.createPersonalModelProvider(owner.actor, {
       type: "codex-oauth-token",
       authMethod: "auth_json",
@@ -413,14 +426,13 @@ describe("Codex runtime OAuth refresh", () => {
         CODEX_AUTH_JSON: makeCodexAuthJson({
           accountId: acctTwo,
           rawAccountId: acctTwo,
-          email: `two-repasted-${randomUUID()}@example.test`,
-          refreshToken: rtTwo,
+          email: acctTwoEmail,
+          refreshToken: rtPaste,
           accessTokenExpiresAt: expFutureSeconds,
           idTokenExpiresAt: expFutureSeconds,
         }),
       },
     });
-    await activatePersonalAccount(owner.actor, secondId);
     const run2 = await owner.sendChatRun(owner.actor, {
       model: "gpt-6-sol",
       prompt: "Force refresh right after pasting stale auth_json",
@@ -432,10 +444,10 @@ describe("Codex runtime OAuth refresh", () => {
       [200],
     );
     expect(res2.body).toMatchObject({
-      headers: { Authorization: `Bearer ${refreshedAtTwo}` },
+      headers: { Authorization: `Bearer ${refreshedAtPaste}` },
       refreshedConnectors: ["codex-oauth-token"],
     });
-    expect(refreshCalls).toStrictEqual([rtOne, rtTwo]);
+    expect(refreshCalls).toStrictEqual([rtTwo, rtPaste]);
   });
 
   it("marks all siblings needsReconnect on terminal forceRefresh rejection and hides shared usage in Settings", async () => {
@@ -521,6 +533,7 @@ describe("Codex runtime OAuth refresh", () => {
       [200],
     );
     expect(confirmedA.body).toStrictEqual({ status: "published" });
+    mockNow(BASE_TIME + 1500);
     const staleRunB = await staleMemberB.sendChatRun(staleMemberB.actor, {
       model: "gpt-6-sol",
       prompt: "Confirm stale binding B before revocation",
@@ -617,15 +630,17 @@ describe("Codex runtime OAuth refresh", () => {
         id: accountId,
         needsReconnect: true,
         lastRefreshErrorCode: "refresh_token_invalidated",
+        subscriptionUsageCachedAt: null,
       });
+      expect(listed?.subscriptionUsage).toBeUndefined();
       const detail = await getPersonalSubscription(member.actor, accountId);
       expect(detail).toMatchObject({
         id: accountId,
         needsReconnect: true,
         lastRefreshErrorCode: "refresh_token_invalidated",
-        subscriptionUsage: null,
         subscriptionUsageCachedAt: null,
       });
+      expect(detail.subscriptionUsage).toBeUndefined();
     }
 
     // The independent working member stays healthy and keeps its shared usage.
