@@ -593,38 +593,38 @@ ambiguity with local declarations. `By`, `BySelector` and `UiObject2`, including
 
 Reviewed `ai.okou.android.state` boundary files own first-party Bundle metadata and both
 journal-backed editor adapters: `app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt` for
-app-shell/feature metadata, `core/media/src/main/kotlin/ai/okou/android/state/MediaSavedState.kt`
-for shared media viewer restoration metadata (`rememberArtifactBrowserFocusReturn`,
-`rememberArtifactMediaOpened`, `rememberArtifactMediaPosition`, `rememberImageViewerExpanded`,
-`rememberArtifactImageViewerState`, `rememberArtifactWebScroll`),
+app-shell/feature metadata, `app/src/debug/kotlin/ai/okou/android/state/CatalogSavedState.kt` for
+debug-only catalog page history (`rememberCatalogPages`),
+`core/media/src/main/kotlin/ai/okou/android/state/MediaSavedState.kt`
+for shared media viewer restoration metadata (`ArtifactImageViewpoint`,
+`ArtifactImageViewerState`, `rememberArtifactImageViewerState`),
 `core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt`
-for shared UI controls (`rememberSettingsFlag`, `rememberSettingsChoiceFocus`,
-`rememberMermaidSourceExpansion`, `rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
+for shared bounded scalar/enum/key primitives (`rememberSavedBoolean`,
+`rememberSavedNullableBoolean`, `rememberSavedInt`, `rememberSavedLong`, `rememberSavedFloat`,
+`rememberSavedEnum`, `rememberSavedNullableEnum`, `rememberSavedKey`, `rememberPageStateHolder`)
+and directory return focus (`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
 `feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt` for artifacts
 catalog and preview metadata (`ArtifactCatalogOpening`, `ArtifactPageState`,
 `rememberArtifactPageState`, `rememberArtifactPageHolder`, `ArtifactPreviewPageHistory`,
 `restoreArtifactPreviewMode`),
 `feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt` for
-connectors UI metadata (`ConnectorDirectoryState`, `rememberConnectorDirectory`,
-`rememberConnectorPermissionsOpen`),
+connectors UI metadata (`ConnectorDirectoryState`, `rememberConnectorDirectory`),
 `feature/remote-devices/src/main/kotlin/ai/okou/android/state/RemoteDevicesSavedState.kt` for
 Computers directory metadata (`ComputersDirectoryScope`, `ComputersDirectoryState`,
 `rememberComputersDirectory`),
 `feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt` for settings
 destinations, open-source license metadata, and the Personal Instructions journal text-field
-adapter (`SettingsDestination`, `rememberLicenseDetailId`, `rememberLicenseSearchInput`,
-`rememberJournalTextField`),
-`feature/updates/src/main/kotlin/ai/okou/android/state/UpdatesSavedState.kt` for update host
-workspace/details state (`rememberUpdateWorkspaceState`), and
+adapter (`SettingsDestination`, `rememberLicenseSearchInput`, `rememberJournalTextField`), and
 `feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt` for workflows
 UI metadata (`WorkflowTab`, `WorkflowScope`, `WorkflowDraftAction`, `WorkflowDraftReturn`,
-`WorkflowConnectorVisit`, `rememberWorkflowConnectorVisit`, `rememberWorkflowEditorReturnFocus`,
-`rememberWorkflowDiscardConfirmation`). Text stays in its existing private
+`WorkflowConnectorVisit`, `rememberWorkflowConnectorVisit`). Text stays in its existing private
 journal; native selection is restored only after that body is available. Raw saveable APIs and
-provider writes outside the explicit reviewed per-module `BOUNDARIES` allowlist fail
+provider writes outside the explicit reviewed per-module `BOUNDARIES` allowlist—as well as stale
+`BOUNDARIES` entries that no longer exist or no longer reference restricted APIs—fail
 `scripts/check-saved-state.py`, including handle creation factories, aliases and qualified
-references. Future `:feature:*` modules that introduce saved UI metadata add their own single
-reviewed `<Feature>SavedState.kt` path to `BOUNDARIES` in code review. This source-policy check
+references. Future `:feature:*` modules that need custom `Saver`s add their own single
+reviewed `<Feature>SavedState.kt` path to `BOUNDARIES` in code review; simple scalar, enum, and
+capped-key UI flags reuse the bounded primitives in `CoreUiSavedState.kt`. This source-policy check
 does not infer arbitrary Kotlin data flow or inspect dependencies' internal providers.
 
 `MainActivity` checks the entire app-owned saved Bundle after its superclass

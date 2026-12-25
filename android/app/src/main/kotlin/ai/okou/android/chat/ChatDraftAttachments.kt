@@ -26,7 +26,7 @@ import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.restoreFocusIfKeyboard
-import ai.okou.android.state.rememberDraftAttachmentPreview
+import ai.okou.android.state.rememberSavedKey
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.background
@@ -114,7 +114,7 @@ internal fun ChatDraftAttachments(
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
     var requestedKey by rememberPendingInteraction<String>(dismissToken)
-    var openFileKey by rememberDraftAttachmentPreview()
+    var openFileKey by rememberSavedKey()
     LaunchedEffect(dismissToken) {
         if (dismissToken > 0) openFileKey = null
     }

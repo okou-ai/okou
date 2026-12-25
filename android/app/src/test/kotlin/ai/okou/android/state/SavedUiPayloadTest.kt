@@ -606,7 +606,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 key(id) {
                     positions.Content(id) {
                         rememberScrollState()
-                        rememberForYouFocusReturn()
+                        rememberSavedNullableEnum<ForYouFocusReturn>()
                     }
                 }
             }

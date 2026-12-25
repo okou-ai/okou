@@ -26,8 +26,8 @@ class WorkflowsSavedStateTest {
         restoration.setContent {
             visit = rememberWorkflowConnectorVisit()
             val initial = "rule:bound".takeIf { workflowId == "wf-1" }
-            focusKey = rememberWorkflowEditorReturnFocus(workflowId, initial)
-            confirm = rememberWorkflowDiscardConfirmation(workflowId, editing)
+            focusKey = key(workflowId) { rememberSavedKey(initial) }
+            confirm = key(workflowId, editing) { rememberSavedBoolean() }
         }
 
         compose.runOnIdle {

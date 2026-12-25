@@ -572,7 +572,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                         key(page) {
                             holder.SaveableStateProvider(page) {
                                 rememberScrollState()
-                                var restoreBrowserFocus by rememberArtifactBrowserFocusReturn()
+                                var restoreBrowserFocus by rememberSavedBoolean()
                                 if (page == 0) {
                                     Button(onClick = { restoreBrowserFocus = true }) {
                                         Text(

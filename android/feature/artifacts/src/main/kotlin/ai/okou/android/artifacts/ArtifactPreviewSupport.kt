@@ -8,11 +8,10 @@ import ai.okou.android.feature.artifacts.R
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactImageViewerState
-import ai.okou.android.state.rememberArtifactMediaMuted
-import ai.okou.android.state.rememberArtifactMediaOpened
-import ai.okou.android.state.rememberArtifactMediaPosition
-import ai.okou.android.state.rememberArtifactMediaSpeed
-import ai.okou.android.state.rememberArtifactWebScroll
+import ai.okou.android.state.rememberSavedBoolean
+import ai.okou.android.state.rememberSavedFloat
+import ai.okou.android.state.rememberSavedInt
+import ai.okou.android.state.rememberSavedLong
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
@@ -148,10 +147,10 @@ internal fun ArtifactPreviewViewportBody(
             )
         }
         ArtifactPreviewMode.Video -> {
-            val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
-            val position = mediaState?.position ?: rememberArtifactMediaPosition()
-            val speed = mediaState?.speed ?: rememberArtifactMediaSpeed()
-            val muted = mediaState?.muted ?: rememberArtifactMediaMuted()
+            val opened = mediaState?.opened ?: rememberSavedBoolean()
+            val position = mediaState?.position ?: rememberSavedLong()
+            val speed = mediaState?.speed ?: rememberSavedFloat(1f)
+            val muted = mediaState?.muted ?: rememberSavedBoolean()
             VideoViewerPage(
                 source = source,
                 description = description,
@@ -183,7 +182,7 @@ internal fun ArtifactPreviewViewportBody(
             )
         }
         ArtifactPreviewMode.Presentation -> {
-            val scrollPosition = webScrollPosition ?: rememberArtifactWebScroll()
+            val scrollPosition = webScrollPosition ?: rememberSavedInt()
             PresentationViewerPage(
                 preview = source.preview,
                 description = description,
