@@ -28,135 +28,213 @@ mkdir -p "$fixture_root/bin"
 
 # Exercise the complete worker with controlled external Runner/Firecracker
 # responses. Native CI still owns the real allocation and host-backing proof.
-cat >"$fixture_root/bin/sudo" <<'PYTHON'
-#!/usr/bin/env python3
-import json
-import os
-import pathlib
-import sys
-import time
+# Keep the mock sudo wrapper in POSIX sh so polling loops do not spawn a
+# Python interpreter per sudo/jq call under CI shard contention, and publish
+# status.json atomically so concurrent jq reads never observe a partial write.
+cat >"$fixture_root/bin/sudo" <<'SH'
+#!/bin/sh
+set -eu
 
-root = pathlib.Path(os.environ["BALLOON_CASE_DIR"])
-scenario = os.environ["BALLOON_SCENARIO"]
-args = sys.argv[1:]
+root="$BALLOON_CASE_DIR"
+scenario="$BALLOON_SCENARIO"
 
+increment() {
+  path="$root/$1"
+  value=0
+  if [ -f "$path" ]; then
+    IFS= read -r value <"$path"
+  fi
+  value=$((value + 1))
+  printf '%s\n' "$value" >"$path"
+  printf '%s\n' "$value"
+}
 
-def increment(name):
-    path = root / name
-    value = int(path.read_text()) + 1 if path.exists() else 1
-    path.write_text(str(value))
-    return value
+phase() {
+  IFS= read -r turn <"$root/turn"
+  if [ -f "$root/finish-$turn" ]; then
+    printf 'parked\n'
+  elif [ "$turn" -eq 2 ]; then
+    printf 'reuse\n'
+  elif [ -f "$root/released" ]; then
+    printf 'released\n'
+  elif [ -f "$root/allocated" ]; then
+    printf 'held\n'
+  else
+    printf 'initial\n'
+  fi
+}
 
+write_status() {
+  idle=$1
+  target="$root/runner/runners/test-balloon/status.json"
+  tmp="${target}.tmp.$$"
+  if [ "$idle" = "idle" ]; then
+    printf '{"active_runs":[],"idle_sandboxes":[{"sandbox_id":"sandbox","phase":"running"}]}' >"$tmp"
+  else
+    printf '{"active_runs":[{"sandbox_id":"sandbox","phase":"running"}],"idle_sandboxes":[]}' >"$tmp"
+  fi
+  mv "$tmp" "$target"
+}
 
-def phase():
-    turn = int((root / "turn").read_text())
-    if (root / f"finish-{turn}").exists():
-        return "parked"
-    if turn == 2:
-        return "reuse"
-    if (root / "released").exists():
-        return "released"
-    if (root / "allocated").exists():
-        return "held"
-    return "initial"
-
-
-def status(idle):
-    entry = {"sandbox_id": "sandbox", "phase": "running"}
-    path = root / "runner/runners/test-balloon/status.json"
-    path.write_text(json.dumps({
-        "active_runs": [] if idle else [entry],
-        "idle_sandboxes": [entry] if idle else [],
-    }))
-
-
-if args[0].endswith("/runner"):
-    if args[1:3] == ["service", "stop"]:
-        increment("stops")
-    elif args[1:3] == ["service", "start"]:
-        pass
-    elif args[1:3] == ["local", "submit"]:
-        turn = increment("turn")
-        (root / f"submit-pid-{turn}").write_text(str(os.getpid()))
-        status(False)
-        while not (root / f"finish-{turn}").exists():
-            time.sleep(0.01)
-        status(True)
-    elif args[1] == "exec":
-        command = args[args.index("--") + 1:]
-        if command[0] == "python3":
-            (root / "allocator-pid").write_text(str(os.getpid()))
-            (root / "allocated").touch()
-            if scenario == "allocator-early-exit":
-                sys.exit(42)
-            if scenario != "allocator-not-ready":
-                (root / "ready").touch()
-            while not (root / "released").exists():
-                time.sleep(0.01)
-            if scenario == "allocator-failure":
-                sys.exit(42)
-        elif command[:2] == ["test", "-f"]:
-            sys.exit(0 if (root / "ready").exists() else 1)
-        elif command == ["touch", "/tmp/balloon-alloc-release"]:
-            (root / "released").touch()
-        elif command == ["touch", "/tmp/balloon-test-finish"]:
-            turn = int((root / "turn").read_text())
-            (root / f"finish-{turn}").touch()
-        else:
-            raise RuntimeError(f"unexpected Guest command: {command}")
-    else:
-        raise RuntimeError(f"unexpected Runner command: {args}")
-elif args[0] == "ps":
-    print(f"999 firecracker --api-sock {root}/sock/sandbox/api.sock")
-elif args[0] == "curl":
-    current = phase()
-    if args[-1].endswith("/balloon/statistics"):
-        sample = increment(f"samples-{current}")
-        target = actual = 0
-        if scenario == f"{current}-statistics-failure":
-            sys.exit(42)
-        if current in ("initial", "reuse"):
-            if scenario == f"{current}-late-convergence" and sample == 2:
-                actual = 8
-            if scenario == f"{current}-nonconvergence" and sample >= 2:
-                actual = 8
-            if scenario == f"{current}-target" and sample == 2:
-                target = 1
-        if scenario == f"{current}-target":
-            if current not in ("initial", "reuse"):
-                target = 1
-        if scenario == f"{current}-actual":
-            actual = 1
-        if scenario == "held-after-rss" and current == "held":
-            if (root / "baseline-read").exists():
-                actual = 1
-        print(json.dumps({"target_pages": target, "actual_pages": actual}))
-    elif args[-1].endswith("/balloon"):
-        print('{"free_page_reporting":true,"deflate_on_oom":true}')
-    elif args[-1] == "http://localhost/":
-        print('{"state":"Paused"}')
-    else:
-        raise RuntimeError(f"unexpected API request: {args}")
-elif args[0] == "awk":
-    current = phase()
-    if current == "held":
-        (root / "baseline-read").touch()
-        print(640 * 1024)
-    elif current == "released":
-        sample = increment("rss-released")
-        if scenario == "reporting-no-return" or sample == 1:
-            print(640 * 1024)
-        else:
-            print(300 * 1024)
-    elif current == "parked":
-        print(300 * 1024)
-    else:
-        raise RuntimeError(f"unexpected RSS phase: {current}")
-elif args[0] == "jq":
-    os.execvp("jq", args)
-else:
-    raise RuntimeError(f"unexpected sudo command: {args}")
-PYTHON
+case "${1:-}" in
+  */runner)
+    case "${2:-} ${3:-}" in
+      "service stop")
+        increment stops >/dev/null
+        ;;
+      "service start")
+        ;;
+      "local submit")
+        turn=$(increment turn)
+        printf '%s' "$$" >"$root/submit-pid-$turn"
+        write_status active
+        while [ ! -f "$root/finish-$turn" ]; do
+          /bin/sleep 0.01
+        done
+        write_status idle
+        ;;
+      exec\ *)
+        while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+          shift
+        done
+        shift
+        case "${1:-}" in
+          python3)
+            printf '%s' "$$" >"$root/allocator-pid"
+            : >"$root/allocated"
+            if [ "$scenario" = "allocator-early-exit" ]; then
+              exit 42
+            fi
+            if [ "$scenario" != "allocator-not-ready" ]; then
+              : >"$root/ready"
+            fi
+            while [ ! -f "$root/released" ]; do
+              /bin/sleep 0.01
+            done
+            if [ "$scenario" = "allocator-failure" ]; then
+              exit 42
+            fi
+            ;;
+          test)
+            if [ "${2:-}" = "-f" ]; then
+              [ -f "$root/ready" ]
+              exit $?
+            fi
+            printf 'unexpected Guest command: %s\n' "$*" >&2
+            exit 1
+            ;;
+          touch)
+            case "${2:-}" in
+              /tmp/balloon-alloc-release)
+                : >"$root/released"
+                ;;
+              /tmp/balloon-test-finish)
+                IFS= read -r turn <"$root/turn"
+                : >"$root/finish-$turn"
+                ;;
+              *)
+                printf 'unexpected Guest command: %s\n' "$*" >&2
+                exit 1
+                ;;
+            esac
+            ;;
+          *)
+            printf 'unexpected Guest command: %s\n' "$*" >&2
+            exit 1
+            ;;
+        esac
+        ;;
+      *)
+        printf 'unexpected Runner command: %s\n' "$*" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  ps)
+    printf '999 firecracker --api-sock %s/sock/sandbox/api.sock\n' "$root"
+    ;;
+  curl)
+    current=$(phase)
+    last_arg=""
+    for arg in "$@"; do
+      last_arg=$arg
+    done
+    case "$last_arg" in
+      */balloon/statistics)
+        sample=$(increment "samples-$current")
+        target=0
+        actual=0
+        if [ "$scenario" = "${current}-statistics-failure" ]; then
+          exit 42
+        fi
+        if [ "$current" = "initial" ] || [ "$current" = "reuse" ]; then
+          if [ "$scenario" = "${current}-late-convergence" ] && [ "$sample" -eq 2 ]; then
+            actual=8
+          fi
+          if [ "$scenario" = "${current}-nonconvergence" ] && [ "$sample" -ge 2 ]; then
+            actual=8
+          fi
+          if [ "$scenario" = "${current}-target" ] && [ "$sample" -eq 2 ]; then
+            target=1
+          fi
+        fi
+        if [ "$scenario" = "${current}-target" ] && [ "$current" != "initial" ] && [ "$current" != "reuse" ]; then
+          target=1
+        fi
+        if [ "$scenario" = "${current}-actual" ]; then
+          actual=1
+        fi
+        if [ "$scenario" = "held-after-rss" ] && [ "$current" = "held" ] && [ -f "$root/baseline-read" ]; then
+          actual=1
+        fi
+        printf '{"target_pages": %d, "actual_pages": %d}\n' "$target" "$actual"
+        ;;
+      */balloon)
+        printf '{"free_page_reporting":true,"deflate_on_oom":true}\n'
+        ;;
+      http://localhost/)
+        printf '{"state":"Paused"}\n'
+        ;;
+      *)
+        printf 'unexpected API request: %s\n' "$*" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  awk)
+    current=$(phase)
+    case "$current" in
+      held)
+        : >"$root/baseline-read"
+        printf '%d\n' $((640 * 1024))
+        ;;
+      released)
+        sample=$(increment rss-released)
+        if [ "$scenario" = "reporting-no-return" ] || [ "$sample" -eq 1 ]; then
+          printf '%d\n' $((640 * 1024))
+        else
+          printf '%d\n' $((300 * 1024))
+        fi
+        ;;
+      parked)
+        printf '%d\n' $((300 * 1024))
+        ;;
+      *)
+        printf 'unexpected RSS phase: %s\n' "$current" >&2
+        exit 1
+        ;;
+    esac
+    ;;
+  jq)
+    shift
+    exec jq "$@"
+    ;;
+  *)
+    printf 'unexpected sudo command: %s\n' "$*" >&2
+    exit 1
+    ;;
+esac
+SH
 chmod +x "$fixture_root/bin/sudo"
 
 # Advance the worker's polling clock instead of waiting through observation
