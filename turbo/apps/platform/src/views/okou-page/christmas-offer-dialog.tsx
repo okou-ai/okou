@@ -181,7 +181,7 @@ export function ChristmasOfferDialog({
   );
 }
 
-/** Holiday promo bar spanning the eligible Pro and Team columns in Choose a plan. */
+/** Compact holiday promo pill placed next to the Choose a plan title. */
 export function ChristmasOfferPricingBanner() {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
@@ -198,29 +198,24 @@ export function ChristmasOfferPricingBanner() {
   return (
     <div
       data-testid="christmas-offer-pricing-banner"
-      className="flex min-h-9 w-full flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-2xl border border-emerald-950/12 bg-sky-50 py-1 pr-1 pl-3 text-xs text-emerald-950 sm:rounded-full dark:border-sky-200/20 dark:bg-sky-950 dark:text-sky-100"
+      className="inline-flex h-8 max-w-full shrink-0 items-center gap-2 rounded-full border border-emerald-950/12 bg-sky-50 py-1 pr-1 pl-2.5 text-xs text-emerald-950 dark:border-sky-200/20 dark:bg-sky-950/60 dark:text-sky-100"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-        <span className="inline-flex items-center gap-1.5 font-semibold">
-          <TreePine
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-emerald-800 dark:text-sky-200"
-          />
+      <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-medium">
+        <TreePine
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-emerald-800 dark:text-sky-200"
+        />
+        <span className="truncate">
           {t(($) => {
             return $.billing.christmasOffer.title;
           })}
         </span>
-        <span className="text-emerald-950/70 dark:text-sky-100/70">
-          {t(($) => {
-            return $.billing.christmasOffer.eyebrow;
-          })}
-        </span>
-      </div>
+      </span>
       <button
         type="button"
         disabled={copyState.state === "loading"}
         aria-label={actionLabel}
-        className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-emerald-950/10 bg-card px-2.5 font-mono text-[11.5px] font-semibold tracking-wider text-foreground transition-colors hover:border-emerald-950/25 hover:bg-muted/40 disabled:opacity-60 dark:border-sky-200/20 dark:hover:border-sky-200/40 dark:hover:bg-sky-900"
+        className="inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-emerald-950/10 bg-card px-2.5 font-mono text-[11.5px] font-semibold tracking-wider text-foreground transition-colors hover:border-emerald-950/25 hover:bg-muted/40 disabled:opacity-60 dark:border-sky-200/20 dark:hover:border-sky-200/40 dark:hover:bg-sky-950"
         onClick={() => {
           detach(copyCode(pageSignal), Reason.DomCallback);
         }}
