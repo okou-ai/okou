@@ -128,15 +128,32 @@ private fun browserWeekStart(value: String): Long? {
     }
 }
 
+private data class BrowserLocalDateTime(
+    val date: String,
+    val epochMillis: Long,
+    val time: BrowserClockTime,
+)
+
+internal fun splitBrowserDateTime(value: String): Pair<String, String> {
+    val separator = value.indexOfFirst { it == 'T' || it == ' ' }
+    if (separator < 0) return value to ""
+    return value.substring(0, separator) to value.substring(separator + 1)
+}
+
+private fun browserLocalDateTime(value: String): BrowserLocalDateTime? {
+    val (date, timeText) = splitBrowserDateTime(value)
+    val dateMillis = browserDateMillis(date) ?: return null
+    val time = browserLocalTime(timeText) ?: return null
+    val epochMillis = dateMillis + time.millisOfDay
+    if (epochMillis > MaxBrowserEpochMillis) return null
+    return BrowserLocalDateTime(date, epochMillis, time)
+}
+
 private fun browserTemporalValue(type: InputType, value: String): BigDecimal? {
     return when (type) {
         InputType.DATE -> browserDateMillis(value)?.div(MillisPerDay)?.toBigDecimal()
         InputType.TIME -> browserLocalTime(value)?.millisOfDay?.toBigDecimal()
-        InputType.DATETIME_LOCAL -> {
-            val date = browserDateMillis(value.substringBefore('T')) ?: return null
-            val time = browserLocalTime(value.substringAfter('T', "")) ?: return null
-            (date + time.millisOfDay).takeIf { it <= MaxBrowserEpochMillis }?.toBigDecimal()
-        }
+        InputType.DATETIME_LOCAL -> browserLocalDateTime(value)?.epochMillis?.toBigDecimal()
         InputType.MONTH ->
             browserMonth.matchEntire(value)?.groupValues?.let { parts ->
                 val year = parts[1].toLong()
@@ -184,10 +201,8 @@ internal fun BrowserUserActionControl.browserDateTimeWireValue(value: String): S
     if (value.isEmpty()) return value
     return when (inputType) {
         InputType.TIME -> browserLocalTime(value)?.canonical() ?: value
-        InputType.DATETIME_LOCAL -> {
-            val time = browserLocalTime(value.substringAfter('T', "")) ?: return value
-            value.substringBefore('T') + "T" + time.canonical()
-        }
+        InputType.DATETIME_LOCAL ->
+            browserLocalDateTime(value)?.let { "${it.date}T${it.time.canonical()}" } ?: value
         else -> value
     }
 }

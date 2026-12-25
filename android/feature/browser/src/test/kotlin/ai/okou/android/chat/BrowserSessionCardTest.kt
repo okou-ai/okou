@@ -8,6 +8,8 @@ import android.util.Base64
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
@@ -499,6 +501,45 @@ class BrowserSessionCardTest {
         assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithText("Select").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(listOf("08:15"), picked) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun datetimeLocalPickerPreservesSpaceSeparatedPartsAndNormalizesToT() {
+        val field =
+            browserInputField(
+                "when",
+                BrowserUserActionFieldKind.DATE_TIME,
+                BrowserUserActionInputType.DATETIME_LOCAL,
+            )
+        val state = TextFieldState("2026-03-01 10:15")
+        val picked = mutableListOf<String>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                BrowserDateTimeActions(field, state, enabled = true, secure = false) {
+                    picked += it
+                }
+            }
+        }
+        compose.onNodeWithText("Choose date").performClick()
+        compose.onNodeWithText("Select").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("2026-03-01T10:15", state.text.toString()) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+
+        compose.runOnIdle { state.setTextAndPlaceCursorAtEnd("2026-03-02 11:45") }
+        compose.onNodeWithText("Choose time").performClick()
+        compose.onNodeWithText("Select").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals("2026-03-02T11:45", state.text.toString()) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+
+        compose.runOnIdle { state.setTextAndPlaceCursorAtEnd("2026-03-01 bad") }
+        compose.onNodeWithText("Choose date").performClick()
+        compose.onNodeWithText("Select").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals("2026-03-01T", state.text.toString())
+            assertEquals(listOf("2026-03-01T10:15", "2026-03-02T11:45", "2026-03-01T"), picked)
+        }
         compose.onNode(isDialog()).assertDoesNotExist()
     }
 
