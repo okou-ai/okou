@@ -203,7 +203,10 @@ class CaptureScenario {
             scenario.onActivity { language = "en-US" }
             tap("Go online")
             nav.await(By.text("Online"))
+            val normalPause = nav.await(By.text("Pause")).visibleBounds
             scenario.onActivity { large = true }
+            // Wait for the vertically stacked buttons instead of matching the previous frame.
+            nav.await(By.text("Pause")) { it.visibleBounds.top > normalPause.bottom }
             shot("large.png", "Pause")
             scenario.onActivity {
                 large = false
@@ -244,6 +247,8 @@ class CaptureScenario {
             tap("Show notifications")
             UiDevice.getInstance(instrumentation).pressBack()
             shot("blocked.png", "Background access requires")
+            check(host.state.value.status == AndroidNodeHostStatus.Idle)
+            check(manager.activeNotifications.none { it.notification.channelId == channel })
         }
 
     private class Fixture :
