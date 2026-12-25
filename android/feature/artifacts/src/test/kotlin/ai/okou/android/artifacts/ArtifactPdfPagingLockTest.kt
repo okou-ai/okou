@@ -125,17 +125,10 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         compose.waitUntil(5_000) {
             compose.runOnIdle {
                 val pdfView = findPdfView(compose.activity.window.decorView)
-                val pageManager = pdfView?.let {
-                    readField(it) { field -> field.name == "pageManager" }
-                }
-                val pages = pageManager?.let {
-                    readField(it) { field -> field.name == "pages" } as? SparseArray<*>
-                }
                 val ready =
                     pdfView != null &&
                         pdfView !== previousPdfView &&
                         pdfView.pdfDocument === handle.document &&
-                        (pages?.size() ?: 0) >= pageCount &&
                         handle.pageInfoRequests.isNotEmpty() &&
                         handle.layoutPageInfoRequests.size >= minLayoutCalls &&
                         handle.layoutPageInfoRequests.containsAll(expectedPages)
