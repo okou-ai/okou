@@ -175,6 +175,8 @@ fun ComputerDetailHost(
             if (phone == null) displayedState.deviceById(selectedId)
             else linked ?: phoneEntry(android.os.Build.MODEL)
         val localState = local.takeIf { phone != null }
+        // The cached directory may arrive before the installation link. Keep revocation available.
+        val identityReady = device?.isAndroidHost != true || host == null || host.prepared
         val canManagePhone = phone == null || localId != null || phone.notice == PhoneNotice.Corrupt
         // A phone's cards stand 16 dp from the screen's edges, as every grouped page's do.
         val inset = if (wide) workspaceDetailHorizontalInset(true) else OkouSpace.lg
@@ -342,8 +344,8 @@ fun ComputerDetailHost(
                             enabled =
                                 actionsEnabled &&
                                     !changing &&
-                                    localState?.status != AndroidNodeHostStatus.Stopping &&
-                                    (!device.isAndroidHost || host == null || host.prepared),
+                                    identityReady &&
+                                    localState?.status != AndroidNodeHostStatus.Stopping,
                             busy = openingChat,
                             focus = manageFocus,
                             onNewChat =
@@ -576,7 +578,7 @@ fun ComputerDetailHost(
                     if (accessVisible && controlPolicy != null) {
                         ComputerAccessSheet(
                             device = device,
-                            allowGrants = phone == null,
+                            allowGrants = identityReady && phone == null,
                             active =
                                 controlPolicy is RemoteDeviceControlPolicy.Allow ||
                                     controlPolicy is RemoteDeviceControlPolicy.Partial,

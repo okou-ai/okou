@@ -42,9 +42,9 @@ internal fun ComputerAccessSheet(
     enabled: Boolean,
     onChoose: (RemoteDevicePolicyChoice) -> Unit,
     onDismiss: () -> Unit,
-    allowGrants: Boolean = true,
+    allowGrants: Boolean,
 ) {
-    var review by remember(device.id) { mutableStateOf<RemoteDeviceDuration?>(null) }
+    var review by remember(device.id, allowGrants) { mutableStateOf<RemoteDeviceDuration?>(null) }
     val reviewed = review
     val back: () -> Unit = { review = null }
     SettingsSheet(

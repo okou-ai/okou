@@ -50,10 +50,10 @@ internal class ComputerToolsUiTest {
         assertFalse(local.copy(id = "other-id").isThisPhone("local-id"))
     }
 
-    @Test
-    fun phoneDetailConfirmsBeforeRegistrationAndUnlinksThroughOfflineNote() {
-        val api = AndroidNodeHostControllerTest.FakeHostApi()
-        val engine = AndroidNodeHostControllerTest.FakeHostEngine()
+    private fun testPhone(
+        api: AndroidNodeHostControllerTest.FakeHostApi,
+        engine: AndroidNodeHostControllerTest.FakeHostEngine,
+    ): ThisPhone {
         val host =
             AndroidNodeHostController(
                 api,
@@ -62,36 +62,72 @@ internal class ComputerToolsUiTest {
                 { AndroidHostDeviceInfo("Pixel", "1.0.0", "Android 15") },
                 dispatcher = Dispatchers.Unconfined,
             )
-        val phone = ThisPhone(host, true)
-        val service = RemoteDeviceDirectoryFixture.FakeService()
-        service.listDevicesHandler = {
-            listOfNotNull(
-                phone.state.value.hostId?.let { id ->
-                    RemoteDeviceItem(
-                        id = id,
-                        displayName = "Pixel",
-                        isAndroidHost = true,
-                        accessAllowed = true,
-                        connections = listOf(RemoteDeviceConnectionInfo(id, "Pixel", null)),
-                        services =
-                            listOf(
-                                RemoteDeviceServicePolicy(
-                                    RemoteDevicePolicyService.FS,
-                                    RemoteDevicePolicyAction.ALLOW,
-                                ),
-                                RemoteDeviceServicePolicy(
-                                    RemoteDevicePolicyService.EXEC,
-                                    RemoteDevicePolicyAction.ASK,
-                                ),
-                                RemoteDeviceServicePolicy(
-                                    RemoteDevicePolicyService.FORWARD,
-                                    RemoteDevicePolicyAction.ASK,
-                                ),
-                            ),
-                    )
-                },
+        return ThisPhone(host, true)
+    }
+
+    private fun phoneRow(id: String) =
+        RemoteDeviceItem(
+            id = id,
+            displayName = "Pixel",
+            isAndroidHost = true,
+            accessAllowed = true,
+            connections = listOf(RemoteDeviceConnectionInfo(id, "Pixel", null)),
+            services =
+                listOf(
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FS,
+                        RemoteDevicePolicyAction.ALLOW,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.EXEC,
+                        RemoteDevicePolicyAction.ASK,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FORWARD,
+                        RemoteDevicePolicyAction.ASK,
+                    ),
+                ),
+        )
+
+    @Test
+    fun cachedAndroidRowAllowsRevocationWhileWaitingToIdentifyAnotherPhone() {
+        val api = AndroidNodeHostControllerTest.FakeHostApi()
+        val phone = testPhone(api, AndroidNodeHostControllerTest.FakeHostEngine())
+        val other = phoneRow("other-id")
+        val model =
+            RemoteDeviceDirectoryModel(
+                RemoteDeviceDirectoryFixture.FakeService(),
+                { true },
+                phone = phone,
+                onSessionFailure = { throw it },
             )
+        val cached = RemoteDeviceDirectoryUiState(devices = listOf(other))
+        val announcements = PaneReadAnnouncements()
+        try {
+            compose.setOkouContent {
+                ComputerDetailHost(model, cached, other.id, "owner", false, announcements, {}, {})
+            }
+            compose.onNodeWithTag("computer-agent-access-row").performScrollTo().performClick()
+            compose.onNodeWithText("Stop access and ask every time").assertIsEnabled()
+            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+            compose.runOnIdle { phone.prepare() }
+            compose.onNodeWithText("Allow for 1 hour").assertIsEnabled()
+            compose.runOnIdle { assertTrue(api.registerCalls.isEmpty()) }
+        } finally {
+            compose.runOnUiThread {
+                phone.close()
+                model.viewModelScope.cancel()
+            }
         }
+    }
+
+    @Test
+    fun phoneDetailConfirmsBeforeRegistrationAndUnlinksThroughOfflineNote() {
+        val api = AndroidNodeHostControllerTest.FakeHostApi()
+        val engine = AndroidNodeHostControllerTest.FakeHostEngine()
+        val phone = testPhone(api, engine)
+        val service = RemoteDeviceDirectoryFixture.FakeService()
+        service.listDevicesHandler = { listOfNotNull(phone.state.value.hostId?.let(::phoneRow)) }
         val model =
             RemoteDeviceDirectoryModel(
                 service,
