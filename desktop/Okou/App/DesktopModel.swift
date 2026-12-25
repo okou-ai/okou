@@ -67,7 +67,6 @@ final class DesktopModel: ObservableObject {
   @Published var chromeNotice: String?
   private let chromeNode: NodeProcessManager
   private var chromeConnectionTask: Task<Void, Never>?
-  private var chromeSwitchTask: Task<Void, Never>?
   private var chromeRegistration: ChromeRegistration? {
     guard let id = Bundle.main.object(forInfoDictionaryKey: "OkouChromeExtensionID") as? String
     else { return nil }
@@ -608,29 +607,6 @@ final class DesktopModel: ObservableObject {
       chromeAvailable = enabled
       updateChromeConnection()
     }
-    chromeSwitchTask?.cancel()
-    chromeSwitchTask = nil
-    guard enabled else { return }
-    chromeSwitchTask = Task { [weak self] in
-      while !Task.isCancelled {
-        do { try await Task.sleep(for: .seconds(30)) } catch { return }
-        guard let self, !Task.isCancelled else { return }
-        let response = try? await api.authenticatedRequest(
-          ApiRoutes.enabledFeatureSwitches, timeout: 10
-        ) { [weak self] forceRefresh in
-          guard let self else { throw CancellationError() }
-          return try await self.sessionToken(forceRefresh: forceRefresh)
-        }
-        guard !Task.isCancelled else { return }
-        guard let response, response.status == 200,
-          let switches = try? response.decode(EnabledFeatureSwitches.self),
-          switches.enabled.contains("okouChromeExtension")
-        else {
-          configureChrome(available: false)
-          return
-        }
-      }
-    }
   }
 
   private func updateChromeConnection() {
@@ -882,7 +858,6 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()
-    chromeSwitchTask?.cancel()
     chromeConnectionTask?.cancel()
     startupComplete = false
     permissionRevision += 1
