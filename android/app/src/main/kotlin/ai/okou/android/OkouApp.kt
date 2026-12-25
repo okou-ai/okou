@@ -112,15 +112,13 @@ internal data class OkouAppHost(
             scroll: ScrollState,
             open: (SettingsDestination) -> Unit,
             close: () -> Unit,
-            openChat: (String) -> Boolean,
+            openChat: suspend (String) -> Boolean,
         ) -> Unit,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
     val startupRecovery: @Composable (() -> Unit)? = null,
     val settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     val settingsActions: @Composable (SettingsDestination) -> Unit = {},
-    val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean, Boolean) -> Unit =
-        { _, _, _ ->
-        },
+    val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean) -> Unit = { _, _ -> },
     val conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     val consumeIncomingShare: (String) -> IncomingShare? = { null },
     val onWorkspaceApplied: (() -> Unit)? = null,
@@ -284,7 +282,6 @@ private fun WorkspaceContentHost(
             state.showingDirectConnector || state.hub.showingDirectWorkflow
         },
         settingsMounted,
-        !state.navigation.settingsReturnDirectly,
     )
 
     val session = rememberWorkspaceConversationSession(state)

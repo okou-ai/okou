@@ -1148,7 +1148,7 @@ internal fun rememberWorkspaceBackNavigation(
     val phoneHubBack = if (phonePage) hub.selectedHubDetail else null
     val hubWorkflowHandlesBack = hub.searchActive && hub.selectedHubDetail == HubDetailKind.Workflow
     val workflowGuards =
-        if (hub.searchActive || hub.showingDirectWorkflow) {
+        if (hub.showingDirectWorkflow || hubWorkflowHandlesBack) {
             workflows?.let { model ->
                 key(model) {
                     val read = model.state.collectAsStateWithLifecycle()

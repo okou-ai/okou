@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -209,7 +210,9 @@ class RemoteDeviceDirectoryModel(
     private var accessAtReadStart = 0
     private var directoryInvalidationVersion = 0L
     private var invalidationVersionAtReadStart = 0L
-    private var foreground = true
+    private val foregroundFlow = MutableStateFlow(true)
+    private val foreground: Boolean
+        get() = foregroundFlow.value
     private var selectedRoute: String? = null
     private val selectedDeviceId: String?
         get() = if (selectedRoute == ThisPhoneId) phone?.link?.value?.linkedId else selectedRoute
@@ -425,8 +428,11 @@ class RemoteDeviceDirectoryModel(
         fun resolveCurrentHost(owns: () -> Boolean): String {
             val state = uiState.value
             val device = state.deviceById(deviceId)
-            if (!canLoad() || !owns() || device == null) {
+            if (!authorized() || !open || !owns() || device == null) {
                 throw SessionException(ViewerFailure.Access)
+            }
+            if (!foreground) {
+                throw SessionException(ViewerFailure.Disconnected)
             }
             return state.resolve(device) ?: throw SessionException(ViewerFailure.Offline)
         }
@@ -436,7 +442,10 @@ class RemoteDeviceDirectoryModel(
                 withContext(Dispatchers.Main.immediate) {
                     resolveCurrentHost(ownsContext).also(beforeReverify)
                 }
-            if (interactive) service.reverify()
+            if (interactive) {
+                service.reverify()
+                if (!foreground) foregroundFlow.first { it }
+            }
             val checkOwner: suspend () -> Unit = {
                 withContext(Dispatchers.Main.immediate) {
                     if (resolveCurrentHost { checkActiveOwner(host) } != host) {
@@ -599,7 +608,7 @@ class RemoteDeviceDirectoryModel(
         if (resumed) phone?.checkSession()
         if (foreground == resumed) return
         val wasActive = open && foreground
-        foreground = resumed
+        foregroundFlow.value = resumed
         val nowActive = open && foreground
         if (!nowActive) {
             cancelActiveReads()

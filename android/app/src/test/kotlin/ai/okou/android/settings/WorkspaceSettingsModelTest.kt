@@ -649,7 +649,7 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         val m = realtimeSettings(api, service, invalidations)
         val defaults = m.defaultModel
         fun navigate(page: Dest?) {
-            m.visible(page, fromSettings = true)
+            m.visible(page)
             defaults.showSettings(page)
         }
 

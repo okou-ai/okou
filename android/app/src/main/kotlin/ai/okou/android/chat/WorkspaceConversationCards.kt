@@ -12,6 +12,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.identity.OkouLogoTile
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
 import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import androidx.compose.foundation.layout.size
@@ -30,9 +31,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 // The first visit can open the signed-in directory by ID without loading it here.
 // A denied directory also has a null list, but must leave the reference inert.
+// Unconfirmed or stale directory snapshots must not reject newly linked or shared devices.
 internal fun RemoteDeviceDirectoryUiState.allowsComputerLink(deviceId: String): Boolean =
     directoryFailure != RemoteDeviceReadFailure.Unavailable &&
-        devices?.any { it.id.equals(deviceId, ignoreCase = true) } != false
+        (!directoryConfirmedAt.isFreshMemorySnapshot() ||
+            devices?.any { it.id.equals(deviceId, ignoreCase = true) } != false)
 
 /** App-supplied external action URL scanner and card renderer wired into conversation rendering. */
 @Stable

@@ -113,6 +113,7 @@ private val switchVisibleDestinations =
     setOf(
         SettingsDestination.Overview,
         SettingsDestination.Instructions,
+        SettingsDestination.ModelAccounts,
         SettingsDestination.ModelUsage,
         SettingsDestination.DeveloperOptions,
         SettingsDestination.FeatureSwitches,
@@ -487,10 +488,8 @@ class WorkspaceSettingsModel(
         }
     }
 
-    fun visible(destination: SettingsDestination?, fromSettings: Boolean = false) {
-        val observeSwitches =
-            destination in switchVisibleDestinations ||
-                (destination == SettingsDestination.ModelAccounts && fromSettings)
+    fun visible(destination: SettingsDestination?) {
+        val observeSwitches = destination in switchVisibleDestinations
         if (visible == destination && settingsDebugObserved == observeSwitches) return
         visible = destination
         settingsDebugObserved = observeSwitches

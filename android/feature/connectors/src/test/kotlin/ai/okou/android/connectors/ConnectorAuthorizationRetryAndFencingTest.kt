@@ -577,6 +577,71 @@ internal class ConnectorAuthorizationRetryAndFencingTest : ConnectorModelTestFix
             }
         }
 
+    @Test
+    fun switchingOrClearingConnectorSelectionDismissesBuiltInAuthorization() =
+        runTest(timeout = 15.seconds) {
+            withVirtualModel("gmail") { _, model ->
+                model.startAndOpenBrowser<ConnectorAuthorization.Browser>("oauth")
+                assertFalse(model.uiState.value.canChangeDefinition)
+
+                model.select(ConnectorTarget.Builtin("slack"))
+                val slack =
+                    model.uiState.first {
+                        it.slug == "slack" && it.detail.data != null && it.accounts.data != null
+                    }
+                runCurrent()
+                assertNull(slack.action)
+                assertTrue(slack.canChangeDefinition)
+                assertTrue(slack.canChangeAccounts)
+
+                model.startAndOpenBrowser<ConnectorAuthorization.Browser>("oauth")
+                assertNotNull(model.uiState.value.action)
+                model.select(null)
+                runCurrent()
+                assertNull(model.uiState.value.action)
+                assertTrue(model.uiState.value.canChangeDefinition)
+            }
+        }
+
+    @Test
+    fun busyBuiltInAuthorizationSelfClearsWhenSettlingAfterConnectorDeselection() =
+        runTest(timeout = 15.seconds) {
+            val manualGate = CountDownLatch(1)
+            withVirtualModel(
+                CONNECTOR_MANUAL_EXAMPLE,
+                includeGrantExamples = true,
+                configure = {
+                    it.manualReplyGate = manualGate
+                    it.rejectConnection = true
+                },
+            ) { fixture, model ->
+                releaseLatches(manualGate) {
+                    model.startAuthorization(null, "manual", mapOf("workspace" to "example"))
+                    runCurrent()
+                    withContext(Dispatchers.IO) {
+                        assertTrue(fixture.manualReplyStarted.await(10, TimeUnit.SECONDS))
+                    }
+                    assertTrue(model.uiState.value.action?.busy == true)
+
+                    // Deselecting while busy cannot drop the in-flight request mid-call, but once
+                    // the non-reconciling failure settles it must clear without leaking.
+                    model.select(null)
+                    runCurrent()
+                }
+                val cleared = model.uiState.first { it.action == null }
+                assertNull(cleared.target)
+                assertTrue(cleared.canChangeDefinition)
+
+                model.select(ConnectorTarget.Builtin("gmail"))
+                val gmail =
+                    model.uiState.first {
+                        it.slug == "gmail" && it.detail.data != null && it.accounts.data != null
+                    }
+                assertNull(gmail.action)
+                assertTrue(gmail.canChangeAccounts)
+            }
+        }
+
     private fun customConnector(mode: AuthMode) =
         CustomConnectorDefinition(
             id = customId,

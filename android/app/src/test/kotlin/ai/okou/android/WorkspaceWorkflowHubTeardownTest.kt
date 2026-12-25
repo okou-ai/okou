@@ -1,0 +1,102 @@
+package ai.okou.android
+
+import ai.okou.android.entry.AppEntryAction
+import ai.okou.android.entry.AppEntryRequest
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import org.junit.Test
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+internal class WorkspaceWorkflowHubTeardownTest : WorkflowRootTestFixture() {
+    @Test
+    fun searchDeepLinkWhileEditingWorkflowClearsStaleEditAndUnblocksSearch() {
+        openEditInstructions()
+        desc("Workflow instructions").performTextReplacement("Draft edit before search deep link.")
+
+        val request = AppEntryRequest(action = AppEntryAction.Search)
+        compose.runOnIdle { app.appEntries.submit(request) }
+        waitForTag("chat_search_query")
+        tag("chat_search_query").assertIsEnabled().performTextInput("Personal")
+
+        tag("search_type_Workflows").scrollAndClick()
+        tag("search_type_Workflows").assertIsSelected()
+        tag("search_type_All").scrollAndClick()
+        tag("search_type_All").assertIsSelected()
+
+        back()
+        waitForTag("workspace_search_entry")
+        tag("chat_search_query").assertDoesNotExist()
+    }
+
+    @Test
+    fun workflowViewConnectionsRetainsDetailFilesAcrossConnectorDetour() {
+        val fileName = "release-notes.md"
+        val fileBody = "Verify Android release build before publishing."
+        app.fixture.releaseFiles = mapOf(fileName to fileBody)
+
+        openAutomations()
+        waitFor("View connections")
+        text("View connections").scrollAndClick()
+        waitForTag("connector-detail")
+
+        val detailGate = LatchGate()
+        app.fixture.beforeReleaseDetailRead = { detailGate.hold() }
+        try {
+            releaseLatches(detailGate.release) {
+                clickBack()
+                waitForTag("workflow_detail_title")
+                tag("workflow_tab_instructions").performClick()
+                awaitAnyMatch(hasText(fileName) and isEnabled()).scrollAndClick()
+                desc("File content").assertTextContains(fileBody)
+            }
+        } finally {
+            app.fixture.beforeReleaseDetailRead = {}
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w960dp-h840dp")
+    fun wideSearchAfterUseInChatClearsWorkflowChatModeForReentryAndPhoneResize() {
+        val originalQualifiers = RuntimeEnvironment.getQualifiers()
+        try {
+            openWorkflowDetail()
+            tag("workflow_use").performClick()
+            waitForTag("message_input")
+
+            tag("workspace_search_entry").performClick()
+            tag("search_type_Workflows").scrollAndClick()
+            waitForTag("workflow_row_$WORKFLOW_RELEASE")
+            tag("workflow_row_$WORKFLOW_RELEASE").performClick()
+            waitForTag("workflow_detail_title")
+
+            // System Back exits the workflow editor instead of jumping Search to All.
+            text("Edit instructions").performClick()
+            desc("Workflow instructions").assertIsEnabled()
+            back()
+            waitForTag("workflow_detail_title")
+            tag("search_type_Workflows").assertIsSelected()
+
+            // Re-entering Search after Use in chat and resizing to phone still opens detail.
+            tag("workflow_use").performClick()
+            waitForTag("message_input")
+            tag("workspace_search_entry").performClick()
+            tag("search_type_Workflows").scrollAndClick()
+            waitForTag("workflow_row_$WORKFLOW_RELEASE")
+
+            RuntimeEnvironment.setQualifiers("en-rUS-w412dp-h840dp")
+            compose.activityRule.scenario.recreate()
+            waitForTag("workflow_row_$WORKFLOW_RELEASE")
+            tag("workflow_row_$WORKFLOW_RELEASE").performClick()
+            waitForTag("workflow_detail_title")
+        } finally {
+            RuntimeEnvironment.setQualifiers(originalQualifiers)
+        }
+    }
+}
