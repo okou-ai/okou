@@ -138,7 +138,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
 
     @Test
     fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() =
-        compose.withConnectorServer(customApi(failListStatus = 500)) {
+        compose.withConnectorServer(customApi(failGetStatus = 500)) {
             renderCard(reconnectBlock())
             val failedText = compose.activity.getString(UiR.string.conversation_action_check_failed)
             waitAny(hasText(failedText, substring = true))
@@ -313,7 +313,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         initialAccountExists: Boolean = false,
         missingRequiredFields: List<String> = emptyList(),
         configuredFieldKeys: List<String> = emptyList(),
-        failListStatus: Int? = null,
+        failGetStatus: Int? = null,
         externalEmail: String? = null,
     ): CustomConnectorTestApi {
         val accounts = mutableListOf<CustomAccountFixture>()
@@ -346,8 +346,8 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             includeSecondConnectorWithBadIcon = includeSecondConnectorWithBadIcon,
             initialAccounts = accounts,
             defaultConnectionId = connectionId.takeIf { initialAccountExists },
-            failListStatus = failListStatus,
-            failListRetryAfter = "0",
+            failGetStatus = failGetStatus,
+            failGetRetryAfter = "0",
         )
     }
 
