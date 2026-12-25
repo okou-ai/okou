@@ -9,7 +9,7 @@ import {
 import { rootSignal$ } from "../root-signal.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
-import { readEndedWithExpiredSession } from "../api-client-base.ts";
+import { sessionTokenExpired } from "../api-client-base.ts";
 import { clerkResourceVersion$ } from "../auth.ts";
 import {
   createDemandReader,
@@ -92,10 +92,13 @@ export function createSessionRead<
         throw new Error("Session reads require application bootstrap");
       }
       const request = reader.request(get(apiClient$));
-      if (await readEndedWithExpiredSession(request)) {
-        get(clerkResourceVersion$);
-      }
-      const result = await accept(request, [200]);
+      const result = await accept(request, [200], undefined, {
+        onUnauthorized(response) {
+          if (sessionTokenExpired(response)) {
+            get(clerkResourceVersion$);
+          }
+        },
+      });
       return result.body;
     },
   );

@@ -18,6 +18,7 @@ import {
   jsonParseOr,
   onDomEventFn,
   throttleCommand,
+  throwIfAbort,
   waitLoopUntil,
 } from "./utils.ts";
 
@@ -115,6 +116,7 @@ const readServiceStatus$ = command(
         round.throwIfAborted();
         if (result.status === "rejected") {
           const error: unknown = result.reason;
+          throwIfAbort(error);
           if (!isNetworkRequestError(error)) {
             captureSentryLogError("ServiceStatus", [
               "Invalid service status response",

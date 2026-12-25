@@ -37,6 +37,7 @@ export interface MarkdownHtmlPreviewSignals {
   readonly chatTheme$: Computed<"light" | "dark" | undefined>;
   readonly update$: Command<void, [HtmlPreviewBlock]>;
   readonly ready$: Computed<Promise<boolean>>;
+  readonly painting$: Computed<Promise<void> | null>;
   readonly frameRef$: Command<
     (() => void) | undefined,
     [HTMLIFrameElement | null]
@@ -204,7 +205,8 @@ const restorePreviewScroll$ = command(
       );
     });
     if (transition) {
-      await Promise.allSettled([transition.finished]);
+      // A replacement transition owns the next scroll restoration.
+      await transition.finished;
       signal.throwIfAborted();
     }
     for (const thread$ of [currentLeftThread$, currentRightThread$]) {
@@ -226,6 +228,9 @@ function createMarkdownHtmlPreviewSignals(
     return get(block$).surface === "chat" ? get(theme$) : undefined;
   });
   const prepare$ = createPreviewPreparation(block$, chatTheme$, baseUrl);
+  // The first height belongs to the frame. Paints have shorter lifetimes
+  // and can replace one another without hiding a previously laid-out frame.
+  const painting$ = state<Promise<void> | null>(null);
   const operation$ = state<Promise<void> | null>(null);
   const ready$ = computed(async (get) => {
     const operation = get(operation$);
@@ -301,19 +306,10 @@ function createMarkdownHtmlPreviewSignals(
       };
       set(operation$, loaded.promise);
       const mount = {
-        refresh: onDomEventFn(async (block: HtmlPreviewBlock) => {
+        refresh(block: HtmlPreviewBlock) {
           const revision = set(nextRevision$, signal);
-          const [result] = await Promise.allSettled([paint(block, revision)]);
-          // Invalid intermediate CSS or markup leaves the last good frame
-          // in place. A failed final revision still displays the source.
-          if (
-            result.status === "rejected" &&
-            !revision.aborted &&
-            !block.streaming
-          ) {
-            fail();
-          }
-        }),
+          set(painting$, paint(block, revision));
+        },
       };
       set(mounted$, mount);
       signal.addEventListener(
@@ -335,6 +331,9 @@ function createMarkdownHtmlPreviewSignals(
     chatTheme$,
     update$,
     ready$,
+    painting$: computed((get) => {
+      return get(painting$);
+    }),
     frameRef$,
   };
 }
