@@ -11,10 +11,6 @@ import ai.okou.android.designsystem.components.content.ChatCardDetails
 import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.rememberShortDateTime
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.modelAccountQuotaLabel
-import ai.okou.android.settings.modelAccountRemainingLabel
-import ai.okou.android.settings.quotas
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -418,35 +414,7 @@ internal fun RecoveryInformation(data: FailureRecoveryData) {
 }
 
 @Composable
-internal fun codexResetFacts(account: ModelAccountSubscription): List<RecoveryFact> {
-    val locale = LocalConfiguration.current.locales[0]
-    val integer = remember(locale) { NumberFormat.getIntegerInstance(locale) }
-    val quotas = remember(account) { account.quotas() }
-    return buildList {
-        account.visibleLabel()?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_account), it))
-        }
-        for (quota in quotas) {
-            quota.remaining?.let {
-                add(RecoveryFact(modelAccountQuotaLabel(quota), modelAccountRemainingLabel(it)))
-            }
-        }
-        recoveryDate(account.subscriptionNextResetAt)?.let {
-            add(RecoveryFact(stringResource(R.string.recovery_reset_time), it))
-        }
-        account.subscriptionResetCredits?.let {
-            add(
-                RecoveryFact(
-                    stringResource(SettingsR.string.settings_account_reset_available),
-                    integer.format(it),
-                ),
-            )
-        }
-    }
-}
-
-@Composable
-private fun recoveryDate(value: String?): String? {
+internal fun recoveryDate(value: String?): String? {
     val time = remember(value) { value?.let { runCatching { chatTime(it) }.getOrNull() } }
     return time?.let { rememberShortDateTime(it) }
 }

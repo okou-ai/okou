@@ -6,15 +6,25 @@ import ai.okou.android.chat.CodexResetModel.Phase
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouApprovalDetailRow
 import ai.okou.android.designsystem.components.content.OkouApprovalSection
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.settings.ModelAccountQuotaRow
+import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.SubscriptionResetOutcome
+import ai.okou.android.settings.quotas
+import ai.okou.android.settings.rememberModelAccountResetClock
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.NumberFormat
 
 @Composable
 internal fun CodexResetCard(
@@ -148,11 +158,43 @@ internal fun CodexResetCard(
             },
         ) {
             note?.let { ConversationApprovalStatus(it) }
-            val facts = if (account?.isCodex == true) codexResetFacts(account) else emptyList()
-            if (facts.isNotEmpty())
-                OkouApprovalSection {
-                    for (fact in facts) OkouApprovalDetailRow(fact.label, fact.value)
-                }
+            if (account?.isCodex == true) {
+                CodexResetDetails(account)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CodexResetDetails(account: ModelAccountSubscription) {
+    val locale = LocalLocale.current.platformLocale
+    val integer = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    val quotas = remember(account) { account.quotas() }
+    val quotaDeadlines = remember(quotas) { quotas.mapNotNull { it.resetAt } }
+    val currentTime = rememberModelAccountResetClock(account, quotaDeadlines)
+    val accountLabel = account.visibleLabel()
+    val summaryReset =
+        if (quotas.none { it.resetAt != null }) recoveryDate(account.subscriptionNextResetAt)
+        else null
+    val resetCredits = account.subscriptionResetCredits
+    if (accountLabel == null && quotas.isEmpty() && summaryReset == null && resetCredits == null) {
+        return
+    }
+    val quotaModifier =
+        Modifier.fillMaxWidth().padding(horizontal = OkouSpace.lg, vertical = OkouSpace.md)
+    OkouApprovalSection {
+        accountLabel?.let { OkouApprovalDetailRow(stringResource(R.string.recovery_account), it) }
+        for (quota in quotas) {
+            ModelAccountQuotaRow(quota, currentTime, quotaModifier)
+        }
+        summaryReset?.let {
+            OkouApprovalDetailRow(stringResource(R.string.recovery_reset_time), it)
+        }
+        resetCredits?.let {
+            OkouApprovalDetailRow(
+                stringResource(SettingsR.string.settings_account_reset_available),
+                integer.format(it),
+            )
         }
     }
 }
