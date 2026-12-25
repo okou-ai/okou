@@ -149,16 +149,26 @@ class BatchMemberReviewMapTest {
 
     @Test
     fun deepSharedPrefixHashesSplitCleanlyAcrossLevels() {
-        // Construct strings whose hashes agree on the lower 16 bits (4 trie levels) and differ
-        // only in higher bits, plus colliding pairs sharing all 32 bits inside deep branches.
+        // Construct keys whose hashes agree on all lower 28 bits (7 trie levels) and differ only
+        // in the top nibble (including a negative signed hashCode exercising unsigned `ushr`),
+        // alongside a full 32-bit colliding pair at maximum depth.
         val lowZeroA = "AaAa"
         val lowZeroB = "AaBB"
-        val sameLowShift = "Aa\u0000\u0000"
+        val sameLow28Positive = "22f70bda"
+        val sameLow28Negative = "37f05f89"
+        val low28Mask = 0x0FFFFFFF
+        assertEquals(lowZeroA.hashCode(), lowZeroB.hashCode())
+        assertEquals(lowZeroA.hashCode() and low28Mask, sameLow28Positive.hashCode() and low28Mask)
+        assertEquals(lowZeroA.hashCode() and low28Mask, sameLow28Negative.hashCode() and low28Mask)
+        assertNotEquals(lowZeroA.hashCode(), sameLow28Positive.hashCode())
+        assertTrue(sameLow28Negative.hashCode() < 0)
+
         val keys =
             listOf(
                 lowZeroA,
                 lowZeroB,
-                sameLowShift,
+                sameLow28Positive,
+                sameLow28Negative,
                 "k-0",
                 "k-1",
                 "k-2",
@@ -173,9 +183,16 @@ class BatchMemberReviewMapTest {
             map = map.put(key, item)
             expected[key] = item
         }
+        var reversed = BatchMemberReviewMap.empty()
+        for (key in keys.reversed()) {
+            reversed = reversed.put(key, expected.getValue(key))
+        }
         assertEquals(expected, map)
+        assertEquals(map, reversed)
         assertEquals(expected.entries.size, map.entries.size)
+        assertEquals(expected, map.entries.associate { it.key to it.value })
         for ((k, v) in expected) {
+            assertEquals(v, map[k])
             assertTrue(map.entries.contains(java.util.AbstractMap.SimpleImmutableEntry(k, v)))
         }
         assertFalse(
