@@ -5156,23 +5156,31 @@ describe("browser window reconciliation", () => {
       }
 
       let liveSocket: Pick<WebSocket, "close"> | undefined;
+      const liveSocketClosed = new AbortController();
       const liveAReplied = createDeferredPromise<void>(context.signal);
       const liveBWaiting = createDeferredPromise<void>(context.signal);
-      const releaseLiveB = createDeferredPromise<void>(context.signal);
+      const holdLiveB = createDeferredPromise<void>(
+        AbortSignal.any([context.signal, liveSocketClosed.signal]),
+      );
       liveOwner.provider.native.onSocketConnection = (socket) => {
         liveSocket = socket;
       };
       liveOwner.provider.native.beforeNativeWindowReply = async (windowId) => {
         if (windowId === liveWindowB) {
           liveBWaiting.resolve();
-          await releaseLiveB.promise;
+          await holdLiveB.promise;
         }
       };
       liveOwner.provider.native.afterWindowBoundsReply = () => {
+        liveOwner.provider.native.afterWindowBoundsReply = undefined;
         liveAReplied.resolve();
       };
       liveOwner.provider.native.onSocketClose = () => {
-        releaseLiveB.resolve();
+        if (!liveSocketClosed.signal.aborted) {
+          liveSocketClosed.abort(
+            new DOMException("Live CDP socket closed", "AbortError"),
+          );
+        }
       };
 
       mockNow(START + 11 * MINUTE);
