@@ -76,6 +76,16 @@ fit or ⌘1 for actual pixels. Drag to pan in view-only mode, or use **Pan**
 while controlling. Click the connection indicator for resolution, capture limit,
 route, latency and frame rate.
 
+On supported Macs, **Display** → **Privacy screen** covers every physical
+display with an illustration or solid black. The viewer continues to show the
+desktop. Local input stays active, and other authorized viewers may still see
+the desktop. The indicator appears after the host confirms the cover. Changing
+displays or video quality keeps the cover in place. Disconnecting removes it.
+The viewer remembers the last confirmed setting for each computer.
+
+On the covered Mac, press Control-Option-P to lock the Mac and end privacy
+mode for this session. If macOS cannot confirm the lock, the cover stays up.
+
 Open **Clipboard** even while viewing. On supported desktops, take control to
 preview and send a new local copy. To receive text or an image, copy it while
 the remote desktop has input focus. Opening **Clipboard** pauses reception but

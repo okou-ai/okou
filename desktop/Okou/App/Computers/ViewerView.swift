@@ -127,13 +127,17 @@ struct ViewerView<Navigation: View>: View {
         }
       }.clipped()
       HStack(spacing: 16) {
-        ViewThatFits(in: .horizontal) {
-          Label("Others with access can see this desktop", systemImage: "person.2")
-          Label("Shared desktop", systemImage: "person.2")
-          Image(systemName: "person.2")
+        if let notice = input?.privacyNotice {
+          Label(notice, systemImage: "shield").help(notice)
+        } else {
+          ViewThatFits(in: .horizontal) {
+            Label("Others with access can see this desktop", systemImage: "person.2")
+            Label("Shared desktop", systemImage: "person.2")
+            Image(systemName: "person.2")
+          }
+          .help("Anyone with access to this computer can see this desktop.")
+          .accessibilityLabel("Anyone with access to this computer can see this desktop.")
         }
-        .help("Anyone with access to this computer can see this desktop.")
-        .accessibilityLabel("Anyone with access to this computer can see this desktop.")
         Spacer(minLength: 0)
         if input?.hasVideo == true { shortcutStatus.layoutPriority(1) }
         ConnectionReadout(session: session).fixedSize()

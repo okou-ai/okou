@@ -65,3 +65,8 @@
 "Update %@ to sync status and approve requests from Okou." = "更新 %@ 以在 Okou 同步状态并审批权限请求。";
 "Sync %@ status and approve permission requests from Okou." = "在 Okou 同步 %@ 的实时状态，并远程审批权限请求。";
 "Codex may ask you to approve Okou once next time it starts." = "下次启动 Codex 时，可能需要确认允许 Okou 接入一次。";
+"Out of office.\nStill at work." = "人没来，\n班照上。";
+"In the cloud.\nSeat’s taken." = "人在云端，\n工位已占。";
+"Shh…\nNo peeking." = "嘘，\n请勿围观。";
+"Remote session in progress.\nPlease don’t use the keyboard or mouse." = "远程操作中，请勿触碰键鼠。";
+"Press ⌃ ⌥ P to lock and exit privacy mode" = "按 ⌃ ⌥ P 锁屏退出";

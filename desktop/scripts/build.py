@@ -228,11 +228,18 @@ def stage_okou_node(app):
 
 
 def build_screen(app, arch):
+    # The standalone Node has no Xcode resource phase.
+    resources = app / "Contents/Resources"
+    resources.mkdir(exist_ok=True)
+    for name in ("wordmark.png", "privacy-work.webp", "privacy-cloud.webp", "privacy-peek.webp"):
+        if not (resources / name).is_file():
+            shutil.copy2(ROOT / "Resources" / name, resources / name)
     run(
         "xcrun", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
         "-target", f"{arch}-apple-macos14.0",
         ROOT / "Okou/Core/PermissionEvents.swift",
         ROOT / "Okou/Core/Computers/ScreenKeyMap.swift",
+        ROOT / "Okou/Core/Computers/PrivacyScreen.swift",
         *sorted((ROOT / "ScreenHelper").glob("*.swift")),
         "-o", app / "Contents/Helpers/okou-screen",
     )

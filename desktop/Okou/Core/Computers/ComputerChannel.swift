@@ -226,6 +226,7 @@ struct ComputerChannel: Sendable {
     first: Bool,
     displaySwitch: Bool,
     quality: DesktopQuality = .fullHD,
+    privacy: (@Sendable (Data) async throws -> Void)? = nil,
     cursor: @Sendable (Data) async -> Void,
     display: @Sendable (Data, Bool) async throws -> Void,
     acknowledge: @Sendable () async throws -> Void
@@ -242,6 +243,9 @@ struct ComputerChannel: Sendable {
         let shape = try await read(length)
         try Task.checkCancellation()
         await cursor(shape)
+      case 6 where displaySwitch && length == 2:
+        guard let privacy else { throw ComputerFailure.invalidVideo }
+        try await privacy(read(length))
       case 4 where displaySwitch && ComputerDisplays.validLength(length):
         return try await ComputerDisplays(read(length), quality: quality)
       case 1, 2:

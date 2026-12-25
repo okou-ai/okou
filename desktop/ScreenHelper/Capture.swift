@@ -59,6 +59,32 @@ enum ScreenHelper {
       return
     }
     guard let line = readLine(), let flags = Int(line) else { return }
+    if flags & 32 != 0 {
+      runApplication(flags: flags)
+    } else {
+      try await desktop(flags: flags)
+    }
+  }
+
+  // The screen helper needs an AppKit event loop for display changes and the
+  // registered exit shortcut. It never becomes the foreground application.
+  @MainActor
+  private static func runApplication(flags: Int) {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    Task { @MainActor in
+      do {
+        try await desktop(flags: flags)
+        exit(0)
+      } catch {
+        exit(1)
+      }
+    }
+    app.run()
+  }
+
+  @MainActor
+  private static func desktop(flags: Int) async throws {
     try await DisplayPower().withAwakeDisplay(find: {
       let content = try await SCShareableContent.excludingDesktopWindows(
         false, onScreenWindowsOnly: true)
@@ -101,11 +127,15 @@ private final class DesktopSession {
   private enum Event {
     case command(String)
     case refresh
+    case localExit
     case failed(UInt32)
     case closed
   }
 
-  private let flags: Int
+  private var flags: Int
+  private lazy var privacy = PrivacyOverlay { [weak self] in
+    self?.events.continuation.yield(.localExit)
+  }
   private var switching: Bool { flags & 32 != 0 }
   private let cursor = Cursor()
   private var localCursor = false
@@ -154,6 +184,7 @@ private final class DesktopSession {
     defer {
       continuation.finish()
       polling.cancel()
+      privacy.stop()
       capture?.input.release()
     }
     for await event in events.stream {
@@ -163,6 +194,11 @@ private final class DesktopSession {
         return
       case .refresh:
         try await refresh()
+      case .localExit:
+        guard privacy.style.enabled else { continue }
+        capture?.input.release()
+        let result = try await PrivacyLock().exit { privacy.stop() }
+        try reportPrivacy(result)
       case .failed(let epoch):
         guard catalog.epoch == epoch else { continue }
         if switching { try await refresh() }
@@ -190,7 +226,10 @@ private final class DesktopSession {
     return next
   }
 
-  private func start(_ display: SCDisplay, source: DisplaySource, capture: Capture) async throws {
+  private func start(
+    _ display: SCDisplay, source: DisplaySource, capture: Capture,
+    content: SCShareableContent? = nil
+  ) async throws {
     let (width, height) = source.size(flags: flags)
     let config = SCStreamConfiguration()
     config.width = width
@@ -199,7 +238,17 @@ private final class DesktopSession {
     config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
     config.queueDepth = 3
     config.showsCursor = !localCursor
-    let filter = SCContentFilter(display: display, excludingWindows: [])
+    let filter: SCContentFilter
+    if privacy.style.enabled {
+      // This helper owns only the covers. Exclude the entire process so a
+      // replacement window on a new display or Space is also filtered.
+      guard let owner = content?.applications.first(where: { $0.processID == getpid() }) else {
+        throw CocoaError(.fileReadUnknown)
+      }
+      filter = SCContentFilter(display: display, excludingApplications: [owner], exceptingWindows: [])
+    } else {
+      filter = SCContentFilter(display: display, excludingWindows: [])
+    }
     let stream = SCStream(filter: filter, configuration: config, delegate: capture)
     try stream.addStreamOutput(capture, type: .screen, sampleHandlerQueue: .init(label: "screen"))
     self.stream = stream
@@ -224,16 +273,45 @@ private final class DesktopSession {
       catalog.update(try DisplaySource.active(), primary: CGMainDisplayID(), requested: requested)
     else { return }
     if catalog.epoch != epoch { await stop() }
-    let packet = catalog.packet(flags: flags)
+    try send(4, catalog.packet(flags: flags))
+  }
+
+  private func send(_ kind: UInt8, _ packet: Data) throws {
     if let capture {
-      capture.write(4, packet)
+      capture.write(kind, packet)
     } else {
-      try Capture.send(4, packet)
+      try Capture.send(kind, packet)
+    }
+  }
+
+  private func reportPrivacy(_ event: PrivacyScreenEvent) throws {
+    try send(6, Data([privacy.style.rawValue, event.rawValue]))
+  }
+
+  private func setPrivacy(_ style: PrivacyScreen) async throws {
+    // Drain the unfiltered producer before presenting the first cover. The
+    // replacement stream starts only after the viewer accepts its new epoch.
+    let restart = style.enabled && !privacy.style.enabled && stream != nil
+    if restart { await stop() }
+    let shown = privacy.show(style)
+    try reportPrivacy(shown ? .applied : .unavailable)
+    if restart {
+      catalog.restart()
+      try send(4, catalog.packet(flags: flags))
     }
   }
 
   private func command(_ line: String) async throws {
-    if switching, line.hasPrefix("S "), let id = UInt32(line.dropFirst(2)) {
+    if switching, line.hasPrefix("M "), let value = UInt8(line.dropFirst(2)),
+      let style = PrivacyScreen(rawValue: value)
+    {
+      try await setPrivacy(style)
+    } else if switching, line.hasPrefix("Q "), let quality = Int(line.dropFirst(2)),
+      (1...3).contains(quality)
+    {
+      flags = (flags & ~0x18) | (quality << 3)
+      try await refresh(requested: catalog.active)
+    } else if switching, line.hasPrefix("S "), let id = UInt32(line.dropFirst(2)) {
       try await refresh(requested: id)
     } else if switching, line == "R \(catalog.epoch)", stream == nil, let source = catalog.current {
       let content = try await SCShareableContent.excludingDesktopWindows(
@@ -244,7 +322,7 @@ private final class DesktopSession {
         throw CocoaError(.fileReadUnknown)
       }
       let next = try capture ?? prepare(source)
-      try await start(display, source: source, capture: next)
+      try await start(display, source: source, capture: next, content: content)
     } else if line == "C 1" || line == "C 0" {
       localCursor = line == "C 1"
       guard let stream, let config, config.showsCursor == localCursor else { return }
