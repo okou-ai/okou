@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { http, HttpResponse } from "msw";
 import { chatThreadMarkReadContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { iosNotificationsContract } from "@okouai/api-contracts/contracts/ios-notifications";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { v7 } from "uuid";
 import { expect, test } from "vitest";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -11,6 +13,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { chatThreadRoutes } from "../chat-threads";
 import { iosNotificationsRoutes } from "../ios-notifications";
 import { projectRoutes } from "../projects";
@@ -58,9 +61,33 @@ async function readState() {
     });
     await owner.run(async () => {
       if (paid) {
-        await api.grantProEntitlement(actor);
+        await api.grantProEntitlement(actor, { stripeTransport: "http" });
         await api.ensurePersonalSubscriptionModel(actor);
       } else {
+        const path = "/v1/customers/search";
+        server.use(
+          http.get(`https://api.stripe.com${path}`, ({ request }) => {
+            const query = new URL(request.url).searchParams.get("query");
+            if (!query?.includes(`metadata['orgId']:'${actor.orgId}'`)) {
+              return HttpResponse.json(
+                { error: { message: "Unexpected workspace" } },
+                { status: 400 },
+              );
+            }
+            return HttpResponse.json({
+              object: "search_result",
+              data: [
+                {
+                  id: apiTestStripeCustomerId(actor.orgId),
+                  object: "customer",
+                  metadata: { orgId: actor.orgId },
+                },
+              ],
+              has_more: false,
+              url: path,
+            });
+          }),
+        );
         await bdd.bootstrapLimitedFreeOnboarding(actor);
       }
     });

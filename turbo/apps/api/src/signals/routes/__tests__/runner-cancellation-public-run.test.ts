@@ -7,9 +7,11 @@ import {
   runnersCancellationContract,
 } from "@okouai/api-contracts/contracts/runners";
 import { webhookClerkContract } from "@okouai/api-contracts/contracts/webhooks";
+import { http, HttpResponse } from "msw";
 import { Webhook } from "svix";
 import { expect, test, vi } from "vitest";
 import { object, string } from "zod";
+import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -18,6 +20,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
+import { server } from "../../../mocks/server";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
 import { runnerCancellationRoutes } from "../runner-cancellation";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -56,15 +59,18 @@ async function scene(tier: "pro" | "team" = "pro") {
     runnerIdentity: identity,
     maxConcurrent: 4,
   });
-  const funded = new Set<string>();
+  const subscriptions = new Map<string, string>();
   async function launch(actor: ApiTestUser, model?: "claude-sonnet-5-5") {
     if (!actor.orgId) {
       throw new Error("Expected a workspace-scoped caller");
     }
     const owner = publicRunOwner(context, actor);
-    if (!funded.has(actor.orgId)) {
-      await runs.grantProEntitlement(actor, { tier });
-      funded.add(actor.orgId);
+    if (!subscriptions.has(actor.orgId)) {
+      const { subscriptionId } = await runs.grantProEntitlement(actor, {
+        tier,
+        stripeTransport: "http",
+      });
+      subscriptions.set(actor.orgId, subscriptionId);
     }
     await runs.ensurePersonalSubscriptionModel(actor, { model });
     const sent = await chat.sendChatRun(actor, {
@@ -98,7 +104,77 @@ async function scene(tier: "pro" | "team" = "pro") {
       },
     });
   }
-  return { launch, read, runnerGroup };
+  function captureBillingCleanup(actor: ApiTestUser) {
+    const { orgId } = actor;
+    if (!orgId) {
+      throw new Error("Expected a workspace for billing cleanup");
+    }
+    const customer = apiTestStripeCustomerId(orgId);
+    const subscription = subscriptions.get(orgId);
+    const changes: { method: string; form: Record<string, string> }[] = [];
+    const api = "https://api.stripe.com/v1";
+    // An empty listing still requires cleanup of the subscription on the invoice.
+    server.use(
+      http.get(`${api}/subscriptions`, ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        if (
+          query.get("customer") !== customer ||
+          query.get("status") !== "all"
+        ) {
+          return HttpResponse.json(
+            { error: { message: "Unexpected subscription lookup" } },
+            { status: 400 },
+          );
+        }
+        return HttpResponse.json({
+          object: "list",
+          data: [],
+          has_more: false,
+          url: "/v1/subscriptions",
+        });
+      }),
+    );
+    if (subscription) {
+      const path = `${api}/subscriptions/${subscription}`;
+      const recordChange = async ({ request }: { request: Request }) => {
+        const form = Object.fromEntries(
+          new URLSearchParams(await request.text()),
+        );
+        changes.push({ method: request.method, form });
+        return HttpResponse.json({
+          id: subscription,
+          object: "subscription",
+          customer,
+          status: request.method === "DELETE" ? "canceled" : "active",
+          cancel_at_period_end: form.cancel_at_period_end === "true",
+        });
+      };
+      server.use(
+        http.post(path, recordChange),
+        http.delete(path, recordChange),
+        http.get(`${api}/invoices`, ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          if (
+            query.get("subscription") !== subscription ||
+            query.get("status") !== "paid"
+          ) {
+            return HttpResponse.json(
+              { error: { message: "Unexpected invoice lookup" } },
+              { status: 400 },
+            );
+          }
+          return HttpResponse.json({
+            object: "list",
+            data: [],
+            has_more: false,
+            url: "/v1/invoices",
+          });
+        }),
+      );
+    }
+    return changes;
+  }
+  return { launch, read, runnerGroup, captureBillingCleanup };
 }
 
 type Scene = Awaited<ReturnType<typeof scene>>;
@@ -335,12 +411,7 @@ test(
     const actor = bdd.user({ orgRole: "org:admin" });
     const owned = await scene();
     const execution = await owned.launch(actor);
-    context.mocks.stripe.subscriptions.list.mockResolvedValue({
-      object: "list",
-      url: "/v1/subscriptions",
-      has_more: false,
-      data: [],
-    });
+    const changes = owned.captureBillingCleanup(actor);
     const deliver = await clerkDelivery();
     await expect(deliver("user.banned", { id: actor.userId })).resolves.toBe(
       "OK",
@@ -351,11 +422,9 @@ test(
       present(execution, "hard"),
     );
     await assertActiveRuns(actor, 1);
-    expect(context.mocks.stripe.subscriptions.update).toHaveBeenCalledWith(
-      expect.any(String),
-      { cancel_at_period_end: true },
-    );
-    expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    expect(changes).toStrictEqual([
+      { method: "POST", form: { cancel_at_period_end: "true" } },
+    ]);
     await callbacks.requestAgentComplete(
       { runId: execution.runId, exitCode: 137 },
       { authorization: `Bearer ${execution.sandboxToken}` },
@@ -611,8 +680,10 @@ test(
     const owned = await scene("team");
     const first = await owned.launch(actor);
     const second = await owned.launch(peer);
+    const changes = owned.captureBillingCleanup(actor);
     const deliver = await clerkDelivery();
     await deliver("organization.deleted", { id: actor.orgId });
+    expect(changes).toMatchObject([{ method: "POST" }, { method: "DELETE" }]);
     expectBrowserInvalidations(owned, first, second);
     await expect(readMode(owned, first)).resolves.toStrictEqual(gone(first));
     await expect(readMode(owned, second)).resolves.toStrictEqual(gone(second));
@@ -653,16 +724,14 @@ test(
         ],
       },
     );
-    context.mocks.stripe.subscriptions.update.mockClear();
-    context.mocks.stripe.subscriptions.cancel.mockClear();
+    const changes = owned.captureBillingCleanup(admin);
     const deliver = await clerkDelivery();
     await expect(deliver("user.deleted", { id: admin.userId })).resolves.toBe(
       "OK",
     );
     expectBrowserInvalidations(owned, adminRun);
 
-    expect(context.mocks.stripe.subscriptions.update).not.toHaveBeenCalled();
-    expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
+    expect(changes).toStrictEqual([]);
     await expect(runs.readBillingStatus(peer)).resolves.toMatchObject({
       tier: "pro",
       hasSubscription: true,
@@ -697,6 +766,7 @@ test(
     await bdd.provisionWorkspace(target);
     const first = await owned.launch(alternate);
     const second = await owned.launch(foreign);
+    owned.captureBillingCleanup(target);
     const deliver = await clerkDelivery();
     await deliver("organization.deleted", { id: target.orgId });
     expectBrowserInvalidations(owned);

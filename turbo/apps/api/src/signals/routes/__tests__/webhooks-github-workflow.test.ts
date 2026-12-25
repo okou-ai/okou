@@ -53,6 +53,7 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
 import { mockClerkUsers } from "./helpers/clerk-users";
 import { createRouteMocks } from "./helpers/route-test";
+import { installWorkflowStorageHttp } from "./helpers/workflow-storage-http";
 
 const context = testContext();
 
@@ -606,11 +607,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
     }
     const webhookSecret = randomUUID();
     mockOptionalEnv("GITHUB_APP_WEBHOOK_SECRET", webhookSecret);
-    context.mocks.s3.send.mockResolvedValue({
-      ContentLength: 1024,
-      UploadId: randomUUID(),
-      ETag: "fixture-etag",
-    });
+    installWorkflowStorageHttp(context);
 
     const [{ installationId }, createdWorkflow] = await Promise.all([
       installWorkspaceGithubApp(member),
