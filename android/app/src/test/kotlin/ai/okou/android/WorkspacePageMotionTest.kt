@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.WorkspacePageDirection as Direction
-import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.chat.*
 import ai.okou.android.state.*
 import android.graphics.Bitmap
@@ -51,8 +50,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     modifier = Modifier.size(320.dp, 240.dp),
                     contentKey = { it.depth },
                     transition = { from, to, _ ->
-                        val direction = if (from.depth < to.depth) Direction.Push else Direction.Pop
-                        WorkspacePageTransition(direction)
+                        if (from.depth < to.depth) Direction.Push else Direction.Pop
                     },
                 ) { current ->
                     Box(Modifier.fillMaxSize()) { Text(current.title) }
@@ -223,46 +221,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             assertTrue(message, moving.center > settled.center && moving.strength > 0.98f)
             advance(480)
             assertSettled(isDetail = false)
-        }
-    }
-
-    @Test
-    fun aPreviewRisesOverItsSourceAndAnInterruptedOneLeavesDownward() {
-        val preview = mutableStateOf(false)
-        compose.setOkouContent {
-            OkouNavDisplay(
-                backStack = if (preview.value) listOf(false, true) else listOf(false),
-                modifier = Modifier.size(240.dp).testTag("viewport"),
-                transition = { _, opening, _ ->
-                    artifactPreviewTransition(if (opening) Direction.Push else Direction.Pop)
-                },
-            ) { opened ->
-                Box(
-                    Modifier.fillMaxSize()
-                        .background(if (opened) Color.Blue else Color.Red)
-                        .testTag(if (opened) "viewer" else "source")
-                        .clickable {},
-                )
-            }
-        }
-        compose.runWithManualClock {
-            assertEquals(Color.Red, pixels("viewport").center())
-            compose.runOnIdle { preview.value = true }
-            // The page covers the middle on its way up, while its source still shows above it.
-            val opening = transitionFrame("viewport") { it.blue > 0.95f }
-            assertEquals(0f, opening[opening.width / 2, 0].blue)
-            assertEquals(Color.Blue, opening[0, opening.height - 1])
-            assertEquals(Color.Blue, opening[opening.width - 1, opening.height - 1])
-            tag("source").assertDoesNotExist()
-            compose.runOnIdle { preview.value = false }
-            advanceFrame()
-            tag("viewer").assertDoesNotExist()
-            advance(48)
-            val leaving = pixels("viewport")
-            assertEquals(0f, leaving[leaving.width / 2, 0].blue)
-            assertEquals(Color.Blue, leaving[leaving.width / 2, leaving.height - 1])
-            advance(480)
-            assertEquals(Color.Red, pixels("viewport").center())
         }
     }
 
@@ -566,7 +524,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             enabled = enabled,
             transition = { _, to, _ ->
                 onTransition()
-                WorkspacePageTransition(if (to) Direction.Push else Direction.Pop)
+                if (to) Direction.Push else Direction.Pop
             },
             content = content,
         )

@@ -119,7 +119,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     modifier = Modifier.size(360.dp, 640.dp),
                     onBack = { page = parent },
                     transition = { from, to, _ ->
-                        WorkspacePageTransition(if (to > from) Direction.Push else Direction.Pop)
+                        if (to > from) Direction.Push else Direction.Pop
                     },
                 ) {
                     Box(Modifier.fillMaxSize().testTag("page-$it"))
@@ -194,9 +194,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     if (showingConversation) {
                         { showingConversation = false }
                     } else null,
-                transition = { _, to, _ ->
-                    WorkspacePageTransition(if (to) Direction.Push else Direction.Pop)
-                },
+                transition = { _, to, _ -> if (to) Direction.Push else Direction.Pop },
             ) { conversation ->
                 Box(Modifier.fillMaxSize().testTag(if (conversation) "conversation" else "home"))
             }

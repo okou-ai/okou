@@ -1,8 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalOkouPagePull
-import ai.okou.android.OkouPagePull
 import ai.okou.android.OkouTheme
 import android.graphics.RectF
 import android.net.Uri
@@ -16,10 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.pdf.PdfDocument
 import androidx.pdf.PdfRect
@@ -40,18 +36,6 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rUS-w1080dp-h1920dp-mdpi")
 internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
     @get:Rule val temporary = TemporaryFolder()
-
-    private class RecordingPull : OkouPagePull() {
-        val releases = mutableListOf<Boolean>()
-
-        override val canPull: Boolean = true
-
-        override fun pull(progress: Float) = Unit
-
-        override fun release(dismiss: Boolean) {
-            releases.add(dismiss)
-        }
-    }
 
     private fun pdfHandle(
         name: String,
@@ -142,17 +126,6 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
 
     private fun waitForLock(expected: Boolean, lockStates: List<Boolean>) {
         compose.waitUntil(5_000) { compose.runOnIdle { lockStates.lastOrNull() == expected } }
-    }
-
-    private fun dragDown(distancePx: Float) {
-        tag("artifact_preview").performTouchInput {
-            down(Offset(width / 2f, height * 0.2f))
-            repeat(10) { moveBy(Offset(0f, distancePx / 10f)) }
-            advanceEventTime(200)
-            moveBy(Offset.Zero)
-            up()
-        }
-        compose.waitForIdle()
     }
 
     @Test
@@ -376,12 +349,11 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
     }
 
     @Test
-    fun selectionFindAndPullToDismissRemainIntactWithCachedWidths() {
+    fun selectionAndFindKeepPagingLockedWithCachedWidths() {
         attachRobolectricDisplay(compose.activity)
         val widths = listOf(612, 792)
         val (file, handle) = pdfHandle("gestures.pdf", widths)
         val opener = PdfDocumentOpener { _, _, _ -> handle.document }
-        val pull = RecordingPull()
         var pagingLocked by mutableStateOf(false)
         lateinit var findController: PreviewFindController
 
@@ -389,7 +361,6 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
             OkouTheme {
                 CompositionLocalProvider(
                     LocalDestinationInteractive provides true,
-                    LocalOkouPagePull provides pull,
                     LocalPdfDocumentOpener provides opener,
                     LocalPdfTextSearchSupported provides true,
                 ) {
@@ -400,7 +371,6 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
                         setExpanded = {},
                         toolbar = { _, _ -> },
                     ) { modifier ->
-                        PreviewPullLock(pagingLocked)
                         PdfViewerPage(
                             source = ViewerMediaSource.Local(LocalFileState.Ready(file)),
                             description = "Gestures PDF",
@@ -416,40 +386,33 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         val pdfView = awaitInitialPdfLayout(handle, widths.size)
 
-        // Unzoomed at top of page 0: pull-to-dismiss succeeds.
+        // Unzoomed page 0 leaves horizontal paging unlocked.
         dispatchViewport(
             pdfView,
             firstVisiblePage = 0,
             visiblePagesCount = 1,
             zoom = 1.6f,
             widths = widths,
-            firstPageTopOffset = 0f,
         )
         compose.waitUntil(5_000) { compose.runOnIdle { !pagingLocked } }
-        dragDown(distancePx = 800f)
-        assertEquals(listOf(true), pull.releases)
 
-        // Wide page 1 at 1.6x locks paging and blocks pull-to-dismiss.
+        // Wide page 1 at 1.6x locks horizontal paging.
         dispatchViewport(
             pdfView,
             firstVisiblePage = 0,
             visiblePagesCount = 2,
             zoom = 1.6f,
             widths = widths,
-            firstPageTopOffset = 0f,
         )
         compose.waitUntil(5_000) { compose.runOnIdle { pagingLocked } }
-        dragDown(distancePx = 800f)
-        assertEquals(listOf(true), pull.releases)
 
-        // Return to unzoomed page 0, then verify text selection locks paging and blocks pull.
+        // Return to unzoomed page 0, then verify text selection locks paging.
         dispatchViewport(
             pdfView,
             firstVisiblePage = 0,
             visiblePagesCount = 1,
             zoom = 1.6f,
             widths = widths,
-            firstPageTopOffset = 0f,
         )
         compose.waitUntil(5_000) { compose.runOnIdle { !pagingLocked } }
         dispatchSelection(
@@ -457,18 +420,13 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
             TextSelection("Selected paragraph", listOf(PdfRect(0, 10f, 10f, 120f, 24f))),
         )
         compose.waitUntil(5_000) { compose.runOnIdle { pagingLocked } }
-        dragDown(distancePx = 800f)
-        assertEquals(listOf(true), pull.releases)
 
         dispatchSelection(pdfView, null)
         compose.waitUntil(5_000) { compose.runOnIdle { !pagingLocked } }
 
-        // Opening Find locks paging and blocks pull; closing Find releases both without extra
-        // lookups.
+        // Opening Find locks paging; closing Find unlocks it without extra page-width lookups.
         compose.runOnIdle { findController.open() }
         compose.waitUntil(5_000) { compose.runOnIdle { pagingLocked } }
-        dragDown(distancePx = 800f)
-        assertEquals(listOf(true), pull.releases)
 
         compose.runOnIdle { findController.close() }
         compose.waitUntil(5_000) { compose.runOnIdle { !pagingLocked } }

@@ -9,9 +9,6 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.WorkspacePageDirection
-import ai.okou.android.WorkspacePageMotion
-import ai.okou.android.WorkspacePageTransition
 import ai.okou.android.core.media.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.navigationandsearch.OkouTopAppBarDefaults
@@ -115,17 +112,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * How a preview comes and goes, whatever it shows: iOS presents every one as a sheet. A page
- * [inside] the open preview, an archive entry or a database table, is a push instead, as iOS pushes
- * it inside that sheet.
- */
-fun artifactPreviewTransition(direction: WorkspacePageDirection, inside: Boolean = false) =
-    WorkspacePageTransition(
-        direction,
-        if (inside) WorkspacePageMotion.Standard else WorkspacePageMotion.Preview,
-    )
-
 // Only the active reader contributes to this surface's menu, including in nested archives.
 private class ViewerPageAction(val item: WorkspaceMenuItem, val panelOpen: State<Boolean>?)
 
@@ -180,20 +166,15 @@ fun ImageViewerSurface(
         }
     }
     LiveDestinationBackHandler(enabled = fullWindow) { setExpanded(false) }
-    // Back first leaves the expanded pane, so a pull does not skip that step.
-    val pull = rememberPreviewPull(enabled = !fullWindow)
-    ProvidePreviewPull(pull) {
-        Column(
-            Modifier.fillMaxSize()
-                .previewPullToDismiss(pull)
-                .pageGround(MaterialTheme.colorScheme.surface)
-                .testTag("artifact_preview"),
-        ) {
-            val actions = remember { mutableStateListOf<ViewerPageAction>() }
-            CompositionLocalProvider(LocalViewerActions provides actions) {
-                toolbar(fullWindow) { setExpanded(!fullWindow) }
-                content(Modifier.weight(1f))
-            }
+    Column(
+        Modifier.fillMaxSize()
+            .pageGround(MaterialTheme.colorScheme.surface)
+            .testTag("artifact_preview"),
+    ) {
+        val actions = remember { mutableStateListOf<ViewerPageAction>() }
+        CompositionLocalProvider(LocalViewerActions provides actions) {
+            toolbar(fullWindow) { setExpanded(!fullWindow) }
+            content(Modifier.weight(1f))
         }
     }
 }

@@ -480,9 +480,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                     modifier = Modifier.fillMaxSize(),
                     contentKey = { route -> route.substringBefore(':') },
                     onBack = if (stack.size > 1) ({ stack = stack.dropLast(1) }) else null,
-                    transition = { from, to, _ ->
-                        if (from == to) null else WorkspacePageTransition(Direction.Push)
-                    },
+                    transition = { from, to, _ -> if (from == to) null else Direction.Push },
                 ) { route ->
                     val localToken = remember { ++mountCount }
                     retainedCounter = localToken
@@ -772,7 +770,7 @@ internal abstract class OkouNavDisplayFixture {
         }
 
     protected fun pushPopTransition(from: Int, to: Int, stackDirection: Direction?) =
-        WorkspacePageTransition(stackDirection ?: if (to > from) Direction.Push else Direction.Pop)
+        stackDirection ?: if (to > from) Direction.Push else Direction.Pop
 
     protected fun setThemedContent(
         registerBackInput: Boolean = true,

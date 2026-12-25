@@ -40,7 +40,7 @@ class PreviewOverlayStackTest {
     }
 
     @Test
-    fun aLinkedFileRisesAsItsOwnPreviewAndAnArchiveEntryIsPushedInsideTheOpenOne() = runTest {
+    fun linkedFileAndArchiveEntryOverlaysUseStandardPushPop() = runTest {
         val stack = newStack()
         val entry = stack.open("a.pdf" to byteArrayOf(1), "b.png" to byteArrayOf(2))
         val linked =
@@ -51,17 +51,17 @@ class PreviewOverlayStackTest {
                 visit = ArtifactPreviewVisit(null, listOf(ArtifactPreviewEntry("b", "b.pdf")), 0),
                 initiallyExpanded = false,
             )
-        fun motion(moving: Any) =
-            WorkspacePageDirection.entries
-                .map { direction ->
-                    val push = direction == WorkspacePageDirection.Push
-                    val from = if (push) "page" else moving
-                    previewOverlayTransition(from, if (push) moving else "page", direction)!!.motion
-                }
-                .distinct()
-                .single()
-        assertEquals(WorkspacePageMotion.Preview, motion(linked))
-        assertEquals(WorkspacePageMotion.Standard, motion(entry))
+        for (moving in listOf<Any>(linked, entry)) {
+            assertEquals(
+                WorkspacePageDirection.Push,
+                previewOverlayTransition("page", moving, WorkspacePageDirection.Push),
+            )
+            assertEquals(
+                WorkspacePageDirection.Pop,
+                previewOverlayTransition(moving, "page", WorkspacePageDirection.Pop),
+            )
+        }
+        assertEquals(WorkspacePageDirection.Push, previewOverlayTransition(linked, linked, null))
         assertNull(previewOverlayTransition("page", entry, null))
         stack.clear()
     }

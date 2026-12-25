@@ -913,9 +913,7 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
                     modifier = Modifier.size(360.dp, 640.dp).testTag("viewport"),
                     onBack = if (showingDetail) ({ showingDetail = false }) else null,
                     transition = { _, to, _ ->
-                        WorkspacePageTransition(
-                            if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                        )
+                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop
                     },
                 ) { detail ->
                     if (trackOwners) {

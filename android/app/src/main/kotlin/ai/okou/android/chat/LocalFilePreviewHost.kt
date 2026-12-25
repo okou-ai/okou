@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalWorkspaceFeedbackLayer
-import ai.okou.android.OkouPreviewWindowPage
 import ai.okou.android.R
 import ai.okou.android.SettingsModal
 import ai.okou.android.WorkspaceFeedbackLayer
@@ -25,14 +24,11 @@ import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -115,7 +111,7 @@ private class WorkspaceComposerAttachmentPreviews(
         attachments: List<DraftChatAttachment>,
         onClose: () -> Unit,
     ) {
-        ModalLocalFileViewerDialog(onBack = onClose) { dismiss ->
+        ModalLocalFileViewerDialog(onBack = onClose) {
             key(visit) {
                 ChatDraftPreviewViewer(
                     model = model,
@@ -124,7 +120,7 @@ private class WorkspaceComposerAttachmentPreviews(
                     attachments = attachments,
                     wide = false,
                     handleSystemBack = false,
-                    onBack = dismiss,
+                    onBack = onClose,
                 )
             }
         }
@@ -250,30 +246,25 @@ internal fun LocalFileViewer(
 @Composable
 internal fun ModalLocalFileViewerDialog(
     onBack: () -> Unit,
-    content: @Composable (dismiss: () -> Unit) -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    var leave by remember { mutableStateOf<(() -> Unit)?>(null) }
     SettingsModal(
-        onDismiss = { leave?.invoke() ?: onBack() },
+        onDismiss = onBack,
         fullScreen = true,
         pageOwnsGround = true,
     ) {
-        OkouPreviewWindowPage(onDismissed = onBack) { dismiss ->
-            SideEffect { leave = dismiss }
-            val dialogBackOwner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
-            // The underlying Mail or fork sheet stays mounted behind this window.
-            CompositionLocalProvider(
-                LocalWorkspaceFeedbackLayer provides WorkspaceFeedbackLayer.Overlay,
-            ) {
-                if (dialogBackOwner != null) {
-                    CompositionLocalProvider(
-                        LocalOnBackPressedDispatcherOwner provides dialogBackOwner,
-                    ) {
-                        content(dismiss)
-                    }
-                } else {
-                    content(dismiss)
-                }
+        val dialogBackOwner = LocalView.current.findViewTreeOnBackPressedDispatcherOwner()
+        // The underlying Mail or fork sheet stays mounted behind this window.
+        CompositionLocalProvider(
+            LocalWorkspaceFeedbackLayer provides WorkspaceFeedbackLayer.Overlay,
+        ) {
+            if (dialogBackOwner != null) {
+                CompositionLocalProvider(
+                    LocalOnBackPressedDispatcherOwner provides dialogBackOwner,
+                    content = content,
+                )
+            } else {
+                content()
             }
         }
     }
