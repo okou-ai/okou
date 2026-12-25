@@ -222,11 +222,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     @Test
     fun aDocumentChangeLeavesAnInFlightChatImageReadAlone() =
         withInlineImages { _, fixture, images ->
-            val document =
-                imageRequest(
-                    "/artifacts/${fixture.earlierReference}",
-                    threadId = artifactDocumentImageScope("document"),
-                )
+            val source = "/artifacts/${fixture.earlierReference}"
+            val document = imageRequest(source, threadId = artifactDocumentImageScope("document"))
             val documentState = observeEagerly(images, document)
             documentState.awaitBitmap()
 

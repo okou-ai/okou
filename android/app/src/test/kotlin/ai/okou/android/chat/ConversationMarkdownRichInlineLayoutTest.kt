@@ -249,12 +249,12 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
                 }
             }
         }
-        compose.runOnIdle {
+        onIdle {
             assertEquals(-1, offsetAtPositioning)
             ready.value = true
         }
         text("Launch").assertIsDisplayed().assertIsNotFocused()
-        compose.runOnIdle {
+        onIdle {
             assertTrue(target.positioned)
             assertEquals(0, offsetAtPositioning)
             assertTrue(horizontal.value > 0)
@@ -448,8 +448,7 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         val markdown =
             "| Fig | Notes |\n| --- | --- |\n| [Map]($image) | Follow the route past the station |"
         showTable(markdown, testArtifactActions { link, _ -> opened = link })
-        compose
-            .onNodeWithContentDescription("Preview Map", substring = true)
+        desc("Preview Map", substring = true)
             .assertIsDisplayed()
             .assertWidthIsEqualTo(200.dp)
             .assertHeightIsEqualTo(180.dp)

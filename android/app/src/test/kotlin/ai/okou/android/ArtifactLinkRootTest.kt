@@ -21,6 +21,8 @@ import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 
 internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
+    private val writes = CopyOnWriteArrayList<String>()
+
     @Test
     @Config(sdk = [32, 35])
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // The count's height comes from real text metrics.
@@ -115,7 +117,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun savesTheDraftOnlyAfterTheServerConfirmsItsAudienceAndAddress() {
         val fixture = installFixture()
-        val writes = CopyOnWriteArrayList<String>()
         val respond = CountDownLatch(1)
         val saved = AtomicBoolean()
         interceptVisibility(fixture.checklist.id) { request ->
@@ -169,7 +170,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun restoringWorkspaceAccessRequiresAnExplicitRoleAndExplainsIndividualEditorGrants() {
         val fixture = installFixture()
-        val writes = CopyOnWriteArrayList<String>()
         interceptVisibility(fixture.checklist.id) { request ->
             // An individual editor grant is independent of this file's audience.
             // Only the owner visibility resource participates in these transitions.
@@ -209,7 +209,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun publicAccessStartsWithViewingAndDoesNotReopenARestrictedFileOnRoleChange() {
         val fixture = installFixture()
-        val writes = CopyOnWriteArrayList<String>()
         val restricted = AtomicBoolean()
         interceptVisibility(fixture.checklist.id) { request ->
             if (request.method == "PATCH") writes += request.body.readUtf8()
@@ -260,7 +259,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun roleRetryDoesNotRestoreWorkspaceAccessRestrictedAfterRateLimiting() {
         val fixture = installFixture()
-        val writes = CopyOnWriteArrayList<String>()
         val failNextRead = AtomicBoolean()
         interceptVisibility(fixture.checklist.id) { request ->
             when {
@@ -316,7 +314,6 @@ internal class ArtifactLinkRootTest : ArtifactCatalogRootTestFixture() {
     fun websiteSharesItsAddressAndKeepsTheDraftRoleOnFailure() {
         val fixture = installFixture()
         val workspaceId = app.fixture.identity.workspaceId
-        val writes = CopyOnWriteArrayList<String>()
         val reassigned = AtomicBoolean()
         val releaseRoleSave = CountDownLatch(1)
         val siteAddress = "https://launch.example.com/"

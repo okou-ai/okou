@@ -457,12 +457,11 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
 internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture() {
     @Test
     fun adminWithoutLimitActionCanStillSeeTheFiniteCloudQuota() {
-        val model =
-            buildModel(
-                screenDirectoryService(
-                    usage = CloudComputersUsage(limit = 4, active = 4, available = 0),
-                ),
+        val directoryService =
+            screenDirectoryService(
+                usage = CloudComputersUsage(limit = 4, active = 4, available = 0),
             )
+        val model = buildModel(directoryService)
         mountHub(computers = model, isWorkspaceAdmin = true, onManageCloudLimit = null)
         compose.waitForIdle()
         assertDisplayed(tag("cloud-computers-section"), tag("cloud-busy-callout"))
@@ -695,13 +694,12 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
 
         tag("computer-sharing-sheet").assertDoesNotExist()
         assertEquals(2, service.reverifyCalls)
-        assertEquals(
+        val expected =
             listOf(
                 "dev-owned" to RemoteDeviceSharingAudience.Organization,
                 "dev-owned" to RemoteDeviceSharingAudience.Organization,
-            ),
-            service.sharingCalls,
-        )
+            )
+        assertEquals(expected, service.sharingCalls)
     }
 
     @Test

@@ -27,6 +27,14 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
     private suspend fun WorkspaceSettingsModel.awaitCredit(p: (CreditBalanceState) -> Boolean) =
         creditBalance.state.first(p)
 
+    private suspend fun WorkspaceSettingsModel.awaitBalances() = awaitCredit {
+        it.usagePack.value != null && it.workspaceCredits.value != null
+    }
+
+    private suspend fun WorkspaceSettingsModel.awaitUnavailableBalances() = awaitCredit {
+        it.usagePack.unavailable && it.workspaceCredits.unavailable
+    }
+
     private suspend fun WorkspaceSettingsModel.openPack(): CreditBalanceState {
         visible(Dest.CreditBalance)
         return awaitCredit { it.usagePack.value != null }
@@ -71,9 +79,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
         val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
         val model = settings(api, admin = true, realtimeInvalidations = invalidations)
         model.visible(Dest.CreditBalance)
-        val _ = model.awaitCredit {
-            it.usagePack.value != null && it.workspaceCredits.value != null
-        }
+        val _ = model.awaitBalances()
         block(model, fixture, invalidations)
     }
 
@@ -125,9 +131,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 },
             )
         m.visible(Dest.CreditBalance)
-        val confirmed = m.awaitCredit {
-            it.usagePack.value != null && it.workspaceCredits.value != null
-        }
+        val confirmed = m.awaitBalances()
         var previousFailure: SettingsRefreshFailure? = null
         repeat(2) { i ->
             val label = "iteration=$i"
@@ -142,9 +146,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             assertNotSame(label, previousFailure, personal)
             m.creditBalance.dismissRefreshFailure(personal)
             releaseRole.complete(Unit)
-            val failed = m.awaitCredit {
-                it.usagePack.unavailable && it.workspaceCredits.unavailable
-            }
+            val failed = m.awaitUnavailableBalances()
             runCurrent()
             assertEquals(label, confirmed.usagePack.value, failed.usagePack.value)
             assertEquals(label, confirmed.workspaceCredits.value, failed.workspaceCredits.value)
@@ -177,9 +179,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 val store = newStore()
                 val m = settings(api, store = store, admin = true, cache = cache, service = service)
                 m.visible(Dest.CreditBalance)
-                val initial = m.awaitCredit {
-                    it.usagePack.value != null && it.workspaceCredits.value != null
-                }
+                val initial = m.awaitBalances()
                 assertEquals(cached, initial.workspaceCredits.value)
                 val storeOccupied = gate()
                 val pendingWrite = backgroundScope.launch {
@@ -721,7 +721,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             fixture.billingStatus = 400
             m.reopen(Dest.CreditBalance)
             val firstFailure = m.awaitRefreshFailure()
-            m.awaitCredit { it.usagePack.unavailable && it.workspaceCredits.unavailable }
+            m.awaitUnavailableBalances()
 
             // A distinct billing refresh can fail again after the first notice was dismissed.
             m.creditBalance.dismissRefreshFailure(firstFailure)
@@ -758,14 +758,12 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             val m = settings(api, admin = true, service = service)
             completeOnExit(releaseBilling) {
                 m.visible(Dest.CreditBalance)
-                m.awaitCredit { it.usagePack.value != null && it.workspaceCredits.value != null }
+                m.awaitBalances()
 
                 fixture.usagePackStatus = 400
                 fixture.billingStatus = 400
                 m.creditBalance.refreshOnCreditInvalidation(billing = true)
-                val both = m.awaitCredit {
-                    it.usagePack.unavailable && it.workspaceCredits.unavailable
-                }
+                val both = m.awaitUnavailableBalances()
                 val notice = checkNotNull(both.refreshFailure)
                 assertSame(notice, both.usagePack.refreshFailure)
                 assertSame(notice, both.workspaceCredits.refreshFailure)

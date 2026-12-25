@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,9 @@ import org.robolectric.shadows.ShadowDialog
 
 @Config(qualifiers = "en-rUS-w400dp-h640dp")
 internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
+    private var mode by mutableStateOf(InputMode.Keyboard)
+    private val currentInput = testInputModeManager({ mode })
+    private lateinit var focus: FocusManager
     private val modeCombinations =
         listOf(
             InputMode.Keyboard to InputMode.Keyboard,
@@ -48,13 +52,10 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
 
     @Test
     fun shareReturnUsesCurrentInputModeAndPreservesReadingPosition() = compose.withKeyboardInput {
-        var mode by mutableStateOf(InputMode.Keyboard)
         var shareOpened by mutableStateOf(false)
-        lateinit var focus: FocusManager
-        val input = testInputModeManager({ mode })
         compose.setOkouContent {
             focus = LocalFocusManager.current
-            CompositionLocalProvider(LocalInputModeManager provides input) {
+            CompositionLocalProvider(LocalInputModeManager provides currentInput) {
                 LazyColumn(Modifier.fillMaxSize().testTag("reply_timeline")) {
                     items(15) { index ->
                         Text("Earlier message $index", Modifier.fillMaxWidth().height(64.dp))
@@ -73,15 +74,8 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
                         }
                     }
                 }
-                if (shareOpened) {
-                    SettingsSheet(
-                        title = "Share reply",
-                        onDismiss = { shareOpened = false },
-                        modifier = Modifier.testTag("test_share_panel"),
-                    ) {
-                        Button(onClick = { shareOpened = false }) { Text("Done") }
-                    }
-                }
+                if (shareOpened)
+                    TestPanel("Share reply", "test_share_panel") { shareOpened = false }
             }
         }
 
@@ -90,31 +84,22 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
         val replyBounds = reply.bounds()
         val trigger = desc("Share reply")
 
-        for ((openMode, returnMode) in modeCombinations) {
-            compose.runOnIdle {
-                focus.clearFocus(force = true)
-                mode = openMode
-            }
-            activateTrigger(trigger, openMode)
-            tag("test_share_panel").assertIsDisplayed()
-            compose.runOnIdle { mode = returnMode }
+        checkPanelReturn(
+            trigger,
+            "test_share_panel",
+            afterDismiss = { assertEquals(replyBounds, reply.assertIsDisplayed().bounds()) },
+        ) {
             text("Done").performClick()
-            tag("test_share_panel").assertDoesNotExist()
-            assertEquals(replyBounds, reply.assertIsDisplayed().bounds())
-            assertReturnOutcome(trigger, returnMode) { mode = InputMode.Keyboard }
         }
     }
 
     @Test
     fun forkReturnUsesCurrentInputMode() = compose.withKeyboardInput {
-        var mode by mutableStateOf(InputMode.Keyboard)
         var forkOpened by mutableStateOf(false)
-        lateinit var focus: FocusManager
-        val input = testInputModeManager({ mode })
         val reply = testReply("Forkable reply", id = "reply-1")
         compose.setOkouContent {
             focus = LocalFocusManager.current
-            CompositionLocalProvider(LocalInputModeManager provides input) {
+            CompositionLocalProvider(LocalInputModeManager provides currentInput) {
                 ConversationReplyActions(
                     actions = ResolvedTurnActions(forkMessage = reply),
                     onFork = {
@@ -123,44 +108,27 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
                     },
                     forkOpened = forkOpened,
                 )
-                if (forkOpened) {
-                    SettingsSheet(
-                        title = "Fork chat",
-                        onDismiss = { forkOpened = false },
-                        modifier = Modifier.testTag("test_fork_panel"),
-                    ) {
-                        Button(onClick = { forkOpened = false }) { Text("Done") }
-                    }
-                }
+                if (forkOpened) TestPanel("Fork chat", "test_fork_panel") { forkOpened = false }
             }
         }
 
         val trigger = desc("More reply actions")
-        for ((openMode, returnMode) in modeCombinations) {
-            compose.runOnIdle {
-                focus.clearFocus(force = true)
-                mode = openMode
-            }
-            activateTrigger(trigger, openMode)
-            text("Fork from here").performClick()
-            tag("test_fork_panel").assertIsDisplayed()
-            compose.runOnIdle { mode = returnMode }
+        checkPanelReturn(
+            trigger,
+            "test_fork_panel",
+            openPanel = { text("Fork from here").performClick() },
+        ) {
             text("Done").performClick()
-            tag("test_fork_panel").assertDoesNotExist()
-            assertReturnOutcome(trigger, returnMode) { mode = InputMode.Keyboard }
         }
     }
 
     @Test
     fun creditUsageReturnUsesCurrentInputMode() = compose.withKeyboardInput {
-        var mode by mutableStateOf(InputMode.Keyboard)
         var usageOpened by mutableStateOf(false)
-        lateinit var focus: FocusManager
-        val input = testInputModeManager({ mode })
         val usage = SettledRunUsage(CanonicalInteger1, 148, "2026-12-25T00:00:00Z", emptyList())
         compose.setOkouContent {
             focus = LocalFocusManager.current
-            CompositionLocalProvider(LocalInputModeManager provides input) {
+            CompositionLocalProvider(LocalInputModeManager provides currentInput) {
                 ConversationReplyActions(
                     actions =
                         ResolvedTurnActions(
@@ -177,18 +145,9 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
         }
 
         val trigger = desc("Credit usage")
-        for ((openMode, returnMode) in modeCombinations) {
-            compose.runOnIdle {
-                focus.clearFocus(force = true)
-                mode = openMode
-            }
-            activateTrigger(trigger, openMode)
-            tag("conversation_credit_usage_panel").assertIsDisplayed()
-            compose.runOnIdle { mode = returnMode }
-            val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
-            compose.runOnIdle { dialog.onBackPressedDispatcher.onBackPressed() }
-            tag("conversation_credit_usage_panel").assertDoesNotExist()
-            assertReturnOutcome(trigger, returnMode) { mode = InputMode.Keyboard }
+        checkPanelReturn(trigger, "conversation_credit_usage_panel") {
+            val dialog = onIdle { ShadowDialog.getLatestDialog() as ComponentDialog }
+            onIdle { dialog.onBackPressedDispatcher.onBackPressed() }
         }
     }
 
@@ -220,13 +179,10 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
                     model.historyChanged(CHAT_PERSONAL, setOf("run-1"))
                     model.load(CHAT_PERSONAL)
                 }
-                var mode by mutableStateOf(InputMode.Keyboard)
-                lateinit var focus: FocusManager
-                val input = testInputModeManager({ mode })
                 compose.setOkouContent {
                     focus = LocalFocusManager.current
                     val feedbackState by model.state.collectAsStateWithLifecycle()
-                    CompositionLocalProvider(LocalInputModeManager provides input) {
+                    CompositionLocalProvider(LocalInputModeManager provides currentInput) {
                         ConversationReplyActions(
                             actions =
                                 ResolvedTurnActions(
@@ -238,27 +194,18 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
                 }
 
                 val trigger = desc("Bad response")
-                for ((openMode, returnMode) in modeCombinations) {
-                    compose.runOnIdle {
-                        focus.clearFocus(force = true)
-                        mode = openMode
-                    }
-                    activateTrigger(trigger, openMode)
-                    tag("response_feedback_sheet").assertIsDisplayed()
-                    compose.runOnIdle { mode = returnMode }
+                checkPanelReturn(trigger, "response_feedback_sheet") {
                     text("Cancel").performClick()
-                    tag("response_feedback_sheet").assertDoesNotExist()
-                    assertReturnOutcome(trigger, returnMode) { mode = InputMode.Keyboard }
                 }
 
                 // Touch open -> keyboard submit focuses Bad response; toggling it off keeps focus.
-                compose.runOnIdle {
+                onIdle {
                     focus.clearFocus(force = true)
                     mode = InputMode.Touch
                 }
                 trigger.assertIsNotFocused().performClick()
                 tag("response_feedback_sheet").assertIsDisplayed()
-                compose.runOnIdle { mode = InputMode.Keyboard }
+                onIdle { mode = InputMode.Keyboard }
                 text("Submit feedback").performClick()
                 tag("response_feedback_sheet").assertDoesNotExist()
                 trigger.assertIsOn().assertIsFocused()
@@ -270,11 +217,11 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
                 // Keyboard open -> touch submit leaves Bad response unfocused without replay.
                 trigger.press(Key.Enter)
                 tag("response_feedback_sheet").assertIsDisplayed()
-                compose.runOnIdle { mode = InputMode.Touch }
+                onIdle { mode = InputMode.Touch }
                 text("Submit feedback").performClick()
                 tag("response_feedback_sheet").assertDoesNotExist()
                 trigger.assertIsOn().assertIsNotFocused()
-                compose.runOnIdle { mode = InputMode.Keyboard }
+                onIdle { mode = InputMode.Keyboard }
                 trigger.assertIsNotFocused()
             } finally {
                 scope.cancel()
@@ -331,15 +278,8 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
                                 modifier = Modifier.fillMaxWidth().testTag("external_editor"),
                             )
                         }
-                        if (shareOpened) {
-                            SettingsSheet(
-                                title = "Share reply",
-                                onDismiss = { shareOpened = false },
-                                modifier = Modifier.testTag("test_share_panel"),
-                            ) {
-                                Button(onClick = { shareOpened = false }) { Text("Done") }
-                            }
-                        }
+                        if (shareOpened)
+                            TestPanel("Share reply", "test_share_panel") { shareOpened = false }
                         ResponseFeedbackSheet(feedbackState, model)
                     }
                 }
@@ -374,7 +314,6 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
     @Test
     fun failedOpenDoesNotRetainAReturnTarget() = compose.withKeyboardInput {
         var usageOpened by mutableStateOf(false)
-        lateinit var focus: FocusManager
         val input = testInputModeManager({ InputMode.Keyboard })
         val reply = testReply("Answer", id = "reply-1")
         compose.setOkouContent {
@@ -391,38 +330,56 @@ internal class ReplyActionReturnFocusTest : ActivityComposeFixture() {
 
         val share = desc("Share reply")
         val more = desc("More reply actions")
-        compose.runOnIdle { focus.clearFocus(force = true) }
+        onIdle { focus.clearFocus(force = true) }
         share.performClick()
-        compose.runOnIdle { usageOpened = true }
-        compose.runOnIdle { usageOpened = false }
+        onIdle { usageOpened = true }
+        onIdle { usageOpened = false }
         share.assertIsNotFocused()
 
         more.performClick()
         text("Fork from here").performClick()
-        compose.runOnIdle { usageOpened = true }
-        compose.runOnIdle { usageOpened = false }
+        onIdle { usageOpened = true }
+        onIdle { usageOpened = false }
         more.assertIsNotFocused()
     }
 
-    private fun activateTrigger(trigger: SemanticsNodeInteraction, openMode: InputMode) {
-        if (openMode == InputMode.Keyboard) {
-            trigger.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
-        } else {
-            trigger.assertIsNotFocused().performClick()
+    @Composable
+    private fun TestPanel(title: String, tag: String, dismiss: () -> Unit) {
+        SettingsSheet(title = title, onDismiss = dismiss, modifier = Modifier.testTag(tag)) {
+            Button(onClick = dismiss) { Text("Done") }
         }
     }
 
-    private fun assertReturnOutcome(
+    private fun checkPanelReturn(
         trigger: SemanticsNodeInteraction,
-        returnMode: InputMode,
-        switchToKeyboard: () -> Unit,
+        panel: String,
+        openPanel: () -> Unit = {},
+        afterDismiss: () -> Unit = {},
+        dismiss: () -> Unit,
     ) {
-        if (returnMode == InputMode.Keyboard) {
-            trigger.assertIsFocused()
-        } else {
-            trigger.assertIsNotFocused()
-            compose.runOnIdle(switchToKeyboard)
-            trigger.assertIsNotFocused()
+        for ((openMode, returnMode) in modeCombinations) {
+            onIdle {
+                focus.clearFocus(force = true)
+                mode = openMode
+            }
+            if (openMode == InputMode.Keyboard) {
+                trigger.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
+            } else {
+                trigger.assertIsNotFocused().performClick()
+            }
+            openPanel()
+            tag(panel).assertIsDisplayed()
+            onIdle { mode = returnMode }
+            dismiss()
+            tag(panel).assertDoesNotExist()
+            afterDismiss()
+            if (returnMode == InputMode.Keyboard) {
+                trigger.assertIsFocused()
+            } else {
+                trigger.assertIsNotFocused()
+                onIdle { mode = InputMode.Keyboard }
+                trigger.assertIsNotFocused()
+            }
         }
     }
 }

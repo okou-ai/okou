@@ -85,13 +85,12 @@ internal class ComposerMentionDirectoryHostUiTest : ActivityFileFixture() {
         val target = ComposerTarget()
         val gate = CompletableDeferred<Unit>()
         try {
-            withDraftComposer(compose.activity, temporary.root, mentionSource = mentions) { model ->
+            withDraftComposer(mentionSource = mentions) { model ->
                 openComposerField(model, target)
                 waitMainIdle { model.uiState.value.journal != null }
                 assertEquals(0, listState.subscriptionCount.value)
 
-                val input = tag("message_input")
-                input.performClick().performTextInput("@")
+                tag("message_input").performClick().performTextInput("@")
                 if (compactSheet) waitExists(hasTestTag("composer-mention-search"))
                 // Change published between initial read and flow collection reaches the picker.
                 waitDesc("Gamma chat, chat")

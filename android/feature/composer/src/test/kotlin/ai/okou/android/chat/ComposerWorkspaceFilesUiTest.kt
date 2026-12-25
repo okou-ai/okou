@@ -52,8 +52,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 authorized = { true },
                 onFailure = { throw it },
             )
-        withDraftComposer(compose.activity, temporary.root, draft, workspaceFiles = files) { model
-            ->
+        withDraftComposer(draft, workspaceFiles = files) { model ->
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
                 val content: @Composable () -> Unit = {

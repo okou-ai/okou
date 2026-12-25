@@ -197,8 +197,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         assertDestination(LongProjectName)
         input.assertTextContains(draft)
         val layout =
-            compose
-                .onNode(
+            node(
                     hasText("Send to $LongProjectName") and inTag("composer_destination"),
                     useUnmergedTree = true,
                 )
@@ -359,7 +358,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         selectProjectForHomeDraft(draft)
         val tap = send.clickAction()
         val composer = checkNotNull(editor)
-        compose.runOnIdle {
+        onIdle {
             assertTrue(composer.recoverDeletedProjectDraft(Target()) { it == CHAT_PROJECT })
             assertTrue(tap())
             assertFalse(composer.uiState.value.firstInputPending)

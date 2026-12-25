@@ -15,6 +15,8 @@ import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
+    private val chrome = FakeChromeProfiles()
+
     private val target = ComposerTarget()
     private val work = ComputerChromeProfile("11223300-0000-4000-8000-000000000001", "Work")
     private val personal = ComputerChromeProfile("44556600-0000-4000-8000-000000000002", "Personal")
@@ -48,29 +50,34 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         }
     }
 
-    private fun isolatedMentions(chromeProfiles: ComposerChromeProfiles): ComposerMentions {
-        val emptyDirectory =
-            object : ComposerMentionDirectory {
-                override fun observe(destination: MentionDestination) =
-                    ComposerMentionCatalogObservation(
-                        initial = ComposerMentionCatalog(),
-                        updates = emptyFlow(),
-                        currentProject = { null },
-                    )
+    private fun withChromeDraft(
+        draft: EditableComposerDraft,
+        chrome: FakeChromeProfiles,
+        block: (ChatComposerModel) -> Unit,
+    ) {
+        val mentions =
+            ComposerMentions(
+                directory = emptyComposerMentionDirectory(),
+                loadComputers = null,
+                loadArtifacts = null,
+                invalidations = emptyFlow(),
+                authorized = { true },
+                sessionFailure = { throw it },
+                chromeProfiles = chrome,
+            )
+        withDraftComposer(draft, mentionSource = mentions) {
+            openComposerField(it, target)
+            waitMainIdle { it.uiState.value.mentions(target).size == draft.mentions.size }
+            block(it)
+        }
+    }
 
-                override fun containsProject(target: MentionTarget.Project) = false
-
-                override fun containsChat(target: MentionTarget.Chat) = false
-            }
-        return ComposerMentions(
-            directory = emptyDirectory,
-            loadComputers = null,
-            loadArtifacts = null,
-            invalidations = emptyFlow(),
-            authorized = { true },
-            sessionFailure = { throw it },
-            chromeProfiles = chromeProfiles,
-        )
+    private fun openProfiles(chrome: FakeChromeProfiles, label: String? = null) {
+        tag("chat-options-button").performClick()
+        val row = hasText(label ?: str(R.string.composer_chrome_profiles)) and hasClickAction()
+        waitExists(row)
+        node(row).scrollAndClick()
+        waitMainIdle { chrome.activeObservations.size == 1 }
     }
 
     private fun computerDraft(
@@ -97,14 +104,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
     fun switchOffHidesRowsWithoutDiscoveringAndPreservesPlainComputerMention() {
         val chrome = FakeChromeProfiles(initialEnabled = false)
         val draft = computerDraft(emptyList())
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = draft,
-            mentionSource = isolatedMentions(chrome),
-        ) { model ->
-            openComposerField(model, target)
-            waitMainIdle { model.uiState.value.mentions(target).size == 1 }
+        withChromeDraft(draft, chrome) { model ->
             assertEquals(0, chrome.ensureCalls)
 
             tag("chat-options-button").performClick()
@@ -120,22 +120,9 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
     @Test
     fun editingSecondOccurrencePreservesFirstMissingSavedProfileAndOrder() {
         val missing = ComputerChromeProfile(CHAT_EVENT, "Travel")
-        val chrome = FakeChromeProfiles(initialEnabled = true)
         val draft = computerDraft(saved = listOf(work), secondSaved = listOf(missing))
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = draft,
-            mentionSource = isolatedMentions(chrome),
-        ) { model ->
-            openComposerField(model, target)
-            waitMainIdle { model.uiState.value.mentions(target).size == 2 }
-
-            tag("chat-options-button").performClick()
-            val secondRow = hasText("2 · Mac") and hasClickAction()
-            waitExists(secondRow)
-            node(secondRow).scrollAndClick()
-            waitMainIdle { chrome.activeObservations.size == 1 }
+        withChromeDraft(draft, chrome) { model ->
+            openProfiles(chrome, "2 · Mac")
 
             compose.runOnIdle {
                 chrome.activeObservations.single().value =
@@ -162,22 +149,9 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
 
     @Test
     fun staleAvailabilityBlocksApplyAndUnavailableRetriesFreshObservation() {
-        val chrome = FakeChromeProfiles(initialEnabled = true)
         val stillValid = AtomicBoolean(true)
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = computerDraft(listOf(work)),
-            mentionSource = isolatedMentions(chrome),
-        ) { model ->
-            openComposerField(model, target)
-            waitMainIdle { model.uiState.value.mentions(target).size == 1 }
-
-            tag("chat-options-button").performClick()
-            val row = hasText(str(R.string.composer_chrome_profiles)) and hasClickAction()
-            waitExists(row)
-            node(row).scrollAndClick()
-            waitMainIdle { chrome.activeObservations.size == 1 }
+        withChromeDraft(computerDraft(listOf(work)), chrome) { model ->
+            openProfiles(chrome)
 
             compose.runOnIdle {
                 chrome.activeObservations[0].value =
@@ -214,27 +188,12 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
     fun thirtyTwoProfileLimitDisablesUnselectedAdditionsWhileAllowingRemoval() {
         val saved =
             List(MaxComputerChromeProfiles) { index ->
-                ComputerChromeProfile(
-                    "11111111-1111-4111-8111-${index.toString().padStart(12, '0')}",
-                    "Profile $index",
-                )
+                val profileId = "11111111-1111-4111-8111-${index.toString().padStart(12, '0')}"
+                ComputerChromeProfile(profileId, "Profile $index")
             }
         val extra = ComputerChromeProfile(CHAT_PERSONAL, "Overflow")
-        val chrome = FakeChromeProfiles(initialEnabled = true)
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = computerDraft(saved),
-            mentionSource = isolatedMentions(chrome),
-        ) { model ->
-            openComposerField(model, target)
-            waitMainIdle { model.uiState.value.mentions(target).size == 1 }
-
-            tag("chat-options-button").performClick()
-            val row = hasText(str(R.string.composer_chrome_profiles)) and hasClickAction()
-            waitExists(row)
-            node(row).scrollAndClick()
-            waitMainIdle { chrome.activeObservations.size == 1 }
+        withChromeDraft(computerDraft(saved), chrome) {
+            openProfiles(chrome)
 
             compose.runOnIdle {
                 chrome.activeObservations[0].value =
@@ -259,22 +218,12 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         val savedWork = ComputerChromeProfile("AABBCCDD-1111-4444-A888-000000000001", "Work")
         val liveWork = ComputerChromeProfile("aabbccdd-1111-4444-a888-000000000001", "Work live")
         val sameName = ComputerChromeProfile("11223344-5555-4666-8777-000000000004", "Work")
-        val chrome = FakeChromeProfiles(initialEnabled = true)
         val sheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = computerDraft(listOf(missing, savedWork), deviceId = upperDeviceId),
-            mentionSource = isolatedMentions(chrome),
+        withChromeDraft(
+            computerDraft(listOf(missing, savedWork), deviceId = upperDeviceId),
+            chrome,
         ) { model ->
-            openComposerField(model, target)
-            waitMainIdle { model.uiState.value.mentions(target).size == 1 }
-
-            tag("chat-options-button").performClick()
-            val row = hasText(str(R.string.composer_chrome_profiles)) and hasClickAction()
-            waitExists(row)
-            node(row).scrollAndClick()
-            waitMainIdle { chrome.activeObservations.size == 1 }
+            openProfiles(chrome)
             assertEquals(listOf(upperDeviceId), chrome.observedDevices)
 
             compose.runOnIdle {
@@ -326,22 +275,9 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
         val upperA = ComputerChromeProfile("AABBCC00-1111-4444-A888-000000000001", "Work")
         val lowerA = ComputerChromeProfile("aabbcc00-1111-4444-a888-000000000001", "Work duplicate")
         val collidingB = ComputerChromeProfile("aabbcc11-2222-4444-B888-000000000002", "Work")
-        val chrome = FakeChromeProfiles(initialEnabled = true)
         val sheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = computerDraft(listOf(upperA, lowerA)),
-            mentionSource = isolatedMentions(chrome),
-        ) { model ->
-            openComposerField(model, target)
-            waitMainIdle { model.uiState.value.mentions(target).size == 1 }
-
-            tag("chat-options-button").performClick()
-            val row = hasText(str(R.string.composer_chrome_profiles)) and hasClickAction()
-            waitExists(row)
-            node(row).scrollAndClick()
-            waitMainIdle { chrome.activeObservations.size == 1 }
+        withChromeDraft(computerDraft(listOf(upperA, lowerA)), chrome) { model ->
+            openProfiles(chrome)
 
             compose.runOnIdle {
                 chrome.activeObservations.single().value =
@@ -358,8 +294,7 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
             node(hasText(upperA.profileId) and isToggleable()).assertIsOn()
             node(hasText(collidingB.profileId) and isToggleable()).assertIsOff()
 
-            val apply = text(str(R.string.composer_chrome_apply))
-            apply.assertIsEnabled().performClick()
+            text(str(R.string.composer_chrome_apply)).assertIsEnabled().performClick()
             waitMainIdle {
                 val updated =
                     model.uiState.value.mentions(target).single().target as MentionTarget.Computer

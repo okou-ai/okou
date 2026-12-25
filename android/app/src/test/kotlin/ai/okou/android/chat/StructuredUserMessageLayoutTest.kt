@@ -143,7 +143,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val expected = listOf(url, "Artifact $urlTitle", "Project Android")
         assertEquals(expected, links.map { spoken.text.substring(it.start, it.end) })
         assertTrue(opened.isEmpty() && artifacts.isEmpty())
-        compose.runOnIdle {
+        onIdle {
             for (range in links) checkNotNull(range.item.linkInteractionListener)
                 .onClick(range.item)
         }
@@ -237,12 +237,9 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
         val entry = ConversationMessage(projectHistory(historyCheckpoint).messages.single())
         compose.setSystemThemedContent { ConversationMessageRow(entry) }
         unmergedText("Hello").assertIsDisplayed()
-        compose
-            .onNodeWithText("insufficient_credits", substring = true, useUnmergedTree = true)
-            .assertDoesNotExist()
+        text("insufficient_credits", substring = true, useUnmergedTree = true).assertDoesNotExist()
         unmergedTag("message_delivery_failure").assertIsDisplayed()
-        compose
-            .onNode(
+        node(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
                     compose.activity.getString(R.string.history_rejected),
@@ -498,7 +495,7 @@ internal class StructuredUserMessageLayoutTest : ActivityComposeFixture() {
             down(Offset(right - 2f, centerY))
             up()
         }
-        compose.runOnIdle {
+        onIdle {
             assertEquals(ConversationLink.Workflow(WORKFLOW_RELEASE), opened)
             available.value = false
         }

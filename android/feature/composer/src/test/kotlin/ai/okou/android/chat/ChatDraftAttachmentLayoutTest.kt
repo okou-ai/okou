@@ -32,14 +32,17 @@ import org.robolectric.annotation.*
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
+internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture, DraftComposerFixture {
+    override val draftContext
+        get() = compose.activity
+
     private val scale = mutableFloatStateOf(1f)
     @get:Rule
     override val compose =
         createAndroidComposeRule<ComponentActivity>(
             ComposeUiTestConfig(TestMotionDurationScale(scale)),
         )
-    @get:Rule val temporary = TemporaryFolder()
+    @get:Rule override val temporary = TemporaryFolder()
     private val restoration = StateRestorationTester(compose)
     private val interactive = mutableStateOf(true)
     private val opened = mutableListOf<ChatAttachmentReference>()
@@ -79,8 +82,6 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
         test: (ChatComposerModel) -> Unit,
     ) =
         withDraftComposer(
-            context = compose.activity,
-            root = temporary.root,
             draft = draft,
             wrapService = { service ->
                 if (transcript == null) service
@@ -164,7 +165,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             // A second tap can reach the toolbar before the transcription tray replaces it.
             clickBeforeNextFrame(awaitDescription("To text"), desc("Send"))
             text("Preparing text…").assertIsDisplayed()
-            compose.runOnIdle {
+            onIdle {
                 assertFalse(model.uiState.value.firstInputPending)
                 assertEquals(listOf(clip), model.uiState.value.attachments(target))
             }
@@ -180,8 +181,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 val growing = height()
                 editor.assertIsEnabled()
                 text(lines).assertIsDisplayed()
-                compose
-                    .onNode(hasContentDescription("Remove voice draft") and isEnabled())
+                node(hasContentDescription("Remove voice draft") and isEnabled())
                     .assertDoesNotExist()
                 advance(300)
                 desc("Remove voice draft").assertDoesNotExist()
@@ -189,7 +189,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 val expanded = height()
                 val diagnostic = "Editor height $before -> $growing -> $expanded"
                 assertTrue(diagnostic, growing > before && growing < expanded)
-                compose.runOnIdle {
+                onIdle {
                     assertEquals(lines, model.uiState.value.entry(target).text)
                     assertTrue(model.uiState.value.attachments(target).isEmpty())
                 }
@@ -232,8 +232,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 }
                 show(false)
                 assertIntermediate("closing")
-                compose
-                    .onNode(hasContentDescription("Remove voice draft") and isEnabled())
+                node(hasContentDescription("Remove voice draft") and isEnabled())
                     .assertDoesNotExist()
                 advance(300)
                 delete.assertDoesNotExist()
@@ -479,7 +478,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
             desc(file.filename).assertIsDisplayed()
             text("Done").performClick()
             waitDesc(name)
-            compose.runOnIdle {
+            onIdle {
                 assertEquals(draft.text, model.uiState.value.entry(target).text)
                 assertEquals(5, model.uiState.value.attachments(target).size)
             }
@@ -495,7 +494,7 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
                 assertTrue(click())
                 interactive.value = false
             }
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(opened.isEmpty())
                 interactive.value = true
             }

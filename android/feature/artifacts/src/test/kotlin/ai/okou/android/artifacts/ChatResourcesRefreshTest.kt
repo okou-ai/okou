@@ -498,10 +498,8 @@ class ChatResourcesRefreshTest {
             withCatalogGate(api, "all-3") { backStarted ->
                 model.query(all, debounce = false)
                 runStep { backStarted.receive() }
-                assertEquals(
-                    listOf("all-2"),
-                    model.observeCatalog(all).value.page?.items?.map { it.id },
-                )
+                val expected = listOf("all-2")
+                assertEquals(expected, model.observeCatalog(all).value.page?.items?.map { it.id })
                 assertNull(model.observeCatalog(all).value.initialReadRound)
             }
         }
@@ -568,10 +566,8 @@ class ChatResourcesRefreshTest {
                 model.query(all, debounce = false)
                 assertEquals("ALL", started.receive())
                 runCurrent()
-                assertEquals(
-                    listOf("all-1"),
-                    model.observeCatalog(all).value.page?.items?.map { it.id },
-                )
+                val expected = listOf("all-1")
+                assertEquals(expected, model.observeCatalog(all).value.page?.items?.map { it.id })
                 assertNull(model.observeCatalog(all).value.initialReadRound)
                 releaseAll.countDown()
                 model.observeCatalog(all).first { it.reading == null }

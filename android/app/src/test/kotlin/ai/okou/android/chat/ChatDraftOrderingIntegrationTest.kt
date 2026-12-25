@@ -7,9 +7,7 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.entry.*
 import ai.okou.android.widget.*
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.hasTestTag
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
@@ -20,12 +18,11 @@ import org.junit.*
 import org.junit.Assert.assertEquals
 import org.junit.rules.TemporaryFolder
 
-private class DraftOrderingComposerService(initialText: String = "Send this") :
-    ChatComposerService by TestChatComposerService() {
+private class DraftOrderingComposerService : ChatComposerService by TestChatComposerService() {
     val target = ServerDraftTarget(CHAT_PERSONAL)
     val drafts =
         ConcurrentHashMap<ServerDraftTarget, ComposerDraft>(
-            mapOf(target to plainDraftDocument(initialText)),
+            mapOf(target to plainDraftDocument("Send this")),
         )
     val savedTexts = CopyOnWriteArrayList<String>()
     @Volatile var lastSortEventId: String? = null
@@ -65,21 +62,74 @@ private class InMemoryWidgetSnapshotStore : WidgetSnapshotStore {
     }
 }
 
-private fun draftTailEvents(range: LongRange, hasDraft: Boolean): ChatEvents {
-    val events = range.map { seq ->
-        chatEventWire(seqId(seq), seq, kind = "sort_touched", extra = ",\"hasDraft\":$hasDraft")
+private fun draftEvent(seq: Long, id: String = seqId(seq)) =
+    chatEventWire(id, seq, kind = "sort_touched", extra = ",\"hasDraft\":true")
+
+private fun draftPage(events: List<String>): ChatEvents =
+    TestJson.decodeFromString("""{"events":[${events.joinToString(",")}],"hasMore":false}""")
+
+private fun draftTailEvents(range: LongRange) = draftPage(range.map { draftEvent(it) })
+
+private fun draftListService() =
+    FakeChatListService().apply {
+        listRead = { draftPage(listOf(chatEventWire(seq = 16), draftEvent(17))) }
+        statusRead = { EmptyIndicators }
     }
-    return TestJson.decodeFromString("""{"events":[${events.joinToString(",")}],"hasMore":false}""")
+
+private fun FakeChatListService.holdReadBeforeSend(
+    composer: DraftOrderingComposerService,
+    staleSync: Deferred<ChatEvents>,
+    onRead: () -> Unit = {},
+) {
+    eventsRead = { since ->
+        when (since) {
+            17L -> {
+                onRead()
+                staleSync.await()
+            }
+            118L -> draftPage(listOf(draftEvent(119, checkNotNull(composer.lastSortEventId))))
+            else -> EmptyChatEvents
+        }
+    }
 }
 
-private fun draftTailEvent(id: String, seq: Long, hasDraft: Boolean): ChatEvents =
-    TestJson.decodeFromString(
-        """{"events":[${chatEventWire(id = id, seq = seq, kind = "sort_touched", extra = ",\"hasDraft\":$hasDraft")}],"hasMore":false}""",
+private fun FakeChatListService.prepareClearRebase() {
+    eventsRead = { since ->
+        if (since == 119L) draftTailEvents(120L..220L) else EmptyChatEvents
+    }
+}
+
+private fun FakeChatListService.draftList(
+    cache: InMemoryChatListCache,
+    identity: WorkspaceIdentity,
+    dispatcher: CoroutineDispatcher,
+    monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
+) =
+    listOnlyModel(
+        this,
+        cache,
+        cache,
+        identity,
+        dispatcher,
+        readDetail = { error("Unexpected thread detail") },
+        monotonicMillis = monotonicMillis,
+        wallMillis = { 1_000L },
+        onFailure = { throw it },
     )
 
-private fun initialDraftChatEvents(): ChatEvents =
-    TestJson.decodeFromString(
-        """{"events":[${chatEventWire(seq = 16)},${chatEventWire(id = seqId(17), seq = 17, kind = "sort_touched", extra = ",\"hasDraft\":true")}],"hasMore":false}""",
+private fun DraftOrderingComposerService.editor(
+    journal: ComposerJournalStore,
+    identity: WorkspaceIdentity,
+    chats: ChatListModel,
+) =
+    ChatComposerModel(
+        service = this,
+        store = journal,
+        identity = identity,
+        authorized = { true },
+        onFailure = { throw it },
+        accepted = {},
+        sendActions = chats.composerSendActions(),
     )
 
 internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() {
@@ -113,40 +163,19 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                 widgetSnapshot = { publisher },
                 projectionDispatcher = dispatcher,
             )
-        val listService =
-            FakeChatListService().apply {
-                listRead = { initialDraftChatEvents() }
-                statusRead = { EmptyIndicators }
-            }
-        val composerService = DraftOrderingComposerService("Send this")
+        val listService = draftListService()
+        val composerService = DraftOrderingComposerService()
         val target = ComposerTarget(threadId = CHAT_PERSONAL)
         withTestMain(dispatcher) {
             try {
                 val cache = InMemoryChatListCache()
                 val chats = store.testModel {
-                    listOnlyModel(
-                        service = listService,
-                        cache = cache,
-                        projectCache = cache,
-                        identity = identity,
-                        dispatcher = dispatcher,
-                        readDetail = { error("Unexpected thread detail") },
-                        monotonicMillis = { testScheduler.currentTime },
-                        wallMillis = { 1_000L },
-                        onFailure = { throw it },
-                    )
+                    listService.draftList(cache, identity, dispatcher) { testScheduler.currentTime }
                 }
                 val composer =
-                    ChatComposerModel(
-                            service = composerService,
-                            store = journalStore,
-                            identity = identity,
-                            authorized = { true },
-                            onFailure = { throw it },
-                            accepted = {},
-                            sendActions = chats.composerSendActions(),
-                        )
-                        .also { store.put("composer", it) }
+                    composerService.editor(journalStore, identity, chats).also {
+                        store.put("composer", it)
+                    }
                 homeSync.update(this, HomeScreenSource.Active(identity, chats, composer))
                 chats.refresh()
                 composer.open(target)
@@ -156,18 +185,7 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                 // In-flight list read started before send cannot resurrect the sent draft.
                 val staleSync = deferred<ChatEvents>()
                 val rebaseAfterSend = deferred<ChatSnapshot>()
-                listService.eventsRead = { since ->
-                    when (since) {
-                        17L -> staleSync.await()
-                        118L ->
-                            draftTailEvent(
-                                id = checkNotNull(composerService.lastSortEventId),
-                                seq = 119,
-                                hasDraft = true,
-                            )
-                        else -> EmptyChatEvents
-                    }
-                }
+                listService.holdReadBeforeSend(composerService, staleSync)
                 listService.chatSnapshotRead = { rebaseAfterSend.await() }
                 chats.refreshList()
                 runCurrent()
@@ -176,7 +194,7 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                 advanceUntilIdle()
                 assertEquals(false, widgetStore.latest?.chats?.single()?.hasDraft)
 
-                complete(staleSync, draftTailEvents(18L..118L, hasDraft = true), settle = false)
+                complete(staleSync, draftTailEvents(18L..118L), settle = false)
                 assertEquals(true, chats.singleThread.hasDraft)
                 assertEquals(false, widgetStore.latest?.chats?.single()?.hasDraft)
 
@@ -197,13 +215,7 @@ internal class HomeScreenWidgetDraftOrderingIntegrationTest : AppFilesFixture() 
                 // A clear confirmed while a second rebase is in flight beats that stale rebase.
                 var secondRebaseStarted = false
                 val rebaseDuringClear = deferred<ChatSnapshot>()
-                listService.eventsRead = { since ->
-                    when (since) {
-                        119L -> draftTailEvents(120L..220L, hasDraft = true)
-                        221L -> EmptyChatEvents
-                        else -> EmptyChatEvents
-                    }
-                }
+                listService.prepareClearRebase()
                 listService.chatSnapshotRead = {
                     secondRebaseStarted = true
                     rebaseDuringClear.await()
@@ -269,38 +281,17 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                 temporary.newFolder(),
                 Dispatchers.Unconfined,
             )
-        val listService =
-            FakeChatListService().apply {
-                listRead = { initialDraftChatEvents() }
-                statusRead = { EmptyIndicators }
-            }
-        val composerService = DraftOrderingComposerService("Send this")
+        val listService = draftListService()
+        val composerService = DraftOrderingComposerService()
         val target = ComposerTarget(threadId = CHAT_PERSONAL)
         val cache = InMemoryChatListCache()
         val (chats, composer) =
             compose.runOnUiThread {
                 val list = store.testModel {
-                    listOnlyModel(
-                        service = listService,
-                        cache = cache,
-                        projectCache = cache,
-                        identity = identity,
-                        dispatcher = Dispatchers.Unconfined,
-                        readDetail = { error("Unexpected thread detail") },
-                        wallMillis = { 1_000L },
-                        onFailure = { throw it },
-                    )
+                    listService.draftList(cache, identity, Dispatchers.Unconfined)
                 }
                 val editor = store.testModel {
-                    ChatComposerModel(
-                        service = composerService,
-                        store = journalStore,
-                        identity = identity,
-                        authorized = { true },
-                        onFailure = { throw it },
-                        accepted = {},
-                        sendActions = list.composerSendActions(),
-                    )
+                    composerService.editor(journalStore, identity, list)
                 }
                 list to editor
             }
@@ -310,42 +301,12 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                 val listState = chats.uiState.collectAsState()
                 val composerState = composer.uiState.collectAsState()
                 val state = listState.value
-                ChatListScreen(
+                TestChatListScreen(
                     state = state,
-                    draftIds =
-                        rememberChatDraftIds(
-                            state.threads,
-                            composerState,
-                            state.draftListReadOrder,
-                        ),
-                    open = {},
-                    provisionalChats = state.acceptedNewChats,
-                    openProvisional = {},
-                    performRowAction = { _, _ -> false },
-                    moveFocus = null,
-                    onMoveFocusFinished = {},
+                    composerState = composerState,
                     manageChat = { _, _ -> },
-                    renameProject = { _, _ -> },
-                    setProjectArchived = { _, _ -> false },
-                    stepProject = { _, _ -> false },
-                    renameFocus = null,
-                    onRenameFocusFinished = {},
-                    requestDeleteProject = {},
-                    confirmingProjectDelete = null,
-                    projectExpansion = null,
-                    listState = rememberLazyListState(),
-                    undoReturnFocus = remember { DirectoryReturnFocus() },
-                    newChat = {},
-                    selectFilter = {},
                     selectedChatId = if (wide) CHAT_PERSONAL else null,
                     wide = wide,
-                    newChatEnabled = true,
-                    chatActionsEnabled = true,
-                    cachedRowsOpen = false,
-                    startupPending = false,
-                    startupRecovery = null,
-                    ground = { Color.White },
-                    feedback = {},
                 )
             }
             compose.runOnUiThread {
@@ -356,27 +317,15 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                 chats.state.threads.singleOrNull()?.hasDraft == true &&
                     composer.uiState.value.journal?.drafts?.get(target.key)?.text == "Send this"
             }
-            compose.onNode(draftIcon, useUnmergedTree = true).assertExists()
+            unmergedNode(draftIcon).assertExists()
 
             // In-flight list read started before send cannot resurrect the sent draft.
             val syncStarted = CompletableDeferred<Unit>()
             val staleSync = CompletableDeferred<ChatEvents>()
             val rebaseStarted = CompletableDeferred<Unit>()
             val rebaseAfterSend = CompletableDeferred<ChatSnapshot>()
-            listService.eventsRead = { since ->
-                when (since) {
-                    17L -> {
-                        syncStarted.complete(Unit)
-                        staleSync.await()
-                    }
-                    118L ->
-                        draftTailEvent(
-                            id = checkNotNull(composerService.lastSortEventId),
-                            seq = 119,
-                            hasDraft = true,
-                        )
-                    else -> EmptyChatEvents
-                }
+            listService.holdReadBeforeSend(composerService, staleSync) {
+                syncStarted.complete(Unit)
             }
             listService.chatSnapshotRead = {
                 rebaseStarted.complete(Unit)
@@ -390,13 +339,13 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                 composer.uiState.value.draftFlags.saved[CHAT_PERSONAL]?.hasContent == false &&
                     composerService.savedTexts.lastOrNull() == ""
             }
-            compose.onNode(draftIcon, useUnmergedTree = true).assertDoesNotExist()
+            unmergedNode(draftIcon).assertDoesNotExist()
 
             compose.runOnUiThread {
-                staleSync.complete(draftTailEvents(18L..118L, hasDraft = true))
+                staleSync.complete(draftTailEvents(18L..118L))
             }
             waitMainIdle("stale sync published and rebase started") { rebaseStarted.isCompleted }
-            compose.onNode(draftIcon, useUnmergedTree = true).assertDoesNotExist()
+            unmergedNode(draftIcon).assertDoesNotExist()
 
             // Background rebase started after send reveals another device's draft.
             val rowAfterSync = chats.singleThread
@@ -413,17 +362,12 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                 chats.singleThread.title == "Rebased 1" &&
                     chats.state.draftListReadOrder >= clearOrderAfterSend
             }
-            compose.onNode(draftIcon, useUnmergedTree = true).assertExists()
+            unmergedNode(draftIcon).assertExists()
 
             // A clear confirmed while a second rebase is in flight beats the stale rebase.
             val secondRebaseStarted = CompletableDeferred<Unit>()
             val rebaseDuringClear = CompletableDeferred<ChatSnapshot>()
-            listService.eventsRead = { since ->
-                when (since) {
-                    119L -> draftTailEvents(120L..220L, hasDraft = true)
-                    else -> EmptyChatEvents
-                }
-            }
+            listService.prepareClearRebase()
             listService.chatSnapshotRead = {
                 secondRebaseStarted.complete(Unit)
                 rebaseDuringClear.await()
@@ -441,7 +385,7 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                 composerService.savedTexts.size > savesBeforeClear &&
                     composer.uiState.value.draftFlags.saved[CHAT_PERSONAL]?.hasContent == false
             }
-            compose.onNode(draftIcon, useUnmergedTree = true).assertDoesNotExist()
+            unmergedNode(draftIcon).assertDoesNotExist()
 
             val clearOrder =
                 checkNotNull(composer.uiState.value.draftFlags.saved[CHAT_PERSONAL]).order
@@ -453,7 +397,7 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
                 rebaseDuringClear.complete(chatSnapshot(eventId = seqId(221), seqId = 221))
             }
             waitMainIdle("second rebase published") { chats.singleThread.title == "Rebased 2" }
-            compose.onNode(draftIcon, useUnmergedTree = true).assertDoesNotExist()
+            unmergedNode(draftIcon).assertDoesNotExist()
 
             // Fresh list sync started after the clear reveals another device's replacement.
             listService.eventsRead = { EmptyChatEvents }
@@ -461,7 +405,7 @@ internal class ChatListScreenDraftOrderingIntegrationTest : ContentComposeFixtur
             waitMainIdle("fresh list sync after clear") {
                 chats.state.draftListReadOrder >= clearOrder
             }
-            compose.onNode(draftIcon, useUnmergedTree = true).assertExists()
+            unmergedNode(draftIcon).assertExists()
         } finally {
             compose.runOnUiThread { store.clear() }
             runBlocking { journalStore.close() }

@@ -332,9 +332,12 @@ abstract class AppFilesFixture {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-internal abstract class ActivityFileFixture : ComposeRuleFixture {
+internal abstract class ActivityFileFixture : ComposeRuleFixture, DraftComposerFixture {
+    override val draftContext
+        get() = compose.activity
+
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+    @get:Rule override val temporary = TemporaryFolder()
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -907,6 +910,8 @@ internal fun TestChatListScreen(
     chatActionsEnabled: Boolean = true,
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
+    composerState: State<ComposerState>? = null,
+    manageChat: ((WorkspaceRenameTarget.Chat, Boolean) -> Unit)? = null,
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     var management by remember(chatActionsEnabled) { mutableStateOf<ChatManagement?>(null) }
@@ -924,14 +929,15 @@ internal fun TestChatListScreen(
     }
     ChatListScreen(
         state = state,
-        draftIds = rememberChatDraftIds(state.threads, null, state.draftListReadOrder),
+        draftIds = rememberChatDraftIds(state.threads, composerState, state.draftListReadOrder),
         open = open,
         provisionalChats = state.acceptedNewChats,
         openProvisional = {},
         performRowAction = performRowAction,
         moveFocus = null,
         onMoveFocusFinished = {},
-        manageChat = { target, restore -> management = ChatManagement(target, restore) },
+        manageChat =
+            manageChat ?: { target, restore -> management = ChatManagement(target, restore) },
         renameProject = { _, _ -> },
         setProjectArchived = { _, _ -> false },
         stepProject = { _, _ -> false },

@@ -283,8 +283,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         realtime.emitCode(at, 1, "```")
         compose.waitUntilNodeCount(diagram, 2, 10_000)
         val hide =
-            compose
-                .onNode(
+            node(
                     hasText("Diagram source") and
                         SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse),
                 )
@@ -542,7 +541,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         try {
             compose.waitUntil(10_000) { realtime.target.value?.runId == HISTORY_RUN }
         } catch (error: ComposeTimeoutException) {
-            val diagnosis = compose.runOnIdle {
+            val diagnosis = onIdle {
                 val history = ready.history
                 val snapshot = history.uiState.value
                 "history=${snapshot.phase}, liveRuns=${snapshot.transcript?.liveRunIds}, " +
@@ -621,7 +620,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(expected, actual)
     }
 
-    private fun rejectClipboardWrites(): Unit = compose.runOnIdle {
+    private fun rejectClipboardWrites(): Unit = onIdle {
         Shadow.extract<ConversationClipboardShadow>(compose.activity.clipboardManager()).rejection =
             SecurityException("Clipboard blocked by fixture")
     }

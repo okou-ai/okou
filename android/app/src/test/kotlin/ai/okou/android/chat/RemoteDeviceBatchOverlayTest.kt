@@ -21,6 +21,8 @@ import org.robolectric.annotation.Config
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
+    private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val otherThreadId = "44444444-4444-4444-8444-444444444444"
     private val deviceId = "22222222-2222-4222-8222-222222222222"
@@ -73,7 +75,6 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         fun link(thread: String) =
             "$RemoteBatchPath?threadId=$thread&actionId=$actionId&callbackPrompt=Continue" +
                 "&items=${URLEncoder.encode(items, "UTF-8")}"
-        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var devices = listOf(batchHost())
         setHostedContent(
             service = remoteDeviceService(directory = { DirectorySnapshot(devices) }),
@@ -162,7 +163,6 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
 
     @Test
     fun openReviewKeepsItsDurationWhileAComputerDisconnectsAndReconnects() {
-        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var status = RemoteDeviceHostLiveState.Online
         val request = batchRequest(followup = "Continue")
         val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
@@ -191,7 +191,6 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     @Test
     fun singleRemoteCardKeepsAccessDurationLabelVisibleAtNarrowScaleAndRetainsSelectionOffscreen() {
         var mounted by mutableStateOf(true)
-        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var status = RemoteDeviceHostLiveState.Online
         val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
         val request =
@@ -239,7 +238,6 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
 
     @Test
     fun batchSheetDismissAfterFollowupFailureReturnsFocusToTheCardAndSurfacesDirectoryErrors() {
-        val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var execAction = RemoteDevicePolicyAction.ASK
         var failDirectory = false
         compose.withKeyboardInput {

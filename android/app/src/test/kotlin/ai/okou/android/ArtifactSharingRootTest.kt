@@ -54,12 +54,8 @@ internal class ArtifactSharingRootTest : ArtifactCatalogRootTestFixture() {
         openFile(fixture.checklist.title)
         awaitDescription("Share file").performClick()
 
-        assertChooserSend(
-            awaitLaunchedIntent(),
-            "text/markdown",
-            "checklist.md",
-            fixture.checklistBody,
-        )
+        val intent = awaitLaunchedIntent()
+        assertChooserSend(intent, "text/markdown", "checklist.md", fixture.checklistBody)
         val expected = listOf("/api/artifact-references/checklist1.md/download")
         assertEquals(expected, fixture.requestedDownloads)
     }

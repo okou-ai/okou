@@ -639,11 +639,8 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
     fun missingProblemShowsSourceUnavailableAndLockedCardAnnouncesPolitely() {
         val item = pdfItem("pdf-missing", "Missing.pdf")
         val lockedFile = temporary.tempPdf("locked-polite.pdf", "%PDF-locked")
-        val artifact =
-            ViewerMediaSource.Artifact(
-                problemState(item, ArtifactProblem.Missing),
-                model = null,
-            )
+        val preview = problemState(item, ArtifactProblem.Missing)
+        val artifact = ViewerMediaSource.Artifact(preview, model = null)
         val sourceState = mutableStateOf<ViewerMediaSource>(artifact)
         val interactive = mutableStateOf(true)
         showPdf(

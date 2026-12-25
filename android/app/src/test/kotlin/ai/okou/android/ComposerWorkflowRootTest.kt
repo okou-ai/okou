@@ -68,12 +68,11 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         }
     }
 
-    private fun dispatchImeInset(visibleHeightDp: Int, decorView: () -> View): Unit =
-        compose.runOnIdle {
-            val decor = decorView()
-            val height = decor.height - with(compose.density) { visibleHeightDp.dp.roundToPx() }
-            dispatchImeInsets(decor, height, visible = true)
-        }
+    private fun dispatchImeInset(visibleHeightDp: Int, decorView: () -> View): Unit = onIdle {
+        val decor = decorView()
+        val height = decor.height - with(compose.density) { visibleHeightDp.dp.roundToPx() }
+        dispatchImeInsets(decor, height, visible = true)
+    }
 
     @Test
     fun composerWorkflowSuggestionsTakeBackBeforeTheConversation() {
@@ -250,7 +249,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         node(inlineTag).assertDoesNotExist()
         node(searchTag).assertIsDisplayed().assertTextContains("rel")
         awaitNode(inDialog(hasText("/release-check")))
-        compose.runOnIdle {
+        onIdle {
             val dialog = ShadowDialog.getLatestDialog()
             dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
             dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
@@ -478,7 +477,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             checkNotNull(input.fetchSemanticsNode().config[SemanticsActions.SetSelection].action)
         val target = Target()
         val composer = checkNotNull(editor)
-        compose.runOnIdle {
+        onIdle {
             composer.edit(target, "Restored draft")
             assertTrue(select(1, 1, false))
             assertEquals("Restored draft", composer.uiState.value.entry(target).text)

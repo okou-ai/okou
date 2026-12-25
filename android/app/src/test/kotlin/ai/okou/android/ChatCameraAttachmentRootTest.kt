@@ -38,6 +38,8 @@ import org.robolectric.annotation.*
     application = ComposerRootApplication::class,
 )
 internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
+    private val uploadedNames = CopyOnWriteArrayList<String>()
+
     private val sampleJpeg: ByteArray by lazy {
         ByteArrayOutputStream()
             .also { out ->
@@ -333,7 +335,6 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun takingPhotoWritesViaFileProviderAttachesUploadsAndDeletesTempFile() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         val uploadedTypes = CopyOnWriteArrayList<String>()
         app.enableAttachmentFixture(uploadedNames, uploadedTypes)
         withNewChatScenario { scenario ->
@@ -446,7 +447,6 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun capturedPhotoSurvivesProcessDeathDuringColdStartAndUploadsAfterVerification() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         val auth = app.authentication as TestAuthentication
         val (savedState, requestCode) =
             capturePhotoBeforeProcessDeath(uploadedNames) {
@@ -483,7 +483,6 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun capturedPhotoSurvivesWorkspaceReauthorizationAfterProcessDeath() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         val auth = app.authentication as TestAuthentication
         val (savedState, requestCode) =
             capturePhotoBeforeProcessDeath(uploadedNames) {
@@ -526,7 +525,6 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun staleComposerDefersPendingCapturedPhotoUntilReplacementAcceptsIt() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         app.enableAttachmentFixture(uploadedNames)
         withIsolatedComposers(false, true) { identity, composers, scenario ->
             val (retiredComposer, activeComposer) = composers
@@ -567,7 +565,6 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun workspaceChangeAfterProcessDeathDiscardsPendingCaptureWithoutAttaching() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         val auth = app.authentication as TestAuthentication
         val (savedState, requestCode) =
             capturePhotoBeforeProcessDeath(uploadedNames) {
@@ -589,7 +586,6 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
 
     @Test
     fun inFlightSignOutDiscardsPendingCaptureWithoutAttaching() {
-        val uploadedNames = CopyOnWriteArrayList<String>()
         app.enableAttachmentFixture(uploadedNames)
         val auth = app.authentication as TestAuthentication
         val signOutGate = CompletableDeferred<Unit>()

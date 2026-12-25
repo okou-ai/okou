@@ -795,11 +795,8 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
                 ArtifactPreviewState("pdf-1", item = null, readStartedAt = clock.markNow()),
             )
         setPreviewContent(host = null, interactive = { interactive }) {
-            PdfViewerPage(
-                source = ViewerMediaSource.Artifact(preview, model),
-                description = "Spec PDF",
-                modifier = Modifier.fillMaxSize(),
-            )
+            val source = ViewerMediaSource.Artifact(preview, model)
+            PdfViewerPage(source, description = "Spec PDF", modifier = Modifier.fillMaxSize())
         }
         advance(ContentReadFeedbackDelayMillis + 48)
         tag("artifact_pdf_loading_skeleton").assertIsDisplayed()

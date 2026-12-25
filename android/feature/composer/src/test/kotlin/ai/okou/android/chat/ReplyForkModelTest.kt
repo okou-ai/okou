@@ -14,6 +14,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
+    private val target = ComposerTarget()
+
     private fun ChatComposerModel.openFork(projectId: String? = null): ComposerTarget {
         assertTrue(startFork(ReplyForkOrigin(CHAT_PERSONAL, projectId, HISTORY_RUN, CHAT_EVENT)))
         return checkNotNull(replyFork)
@@ -271,7 +273,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
 
     @Test
     fun externalShareAppendsTextWithoutChangingTheBoundReference() = check { service, _, create ->
-        val target = ComposerTarget()
         val remote = ServerDraftTarget()
         val model = openModel(create, target)
         model.edit(target, InlineContent(mentionChat.displayToken(), listOf(chatSpan)))
@@ -306,7 +307,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
 
     @Test
     fun firstInputSendsProjectReferenceWithoutPlainText() = check { service, _, create ->
-        val target = ComposerTarget()
         val model = openModel(create, target)
         model.edit(target, InlineContent(mentionProject.displayToken(), listOf(projectSpan)))
         assertTrue(model.uiState.value.canSend(target))
@@ -338,7 +338,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     @Test
     fun rejectedFirstInputRestoresReferencesAlongsideNewerEdits() =
         check { service, store, create ->
-            val target = ComposerTarget()
             val release = service.holdFirstInput { throw httpError(404, "NOT_FOUND") }
             val model = openModel(create, target)
             model.edit(target, InlineContent(mentionProject.displayToken(), listOf(projectSpan)))
@@ -359,7 +358,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     @Test
     fun acceptedFirstInputMovesTheNextDraftAndItsSpansToTheExistingChat() =
         check { service, _, create ->
-            val target = ComposerTarget()
             val release = service.holdFirstInput()
             val model = openModel(create, target)
             model.edit(target, "First message")
@@ -376,7 +374,6 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
 
     @Test
     fun workflowPrefillShiftsPersistedMentionsAndKeepsTheirType() = check { service, _, create ->
-        val target = ComposerTarget()
         val remote = ServerDraftTarget()
         service.drafts[remote] =
             plainDraftDocument(mentionChat.displayToken(), mentions = listOf(chatSpan))

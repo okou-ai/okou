@@ -8,7 +8,6 @@ import ai.okou.android.runWithManualClock
 import android.graphics.Insets
 import android.os.Looper
 import android.view.WindowInsets
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -24,38 +23,31 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.awaitCancellation
 import org.junit.*
 import org.junit.Assert.*
-import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
     shadows = [NoOpMagnifierShadow::class],
 )
-class ComposerSurfaceBehaviorTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+internal class ComposerSurfaceBehaviorTest : ActivityFileFixture() {
 
     private val card
-        get() = compose.onNodeWithTag("chat_input_card")
+        get() = tag("chat_input_card")
 
     private val editor
-        get() = compose.onNodeWithTag("message_input")
+        get() = tag("message_input")
 
     private fun cardHeight(): Dp = card.bounds().height
 
     private fun keyboard(height: Int) {
         val ime = WindowInsets.Type.ime()
-        compose.runOnIdle {
+        onIdle {
             val _ =
                 compose.activity.window.decorView.dispatchApplyWindowInsets(
                     WindowInsets.Builder()
@@ -69,15 +61,14 @@ class ComposerSurfaceBehaviorTest {
     private fun withField(
         conversationHost: ComposerConversationHost? = null,
         test: (ChatComposerModel, ComposerTarget) -> Unit,
-    ) =
-        withDraftComposer(compose.activity, temporary.root) { model ->
-            val target = ComposerTarget()
-            compose.runOnUiThread { model.open(target) }
-            compose.setSystemThemedContent {
-                ChatComposerField(model, target, conversationHost = conversationHost)
-            }
-            test(model, target)
+    ) = withDraftComposer { model ->
+        val target = ComposerTarget()
+        compose.runOnUiThread { model.open(target) }
+        compose.setSystemThemedContent {
+            ChatComposerField(model, target, conversationHost = conversationHost)
         }
+        test(model, target)
+    }
 
     @Test
     fun theSurfaceOpensOnOneProgressAndFoldsWhenTheKeyboardLeavesAnEmptyDraft() =
@@ -86,8 +77,7 @@ class ComposerSurfaceBehaviorTest {
             compose.runWithManualClock {
                 editor.performClick()
                 repeat(5) {
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
+                    nextFrameAndSettle()
                 }
                 val midway = cardHeight()
                 compose.mainClock.advanceTimeBy(400)
@@ -116,7 +106,7 @@ class ComposerSurfaceBehaviorTest {
 
     @Test
     fun dismissingKeyboardAfterLongPressingMessageKeepsSelectionAndFoldsEmptyComposer() =
-        withDraftComposer(compose.activity, temporary.root) { model ->
+        withDraftComposer { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
             val selectionState = SelectionState()
@@ -148,16 +138,16 @@ class ComposerSurfaceBehaviorTest {
             keyboard(300)
             compose.waitForIdle()
             assertTrue(cardHeight() >= 116.dp)
-            compose.onNodeWithText("Selectable chat reply").performTouchInput { longClick() }
+            text("Selectable chat reply").performTouchInput { longClick() }
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 toolbarVisible
             }
-            compose.runOnIdle { assertTrue(selectionState.selectedTexts.any { it.isNotEmpty() }) }
+            onIdle { assertTrue(selectionState.selectedTexts.any { it.isNotEmpty() }) }
             keyboard(0)
             compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(selectionState.selectedTexts.any { it.isNotEmpty() })
                 assertTrue(toolbarVisible)
             }
@@ -166,7 +156,7 @@ class ComposerSurfaceBehaviorTest {
 
     @Test
     fun dismissingKeyboardWhileAnotherFieldHasFocusLeavesExternalFocusIntact() =
-        withDraftComposer(compose.activity, temporary.root) { model ->
+        withDraftComposer { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
             compose.setSystemThemedContent {
@@ -175,7 +165,7 @@ class ComposerSurfaceBehaviorTest {
                     ChatComposerField(model, target)
                 }
             }
-            val external = compose.onNodeWithTag("external_input")
+            val external = tag("external_input")
             external.performClick()
             compose.waitForIdle()
             external.assertIsFocused()
@@ -196,10 +186,8 @@ class ComposerSurfaceBehaviorTest {
             compose.onNodeWithContentDescription(accept).assertDisplayedAndClick()
             editor.assertTextContains(prompt)
             compose.onNodeWithContentDescription(accept).assertDoesNotExist()
-            compose
-                .onNodeWithContentDescription(compose.activity.getString(UiR.string.composer_send))
-                .assertIsDisplayed()
-            compose.runOnIdle {
+            desc(compose.activity.getString(UiR.string.composer_send)).assertIsDisplayed()
+            onIdle {
                 val entry = model.uiState.value.entry(target)
                 assertEquals(prompt, entry.text)
                 assertEquals(null, entry.pending)
@@ -219,7 +207,7 @@ class ComposerSurfaceBehaviorTest {
         val draft =
             EditableComposerDraft(dirty = true, text = "One line", attachments = listOf(failed))
         val compact = mutableStateOf(false)
-        withDraftComposer(compose.activity, temporary.root, draft) { model ->
+        withDraftComposer(draft) { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
             val destinationPicker = FakeComposerDestinationPicker()
@@ -231,15 +219,14 @@ class ComposerSurfaceBehaviorTest {
                     destinationPicker = destinationPicker,
                 )
             }
-            compose.onNodeWithTag("chat-draft-attachment").assertIsDisplayed()
-            compose.runOnIdle { compact.value = true }
-            compose.onNodeWithTag("chat-draft-attachment").assertDoesNotExist()
-            compose
-                .onNodeWithContentDescription(
+            tag("chat-draft-attachment").assertIsDisplayed()
+            onIdle { compact.value = true }
+            tag("chat-draft-attachment").assertDoesNotExist()
+            desc(
                     compose.activity.getString(R.string.chat_attachment_count, 1),
                 )
                 .assertIsDisplayed()
-            val chip = compose.onNodeWithTag("composer_destination").bounds()
+            val chip = tag("composer_destination").bounds()
             assertEquals(6f, (card.bounds().top - chip.bottom).value, 1f)
         }
     }
@@ -281,11 +268,11 @@ class ComposerSurfaceBehaviorTest {
                 )
             }
         }
-        val surface = compose.onNodeWithTag("surface_layout")
+        val surface = tag("surface_layout")
         fun surfaceHeight(): Dp = surface.bounds().height
 
         assertEquals(48.dp, surfaceHeight())
-        compose.runOnIdle {
+        onIdle {
             open.value = true
             expansion.floatValue = 0.1f
         }
@@ -293,7 +280,7 @@ class ComposerSurfaceBehaviorTest {
         val measuresAfterOpenStart = contentMeasures
         var previousHeight = surfaceHeight()
         for (step in listOf(0.25f, 0.5f, 0.75f, 0.9f)) {
-            compose.runOnIdle { expansion.floatValue = step }
+            onIdle { expansion.floatValue = step }
             compose.waitForIdle()
             val height = surfaceHeight()
             assertTrue("Expected $height > $previousHeight at $step", height > previousHeight)
@@ -301,13 +288,13 @@ class ComposerSurfaceBehaviorTest {
         }
         assertEquals(measuresAfterOpenStart, contentMeasures)
 
-        compose.runOnIdle { expansion.floatValue = 1f }
+        onIdle { expansion.floatValue = 1f }
         compose.waitForIdle()
         val openHeight = surfaceHeight()
         val diagnostic = "Expected open height $openHeight > $previousHeight"
         assertTrue(diagnostic, openHeight > previousHeight)
 
-        compose.runOnIdle {
+        onIdle {
             open.value = false
             expansion.floatValue = 0.9f
         }
@@ -315,7 +302,7 @@ class ComposerSurfaceBehaviorTest {
         val measuresAfterFoldStart = contentMeasures
         previousHeight = surfaceHeight()
         for (step in listOf(0.75f, 0.5f, 0.25f, 0f)) {
-            compose.runOnIdle { expansion.floatValue = step }
+            onIdle { expansion.floatValue = step }
             compose.waitForIdle()
             val height = surfaceHeight()
             assertTrue("Expected $height < $previousHeight at $step", height < previousHeight)

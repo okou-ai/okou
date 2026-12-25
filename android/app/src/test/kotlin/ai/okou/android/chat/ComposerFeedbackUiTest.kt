@@ -353,7 +353,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         inputMode: InputModeManager? = null,
         test: (ChatComposerModel, ComposerTarget) -> Unit,
     ) =
-        withDraftComposer(compose.activity, temporary.root, draft) { model ->
+        withDraftComposer(draft) { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {

@@ -138,13 +138,7 @@ class ArtifactImageFilesTest {
             assertTrue(local.delete())
             assertNotNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
 
-            val thumbOrNull =
-                files.bitmap(
-                    resizedUrl,
-                    "$version/thumb/240",
-                    240,
-                    fallbackCacheKey = uploadedKey,
-                )
+            val thumbOrNull = files.bitmap(resizedUrl, "$version/thumb/240", 240, uploadedKey)
             val thumb = checkNotNull(thumbOrNull)
             assertTrue(thumb.width in 1..240)
             assertTrue(thumb.height in 1..240)

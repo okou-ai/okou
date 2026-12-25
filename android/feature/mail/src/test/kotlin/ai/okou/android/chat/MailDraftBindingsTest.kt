@@ -15,6 +15,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MailDraftBindingsTest {
+    private val timestamp = "2026-12-10T12:00:00.000Z"
+
     @Test
     fun gmailPreviewAndTrashUseSeparateReviewedActionsForTheSameRevision() =
         withMailService { server, service ->
@@ -103,7 +105,6 @@ class MailDraftBindingsTest {
     fun sentGmailAndOutlookDraftsReadOptionalDeliveryBounces() =
         withMailService { server, service ->
             val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
-            val timestamp = "2026-12-10T12:00:00.000Z"
             val recipient = "recipient@example.com"
             val mailboxFull = MailDraftBounceReason.MAILBOX_FULL
             val bounce =
@@ -150,7 +151,6 @@ class MailDraftBindingsTest {
     fun batchSendSerializesMailDraftIdsAndDecodesAllOutcomes() =
         withMailService { server, service ->
             val ids = (1..8).map { "aa9b63e4-1b2c-41c3-8b45-3fc523c2310$it" }
-            val timestamp = "2026-12-10T12:00:00.000Z"
             val meta =
                 """"references":[],"createdAt":"$timestamp","updatedAt":"$timestamp","version":2"""
             val gmailSent =
@@ -234,7 +234,6 @@ class MailDraftBindingsTest {
             val firstId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23101"
             val secondId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23102"
             val thirdId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23103"
-            val timestamp = "2026-12-10T12:00:00.000Z"
             val validBody =
                 listOf(
                         """{"mailDraftId":"$firstId","draft":{"provider":"gmail","to":["a@example.com"],"cc":["c@example.com"],"bcc":[],"subject":"Launch note","accessStatus":"ready","status":"sent","detailAvailable":true,"bounces":[{"recipient":"a@example.com","reason":"address_not_found","bouncedAt":"$timestamp"}]}}""",

@@ -52,15 +52,13 @@ class AndroidNodeHostControllerTest {
         override suspend fun createIdentity(installationId: String): EmbeddedHostIdentityResult {
             createdIdentities += installationId
             val handle = nextHandle.incrementAndGet()
-            return EmbeddedHostIdentityResult(
-                handle,
-                registration =
-                    AndroidHostTransportRegistration(
-                        endpointId = "a".repeat(64),
-                        endpointProof = "proof-$handle",
-                        proofTimestamp = 1_700_000_000L,
-                    ),
-            )
+            val transportRegistration =
+                AndroidHostTransportRegistration(
+                    endpointId = "a".repeat(64),
+                    endpointProof = "proof-$handle",
+                    proofTimestamp = 1_700_000_000L,
+                )
+            return EmbeddedHostIdentityResult(handle, registration = transportRegistration)
         }
 
         override suspend fun startHost(

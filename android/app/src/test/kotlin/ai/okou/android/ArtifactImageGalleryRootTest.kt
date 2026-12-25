@@ -604,11 +604,10 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             }
         }
 
-    private fun cachedThumbnail(id: String, query: ArtifactQuery = ArtifactQuery()) =
-        compose.runOnIdle {
-            val item = artifactModel.observeCatalog(query).value.page?.items?.find { it.id == id }
-            item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
-        }
+    private fun cachedThumbnail(id: String, query: ArtifactQuery = ArtifactQuery()) = onIdle {
+        val item = artifactModel.observeCatalog(query).value.page?.items?.find { it.id == id }
+        item?.thumbnail?.let { artifactModel.cachedThumbnail(it, item) }
+    }
 
     private fun originalImage(id: String) =
         artifactModel.observePreview(id).value?.content as? ArtifactContent.OriginalImage

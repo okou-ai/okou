@@ -237,20 +237,15 @@ internal class NewConversationWelcomeTest {
             compose.waitForIdle()
             val settled = capturePixels("greeting-host")
 
-            assertFalse(
-                "Expected mid-entrance CJK stagger frame",
-                start.buffer.contentEquals(mid.buffer),
-            )
-            assertFalse(
-                "Expected CJK greeting to keep progressing after mid-entrance",
-                mid.buffer.contentEquals(settled.buffer),
-            )
+            val message = "Expected mid-entrance CJK stagger frame"
+            assertFalse(message, start.buffer.contentEquals(mid.buffer))
+            val reason = "Expected CJK greeting to keep progressing after mid-entrance"
+            assertFalse(reason, mid.buffer.contentEquals(settled.buffer))
             assertEquals(1, compose.onAllNodesWithText(text).fetchSemanticsNodes().size)
             val bounds = compose.onNodeWithTag("greeting-host").getUnclippedBoundsInRoot()
-            assertTrue(
-                "Expected narrow 200% fontScale CJK greeting to wrap onto multiple lines",
-                bounds.bottom - bounds.top > 130.dp,
-            )
+            val failureMessage =
+                "Expected narrow 200% fontScale CJK greeting to wrap onto multiple lines"
+            assertTrue(failureMessage, bounds.bottom - bounds.top > 130.dp)
             val bottomBandStart = (settled.height - 40).coerceAtLeast(0)
             val horizontalMargins = horizontalInkMargins(settled, bottomBandStart, settled.height)
             assertNotNull("Expected visible wrapped text pixels in lower band", horizontalMargins)

@@ -242,10 +242,8 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         assertEquals(expected, sampleFill("floating_icon_enabled", 8.dp).toArgb())
         enabledNode.performTouchInput { down(center) }
         compose.mainClock.advanceTimeBy(600)
-        assertEquals(
-            okou.floatingControlPressed.toArgb(),
-            sampleFill("floating_icon_enabled", 8.dp).toArgb(),
-        )
+        val expectedValue = okou.floatingControlPressed.toArgb()
+        assertEquals(expectedValue, sampleFill("floating_icon_enabled", 8.dp).toArgb())
         enabledNode.performTouchInput { up() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()

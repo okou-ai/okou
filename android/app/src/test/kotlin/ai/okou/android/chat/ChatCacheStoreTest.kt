@@ -163,13 +163,9 @@ class ChatCacheStoreTest : AppFilesFixture() {
     fun upgradingVersionTwoPreservesChatAndProjectCache() = runTest {
         val root = temporary.newFolder()
         val tail = decodeChatEvents(renamedEvent())
+        val chatArchive = ChatArchive(shuffledSnapshotRows())
         val original =
-            ChatCheckpoint(
-                ChatArchive(shuffledSnapshotRows()),
-                ChatCursor(CHAT_EVENT, 17),
-                tail,
-                tail.last().cursor(),
-            )
+            ChatCheckpoint(chatArchive, ChatCursor(CHAT_EVENT, 17), tail, tail.last().cursor())
         val projects = projectCheckpoint(project("Example"))
         cache(root).withLeaseAndCloseStore {
             it.save(original, 1234)
@@ -195,10 +191,8 @@ class ChatCacheStoreTest : AppFilesFixture() {
         cache(root).withLeaseAndCloseStore {
             val chats = checkNotNull(it.load())
             assertEquals(original, chats.checkpoint)
-            assertEquals(
-                original.archive.chatThreads.map { row -> row.id },
-                chats.checkpoint.archive.chatThreads.map { row -> row.id },
-            )
+            val expected = original.archive.chatThreads.map { row -> row.id }
+            assertEquals(expected, chats.checkpoint.archive.chatThreads.map { row -> row.id })
             assertEquals(1234L, chats.confirmedAt)
             val savedProjects = checkNotNull(it.loadProjects())
             assertEquals(projects, savedProjects.checkpoint)
@@ -216,13 +210,11 @@ class ChatCacheStoreTest : AppFilesFixture() {
             val prefix = ConfirmedArtifactCatalog(ArtifactPage(listOf(first), "page-2"), 3_000)
             val all = prefix.copy(page = ArtifactPage(listOf(first, second), null))
             val empty = ConfirmedArtifactCatalog(ArtifactPage(emptyList(), null), 4_000)
-            val confirmedRelatedChatRead =
-                ConfirmedRelatedChatRead(
-                    listOf(
-                        RelatedChatResource(CHAT_PROJECT, "Related chat", CHAT_DATE, true),
-                    ),
-                    4_000,
+            val items =
+                listOf(
+                    RelatedChatResource(CHAT_PROJECT, "Related chat", CHAT_DATE, true),
                 )
+            val confirmedRelatedChatRead = ConfirmedRelatedChatRead(items, 4_000)
             val relations = ConfirmedRelatedChats(created = confirmedRelatedChatRead)
             val workflows =
                 ConfirmedWorkflowResources(listOf(WorkflowResource("workflow", "Release")), 5_000)
@@ -492,14 +484,11 @@ class ChatCacheStoreTest : AppFilesFixture() {
             store.withLease {
                 val saved = checkNotNull(it.load())
                 assertEquals(rebased, saved.checkpoint)
-                assertEquals(
-                    rebasedRows.map { row -> row.id },
-                    saved.checkpoint.archive.chatThreads.map { row -> row.id },
-                )
-                assertEquals(
-                    "New title",
-                    replayChats(saved.checkpoint).first { row -> row.id == CHAT_PERSONAL }.title,
-                )
+                val expected = rebasedRows.map { row -> row.id }
+                assertEquals(expected, saved.checkpoint.archive.chatThreads.map { row -> row.id })
+                val actual =
+                    replayChats(saved.checkpoint).first { row -> row.id == CHAT_PERSONAL }.title
+                assertEquals("New title", actual)
             }
         }
     }
@@ -508,15 +497,14 @@ class ChatCacheStoreTest : AppFilesFixture() {
     fun failedTransactionKeepsPreviousSnapshotTailCursorAndReferences() = runTest {
         val root = temporary.newFolder()
         val store = cache(root)
-        val initialTail =
-            decodeChatEvents(
-                chatEventWire(
-                    id = "88888888-8888-4888-8888-888888888888",
-                    seq = 18,
-                    kind = "renamed",
-                    title = "Before failure",
-                ),
+        val rawEvents =
+            chatEventWire(
+                id = "88888888-8888-4888-8888-888888888888",
+                seq = 18,
+                kind = "renamed",
+                title = "Before failure",
             )
+        val initialTail = decodeChatEvents(rawEvents)
         val original =
             ChatCheckpoint(
                 ChatArchive(shuffledSnapshotRows()),
@@ -542,10 +530,8 @@ class ChatCacheStoreTest : AppFilesFixture() {
             assertTrue(runCatching { lease.save(replacement, 2345) }.isFailure)
             val saved = checkNotNull(lease.load())
             assertEquals(original, saved.checkpoint)
-            assertEquals(
-                original.archive.chatThreads.map { row -> row.id },
-                saved.checkpoint.archive.chatThreads.map { row -> row.id },
-            )
+            val expected = original.archive.chatThreads.map { row -> row.id }
+            assertEquals(expected, saved.checkpoint.archive.chatThreads.map { row -> row.id })
             assertEquals(1234L, saved.confirmedAt)
         }
     }

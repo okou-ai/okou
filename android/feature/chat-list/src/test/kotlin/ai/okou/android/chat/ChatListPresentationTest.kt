@@ -353,41 +353,22 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
                 .copy(pendingDeletes = mapOf(CHAT_PROJECT to "op-1"))
                 .isDeletedForDraft(CHAT_PROJECT)
         assertTrue(deleted)
-        val creating =
-            networkReady.copy(
-                rows = emptyList(),
-                creation =
-                    ProjectCreation(
-                        id = "new-project",
-                        name = "Draft",
-                        phase = ProjectCreatePhase.Creating,
-                        fromThreadId = null,
-                    ),
-            )
-        assertFalse(creating.isDeletedForDraft("new-project"))
-        val projectCreation =
-            ProjectCreation(
-                id = "new-project",
-                name = "Draft",
-                phase = ProjectCreatePhase.Unconfirmed,
-                fromThreadId = null,
-            )
-        assertFalse(creating.copy(creation = projectCreation).isDeletedForDraft("new-project"))
-        val newCreation =
-            ProjectCreation(
-                id = "new-project",
-                name = "Draft",
-                phase = ProjectCreatePhase.Rejected,
-                fromThreadId = null,
-            )
-        assertTrue(creating.copy(creation = newCreation).isDeletedForDraft("new-project"))
+        fun deletedWhile(phase: ProjectCreatePhase): Boolean {
+            val creation = ProjectCreation("new-project", "Draft", phase, fromThreadId = null)
+            return networkReady
+                .copy(rows = emptyList(), creation = creation)
+                .isDeletedForDraft("new-project")
+        }
+        assertFalse(deletedWhile(ProjectCreatePhase.Creating))
+        assertFalse(deletedWhile(ProjectCreatePhase.Unconfirmed))
+        assertTrue(deletedWhile(ProjectCreatePhase.Rejected))
         assertFalse(ProjectListUiState(source = ChatListSource.Cache).isDeletedForDraft("missing"))
     }
 
     @Test
     fun withoutHiddenProjectEntriesFiltersMatchingRowsAndProjects() {
         val project = confirmedProject("Research", CHAT_PROJECT)
-        val visible = testConfirmedChat(id = CHAT_PERSONAL)
+        val visible = testConfirmedChat()
         val hidden = testConfirmedChat(id = CHAT_IN_PROJECT, projectId = CHAT_PROJECT)
         val state =
             ChatListUiState(
@@ -423,18 +404,15 @@ internal class ChatListPresentationTest : ChatListTestFixture() {
         val writeGate = gate()
         val newerUnread = "2026-11-14T00:00:00.000Z"
         var unreadAt = CHAT_DATE
-        refreshedModelTest(
-            settle = true,
-            setup = {
-                statusRead = { Indicators(emptyMap(), mapOf(CHAT_PERSONAL to unreadAt)) }
-                readWrite = { _, through ->
-                    if (through == null) {
-                        writeGate.await()
-                        ReadState(CHAT_DATE)
-                    } else ReadState(newerUnread)
-                }
-            },
-        ) { _, model ->
+        settledModelTest({
+            statusRead = { Indicators(emptyMap(), mapOf(CHAT_PERSONAL to unreadAt)) }
+            readWrite = { _, through ->
+                if (through == null) {
+                    writeGate.await()
+                    ReadState(CHAT_DATE)
+                } else ReadState(newerUnread)
+            }
+        }) { _, model ->
             assertTrue(model.isUnread(CHAT_PERSONAL))
             val boundary = HistoryReadBoundary(CHAT_EVENT, 1L, CHAT_DATE)
             val clearProjection =

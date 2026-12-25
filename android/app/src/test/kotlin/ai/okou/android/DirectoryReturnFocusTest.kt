@@ -548,10 +548,8 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             assertEquals(true, listAnimationActive)
             assertEquals(1, observedCounter)
             assertEquals("while-covered", collectedFlow)
-            assertTrue(
-                "Expected list draw to resume after collapse",
-                listDraws > drawsBeforeRestore,
-            )
+            val reason = "Expected list draw to resume after collapse"
+            assertTrue(reason, listDraws > drawsBeforeRestore)
 
             compose.runOnIdle { Snapshot.withMutableSnapshot { platformScale.floatValue = 0f } }
             nextFrameAndSettle()

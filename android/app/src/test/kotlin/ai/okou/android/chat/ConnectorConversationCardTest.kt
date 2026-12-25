@@ -53,10 +53,8 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
 internal fun calendarCard(threadId: String, connectionId: String? = null): Block.Connector {
     val path = if (connectionId == null) "connect" else "reconnect/$connectionId"
     val action = ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, connectionId)
-    return Block.Connector(
-        "/connectors/$CONNECTOR_CALENDAR/$path?threadId=$threadId",
-        ConnectorConversationRequest(threadId, null, action),
-    )
+    val originalUrl = "/connectors/$CONNECTOR_CALENDAR/$path?threadId=$threadId"
+    return Block.Connector(originalUrl, ConnectorConversationRequest(threadId, null, action))
 }
 
 internal class ConnectorConversationFixture(
@@ -83,15 +81,9 @@ internal class ConnectorConversationFixture(
                 val overlays = ConversationCardOverlaySlot()
                 val overlay = ConversationConnectorAuthorization(auth, overlays)
                 ConversationActionCards.forTesting(invalidations, overlays) { scope ->
+                    val continuation = ChatActionContinuation(composer, history)
                     val connectorCardStores =
-                        ConnectorCardStores(
-                            service,
-                            ChatActionContinuation(composer, history),
-                            overlay,
-                            {},
-                            { throw it },
-                            scope,
-                        )
+                        ConnectorCardStores(service, continuation, overlay, {}, { throw it }, scope)
                     ConversationActionCardStores(connectors = connectorCardStores)
                 }
             }
@@ -164,8 +156,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         node(continueButton).performClick()
         waitText("Couldn’t send the follow-up.")
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose
-            .onNodeWithText(
+        text(
                 "Couldn’t send the follow-up.",
                 substring = true,
                 useUnmergedTree = true,
@@ -298,7 +289,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             waitNode(card and hasText("Continue", substring = true))
             compose.runOnIdle { showMember.value = true }
             waitText("Action unavailable", 5_000)
-            compose.runOnIdle {
+            onIdle {
                 history.value =
                     ConversationUiState(thread = chat, transcript = memberApprovalTranscript(id))
             }
@@ -325,8 +316,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             waitNode(hasText("Continue") and hasClickAction() and inApprovalSheet, 5_000)
             listOf("Google Calendar", "工作日历", "calendar@example.com", "Reconnect required")
                 .forEach {
-                    compose
-                        .onNode(hasText(it, substring = true) and inApprovalSheet)
+                    node(hasText(it, substring = true) and inApprovalSheet)
                         .scrollAndAssertDisplayed()
                 }
             text(scope).assertDoesNotExist()
@@ -348,12 +338,12 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             emitChange(changes, ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR)))
             waitAny(allow and isEnabled(), 5_000)
             val transcript = memberApprovalTranscript(requestId)
-            compose.runOnIdle {
+            onIdle {
                 history.value =
                     ConversationUiState(thread = chat.copy(id = account), transcript = transcript)
             }
             node(allow).assertIsDisplayed()
-            compose.runOnIdle {
+            onIdle {
                 history.value =
                     ConversationUiState(
                         thread = chat,
@@ -463,8 +453,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             text("Allow").performClick()
             waitText("Couldn’t send the follow-up.")
             compose.openApproval("connector-conversation-card")
-            compose
-                .onNode(hasText("Continue") and hasClickAction() and inApprovalSheet)
+            node(hasText("Continue") and hasClickAction() and inApprovalSheet)
                 .assertEnabledAndClick()
             waitText("Follow-up sent")
             assertEquals(listOf("github:24h", "slack:24h", "slack:24h"), apiFixture.writes.toList())
@@ -627,15 +616,13 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             val inSheet = hasAnyAncestor(isDialog())
             waitAny(hasText("Couldn’t check this request.") and inSheet)
             compose.onNode(hasText("Permission request") and inSheet).assertIsDisplayed()
-            compose
-                .onNode(hasText("Couldn’t check this request.") and inSheet, useUnmergedTree = true)
+            node(hasText("Couldn’t check this request.") and inSheet, useUnmergedTree = true)
                 .assertIsDisplayed()
                 .assertTextColor(
                     resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
                 )
             text("Allow").assertIsNotEnabled()
-            compose
-                .onNode(card and hasText("Couldn’t check this request.", substring = true))
+            node(card and hasText("Couldn’t check this request.", substring = true))
                 .assertIsDisplayed()
             text("Access duration").assertIsNotEnabled().assertTextContains("7 days")
             // Recovery re-enables confirmation and applies the preserved 7-day duration.

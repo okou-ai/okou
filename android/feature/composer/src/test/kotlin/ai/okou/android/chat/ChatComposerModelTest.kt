@@ -599,10 +599,8 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             settleAfter { model.send(projectTarget) }
             val sent = service.firstInputs.single()
             assertEquals(CHAT_PROJECT, (sent.destination as ProjectDest).projectId)
-            val expectedValue =
-                wireMessage(
-                    composerMessageParts(content.text, content.mentions, content.attachments),
-                )
+            val parts = composerMessageParts(content.text, content.mentions, content.attachments)
+            val expectedValue = wireMessage(parts)
             assertEquals(expectedValue, sent.userMessage)
         }
 
@@ -1057,14 +1055,9 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                     staged = true,
                     reference = uploadedRef,
                 )
+            val failure = AttachmentFailure.UploadFailed
             val failed =
-                draftAttachment(
-                    failedId,
-                    "broken.txt",
-                    4,
-                    staged = true,
-                    failure = AttachmentFailure.UploadFailed,
-                )
+                draftAttachment(failedId, "broken.txt", 4, staged = true, failure = failure)
             val uploadedFile = store.stageFile(identity, uploaded.key, "notes")
             val failedFile = store.stageFile(identity, failedId, "fail")
             store.persistDraft(cardTarget, "Follow up", listOf(uploaded, failed), format = 5)
@@ -2089,11 +2082,7 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
                         ),
                 )
             val policy = DraftModelPolicy { draft ->
-                ResolvedDraftModel(
-                    model = draft.model,
-                    reasoningEffort = draft.model?.let(draft.efforts::get),
-                    fast = false,
-                )
+                ResolvedDraftModel(draft.model, draft.model?.let(draft.efforts::get), fast = false)
             }
             model.edit(homeTarget, "Use the current model's effort")
             model.editDraftModel(homeTarget, selection)

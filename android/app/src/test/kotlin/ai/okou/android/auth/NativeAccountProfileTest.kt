@@ -117,10 +117,8 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         compose.setSystemThemedContent {
             Box(Modifier.fillMaxSize().safeDrawingPadding().testTag("viewport")) {
                 ScopedEntryLifecycleOwner(lifecycle.value) {
-                    OkouNavDisplay(
-                        backStack = listOf("settings", "account"),
-                        onBack = { error("Back left the profile") },
-                    ) { page ->
+                    val backStack = listOf("settings", "account")
+                    OkouNavDisplay(backStack, onBack = { error("Back left the profile") }) { page ->
                         if (page == "account") NativeAccountProfile {}
                     }
                 }
@@ -136,14 +134,14 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
 
         // A late release must neither dismiss the overview nor give it priority over Security.
         val input = DirectNavigationEventInput()
-        compose.runOnIdle {
+        onIdle {
             compose.activity.navigationEventDispatcher.addInput(input)
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             val event = NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f)
             input.backProgressed(event)
         }
         pauseAndResume()
-        compose.runOnIdle {
+        onIdle {
             input.backCompleted()
             compose.activity.navigationEventDispatcher.removeInput(input)
         }
@@ -249,9 +247,7 @@ internal class NativeAccountProfileTest : ActivityComposeFixture() {
         val manage = row("manageAccount").performScrollTo()
         val position = manage.bounds().top
         manage.performClick()
-        compose
-            .onNodeWithContentDescription(compose.activity.getString(ClerkR.string.back))
-            .assertIsDisplayed()
+        desc(compose.activity.getString(ClerkR.string.back)).assertIsDisplayed()
         node(hasScrollToIndexAction()).assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(0, dismissals)

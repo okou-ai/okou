@@ -49,12 +49,8 @@ class WorkspaceSearchModelTest {
             assertEquals(html, code.content)
             assertEquals(matches.first(), code.sourceRange)
 
-            model.update(
-                "Roadmap",
-                WorkspaceSearchType.All,
-                artifactsAvailable = true,
-                htmlPreviewEnabled = true,
-            )
+            val type = WorkspaceSearchType.All
+            model.update("Roadmap", type, artifactsAvailable = true, htmlPreviewEnabled = true)
             advanceAndRun(300)
             val preview = (model.messages as SearchRead.Ready).rows.single()
             assertEquals("Roadmap", preview.content)
@@ -325,12 +321,8 @@ class WorkspaceSearchModelTest {
             Entry("google-calendar", "Google Calendar", "Schedule events", "Meetings", 1L, null)
         val slack = Entry("slack", "Slack", "Team messaging", "Collaboration", 2L, null)
         val calendarAccount = connectorAccount("acct-1", "Work schedule", "team@example.com")
-        val state =
-            connectorState(
-                checkNotNull(ConnectorBrowseFilter.of("team@example.com", null)),
-                calendar to calendarAccount,
-                listOf(calendar, slack),
-            )
+        val filter = checkNotNull(ConnectorBrowseFilter.of("team@example.com", null))
+        val state = connectorState(filter, calendar to calendarAccount, listOf(calendar, slack))
         val result = state.searchConnectors("team@example.com") as SearchRead.Ready
         assertEquals(listOf("google-calendar", "slack"), result.rows.map { it.slug })
         assertEquals(listOf(calendarAccount), result.rows.first().accounts)
@@ -654,10 +646,8 @@ class WorkspaceSearchModelTest {
         coroutineScope {
             val job = Job(coroutineContext[Job])
             val scope = CoroutineScope(coroutineContext + job)
-            val store =
-                SearchRecentChatsStore(
-                    PreferenceDataStoreFactory.create(scope = scope) { file },
-                )
+            val preferences = PreferenceDataStoreFactory.create(scope = scope) { file }
+            val store = SearchRecentChatsStore(preferences)
             try {
                 run(store)
             } finally {

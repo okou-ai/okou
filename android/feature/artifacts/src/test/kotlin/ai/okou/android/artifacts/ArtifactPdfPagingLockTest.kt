@@ -45,12 +45,9 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         },
     ): Pair<File, FakePdfDocumentHandle> {
         val file = temporary.tempPdf(name)
+        val uri = Uri.fromFile(file)
         val handle =
-            FakePdfDocumentHandle(
-                uri = Uri.fromFile(file),
-                pageCount = widths.size,
-                pageInfoHandler = pageInfoHandler,
-            )
+            FakePdfDocumentHandle(uri, pageCount = widths.size, pageInfoHandler = pageInfoHandler)
         return file to handle
     }
 
@@ -58,9 +55,8 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         pdfView: PdfView,
         firstVisiblePage: Int,
         visiblePagesCount: Int,
-        zoom: Float,
         widths: List<Int>,
-        firstPageTopOffset: Float = 0f,
+        zoom: Float = 1.6f,
     ) {
         compose.runOnIdle {
             val listeners =
@@ -70,7 +66,7 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
                     .filterIsInstance<PdfView.OnViewportChangedListener>()
             assertTrue("Expected PdfViewerState viewport observer", listeners.isNotEmpty())
             val locations = SparseArray<RectF>(visiblePagesCount.coerceAtLeast(1))
-            var top = firstPageTopOffset
+            var top = 0f
             val endExclusive = (firstVisiblePage + visiblePagesCount).coerceAtMost(widths.size)
             for (page in firstVisiblePage until endExclusive) {
                 val pageWidthPx = widths[page] * zoom
@@ -160,62 +156,52 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         waitForLock(false, lockStates)
         assertEquals(listOf(0), handle.pageInfoRequests.toList())
 
+        fun expectLock(locked: Boolean, pages: IntRange, zoom: Float = 1.6f) {
+            dispatchViewport(pdfView, pages.first, pages.count(), widths, zoom)
+            waitForLock(locked, lockStates)
+        }
+
         // Initial visiblePagesCount 0 -> 1 on page 0 keeps normalized range 0..0 without extra
         // lookup.
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 1, zoom = 1.6f, widths)
-        waitForLock(false, lockStates)
+        expectLock(false, pages = 0..0)
         assertEquals(listOf(0), handle.pageInfoRequests.toList())
 
         // Forward overlapping scroll: [0, 1] -> [1] -> [1, 2] -> [2].
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 2, zoom = 1.6f, widths)
-        waitForLock(true, lockStates)
+        expectLock(true, pages = 0..1)
         assertEquals(listOf(0, 1), handle.pageInfoRequests.toList())
 
-        dispatchViewport(pdfView, firstVisiblePage = 1, visiblePagesCount = 1, zoom = 1.6f, widths)
-        waitForLock(true, lockStates)
+        expectLock(true, pages = 1..1)
         assertEquals(listOf(0, 1), handle.pageInfoRequests.toList())
 
-        dispatchViewport(pdfView, firstVisiblePage = 1, visiblePagesCount = 2, zoom = 1.6f, widths)
-        waitForLock(true, lockStates)
+        expectLock(true, pages = 1..2)
         assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
 
-        dispatchViewport(pdfView, firstVisiblePage = 2, visiblePagesCount = 1, zoom = 1.6f, widths)
-        waitForLock(false, lockStates)
+        expectLock(false, pages = 2..2)
         assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
 
         // Reverse scroll back through [1, 2] -> [1] -> [0, 1] -> [0]: zero extra lookups.
-        dispatchViewport(pdfView, firstVisiblePage = 1, visiblePagesCount = 2, zoom = 1.6f, widths)
-        waitForLock(true, lockStates)
-        dispatchViewport(pdfView, firstVisiblePage = 1, visiblePagesCount = 1, zoom = 1.6f, widths)
-        waitForLock(true, lockStates)
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 2, zoom = 1.6f, widths)
-        waitForLock(true, lockStates)
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 1, zoom = 1.6f, widths)
-        waitForLock(false, lockStates)
+        expectLock(true, pages = 1..2)
+        expectLock(true, pages = 1..1)
+        expectLock(true, pages = 0..1)
+        expectLock(false, pages = 0..0)
         assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
 
         // Pinch zoom on page 0 and across [0, 1]: zero extra lookups.
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 1, zoom = 2.0f, widths)
-        waitForLock(true, lockStates)
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 2, zoom = 1.6f, widths)
-        waitForLock(true, lockStates)
-        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 2, zoom = 1.2f, widths)
-        waitForLock(false, lockStates)
+        expectLock(true, pages = 0..0, zoom = 2.0f)
+        expectLock(true, pages = 0..1)
+        expectLock(false, pages = 0..1, zoom = 1.2f)
         assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
 
         // Viewport width shrinks on page 2 (612pt at 1.6x): 900/612 = 1.47 < 1.6 locks paging
         // without lookups. PdfView.onLayout scales its own zoom proportionally on width changes,
         // so re-dispatch the same 1.6x viewport after each resize to check the viewport threshold.
-        dispatchViewport(pdfView, firstVisiblePage = 2, visiblePagesCount = 1, zoom = 1.6f, widths)
-        waitForLock(false, lockStates)
+        expectLock(false, pages = 2..2)
         compose.runOnIdle { viewportWidth = 900.dp }
         compose.waitForIdle()
-        dispatchViewport(pdfView, firstVisiblePage = 2, visiblePagesCount = 1, zoom = 1.6f, widths)
-        waitForLock(true, lockStates)
+        expectLock(true, pages = 2..2)
         compose.runOnIdle { viewportWidth = 1_080.dp }
         compose.waitForIdle()
-        dispatchViewport(pdfView, firstVisiblePage = 2, visiblePagesCount = 1, zoom = 1.6f, widths)
-        waitForLock(false, lockStates)
+        expectLock(false, pages = 2..2)
         assertEquals(listOf(0, 1, 2), handle.pageInfoRequests.toList())
     }
 
@@ -250,7 +236,7 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         val viewA = awaitInitialPdfLayout(handleA, widthsA.size)
-        dispatchViewport(viewA, firstVisiblePage = 0, visiblePagesCount = 2, zoom = 1.6f, widthsA)
+        dispatchViewport(viewA, firstVisiblePage = 0, visiblePagesCount = 2, widthsA)
         waitForLock(true, lockStates)
         assertEquals(listOf(0, 1), handleA.pageInfoRequests.toList())
 
@@ -259,12 +245,12 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         compose.waitForIdle()
         compose.waitUntil(5_000) { compose.runOnIdle { handleA.closed.get() } }
         val viewB = awaitInitialPdfLayout(handleB, widthsB.size, previousPdfView = viewA)
-        dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, zoom = 1.6f, widthsB)
+        dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, widthsB)
         waitForLock(false, lockStates)
         assertEquals(listOf(0, 1), handleB.pageInfoRequests.toList())
-        dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, zoom = 1.85f, widthsB)
+        dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, widthsB, zoom = 1.85f)
         waitForLock(true, lockStates)
-        dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, zoom = 1.6f, widthsB)
+        dispatchViewport(viewB, firstVisiblePage = 0, visiblePagesCount = 2, widthsB)
         waitForLock(false, lockStates)
         assertEquals(listOf(0, 1), handleB.pageInfoRequests.toList())
     }
@@ -307,26 +293,14 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         assertEquals(listOf(0), handle.pageInfoRequests.toList())
 
         failPage1.set(true)
-        dispatchViewport(
-            lightView,
-            firstVisiblePage = 0,
-            visiblePagesCount = 2,
-            zoom = 1.6f,
-            widths,
-        )
+        dispatchViewport(lightView, firstVisiblePage = 0, visiblePagesCount = 2, widths)
         compose.waitUntil(5_000) { compose.runOnIdle { handle.pageInfoRequests.size == 2 } }
         assertEquals(listOf(0, 1), handle.pageInfoRequests.toList())
         waitForLock(false, lockStates)
 
         // Clearing the transient error allows page 1 to recover and lock paging.
         failPage1.set(false)
-        dispatchViewport(
-            lightView,
-            firstVisiblePage = 1,
-            visiblePagesCount = 1,
-            zoom = 1.6f,
-            widths,
-        )
+        dispatchViewport(lightView, firstVisiblePage = 1, visiblePagesCount = 1, widths)
         waitForLock(true, lockStates)
         assertEquals(listOf(0, 1, 1), handle.pageInfoRequests.toList())
 
@@ -343,7 +317,7 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
                 previousPdfView = lightView,
             )
         assertFalse(handle.closed.get())
-        dispatchViewport(darkView, firstVisiblePage = 0, visiblePagesCount = 2, zoom = 1.6f, widths)
+        dispatchViewport(darkView, firstVisiblePage = 0, visiblePagesCount = 2, widths)
         waitForLock(true, lockStates)
         assertEquals(listOf(0, 1, 1), handle.pageInfoRequests.toList())
     }
@@ -386,50 +360,35 @@ internal class ArtifactPdfPagingLockTest : ArtifactPreviewFixture() {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
         val pdfView = awaitInitialPdfLayout(handle, widths.size)
 
+        fun awaitPagingLock(expected: Boolean) {
+            compose.waitUntil(5_000) { compose.runOnIdle { pagingLocked == expected } }
+        }
+
         // Unzoomed page 0 leaves horizontal paging unlocked.
-        dispatchViewport(
-            pdfView,
-            firstVisiblePage = 0,
-            visiblePagesCount = 1,
-            zoom = 1.6f,
-            widths = widths,
-        )
-        compose.waitUntil(5_000) { compose.runOnIdle { !pagingLocked } }
+        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 1, widths)
+        awaitPagingLock(false)
 
         // Wide page 1 at 1.6x locks horizontal paging.
-        dispatchViewport(
-            pdfView,
-            firstVisiblePage = 0,
-            visiblePagesCount = 2,
-            zoom = 1.6f,
-            widths = widths,
-        )
-        compose.waitUntil(5_000) { compose.runOnIdle { pagingLocked } }
+        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 2, widths)
+        awaitPagingLock(true)
 
         // Return to unzoomed page 0, then verify text selection locks paging.
-        dispatchViewport(
-            pdfView,
-            firstVisiblePage = 0,
-            visiblePagesCount = 1,
-            zoom = 1.6f,
-            widths = widths,
-        )
-        compose.waitUntil(5_000) { compose.runOnIdle { !pagingLocked } }
-        dispatchSelection(
-            pdfView,
-            TextSelection("Selected paragraph", listOf(PdfRect(0, 10f, 10f, 120f, 24f))),
-        )
-        compose.waitUntil(5_000) { compose.runOnIdle { pagingLocked } }
+        dispatchViewport(pdfView, firstVisiblePage = 0, visiblePagesCount = 1, widths)
+        awaitPagingLock(false)
+        val textSelection =
+            TextSelection("Selected paragraph", listOf(PdfRect(0, 10f, 10f, 120f, 24f)))
+        dispatchSelection(pdfView, textSelection)
+        awaitPagingLock(true)
 
         dispatchSelection(pdfView, null)
-        compose.waitUntil(5_000) { compose.runOnIdle { !pagingLocked } }
+        awaitPagingLock(false)
 
         // Opening Find locks paging; closing Find unlocks it without extra page-width lookups.
         compose.runOnIdle { findController.open() }
-        compose.waitUntil(5_000) { compose.runOnIdle { pagingLocked } }
+        awaitPagingLock(true)
 
         compose.runOnIdle { findController.close() }
-        compose.waitUntil(5_000) { compose.runOnIdle { !pagingLocked } }
+        awaitPagingLock(false)
         assertEquals(listOf(0, 1), handle.pageInfoRequests.toList())
     }
 

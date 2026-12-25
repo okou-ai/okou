@@ -60,10 +60,8 @@ internal class LocalResponseFeedbackServiceTest {
             reopen(identity) { assertTrue(it.ratings("thread").isEmpty()) }
         }
         reopen(owner.copy(sessionId = "refreshed")) {
-            assertEquals(
-                mapOf("first" to ResponseRating.UP, "second" to ResponseRating.DOWN),
-                it.ratings("thread"),
-            )
+            val expected = mapOf("first" to ResponseRating.UP, "second" to ResponseRating.DOWN)
+            assertEquals(expected, it.ratings("thread"))
             assertTrue(it.ratings("another").isEmpty())
             it.update("thread", "first", down)
             it.update("thread", "second", null)

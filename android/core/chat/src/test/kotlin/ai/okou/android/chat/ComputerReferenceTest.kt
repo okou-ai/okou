@@ -79,11 +79,8 @@ class ComputerReferenceTest {
     @Test
     fun malformedAbsentVsEmptyUnknownKeysAndInvalidLabelsAreRejected() {
         val validProfile = """{"profileId":"$firstProfileId","name":"Work"}"""
-        val oversized =
-            Json.encodeToJsonElement(
-                    List(MaxComputerChromeProfiles + 1) { ChromeProfile(firstProfileId, "Work") },
-                )
-                .toString()
+        val tooMany = List(MaxComputerChromeProfiles + 1) { ChromeProfile(firstProfileId, "Work") }
+        val oversized = Json.encodeToJsonElement(tooMany).toString()
         val malformed =
             listOf(
                 """{"type":"project","deviceId":"$deviceId","nameSnapshot":"Mac"}""",

@@ -627,7 +627,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                 sessionFailure = { throw it },
             )
         val target = ComposerTarget(projectId = CHAT_PROJECT)
-        withDraftComposer(compose.activity, temporary.root, mentionSource = mentions) { model ->
+        withDraftComposer(mentionSource = mentions) { model ->
             openComposerField(model, target)
             waitMainIdle { model.uiState.value.journal != null }
             val input = tag("message_input")
@@ -698,7 +698,7 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                 sessionFailure = {},
             )
         val target = ComposerTarget(projectId = CHAT_PROJECT)
-        withDraftComposer(compose.activity, temporary.root, mentionSource = mentions) { model ->
+        withDraftComposer(mentionSource = mentions) { model ->
             openComposerField(model, target)
             waitMainIdle { model.uiState.value.journal != null }
             val input = tag("message_input")

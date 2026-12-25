@@ -168,15 +168,13 @@ class ChatCommandBindingsTest {
     fun decodesGeneratedApiErrorAndUpgradeRequiredEnvelopes() = runTest {
         val wireError =
             Json.encodeToString(ApiError(ApiErrorError(message = "Try again", code = "FIXTURE")))
-        val androidUpgradeRequired =
-            AndroidUpgradeRequired(
-                error =
-                    AndroidUpgradeRequiredError(
-                        code = AndroidUpgradeRequiredErrorCode.ANDROID_UPDATE_REQUIRED,
-                        message = "Please update",
-                    ),
-                minimumSupportedVersion = "1.4.0",
+        val requiredError =
+            AndroidUpgradeRequiredError(
+                code = AndroidUpgradeRequiredErrorCode.ANDROID_UPDATE_REQUIRED,
+                message = "Please update",
             )
+        val androidUpgradeRequired =
+            AndroidUpgradeRequired(error = requiredError, minimumSupportedVersion = "1.4.0")
         val wireUpgrade = Json.encodeToString(androidUpgradeRequired)
         withMockApiTransport(tokens = { "token" }, version = "1.2.3") { server, transport ->
             server.enqueue(MockResponse().setResponseCode(503).setBody(wireError))

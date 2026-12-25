@@ -191,10 +191,8 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
             reopened.send(existing)
             advanceUntilIdle()
             val sent = service.requests.single()
-            assertEquals(
-                JsonArray(checkNotNull(expected)),
-                Json.encodeToJsonElement(sent.userMessage).jsonObject["parts"],
-            )
+            val jsonArray = JsonArray(checkNotNull(expected))
+            assertEquals(jsonArray, Json.encodeToJsonElement(sent.userMessage).jsonObject["parts"])
         }
 
     @Test

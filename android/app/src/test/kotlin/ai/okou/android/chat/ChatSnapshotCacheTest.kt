@@ -52,10 +52,11 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
             statements.forEach { db.execSQL(it) }
         }
 
-    private fun queryPlan(root: File, sql: String, scope: String): List<String> =
+    private fun snapshotQueryPlan(root: File): List<String> =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
+            val sql = "SELECT payload FROM chat_thread_snapshot WHERE scope = ? ORDER BY position"
             db.prepare("EXPLAIN QUERY PLAN $sql").use { stmt ->
-                stmt.bindText(1, scope)
+                stmt.bindText(1, identity.workspaceStorageKey())
                 buildList {
                     while (stmt.step()) add(stmt.getText(3))
                 }
@@ -144,21 +145,13 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
             )
         cache(root).withLeaseAndCloseStore { assertTrue(it.save(checkpoint, 1234)) }
 
-        val plan =
-            queryPlan(
-                root,
-                "SELECT payload FROM chat_thread_snapshot WHERE scope = ? ORDER BY position",
-                identity.workspaceStorageKey(),
-            )
-        assertTrue("Expected non-empty plan: $plan", plan.isNotEmpty())
+        val plan = snapshotQueryPlan(root)
         assertTrue(
             "Expected snapshot read to use primary-key index: $plan",
             plan.any { it.contains("chat_thread_snapshot") && it.contains("USING INDEX") },
         )
-        assertFalse(
-            "Expected no temporary B-tree sort: $plan",
-            plan.any { it.contains("TEMP B-TREE", ignoreCase = true) },
-        )
+        val message = "Expected no temporary B-tree sort: $plan"
+        assertFalse(message, plan.any { it.contains("TEMP B-TREE", ignoreCase = true) })
     }
 
     @Test
@@ -237,14 +230,10 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
             assertTrue(lease.save(appended, 2345))
             val loaded = checkNotNull(lease.load())
             assertEquals(appended, loaded.checkpoint)
-            assertEquals(
-                initialRows.map { it.id },
-                loaded.checkpoint.archive.chatThreads.map { it.id },
-            )
-            assertEquals(
-                "Renamed via tail",
-                replayChats(loaded.checkpoint).first { it.id == initialRows[1].id }.title,
-            )
+            val expected = initialRows.map { it.id }
+            assertEquals(expected, loaded.checkpoint.archive.chatThreads.map { it.id })
+            val actual = replayChats(loaded.checkpoint).first { it.id == initialRows[1].id }.title
+            assertEquals("Renamed via tail", actual)
         }
 
         execSql(
@@ -260,10 +249,8 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
             assertTrue(lease.save(rebased, 3456))
             val loaded = checkNotNull(lease.load())
             assertEquals(rebased, loaded.checkpoint)
-            assertEquals(
-                rebasedRows.map { it.id },
-                loaded.checkpoint.archive.chatThreads.map { it.id },
-            )
+            val expected = rebasedRows.map { it.id }
+            assertEquals(expected, loaded.checkpoint.archive.chatThreads.map { it.id })
         }
     }
 
@@ -292,13 +279,9 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
                     title = "ScopeB renamed",
                 ),
             )
+        val chatArchive = ChatArchive(rowsA)
         val checkpointA =
-            ChatCheckpoint(
-                ChatArchive(rowsA),
-                ChatCursor(CHAT_EVENT, 17),
-                tailA,
-                tailA.last().cursor(),
-            )
+            ChatCheckpoint(chatArchive, ChatCursor(CHAT_EVENT, 17), tailA, tailA.last().cursor())
         val checkpointB =
             ChatCheckpoint(
                 ChatArchive(rowsB),
@@ -335,16 +318,9 @@ class ChatSnapshotCacheTest : AppFilesFixture() {
         }
 
         assertEquals(0, foreignKeyViolationCount(root))
-        val plan =
-            queryPlan(
-                root,
-                "SELECT payload FROM chat_thread_snapshot WHERE scope = ? ORDER BY position",
-                identity.workspaceStorageKey(),
-            )
-        assertFalse(
-            "Expected no temporary B-tree sort after v7->v8 upgrade: $plan",
-            plan.any { it.contains("TEMP B-TREE", ignoreCase = true) },
-        )
+        val plan = snapshotQueryPlan(root)
+        val message = "Expected no temporary B-tree sort after v7->v8 upgrade: $plan"
+        assertFalse(message, plan.any { it.contains("TEMP B-TREE", ignoreCase = true) })
 
         // Verify ON DELETE CASCADE removes only the deleted scope's snapshot rows.
         val scopeAKey = identity.workspaceStorageKey()

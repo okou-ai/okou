@@ -305,14 +305,14 @@ internal class OkouAppTest : ActivityComposeFixture() {
             history.readSessionFor(CHAT_PERSONAL) != null
         }
         compose.runOnIdle { release.complete(Unit) }
-        compose.runOnIdle {
+        onIdle {
             assertEquals(ChatReadPhase.Ready, history.uiState.value.detailPhase)
             assertEquals(1, detailReads.get())
         }
         compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         compose.runOnUiThread { assertNull(history.readSessionFor(CHAT_PERSONAL)) }
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        compose.runOnIdle {
+        onIdle {
             assertNotNull(history.readSessionFor(CHAT_PERSONAL))
             assertEquals(2, detailReads.get())
         }
@@ -376,7 +376,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
             output.target.value?.runId == HISTORY_RUN
         }
         fun emit(index: Long, text: String) {
-            compose.runOnIdle {
+            onIdle {
                 output.receive(
                     checkNotNull(output.target.value),
                     RunOutputSignal.Delta(
@@ -471,7 +471,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         clickBack()
         settings.assertIsFocused().press(Key.Enter)
         text("Appearance").assertExists()
-        compose.runOnIdle {
+        onIdle {
             mode = InputMode.Touch
             update = availableUpdate
         }
@@ -573,9 +573,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         compose.runOnIdle { fail = false }
         text("Appearance").performClick()
         compose.onNode(isSelectable() and hasText("Dark")).assertIsSelected()
-        compose
-            .onNode(isSelectable() and hasText("Light"))
-            .performSemanticsAction(SemanticsActions.OnClick)
+        node(isSelectable() and hasText("Light")).performSemanticsAction(SemanticsActions.OnClick)
         assertDisplayedWithout(text("Light"), notice)
     }
 
@@ -622,7 +620,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
                 compose.openChatListSettings()
                 val entry = hasText("Default model") and hasClickAction()
                 compose.waitUntilExactlyOneExists(entry, 10_000)
-                compose.runOnIdle {
+                onIdle {
                     model.foreground(false)
                     failCatalog.set(true)
                     model.foreground(true)
@@ -653,7 +651,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         compose.runOnIdle { org.junit.Assert.assertNotEquals(light, background) }
         selectAppearance("System")
         compose.runOnIdle { assertEquals(light, background) }
-        compose.runOnIdle {
+        onIdle {
             deviceConfiguration.value =
                 Configuration(compose.activity.resources.configuration).apply {
                     uiMode =
@@ -671,8 +669,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
 
     private fun selectAppearance(mode: String, row: String = "Appearance") {
         text(row).scrollAndClick()
-        compose
-            .onNode(isSelectable() and hasText(mode))
+        node(isSelectable() and hasText(mode))
             .scrollAndAssertDisplayed()
             .performSemanticsAction(SemanticsActions.OnClick)
     }
@@ -687,7 +684,7 @@ internal class OkouAppTest : ActivityComposeFixture() {
         text("System").assertExists()
         clickBack()
         tag("workspace_new_chat").assertExists()
-        compose.runOnIdle {
+        onIdle {
             deviceConfiguration.value =
                 Configuration(compose.activity.resources.configuration).apply {
                     screenHeightDp = 479

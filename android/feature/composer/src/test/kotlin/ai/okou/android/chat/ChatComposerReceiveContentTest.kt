@@ -69,9 +69,10 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
+    private val target = ComposerTarget()
+
     @Test
     fun lockedComposerLeavesDroppedRichContentUntouchedAndAddsNoAttachment() {
-        val target = ComposerTarget()
         val uri =
             registerFile("com.external.ui.locked", "locked.pdf", "application/pdf", "pdfbytes")
         withComposer { model ->
@@ -91,7 +92,6 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
 
     @Test
     fun unlockingComposerReenablesReceiveContent() {
-        val target = ComposerTarget()
         val uri = registerFile("com.external.ui.unlock", "unlocked.png", "image/png", "pngbytes")
         var editable by mutableStateOf(false)
         withComposer { model ->
@@ -115,7 +115,6 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
 
     @Test
     fun takePhotoPendingEntrySkipsCameraUnavailableWhenLockedOrPickerMissing() {
-        val target = ComposerTarget()
         val snackbar = SnackbarHostState()
         val handled = mutableListOf<String>()
         var editable by mutableStateOf(false)
@@ -184,7 +183,6 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
 
     @Test
     fun composerWithoutAttachmentCapabilityLeavesIncomingUriUntouched() {
-        val target = ComposerTarget()
         val uri = Uri.parse("content://com.external.ui.noattach/file.png")
         shadowOf(compose.activity.contentResolver)
             .registerInputStream(uri, "pngbytes".byteInputStream())
@@ -271,6 +269,8 @@ internal class ChatComposerReceiveContentLockTest : ActivityFileFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ComposerTextControllerTest : AppFilesFixture() {
+    private val target = ComposerTarget()
+
     private fun JournalEditor.applyInput(
         transform: InputTransformation,
         change: TextFieldBuffer.() -> Unit,
@@ -281,7 +281,6 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun externalDraftReplacementBeforeSynchronizeDoesNotClobberRemoteMentions() {
-        val target = ComposerTarget()
         val localMention = Mention(0, 6, MentionTarget.Chat("chat-local", "Local"))
         val remoteMention = Mention(0, 9, MentionTarget.Project("proj-1", "Research"))
         withOpenedComposer(target) { model ->
@@ -310,7 +309,6 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun editsToTheOldTextCannotOverwriteARefreshBeforeTheEditorAdoptsIt() {
-        val target = ComposerTarget()
         val report = MentionTarget.Artifact(CHAT_EVENT, "Report")
         val remote = ComposerInlineContent("Report", listOf(Mention(0, 6, report)))
         withOpenedComposer(target) { model ->
@@ -335,7 +333,6 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun pendingEditsKeepTheRefreshedSkillEvenWhenTheSameLabelOccursTwice() {
-        val target = ComposerTarget()
         val label = "/plan"
         val text = label + label
         val skill = MentionTarget.WorkspaceSkill(CHAT_EVENT, "plan", "plan/SKILL.md", "personal")
@@ -364,7 +361,6 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun liveMentionsStayCurrentAcrossSynchronizeAndProgrammaticEditBeforeRecomposition() {
-        val target = ComposerTarget()
         val topic = MentionTarget.Chat("chat-topic", "Topic")
         val initialMention = Mention(0, 6, topic)
         val shiftedMention = Mention(1, 7, topic)
@@ -411,7 +407,6 @@ internal class ComposerTextControllerTest : AppFilesFixture() {
 
     @Test
     fun selectingAndRetypingTheSameLabelChangesOnlyItsBinding() {
-        val target = ComposerTarget()
         val text = "@Topic "
         val topic = MentionTarget.Chat("chat-topic", "Topic")
         withOpenedComposer(target) { model ->

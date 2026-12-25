@@ -172,12 +172,8 @@ abstract class SessionModelTestFixture : AppFilesFixture() {
             try {
                 val cacheDirectory = temporary.newFolder()
                 ChatCacheStore(context, cacheDirectory, dispatcher).useCache { cache ->
-                    val journal =
-                        ComposerJournalStore(
-                            context,
-                            journalDirectory ?: temporary.newFolder(),
-                            dispatcher,
-                        )
+                    val directory = journalDirectory ?: temporary.newFolder()
+                    val journal = ComposerJournalStore(context, directory, dispatcher)
                     try {
                         val preferencesDirectory = temporary.newFolder()
                         val preferencesCache =
@@ -472,6 +468,10 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
 }
 
 class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
+    private fun <T : ViewModel> T.trackIn(jobs: MutableList<Job>) = also {
+        viewModelScope.coroutineContext[Job]?.let(jobs::add)
+    }
+
     private val codexResetRequest =
         ConversationWorkspaceRequest.Reset(
             "22222222-2222-4222-8222-222222222222",
@@ -513,10 +513,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 releaseLatches(releaseSubmission) {
                     runCurrent()
                     val original = model.readyWorkspace()
-                    val originalCards =
-                        requireNotNull(original.actionCards).also {
-                            it.viewModelScope.coroutineContext[Job]?.let(trackedScopes::add)
-                        }
+                    val originalCards = requireNotNull(original.actionCards).trackIn(trackedScopes)
                     val actions = requireNotNull(originalCards.codexResets)
                     actions.reset(codexResetRequest, requireNotNull(actions.readAccount().account))
                     submissionStarted.await()
@@ -526,10 +523,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                     step { model.retry() }
                     val ready = model.readyWorkspace()
                     assertEquals(original.identity, ready.identity)
-                    val readyCards =
-                        requireNotNull(ready.actionCards).also {
-                            it.viewModelScope.coroutineContext[Job]?.let(trackedScopes::add)
-                        }
+                    val readyCards = requireNotNull(ready.actionCards).trackIn(trackedScopes)
                     val resumed =
                         requireNotNull(readyCards.codexResets).also { assertNotSame(actions, it) }
                     releaseSubmission.countDown()
@@ -573,14 +567,11 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             ) { model, _ ->
                 runCurrent()
                 val ready = model.readyWorkspace()
-                val directory =
-                    checkNotNull(ready.connectors).also {
-                        it.viewModelScope.coroutineContext[Job]?.let(trackedScopes::add)
-                    }
+                val directory = checkNotNull(ready.connectors).trackIn(trackedScopes)
                 val transcript =
-                    checkNotNull(ready.actionCards?.connectors?.authorization).authorization.also {
-                        it.viewModelScope.coroutineContext[Job]?.let(trackedScopes::add)
-                    }
+                    checkNotNull(ready.actionCards?.connectors?.authorization)
+                        .authorization
+                        .trackIn(trackedScopes)
                 val mail = checkNotNull(ready.actionCards.mailReconnectAuthorization)
                 assertSame(transcript, mail)
                 assertNotSame(directory, transcript)

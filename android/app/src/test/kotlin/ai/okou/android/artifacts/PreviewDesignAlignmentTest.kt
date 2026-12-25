@@ -186,10 +186,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
                 val boundsBefore = tag("artifact_audio_player").bounds()
                 tag("artifact_audio_buffering").assertDoesNotExist()
                 advanceAndIdle(250L)
-                assertPoliteLiveRegion(
-                    "artifact_audio_buffering",
-                    string(MediaR.string.artifact_preview_loading),
-                )
+                val contentDescription = string(MediaR.string.artifact_preview_loading)
+                assertPoliteLiveRegion("artifact_audio_buffering", contentDescription)
                 val bufferingNode = tag("artifact_audio_buffering").fetchSemanticsNode()
                 val pauseNode = pauseButton.fetchSemanticsNode()
                 val slotSiblings = checkNotNull(pauseNode.parent).children.map { it.id }
@@ -434,10 +432,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
             assertDisplayed(tag("artifact_video_controls"), desc(pauseLabel))
             tag("artifact_video_buffering").assertDoesNotExist()
             advanceAndIdle(250L)
-            assertPoliteLiveRegion(
-                "artifact_video_buffering",
-                string(MediaR.string.artifact_preview_loading),
-            )
+            val contentDescription = string(MediaR.string.artifact_preview_loading)
+            assertPoliteLiveRegion("artifact_video_buffering", contentDescription)
             desc(pauseLabel).assertIsDisplayed()
             compose.runOnIdle { checkNotNull(players.current).emitReady() }
             advanceFrameAndIdle()

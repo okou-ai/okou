@@ -13,6 +13,9 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationRunUsageTest {
+    private fun processingRow(runId: String) =
+        ConversationActivityRow(R.string.conversation_processing, showHeader = true, runId = runId)
+
     @Test
     fun unrelatedChangesDoNotStartReadsOrSetRevisionsForUnopenedChats() = runTest {
         val reads = mutableListOf<String>()
@@ -359,24 +362,14 @@ class ConversationRunUsageTest {
 
     @Test
     fun runUsageAnchorsSkipsLiveActivityRowsAndResolvesAcrossTimelineRowTypes() {
-        val activeRow =
-            ConversationActivityRow(
-                label = R.string.conversation_processing,
-                showHeader = true,
-                runId = "live-run",
-            )
+        val activeRow = processingRow("live-run")
         val completionRow =
             ConversationCompletion(
                 anchorKey = null,
                 completedAtMillis = 123L,
                 turnActions = ConversationTurnActions(runId = "done-run"),
             )
-        val laggingActivityRow =
-            ConversationActivityRow(
-                label = R.string.conversation_processing,
-                showHeader = true,
-                runId = "done-run",
-            )
+        val laggingActivityRow = processingRow("done-run")
         val expected = mapOf(ConversationCompletionKey to "done-run")
         assertEquals(expected, runUsageAnchors(listOf(activeRow, completionRow), setOf("done-run")))
         assertEquals(

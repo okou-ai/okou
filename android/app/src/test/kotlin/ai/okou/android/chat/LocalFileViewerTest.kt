@@ -916,11 +916,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
     ) {
         val attachments = mutableStateOf(initial.toList())
         val openedUploaded = mutableListOf<ChatAttachmentReference>()
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            EditableComposerDraft(attachments = attachments.value),
-        ) { model ->
+        withDraftComposer(EditableComposerDraft(attachments = attachments.value)) { model ->
             val target = ComposerTarget()
             prepareFiles(model)
             setViewerContent(LocalWideDetailExpandHost provides expandHost) {

@@ -123,18 +123,17 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
             condition()
         }
 
-    protected fun captureOwners(activity: MainActivity = compose.activity): Unit =
-        compose.runOnIdle {
-            val state = activity.sessionModel().uiState.value
-            val opened = state.opening as? OpeningWorkspace.Authorized
-            val composer = checkNotNull(state.ready?.composer ?: opened?.composer)
-            val chats = checkNotNull(state.ready?.chats ?: opened?.chats)
-            editorJob = composer.viewModelScope.coroutineContext[Job]
-            editor = composer
-            listJob = chats.viewModelScope.coroutineContext[Job]
-            val history = checkNotNull(state.ready?.history ?: opened?.history)
-            historyJob = history.viewModelScope.coroutineContext[Job]
-        }
+    protected fun captureOwners(activity: MainActivity = compose.activity): Unit = onIdle {
+        val state = activity.sessionModel().uiState.value
+        val opened = state.opening as? OpeningWorkspace.Authorized
+        val composer = checkNotNull(state.ready?.composer ?: opened?.composer)
+        val chats = checkNotNull(state.ready?.chats ?: opened?.chats)
+        editorJob = composer.viewModelScope.coroutineContext[Job]
+        editor = composer
+        listJob = chats.viewModelScope.coroutineContext[Job]
+        val history = checkNotNull(state.ready?.history ?: opened?.history)
+        historyJob = history.viewModelScope.coroutineContext[Job]
+    }
 
     @After
     fun close() {
@@ -502,7 +501,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     private fun refreshDefaultModel(configure: () -> Unit) {
         val defaultModel = readySession().settings.defaultModel
-        compose.runOnIdle {
+        onIdle {
             defaultModel.foreground(false)
             configure()
             defaultModel.foreground(true)

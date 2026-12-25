@@ -164,8 +164,7 @@ class ImageDetailsSheetTest {
     fun previewOnlyImageShowsAccessInDetailsWhileDownloadableOmitsIt() {
         val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
         val sourceFile = PinnedDiskFile(file, "preview-only-png", { null }, {})
-        val initial = ImageSource(sourceFile = sourceFile, previewOnly = true)
-        showViewer(initial)
+        showViewer(ImageSource(sourceFile = sourceFile, previewOnly = true))
         compose.onNodeWithText("Preview only").assertDoesNotExist()
         openDetails()
         compose.waitUntilExactlyOneExists(hasText("Original resolution"), 5_000)

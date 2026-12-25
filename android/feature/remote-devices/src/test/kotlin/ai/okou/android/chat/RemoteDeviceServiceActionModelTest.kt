@@ -494,27 +494,36 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             services = listOf(servicePolicy(RemoteWireService.EXEC, action)),
         )
 
+    private val deviceB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+
+    private fun pendingDirectory() =
+        directorySnapshot(
+            execDevice(request.deviceId, "Device A", WireAction.ASK),
+            execDevice(deviceB, "Device B", WireAction.ASK),
+        )
+
+    private fun afterFirstApproval(second: WireAction) =
+        directorySnapshot(
+            execDevice(request.deviceId, "Device A", WireAction.ALLOW),
+            execDevice(deviceB, "B2", second),
+        )
+
     @Test
     fun supersededPostApprovalRefreshFailurePreservesNewerReadyDirectoryInBothCompletionOrders() =
         runTest {
-            val deviceA = request.deviceId
-            val deviceB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
             val cardA = serviceRequest(DeviceService.EXEC, actionId = "card-a")
             val cardB =
                 serviceRequest(DeviceService.EXEC, actionId = "card-b").copy(deviceId = deviceB)
 
-            // Order 1: newer directory read succeeds first, then older post-approval 503 fails.
-            withFixture { fixture ->
-                val heldRetry = CompletableDeferred<Unit>()
-                val retryHeld = CompletableDeferred<Unit>()
+            fun Fixture.holdFailedRetry(
+                heldRetry: CompletableDeferred<Unit>,
+                retryHeld: CompletableDeferred<Unit>,
+                beforeNewerRead: suspend () -> Unit = {},
+            ) {
                 var readCall = 0
-                fixture.readDirectory = {
+                readDirectory = {
                     when (++readCall) {
-                        1 ->
-                            directorySnapshot(
-                                execDevice(deviceA, "Device A", WireAction.ASK),
-                                execDevice(deviceB, "Device B", WireAction.ASK),
-                            )
+                        1 -> pendingDirectory()
                         2,
                         3 -> throw httpError(503, retryAfter = 0)
                         4 -> {
@@ -522,18 +531,28 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                             heldRetry.await()
                             throw httpError(503, retryAfter = 0)
                         }
-                        5 ->
-                            directorySnapshot(
-                                execDevice(deviceA, "Device A", WireAction.ALLOW),
-                                execDevice(deviceB, "B2", WireAction.ASK),
-                            )
-                        else ->
-                            directorySnapshot(
-                                execDevice(deviceA, "Device A", WireAction.ALLOW),
-                                execDevice(deviceB, "B2", WireAction.ALLOW),
-                            )
+                        5 -> {
+                            beforeNewerRead()
+                            afterFirstApproval(WireAction.ASK)
+                        }
+                        else -> afterFirstApproval(WireAction.ALLOW)
                     }
                 }
+            }
+            fun Fixture.approveSecondAndCheckSends() {
+                allow(cardB)
+                assertEquals(Status.Allowed, status(cardB))
+                assertEquals(FollowupState.Sent, followup(cardB))
+                assertEquals(2, serviceGrants.size)
+                val expected = listOf(cardA.actionId, cardB.actionId)
+                assertEquals(expected, sends.map { it.clientEventId })
+            }
+
+            // Order 1: newer directory read succeeds first, then older post-approval 503 fails.
+            withFixture { fixture ->
+                val heldRetry = CompletableDeferred<Unit>()
+                val retryHeld = CompletableDeferred<Unit>()
+                fixture.holdFailedRetry(heldRetry, retryHeld)
                 fixture.activate(cardA, cardB)
                 assertEquals(Status.Ready, fixture.status(cardA))
                 assertEquals(Status.Ready, fixture.status(cardB))
@@ -567,14 +586,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 assertEquals(1, fixture.serviceGrants.size)
                 assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
 
-                fixture.allow(cardB)
-                assertEquals(Status.Allowed, fixture.status(cardB))
-                assertEquals(FollowupState.Sent, fixture.followup(cardB))
-                assertEquals(2, fixture.serviceGrants.size)
-                assertEquals(
-                    listOf(cardA.actionId, cardB.actionId),
-                    fixture.sends.map { it.clientEventId },
-                )
+                fixture.approveSecondAndCheckSends()
             }
 
             // Order 2: older post-approval 503 fails while newer directory read is still in flight.
@@ -583,35 +595,9 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 val retryHeld = CompletableDeferred<Unit>()
                 val newerRead = CompletableDeferred<Unit>()
                 val newerStarted = CompletableDeferred<Unit>()
-                var readCall = 0
-                fixture.readDirectory = {
-                    when (++readCall) {
-                        1 ->
-                            directorySnapshot(
-                                execDevice(deviceA, "Device A", WireAction.ASK),
-                                execDevice(deviceB, "Device B", WireAction.ASK),
-                            )
-                        2,
-                        3 -> throw httpError(503, retryAfter = 0)
-                        4 -> {
-                            retryHeld.complete(Unit)
-                            heldRetry.await()
-                            throw httpError(503, retryAfter = 0)
-                        }
-                        5 -> {
-                            newerStarted.complete(Unit)
-                            newerRead.await()
-                            directorySnapshot(
-                                execDevice(deviceA, "Device A", WireAction.ALLOW),
-                                execDevice(deviceB, "B2", WireAction.ASK),
-                            )
-                        }
-                        else ->
-                            directorySnapshot(
-                                execDevice(deviceA, "Device A", WireAction.ALLOW),
-                                execDevice(deviceB, "B2", WireAction.ALLOW),
-                            )
-                    }
+                fixture.holdFailedRetry(heldRetry, retryHeld) {
+                    newerStarted.complete(Unit)
+                    newerRead.await()
                 }
                 fixture.activate(cardA, cardB)
                 fixture.allow(cardA)
@@ -646,21 +632,12 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 assertEquals(1, fixture.serviceGrants.size)
                 assertEquals(listOf(cardA.actionId), fixture.sends.map { it.clientEventId })
 
-                fixture.allow(cardB)
-                assertEquals(Status.Allowed, fixture.status(cardB))
-                assertEquals(FollowupState.Sent, fixture.followup(cardB))
-                assertEquals(2, fixture.serviceGrants.size)
-                assertEquals(
-                    listOf(cardA.actionId, cardB.actionId),
-                    fixture.sends.map { it.clientEventId },
-                )
+                fixture.approveSecondAndCheckSends()
             }
         }
 
     @Test
     fun postApprovalAccessLossEvictsAndOlderBackgroundReadCannotRestoreReady() = runTest {
-        val deviceA = request.deviceId
-        val deviceB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         val cardA = serviceRequest(DeviceService.EXEC, actionId = "card-a")
         val cardB = serviceRequest(DeviceService.EXEC, actionId = "card-b").copy(deviceId = deviceB)
 
@@ -673,18 +650,11 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.beforeServiceGrant = { writeGate.await() }
             fixture.readDirectory = {
                 when (++readCall) {
-                    1 ->
-                        directorySnapshot(
-                            execDevice(deviceA, "Device A", WireAction.ASK),
-                            execDevice(deviceB, "Device B", WireAction.ASK),
-                        )
+                    1 -> pendingDirectory()
                     2 -> {
                         olderBgStarted.complete(Unit)
                         olderBgRead.await()
-                        directorySnapshot(
-                            execDevice(deviceA, "Device A", WireAction.ASK),
-                            execDevice(deviceB, "Device B", WireAction.ASK),
-                        )
+                        pendingDirectory()
                     }
                     else -> throw httpError(403)
                 }
@@ -720,21 +690,13 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             var readCall = 0
             fixture.readDirectory = {
                 when (++readCall) {
-                    1 ->
-                        directorySnapshot(
-                            execDevice(deviceA, "Device A", WireAction.ASK),
-                            execDevice(deviceB, "Device B", WireAction.ASK),
-                        )
+                    1 -> pendingDirectory()
                     2 -> {
                         postGrantStarted.complete(Unit)
                         held403.await()
                         throw httpError(403)
                     }
-                    else ->
-                        directorySnapshot(
-                            execDevice(deviceA, "Device A", WireAction.ALLOW),
-                            execDevice(deviceB, "B2", WireAction.ASK),
-                        )
+                    else -> afterFirstApproval(WireAction.ASK)
                 }
             }
             fixture.activate(cardA, cardB)

@@ -713,8 +713,7 @@ class OptionsActionContractTest {
         )
         val source =
             "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\",\"extra\":1}\n```"
-        val actual = parseChatOptionsSelectionMessage(source, OptionsTestId)
-        assertNull(actual)
+        assertNull(parseChatOptionsSelectionMessage(source, OptionsTestId))
         val input =
             "```json\n{\"requestId\":\"$OptionsTestId\",\"optionId\":\"direct\",\"optionLabel\":\"A\tB\"}\n```"
         assertNull(parseChatOptionsSelectionMessage(input, OptionsTestId))

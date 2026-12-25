@@ -219,11 +219,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
         val reference = imageRef("uploaded-static", "still.gif", "image/gif", staticGif)
         val staticDraft = draftAttachment("still.gif", staticGif, reference = reference)
         val displayed = mutableStateOf(listOf(animatedDraft, staticDraft))
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            EditableComposerDraft(attachments = displayed.value),
-        ) { model ->
+        withDraftComposer(EditableComposerDraft(attachments = displayed.value)) { model ->
             model.writeStagedBytes(animatedDraft.key, animatedGif)
             model.writeStagedBytes(staticDraft.key, staticGif)
             setInteractiveContent {
@@ -362,11 +358,7 @@ internal class AnimatedImageBadgeTest : ActivityFileFixture() {
                     reference.contentType,
                     "10000000-1000-4000-8000-000000000201",
                 )
-            withDraftComposer(
-                compose.activity,
-                temporary.root,
-                EditableComposerDraft(attachments = listOf(initial)),
-            ) { model ->
+            withDraftComposer(EditableComposerDraft(attachments = listOf(initial))) { model ->
                 model.writeStagedBytes(initial.key, png)
                 var currentAttachment by mutableStateOf(initial)
                 setInteractiveContent {

@@ -3,6 +3,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.AttachmentMetadataProvider
+import ai.okou.android.chat.DraftComposerFixture
 import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.ProviderInfo
@@ -447,9 +448,12 @@ internal abstract class AppFilesFixture {
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-internal abstract class ActivityFileFixture : ComposeRuleFixture {
+internal abstract class ActivityFileFixture : ComposeRuleFixture, DraftComposerFixture {
+    override val draftContext
+        get() = compose.activity
+
     @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
-    @get:Rule val temporary = TemporaryFolder()
+    @get:Rule override val temporary = TemporaryFolder()
 }
 
 internal fun AndroidComposeTestRule<*, *>.pressSystemBack() = runOnIdle {

@@ -66,12 +66,8 @@ class SharedSheetAndRowTest {
                 selectedIndex = 1,
                 optionKey = { it },
             ) { option, position ->
-                OkouCheckRow(
-                    option,
-                    selected = option == "Daily",
-                    onClick = {},
-                    modifier = position.testTag(option),
-                )
+                val selected = option == "Daily"
+                OkouCheckRow(option, selected, onClick = {}, modifier = position.testTag(option))
             }
         }
 

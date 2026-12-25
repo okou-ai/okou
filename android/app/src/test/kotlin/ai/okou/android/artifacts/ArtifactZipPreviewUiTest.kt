@@ -157,13 +157,12 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
 
     @Test
     fun omitsDirectoryHeadingsForRootOnlyArchiveAndShowsAllEncryptedNotice() {
-        val zipBytes =
-            buildEncryptedZipBytes(
-                listOf(
-                    Triple("secret-a.txt", byteArrayOf(1, 2, 3), true),
-                    Triple("secret-b.pdf", byteArrayOf(4, 5, 6), true),
-                ),
+        val entries =
+            listOf(
+                Triple("secret-a.txt", byteArrayOf(1, 2, 3), true),
+                Triple("secret-b.pdf", byteArrayOf(4, 5, 6), true),
             )
+        val zipBytes = buildEncryptedZipBytes(entries)
         mountZipArtifact(zipBytes, title = "locked.zip") { _, _ ->
             waitTag("artifact_zip_all_encrypted_notice", 5_000)
             assertDisplayed("secret-a.txt", "secret-b.pdf")

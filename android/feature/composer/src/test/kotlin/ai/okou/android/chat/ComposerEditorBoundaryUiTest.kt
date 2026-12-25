@@ -43,7 +43,6 @@ import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
@@ -139,12 +138,8 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                         )
                     },
             )
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = EditableComposerDraft(dirty = true, text = "Ship it"),
-            wrapService = recordingFirstInputs(firstInputs),
-        ) { model ->
+        val draft = EditableComposerDraft(dirty = true, text = "Ship it")
+        withDraftComposer(draft, wrapService = recordingFirstInputs(firstInputs)) { model ->
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -191,14 +186,10 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             val sent = firstInputs.single()
             assertEquals(1, controls.resolveSendPolicyCalls)
             assertEquals(CanonicalOptional.Present("resolved-model"), sent.model)
-            assertEquals(
-                SendRequestVariant1RunOptionsReasoningEffort.HIGH,
-                sent.runOptions?.reasoningEffort,
-            )
-            assertEquals(
-                SendRequestVariant1RunOptionsCodexServiceTier.FAST,
-                sent.runOptions?.codexServiceTier,
-            )
+            val effort = SendRequestVariant1RunOptionsReasoningEffort.HIGH
+            assertEquals(effort, sent.runOptions?.reasoningEffort)
+            val tier = SendRequestVariant1RunOptionsCodexServiceTier.FAST
+            assertEquals(tier, sent.runOptions?.codexServiceTier)
         }
     }
 
@@ -212,11 +203,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 catalogUnavailable = true,
             )
         val compact = mutableStateOf(false)
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = EditableComposerDraft(dirty = true, text = "Hello"),
-        ) { model ->
+        withDraftComposer(EditableComposerDraft(dirty = true, text = "Hello")) { model ->
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -278,16 +265,10 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 renderUploadedThumbnail = false,
                 previewableLocalFile = { type, _ -> type == "text/markdown" },
             )
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft =
-                EditableComposerDraft(
-                    dirty = true,
-                    text = "Check draft",
-                    attachments = listOf(uploadedAttachment, localDoc),
-                ),
-        ) { model ->
+        val attachments = listOf(uploadedAttachment, localDoc)
+        val composerDraft =
+            EditableComposerDraft(dirty = true, text = "Check draft", attachments = attachments)
+        withDraftComposer(draft = composerDraft) { model ->
             model.writeStagedText(localDoc.key, "# Spec")
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
@@ -305,21 +286,11 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
                 }
             }
             val thumbnailTag = "fake-uploaded-thumbnail-file-1"
-            waitMainIdle {
-                compose
-                    .onAllNodesWithTag(thumbnailTag, useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
+            waitMainIdle { hasAny(hasTestTag(thumbnailTag), useUnmergedTree = true) }
             compose.runOnIdle { showThumbnail.value = false }
             unmergedTag(thumbnailTag).assertDoesNotExist()
             compose.runOnIdle { showThumbnail.value = true }
-            waitMainIdle {
-                compose
-                    .onAllNodesWithTag(thumbnailTag, useUnmergedTree = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
+            waitMainIdle { hasAny(hasTestTag(thumbnailTag), useUnmergedTree = true) }
 
             // Local previewable file routes to host ModalPreview without exposing preview kind.
             desc("spec.md").performClick()
@@ -380,9 +351,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
             )
         val previews = FakeComposerAttachmentPreviews(previewableLocalFile = { _, _ -> false })
         withDraftComposer(
-            compose.activity,
-            temporary.root,
-            draft = EditableComposerDraft(dirty = true, attachments = listOf(binary, oversized)),
+            EditableComposerDraft(dirty = true, attachments = listOf(binary, oversized)),
         ) { model ->
             val binFile = model.writeStagedBytes(binary.key, byteArrayOf(1, 2, 3, 4))
             val hugeFile = model.writeStagedBytes(oversized.key, byteArrayOf(5, 6, 7, 8))
@@ -411,16 +380,9 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
     @Test
     fun destinationPickerBlocksSameFrameSendPreservesTypedTextAndSendsNamedProject() {
         val firstInputs = mutableListOf<SendRequestVariant4>()
-        val picker =
-            FakeComposerDestinationPicker(
-                projects = mapOf("proj-1" to "Roadmap"),
-                newProjectName = "Q4 Launch",
-            )
-        withDraftComposer(
-            compose.activity,
-            temporary.root,
-            wrapService = recordingFirstInputs(firstInputs),
-        ) { model ->
+        val projects = mapOf("proj-1" to "Roadmap")
+        val picker = FakeComposerDestinationPicker(projects, newProjectName = "Q4 Launch")
+        withDraftComposer(wrapService = recordingFirstInputs(firstInputs)) { model ->
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -465,7 +427,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
     fun destinationPickerDismissesOnOverlayDismissToken() {
         val picker = FakeComposerDestinationPicker(projects = mapOf("proj-1" to "Roadmap"))
         val dismissToken = mutableIntStateOf(0)
-        withDraftComposer(compose.activity, temporary.root) { model ->
+        withDraftComposer { model ->
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -493,7 +455,7 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
         val host = FakeComposerConversationHost()
         val controls = FakeComposerModelControls(label = "GPT Test")
         val picker = FakeComposerDestinationPicker()
-        withDraftComposer(compose.activity, temporary.root) { model ->
+        withDraftComposer { model ->
             compose.runOnUiThread { model.open(target) }
             compose.setOkouContent {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -550,12 +512,9 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
     @Test
     fun slashWorkflowsAndChromeProfilesWorkAtEditorBoundaryAlongsideModelAndDestination() {
         val workflow = ComposerWorkflowChoice(id = "wf-1", name = "deploy", displayName = "Deploy")
-        val workflows =
-            FakeWorkflowCatalog(
-                ComposerWorkflowState(
-                    snapshot = ComposerWorkflowCatalogSnapshot(workflows = listOf(workflow)),
-                ),
-            )
+        val snapshot = ComposerWorkflowCatalogSnapshot(workflows = listOf(workflow))
+        val initial = ComposerWorkflowState(snapshot)
+        val workflows = FakeWorkflowCatalog(initial)
         val chrome = FakeChromeProfiles(initialEnabled = true)
         val mentions =
             ComposerMentions(
@@ -577,8 +536,6 @@ internal class ComposerEditorBoundaryUiTest : ActivityFileFixture() {
         val controls = FakeComposerModelControls(label = "GPT Test")
         val picker = FakeComposerDestinationPicker(projects = mapOf("proj-1" to "Roadmap"))
         withDraftComposer(
-            compose.activity,
-            temporary.root,
             draft = initialDraft,
             mentionSource = mentions,
             workflowCatalog = workflows,

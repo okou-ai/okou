@@ -238,12 +238,8 @@ class ZipArchiveReaderTest {
         val byName = index.entries.associateBy { it.filename }
         assertEquals(TextResult.Ready("ok"), extractText(file, byName.getValue("plain.txt")))
         assertEquals(TextResult.Encrypted, extractText(file, byName.getValue("central.txt")))
-        val actual =
-            ZipReader.extractEntryToFile(
-                file,
-                byName.getValue("aes-central.pdf"),
-                temporary.newFolder("enc-out"),
-            )
+        val entry = byName.getValue("aes-central.pdf")
+        val actual = ZipReader.extractEntryToFile(file, entry, temporary.newFolder("enc-out"))
         assertEquals(ZipExtractResult.Encrypted, actual)
     }
 
@@ -491,14 +487,12 @@ class ZipArchiveReaderTest {
         val prefix =
             "line1\n" + "a".repeat(22) + "中" // 6 + 22 + 3 = 31 bytes (cut at 30 splits '中')
         val payload = (prefix + "\nline-tail-that-exceeds-limit").encodeToByteArray()
-        val zip =
-            writeRawZip(
-                "oversized-text.zip",
-                listOf(
-                    rawEntry("stored.log", payload, method = ZipEntry.STORED),
-                    rawEntry("deflated.log", payload, method = ZipEntry.DEFLATED),
-                ),
+        val specs =
+            listOf(
+                rawEntry("stored.log", payload, method = ZipEntry.STORED),
+                rawEntry("deflated.log", payload, method = ZipEntry.DEFLATED),
             )
+        val zip = writeRawZip("oversized-text.zip", specs)
         for (entry in inspectReady(zip).entries) {
             val result = extractText(zip, entry, maxBytes = 30L) as TextResult.Ready
             assertTrue(entry.filename, result.truncated)
@@ -514,13 +508,11 @@ class ZipArchiveReaderTest {
         val binaryZip = writeStandardZip("oversized-bin.zip", "fake.log" to binaryPayload)
         assertEquals(TextResult.Binary, extractText(binaryZip, maxBytes = 32L))
 
-        val prematureZip =
-            writeRawZip(
-                "premature.zip",
-                listOf(
-                    rawEntry("corrupt.log", "short".encodeToByteArray(), ZipEntry.DEFLATED, 1024),
-                ),
+        val specs =
+            listOf(
+                rawEntry("corrupt.log", "short".encodeToByteArray(), ZipEntry.DEFLATED, 1024),
             )
+        val prematureZip = writeRawZip("premature.zip", specs)
         assertEquals(TextResult.Failed, extractText(prematureZip, maxBytes = 32L))
 
         val spoofedZip =

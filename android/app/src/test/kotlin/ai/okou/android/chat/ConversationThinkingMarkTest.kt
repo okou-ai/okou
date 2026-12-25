@@ -22,17 +22,18 @@ import org.robolectric.annotation.*
 class ConversationThinkingMarkTest {
     @get:Rule val compose = createComposeRule()
 
+    @Composable
+    private fun TestMark(frame: LongState?, tag: String = "mark") {
+        Box(Modifier.background(Color.Black).testTag(tag)) { ConversationThinkingMark(frame) }
+    }
+
     @Test
     fun staticAndNullFramesRenderIdenticalMaskedTexturedOrangeMark() {
         val staticFrame = mutableLongStateOf(STATIC_RUNNING_FRAME)
         compose.setContent {
             Row {
-                Box(Modifier.background(Color.Black).testTag("null-frame")) {
-                    ConversationThinkingMark(frame = null)
-                }
-                Box(Modifier.background(Color.Black).testTag("static-frame")) {
-                    ConversationThinkingMark(frame = staticFrame)
-                }
+                TestMark(null, "null-frame")
+                TestMark(staticFrame, "static-frame")
             }
         }
 
@@ -44,10 +45,8 @@ class ConversationThinkingMarkTest {
         assertMaskedCutoutAndCorners(staticPixels)
 
         val petals = petalPixels(staticPixels)
-        assertTrue(
-            "expected orange mark pixels on cardinal petals",
-            petals.all { it.red > 0.9f && it.green in 0.3f..0.75f && it.blue < 0.25f },
-        )
+        val allOrange = petals.all { it.red > 0.9f && it.green in 0.3f..0.75f && it.blue < 0.25f }
+        assertTrue("expected orange mark pixels on cardinal petals", allOrange)
         val distinctColors = distinctMarkColors(staticPixels)
         val message =
             "expected texture variation across the mark, found $distinctColors distinct colors"
@@ -60,9 +59,7 @@ class ConversationThinkingMarkTest {
         var compositions = 0
         compose.setContent {
             SideEffect { compositions++ }
-            Box(Modifier.background(Color.Black).testTag("mark")) {
-                ConversationThinkingMark(frame = frame)
-            }
+            TestMark(frame)
         }
 
         val orange = capturePixels("mark")
@@ -92,9 +89,7 @@ class ConversationThinkingMarkTest {
     fun sweepBrightensOnlyInsideTheMarkSilhouetteAtMatchingPaletteAndBreath() {
         val frame = mutableLongStateOf(49_000_000_000L)
         compose.setContent {
-            Box(Modifier.background(Color.Black).testTag("mark")) {
-                ConversationThinkingMark(frame = frame)
-            }
+            TestMark(frame)
         }
 
         // t = 49.0 s (phase = 0.50, sweep = 0.75) and t = 1.4 s (phase = 0.70, sweep = 0.25) share
@@ -125,10 +120,7 @@ class ConversationThinkingMarkTest {
         val frame = mutableLongStateOf(1_400_000_000L)
         var shown by mutableStateOf(true)
         compose.setContent {
-            if (shown)
-                Box(Modifier.background(Color.Black).testTag("mark")) {
-                    ConversationThinkingMark(frame = frame)
-                }
+            if (shown) TestMark(frame)
         }
 
         val initial = capturePixels("mark")

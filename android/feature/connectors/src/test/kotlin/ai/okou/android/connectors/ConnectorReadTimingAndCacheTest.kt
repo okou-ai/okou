@@ -18,6 +18,12 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
+    private fun ConnectorUiState.hasSnapshots() =
+        browse.data != null &&
+            connected.data != null &&
+            detail.data != null &&
+            accounts.data != null
+
     private fun assertModelSnapshotsCleared(model: ConnectorModel) {
         assertNull(model.uiState.value.browse.data)
         assertNull(model.uiState.value.connected.data)
@@ -140,11 +146,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 model.select(calendarTarget)
                 model.setFilter(ConnectorBrowseFilter(null, "email"))
                 model.await {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null &&
-                        it.matches?.entries?.data != null
+                    it.hasSnapshots() && it.matches?.entries?.data != null
                 }
                 model.select(Target.Builtin("slack"))
                 model.await { it.detail.data?.entry?.slug == "slack" }
@@ -236,10 +238,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 // only inspection can set Slack's status. Let it finish so the rename
                 // triggers the first session failure.
                 model.await {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null &&
+                    it.hasSnapshots() &&
                         it.accountsFor("slack").singleOrNull()?.status ==
                             ConnectorAccountStatus.Reauthorize
                 }
@@ -281,10 +280,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 isAuthorized = true
                 model.resume()
                 model.await {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null
+                    it.hasSnapshots()
                 }
             }
         } finally {
@@ -544,10 +540,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 model.setOpen(true)
                 model.select(Target.Builtin(CONNECTOR_CALENDAR))
                 model.uiState.first {
-                    it.browse.data != null &&
-                        it.connected.data != null &&
-                        it.detail.data != null &&
-                        it.accounts.data != null
+                    it.hasSnapshots()
                 }
                 runCurrent()
                 val query = ConnectorBrowseFilter("calendar", null)

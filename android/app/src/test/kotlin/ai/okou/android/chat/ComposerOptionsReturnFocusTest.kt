@@ -78,11 +78,8 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
 
     private fun computerDraft(): EditableComposerDraft {
         val computer = ComposerMentionTarget.Computer(MentionDeviceId, "Mac")
-        return EditableComposerDraft(
-            text = "@Mac",
-            dirty = true,
-            mentions = listOf(ComposerInlineMention(0, 4, computer)),
-        )
+        val mentions = listOf(ComposerInlineMention(0, 4, computer))
+        return EditableComposerDraft(text = "@Mac", dirty = true, mentions = mentions)
     }
 
     private fun verifyOptionRowFourModes(
@@ -91,8 +88,6 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
         mentionSource: ComposerMentions? = null,
     ) = compose.withKeyboardInput {
         withDraftComposer(
-            compose.activity,
-            temporary.root,
             draft = draft,
             wrapService = { service ->
                 object : ChatComposerService by service {
@@ -183,7 +178,7 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
             // Keep platform touch mode on so clearing focus does not auto-focus message_input
             // while LocalInputModeManager exercises all four open/return mode combinations.
             compose.activityRule.scenario.recreate()
-            withDraftComposer(compose.activity, temporary.root) { model ->
+            withDraftComposer { model ->
                 var mode by mutableStateOf(InputMode.Keyboard)
                 lateinit var focus: FocusManager
                 val input = testInputModeManager({ mode })
@@ -231,7 +226,7 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
     @Test
     fun composerOptionsReturnPreservesEditorFocusSelectionAndImeInBothModes() =
         compose.withKeyboardInput {
-            withDraftComposer(compose.activity, temporary.root) { model ->
+            withDraftComposer { model ->
                 var mode by mutableStateOf(InputMode.Touch)
                 var keyboardShows = 0
                 val keyboardController =

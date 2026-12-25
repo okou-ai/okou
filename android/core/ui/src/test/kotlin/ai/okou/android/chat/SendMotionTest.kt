@@ -44,9 +44,10 @@ internal class SendMotionTest {
         val style = checkNotNull(landingStyle)
         val sourceStyle = style.copy(color = Color.Black)
 
+        val annotatedString = AnnotatedString("Hi there")
         val shortLayout =
             textMeasurer.measure(
-                AnnotatedString("Hi there"),
+                annotatedString,
                 sourceStyle,
                 constraints = Constraints(maxWidth = 300),
             )
@@ -54,13 +55,8 @@ internal class SendMotionTest {
         val bounds = Rect(0f, 0f, shortWidth, shortLayout.size.height.toFloat())
         val shortDeparture = Departure(shortLayout, bounds, shortLayout.getLineLeft(0))
         assertNull(resolveFlightEndLayout(shortDeparture, 0, style, textMeasurer))
-        val actual =
-            resolveFlightEndLayout(
-                shortDeparture,
-                shortWidth.roundToInt() + 16,
-                style,
-                textMeasurer,
-            )
+        val endTextWidthPx = shortWidth.roundToInt() + 16
+        val actual = resolveFlightEndLayout(shortDeparture, endTextWidthPx, style, textMeasurer)
         assertSame(shortLayout, actual)
 
         val multiLayout =

@@ -68,10 +68,9 @@ class ForYouRenderingTest {
         val atMiddle = capturePixels("card")
         val message = "expected top edge fade into white card ground, got ${atMiddle[centerX, 1]}"
         assertTrue(message, atMiddle[centerX, 1].red > 0.85f)
-        assertTrue(
-            "expected solid black content below top fade band, got ${atMiddle[centerX, 120]}",
-            atMiddle[centerX, 120].red < 0.05f,
-        )
+        val diagnostic =
+            "expected solid black content below top fade band, got ${atMiddle[centerX, 120]}"
+        assertTrue(diagnostic, atMiddle[centerX, 120].red < 0.05f)
         assertTrue(
             "expected bottom fade into white card ground, got ${atMiddle[centerX, roomBottomY]}",
             atMiddle[centerX, roomBottomY].red > 0.85f,
@@ -280,14 +279,13 @@ class ForYouRenderingTest {
         }
         val hasTexture = hasHorizontalTextureVariation(unveiled, 0 until unveiled.width / 4, 8..56)
         assertTrue("expected textured corner pixels in top-left quadrant", hasTexture)
-        assertTrue(
-            "expected textured corner pixels in bottom-right quadrant",
+        val textureVariation =
             hasHorizontalTextureVariation(
                 unveiled,
                 (unveiled.width * 3 / 4) until unveiled.width,
                 (unveiled.height - 56)..(unveiled.height - 8),
-            ),
-        )
+            )
+        assertTrue("expected textured corner pixels in bottom-right quadrant", textureVariation)
 
         compose.runOnIdle { scope.launch { scene.follow(sampleDirection(), reduced = true) } }
         compose.waitForIdle()

@@ -101,10 +101,9 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             val unreadable =
                 store.registerAttachment("gone.pdf", failingInputStream(), "com.external.missing")
             val oversized = Uri.parse("content://com.external.big/video.mp4")
-            registerStubProvider(
-                "com.external.big",
-                AttachmentMetadataProvider("video/mp4", "video.mp4", MaxChatAttachmentBytes + 1),
-            )
+            val provider =
+                AttachmentMetadataProvider("video/mp4", "video.mp4", MaxChatAttachmentBytes + 1)
+            registerStubProvider("com.external.big", provider)
 
             val composer = openIdle(model, Target())
             composer.receiveShare("", listOf(oversized, unreadable))
@@ -296,9 +295,8 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
     fun plainTextAndWebUrlsAreLeftUntouched() {
         assertRejected(ClipData.newPlainText("text", "Just plain text"))
         for (url in listOf("https://example.com/report.pdf", "http://example.com/image.png")) {
-            assertRejected(
-                clip(ClipDescription.MIMETYPE_TEXT_URILIST, ClipData.Item(Uri.parse(url))),
-            )
+            val message = clip(ClipDescription.MIMETYPE_TEXT_URILIST, ClipData.Item(Uri.parse(url)))
+            assertRejected(message)
         }
     }
 

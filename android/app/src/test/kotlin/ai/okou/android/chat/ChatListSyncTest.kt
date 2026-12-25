@@ -191,10 +191,8 @@ class ChatListSyncTest {
             val sync = ChatListSync(fixture.service)
             val caughtUp = sync.synchronize(previous)
             assertTrue(caughtUp.shouldRebase)
-            assertEquals(
-                listOf(102L, 103L),
-                caughtUp.checkpoint.events.takeLast(2).map { it.cursor().seqId },
-            )
+            val expected = listOf(102L, 103L)
+            assertEquals(expected, caughtUp.checkpoint.events.takeLast(2).map { it.cursor().seqId })
             val result = checkNotNull(sync.rebase(caughtUp.checkpoint))
             val confirmed = result.checkpoint
             assertEquals(102L, confirmed.snapshotCursor.seqId)

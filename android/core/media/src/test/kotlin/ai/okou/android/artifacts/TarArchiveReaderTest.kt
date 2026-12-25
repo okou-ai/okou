@@ -423,8 +423,7 @@ class TarArchiveReaderTest {
         val gb18030 = Charset.forName("GB18030")
         val rawTarEntry =
             RawTarEntry("目录/测试.txt", charset = gb18030, payload = "gbk content".toByteArray())
-        val tar = writeTar("gbk.tar", rawTarEntry)
-        val index = inspectReady(tar, Format.Tar)
+        val index = inspectReady(writeTar("gbk.tar", rawTarEntry), Format.Tar)
         assertEquals("GB18030", index.charsetName)
         assertEquals("目录/测试.txt", index.entries.single().normalizedPath)
     }
@@ -696,8 +695,7 @@ class TarArchiveReaderTest {
         assertEquals("hello", decodeBoundedUtf8Text(withBom, truncated = false))
         assertEquals("", decodeBoundedUtf8Text(byteArrayOf(), truncated = false))
         val bytes = byteArrayOf('a'.code.toByte(), 0, 'b'.code.toByte())
-        val actual = decodeBoundedUtf8Text(bytes, truncated = false)
-        assertNull(actual)
+        assertNull(decodeBoundedUtf8Text(bytes, truncated = false))
         assertNull(decodeBoundedUtf8Text(byteArrayOf(0), truncated = true))
     }
 

@@ -18,11 +18,8 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
         assertForm("   ", expectedName = "", expectedCanSave = false)
         assertForm("  Work  ", expectedName = "Work", expectedCanSave = true)
         assertForm("a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT), expectedCanSave = true)
-        assertForm(
-            "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1),
-            expectedError = RenameFieldError.TooLong,
-            expectedCanSave = false,
-        )
+        val input = "a".repeat(CONNECTOR_ACCOUNT_NAME_LIMIT + 1)
+        assertForm(input, expectedError = RenameFieldError.TooLong, expectedCanSave = false)
         assertForm("  Work  ", confirmedDisplayName = "Work", expectedCanSave = false)
         assertForm("   ", confirmedDisplayName = "Work", expectedCanSave = false)
         assertForm("Work", enabled = false, expectedCanSave = false)

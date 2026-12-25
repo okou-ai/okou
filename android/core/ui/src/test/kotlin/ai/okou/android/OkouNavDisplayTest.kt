@@ -860,18 +860,14 @@ internal abstract class OkouNavDisplayFixture {
 class OkouNavRouteMetadataTest {
     @Test
     fun okouNavRouteChecksRuntimeTypeAndReturnsNullOnMismatch() {
-        val matching =
+        fun entryWithRoute(route: Any) =
             NavEntry(
                 key = "detail",
                 contentKey = "detail",
-                metadata = mapOf(OkouNavRouteMetadataKey to "detail"),
+                metadata = mapOf(OkouNavRouteMetadataKey to route),
             ) {}
-        val mismatched =
-            NavEntry(
-                key = "detail",
-                contentKey = "detail",
-                metadata = mapOf(OkouNavRouteMetadataKey to 42),
-            ) {}
+        val matching = entryWithRoute("detail")
+        val mismatched = entryWithRoute(42)
         val missing = NavEntry(key = "detail", contentKey = "detail") {}
 
         assertEquals("detail", matching.okouNavRoute())

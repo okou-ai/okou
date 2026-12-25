@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import org.junit.Assert.assertEquals
+import org.junit.rules.TemporaryFolder
 
 fun failingInputStream(): InputStream =
     object : InputStream() {
@@ -218,9 +219,12 @@ fun emptyComposerMentionDirectory(): ComposerMentionDirectory =
         override fun containsChat(target: ComposerMentionTarget.Chat) = false
     }
 
-fun withDraftComposer(
-    context: Context,
-    root: File,
+interface DraftComposerFixture {
+    val draftContext: Context
+    val temporary: TemporaryFolder
+}
+
+fun DraftComposerFixture.withDraftComposer(
     draft: EditableComposerDraft = EditableComposerDraft(),
     wrapService: (ChatComposerService) -> ChatComposerService = { it },
     workspaceFiles: ComposerWorkspaceFiles? = null,
@@ -233,7 +237,7 @@ fun withDraftComposer(
     val viewModels = ViewModelStore()
     var testError: Throwable? = null
     try {
-        val store = ComposerJournalStore(context, root).also { journal = it }
+        val store = ComposerJournalStore(draftContext, temporary.root).also { journal = it }
         // Seed the tested attachment into the journal so ChatComposerOwner.restoreJournal()
         // retains its cache file when pruning unreferenced attachment files.
         assertEquals(
@@ -321,28 +325,23 @@ fun ChatComposerModel.writeStagedBytes(key: String, bytes: ByteArray): File =
 
 @Stable
 class FakeComposerModelControls(
-    mark: ComposerModelMark = ComposerModelMark.Default,
     label: String = "Auto",
-    selectionKnown: Boolean = true,
-    visible: Boolean = true,
     enabled: Boolean = true,
     opens: Boolean = true,
     needsAttention: Boolean = false,
     catalogUnavailable: Boolean = false,
-    hasPicker: Boolean = true,
     listPageTitle: String = "Choose model",
-    override val optionsOwner: Any? = Any(),
     var sendPolicy: DraftModelPolicy? = null,
 ) : ComposerModelControls {
-    override var mark by mutableStateOf(mark)
+    override val optionsOwner = Any()
+    override val mark = ComposerModelMark.Default
     override var label by mutableStateOf(label)
-    override var selectionKnown by mutableStateOf(selectionKnown)
-    override var visible by mutableStateOf(visible)
+    override val selectionKnown = true
+    override val visible = true
     override var enabled by mutableStateOf(enabled)
     override var opens by mutableStateOf(opens)
     override var needsAttention by mutableStateOf(needsAttention)
     override var catalogUnavailable by mutableStateOf(catalogUnavailable)
-    override var hasPicker by mutableStateOf(hasPicker)
     override var listPageTitle by mutableStateOf(listPageTitle)
 
     val optionsVisibilityEvents = mutableListOf<Boolean>()
@@ -565,12 +564,10 @@ class FakeComposerDestinationPicker(
 
 @Stable
 class FakeComposerConversationHost(
-    canStop: Boolean = false,
-    stopping: Boolean = false,
     followup: String? = null,
 ) : ComposerConversationHost {
-    override var canStop by mutableStateOf(canStop)
-    override var stopping by mutableStateOf(stopping)
+    override var canStop by mutableStateOf(false)
+    override var stopping by mutableStateOf(false)
     override var followup by mutableStateOf(followup)
 
     var stopCalls = 0

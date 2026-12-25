@@ -31,6 +31,9 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
+    private val device = ownedDevice()
+    private val deviceId = "11111111-1111-4111-8111-111111111111"
+
     @Test
     fun changePolicyUsesControlOrMacTargetAndRefreshesDirectory() = runHarness { h ->
         val controlDevice = ownedDevice(id = "dev-control")
@@ -52,7 +55,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun policyLimitRejectionRefreshesDirectoryAndEmitsAccessLimitFeedback() = runHarness { h ->
-        val device = ownedDevice()
         h.service.setServiceAccessHandler = { _, _, _ ->
             throw httpError(403, "COMPUTER_ACCESS_LIMIT", message = "Too long")
         }
@@ -66,7 +68,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun policyRevocationPendingAndGenericFailureEmitDistinctFeedback() = runHarness { h ->
-        val device = ownedDevice()
         openWith(h, device)
         h.service.setServiceAccessHandler = { _, _, _ ->
             throw httpError(503, "REVOCATION_PENDING", message = "Pending")
@@ -85,7 +86,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun sharingExpansionRequiresReverificationWhileNarrowingDoesNot() = runHarness { h ->
-        val device = ownedDevice()
         openWith(h, device)
         val membersA = Members(listOf("u-1"))
         val membersAB = Members(listOf("u-1", "u-2"))
@@ -120,7 +120,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
     @Test
     fun saveSharingFailureReturnsInlineRevocationPendingOrGenericFailureWithoutPaneFeedback() =
         runHarness { h ->
-            val device = ownedDevice()
             openWith(h, device)
             h.service.setSharingHandler = { _, _ ->
                 throw httpError(503, "REVOCATION_PENDING", message = "Pending")
@@ -157,7 +156,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
     @Test
     fun policyMutationAfterCloseInvalidatesDirectorySnapshotWithoutBackgroundRead() =
         runHarness { h ->
-            val device = ownedDevice()
             val policyGate = CompletableDeferred<Unit>()
             h.service.setServiceAccessHandler = { _, _, _ -> policyGate.await() }
             openWith(h, device)
@@ -172,7 +170,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
     @Test
     fun policyAndSharingRetryUnexecuted429WithoutRepeatingReverificationAndRefreshOn404() =
         runHarness { h ->
-            val device = ownedDevice()
             openWith(h, device)
             assertEquals(1, h.service.listCalls)
             var policyAttempts = 0
@@ -213,7 +210,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun reverificationConnectionFailureDoesNotRetryPromptOrExecuteWrite() = runHarness { h ->
-        val device = ownedDevice()
         h.service.reverifyHandler = { throw ApiFailure.Network(ConnectException("offline")) }
         openWith(h, device)
         h.model.changePolicy(device.id, Allow(RemoteDeviceDuration.HOUR_1))
@@ -234,7 +230,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
 
     @Test
     fun saveSharingReverificationCancellationReturnsCancelledSilently() = runHarness { h ->
-        val device = ownedDevice()
         h.service.reverifyHandler = { throw CancellationException("reverify cancelled") }
         openWith(h, device)
         assertEquals(Cancelled, saveSharingAndRun(h, device.id, Organization))
@@ -262,7 +257,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             server,
             service,
             _ ->
-            val deviceId = "11111111-1111-4111-8111-111111111111"
             val nodeId = "33333333-3333-4333-8333-333333333333"
             val phoneId = "44444444-4444-4444-8444-444444444444"
             server.enqueueCode(
@@ -301,7 +295,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             server,
             service,
             reverifyCount ->
-            val deviceId = "11111111-1111-4111-8111-111111111111"
             val hostId = "22222222-2222-4222-8222-222222222222"
             server.enqueueCode(200, """{"desktop":"1.5.0","node":"0.9.1"}""")
             val releases = service.releases()
@@ -337,7 +330,6 @@ internal class RemoteDevicePolicyMutationTest : DirectoryFixture() {
             server,
             service,
             reverifyCount ->
-            val deviceId = "11111111-1111-4111-8111-111111111111"
             service.reverify()
             assertEquals(1, reverifyCount())
             // Allow request body encodes target service, action, and duration without

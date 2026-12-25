@@ -438,13 +438,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                     ),
                 )
             val composer = viewModels.createComposer(TestChatComposerService(), journal)
-            val forYouModel =
-                ForYouModel(
-                    forYouService,
-                    CompletableDeferred(WorkspaceForYouResponses(chats, composer)),
-                    { true },
-                    {},
-                )
+            val responsesReady = CompletableDeferred(WorkspaceForYouResponses(chats, composer))
+            val forYouModel = ForYouModel(forYouService, responsesReady, { true }, {})
             val forYou = viewModels.own("forYou", forYouModel)
             renderNav(LocalInputModeManager provides keyboardMode) {
                 Column(Modifier.fillMaxSize()) {

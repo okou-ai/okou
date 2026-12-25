@@ -37,12 +37,7 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
         val store = ViewModelStore()
         val model = runOnUiThread {
             store.testModel {
-                ConnectorModel(
-                    fixture.service,
-                    { true },
-                    clock = clock,
-                    snapshotClock = snapshotClock,
-                ) { error ->
+                ConnectorModel(fixture.service, { true }, clock, snapshotClock) { error ->
                     if (!allowSessionFailures)
                         throw AssertionError("Unexpected session failure", error)
                 }

@@ -669,10 +669,9 @@ class ConnectorConversationReceiptTest {
                 fixture.denyCalendarAccount(account)
                 withConnectorModelEnv(fixture.service, composer, history = history) { env ->
                     val model = env.policy
-                    model.activate(
-                        requestId,
-                        memberApprovalRequest(requestId, account, "Read the calendar"),
-                    )
+                    val approvalRequest =
+                        memberApprovalRequest(requestId, account, "Read the calendar")
+                    model.activate(requestId, approvalRequest)
                     val review =
                         model.entries.awaitConnectorEntry(requestId) { it.phase != Phase.Reading }
                     assertEquals(label, Phase.Ready, review.phase)

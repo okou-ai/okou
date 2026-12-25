@@ -542,11 +542,8 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
         ) { server, api ->
             val device = api.approveRemoteConnection(threadId, deviceId)
             assertEquals(ApprovedRemoteDevice(deviceId, "Build Mac", true, expiry), device)
-            val body =
-                server.assertAuthorizedJson(
-                    "POST",
-                    "/api/chat-threads/$threadId/remote-connection-approval",
-                )
+            val path = "/api/chat-threads/$threadId/remote-connection-approval"
+            val body = server.assertAuthorizedJson("POST", path)
             assertEquals(setOf("deviceId"), body.keys)
             assertEquals(deviceId, body.str("deviceId"))
         }

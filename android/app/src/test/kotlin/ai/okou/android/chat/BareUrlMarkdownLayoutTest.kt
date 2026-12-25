@@ -134,9 +134,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             // Covers and tiles take the last results below the window.
             node(clickableText(title)).performSemanticsAction(SemanticsActions.OnClick)
             if (detail != null)
-                compose
-                    .onNode(clickableText(title) and hasText(detail, substring = true))
-                    .assertExists()
+                node(clickableText(title) and hasText(detail, substring = true)).assertExists()
         }
         assertEquals(
             listOf(
@@ -461,7 +459,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         }
         assertCardDisplayed("j0cekeay38.png")
         assertNoText("**")
-        compose.runOnIdle {
+        onIdle {
             messageId = "escaped-prose"
             requireTerminator = false
             source = "Q&amp;A \\*note\\*: type \\<img src=\" then open $promoted &amp; done."
@@ -469,7 +467,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         assertCardDisplayed("j0cekeay38.png")
         assertDisplayed(partialText("Q&A *note*:"), partialText("& done."))
         assertNoText("&amp;", substring = true)
-        compose.runOnIdle {
+        onIdle {
             messageId = "nested-emphasis"
             requireTerminator = true
             source = "***$promoted***\n\nfoo***$embedded***"
@@ -586,7 +584,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                 )
                 .previewPages(mixedMessage.id, mixedMessage.id) { false }
         assertEquals(listOf(precedingImage), streamingPages.map { it.second.source })
-        compose.runOnIdle {
+        onIdle {
             source = mixedMessage.blocks.single().text
             streaming = mixedMessage.streaming
         }
@@ -710,7 +708,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             }
             text("Open again").performFirstLinkClick()
             val savedKey = checkNotNull(clickedLinkKey)
-            compose.runOnIdle {
+            onIdle {
                 replyText = "Updated reply without inline links."
                 linkRestoreKey = savedKey
             }

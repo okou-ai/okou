@@ -315,8 +315,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     fun closedRenameAfterInvalidationPreservesLocalChangeAndExpiresStaleListOnReentry() =
         runHarness { h ->
             val owned = ownedDevice(id = "dev-a", displayName = "Old Mac")
-            val shared = sharedDevice(id = "dev-b", displayName = "Shared B")
-            openWith(h, owned, shared)
+            openWith(h, owned, sharedDevice(id = "dev-b", displayName = "Shared B"))
             val callsBeforeMutation = h.service.listCalls
 
             val renameGate = CompletableDeferred<String>()

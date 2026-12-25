@@ -954,12 +954,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 val fixture =
                     ArtifactApiFixture(api, includeVideo = includeVideo).apply { install() }
                 val items = configure(api, fixture)
-                val visit =
-                    ArtifactPreviewVisit(
-                        threadId = null,
-                        entries = items.map(Item::previewEntry),
-                        start = 0,
-                    )
+                val entries = items.map(Item::previewEntry)
+                val visit = ArtifactPreviewVisit(threadId = null, entries = entries, start = 0)
                 val model = createCatalogModel(viewModels, api) { showArtifactVisit(visit) }
                 val page = ArtifactPageState(selectedId = items.first().id)
                 beforeContent()

@@ -199,11 +199,8 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         var ink = 0
         val renderer = setMathContent {
             ink = MaterialTheme.colorScheme.onSecondaryContainer.toArgb()
-            val conversationFindHighlight =
-                ConversationFindHighlight(
-                    ConversationFindTarget("reply", "1/0"),
-                    reveal = null,
-                )
+            val target = ConversationFindTarget("reply", "1/0")
+            val conversationFindHighlight = ConversationFindHighlight(target, reveal = null)
             MathMarkdown("Intro\n\n> \\[invalid\\]", highlight = conversationFindHighlight)
         }
         assertDisplayed(tag("conversation_find_hit"), text("\\[invalid\\]"))
