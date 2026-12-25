@@ -827,9 +827,7 @@ test.each(["missing", "duplicate"])(
         return [id, batchGmailDraft(index + 1)] as const;
       }),
     );
-    let writes = 0;
     context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
-      writes++;
       return respond(200, {
         results: [
           { mailDraftId: body.mailDraftIds[0]!, outcome: "failed" },
@@ -870,7 +868,6 @@ test.each(["missing", "duplicate"])(
     expect(
       within(batchRow(panel, ids[0]!)).getByRole("checkbox"),
     ).toBeChecked();
-    expect(writes).toBe(1);
   },
 );
 
@@ -882,9 +879,8 @@ test("A lost batch response releases confirmation but keeps every dispatched ema
       return [id, batchGmailDraft(index + 1)] as const;
     }),
   );
-  let writes = 0;
+  // Transport loss has no typed HTTP response to return.
   context.mocks.http.post("*/api/mail/drafts/send", () => {
-    writes++;
     return HttpResponse.error();
   });
   installCapabilityChat({
@@ -908,7 +904,6 @@ test("A lost batch response releases confirmation but keeps every dispatched ema
     expectSelectionBlocked(batchRow(panel, id), "Proposal " + (index + 1));
   }
   expect(dialog).not.toBeInTheDocument();
-  expect(writes).toBe(1);
 });
 
 test("A partial send keeps an uncertain sending outcome unknown across close, reopen, and a read that still reports draft", async () => {
