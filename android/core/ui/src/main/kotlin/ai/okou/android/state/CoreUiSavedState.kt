@@ -31,12 +31,15 @@ fun savedRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any> =
 
 const val MAX_SAVED_SEARCH_QUERY_CHARS = 256
 
-private val DefaultSavedKeySaver = savedKeySaver(MAX_SAVED_SEARCH_QUERY_CHARS)
+private val DefaultSavedKeySaver =
+    savedKeySaver(hasInitial = false, maxChars = MAX_SAVED_SEARCH_QUERY_CHARS)
 
-private fun savedKeySaver(maxChars: Int): Saver<String?, String> =
+private fun savedKeySaver(hasInitial: Boolean, maxChars: Int): Saver<MutableState<String?>, Any> =
     Saver(
-        save = { value -> value?.takeIf { it.length <= maxChars } },
-        restore = { saved -> saved.takeIf { it.length <= maxChars } },
+        save = { state ->
+            state.value?.takeIf { it.length <= maxChars } ?: if (hasInitial) false else null
+        },
+        restore = { saved -> mutableStateOf((saved as? String)?.takeIf { it.length <= maxChars }) },
     )
 
 @Composable
@@ -81,11 +84,13 @@ internal fun <T : Enum<T>> rememberSavedEnum(
     entries: EnumEntries<T>,
 ): MutableState<T> =
     rememberSaveable(
-        stateSaver =
+        saver =
             remember(entries, initial) {
-                Saver<T, String>(
-                    save = { it.name },
-                    restore = { name -> entries.firstOrNull { it.name == name } ?: initial },
+                Saver<MutableState<T>, String>(
+                    save = { it.value.name },
+                    restore = { name ->
+                        mutableStateOf(entries.firstOrNull { it.name == name } ?: initial)
+                    },
                 )
             },
     ) {
@@ -101,18 +106,26 @@ inline fun <reified T : Enum<T>> rememberSavedNullableEnum(initial: T? = null): 
 internal fun <T : Enum<T>> rememberSavedNullableEnum(
     initial: T?,
     entries: EnumEntries<T>,
-): MutableState<T?> =
-    rememberSaveable(
-        stateSaver =
-            remember(entries) {
-                Saver<T?, String>(
-                    save = { it?.name },
-                    restore = { name -> entries.firstOrNull { it.name == name } },
+): MutableState<T?> {
+    val hasInitial = initial != null
+    return rememberSaveable(
+        saver =
+            remember(entries, hasInitial) {
+                Saver<MutableState<T?>, Any>(
+                    save = { state -> state.value?.name ?: if (hasInitial) false else null },
+                    restore = { saved ->
+                        mutableStateOf(
+                            (saved as? String)?.let { name ->
+                                entries.firstOrNull { it.name == name }
+                            },
+                        )
+                    },
                 )
             },
     ) {
         mutableStateOf(initial)
     }
+}
 
 @Composable
 fun rememberSavedKey(
@@ -120,12 +133,12 @@ fun rememberSavedKey(
     maxChars: Int = MAX_SAVED_SEARCH_QUERY_CHARS,
 ): MutableState<String?> {
     require(maxChars >= 0) { "maxChars must be non-negative: $maxChars" }
+    val effectiveInitial = initial?.takeIf { it.length <= maxChars }
+    val hasInitial = effectiveInitial != null
     val saver =
-        if (maxChars == MAX_SAVED_SEARCH_QUERY_CHARS) DefaultSavedKeySaver
-        else remember(maxChars) { savedKeySaver(maxChars) }
-    return rememberSaveable(stateSaver = saver) {
-        mutableStateOf(initial?.takeIf { it.length <= maxChars })
-    }
+        if (!hasInitial && maxChars == MAX_SAVED_SEARCH_QUERY_CHARS) DefaultSavedKeySaver
+        else remember(hasInitial, maxChars) { savedKeySaver(hasInitial, maxChars) }
+    return rememberSaveable(saver = saver) { mutableStateOf(effectiveInitial) }
 }
 
 data class DirectoryOpeningRow(val index: Int, val offset: Int?)

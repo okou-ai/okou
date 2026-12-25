@@ -90,6 +90,29 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
     }
 
     @Test
+    fun nullDefaultsOmitBundleEntriesWhenUnset() {
+        val restoration = StateRestorationTester(compose)
+        val savedValues = mutableListOf<Any?>()
+        restoration.setContent {
+            TransformSavedState(
+                transform = { value ->
+                    savedValues.add(value)
+                    value
+                },
+            ) {
+                val emptyKey = rememberSavedKey()
+                val emptyEnum = rememberSavedNullableEnum<SampleSavedChoice>()
+                assertNull(emptyKey.value)
+                assertNull(emptyEnum.value)
+            }
+        }
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.runOnIdle { assertEquals(listOf(null, null), savedValues) }
+    }
+
+    @Test
     fun enumPrimitivesRestoreValuesPreserveClearedNullAndFallbackOnUnknownNames() {
         val restoration = StateRestorationTester(compose)
         var tamper = false
@@ -303,11 +326,7 @@ class CoreUiSavedStateTest : CoreUiContentFixture() {
             remember(parent) {
                 object : SaveableStateRegistry by parent {
                     override fun registerProvider(key: String, valueProvider: () -> Any?) =
-                        parent.registerProvider(key) {
-                            val saved = valueProvider()
-                            (saved as? MutableState<*>)?.let { mutableStateOf(transform(it.value)) }
-                                ?: saved
-                        }
+                        parent.registerProvider(key) { transform(valueProvider()) }
                 }
             }
         CompositionLocalProvider(LocalSaveableStateRegistry provides registry, content = content)
