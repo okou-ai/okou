@@ -149,6 +149,7 @@ smoke_apk, = (step for step in android['release-smoke-apk']['steps'] if step.get
 smoke_aab, = (step for step in android['release-smoke-aab']['steps'] if step.get('id') == 'release-smoke')
 for smoke_step in (smoke_apk, smoke_aab):
     assert smoke_step['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
+    assert smoke_step['env']['POSTHOG_KEY'] == publisher['env']['POSTHOG_KEY'] == '${{ vars.POSTHOG_KEY }}'
 ci_gradle_opts = shlex.split(android_workflow['env']['GRADLE_OPTS'])
 assert '-Dorg.gradle.jvmargs=-Xmx6g -Dfile.encoding=UTF-8' in ci_gradle_opts
 assert '-Dorg.gradle.parallel=true' in ci_gradle_opts
@@ -176,6 +177,7 @@ manual_workflow = json.loads(subprocess.check_output(
 manual_job = manual_workflow['jobs']['build-release-apk']
 manual_build = next(s for s in manual_job['steps'] if 'SENTRY_DSN_ANDROID' in s.get('env', {}))
 assert shlex.split(manual_build['env']['GRADLE_OPTS']) == ci_gradle_opts
+assert manual_build['env']['POSTHOG_KEY'] == publisher['env']['POSTHOG_KEY']
 local_gradle_props = (root / 'android/gradle.properties').read_text().splitlines()
 assert 'org.gradle.parallel=false' in local_gradle_props
 assert 'org.gradle.workers.max=2' in local_gradle_props

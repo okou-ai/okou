@@ -178,12 +178,6 @@ internal class ConversationRunDebugRootTest : MainActivityFixture() {
     @Test
     fun replyShareKeepsTheEntireToolbarInPlaceAndBlocksCompetingActions() {
         ConversationUsageApiFixture(app.transport)
-        app.transport.interceptCommandPath(
-            "/api/chat-threads/$CHAT_PERSONAL/response-feedback/$HISTORY_RUN",
-            "PUT",
-        ) {
-            jsonResponse("""{"runId":"$HISTORY_RUN","rating":"up","reasons":[],"comment":""}""")
-        }
         openDebugChat(hasContentDescription("Credit usage"))
         waitExists(moreButtonMatcher)
         val unrated = hasContentDescription("Good response") and isEnabled() and isOff()
