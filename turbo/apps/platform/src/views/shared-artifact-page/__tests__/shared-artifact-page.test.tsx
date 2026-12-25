@@ -45,6 +45,7 @@ import {
   publicArtifactUrl,
   queryNamedButton,
 } from "../../okou-page/__tests__/chat-attachment-test-helpers.ts";
+import previewStyles from "./artifact-preview-fixture.css?inline";
 import { fileArtifactDetail } from "../../okou-page/__tests__/chat-navigation-artifact-test-helpers.ts";
 import {
   SHARED_THREAD_ID,
@@ -1104,6 +1105,59 @@ test("shared-artifact-deletion-008 withdraws Delete when an owner becomes a read
     expect(queryButtonByName("Delete")).toBeUndefined();
   });
   await expect(findNamedButton("Share")).resolves.toBeEnabled();
+});
+
+test("a shared PPTX fills the space below the toolbar before entering fullscreen", async () => {
+  const styles = document.createElement("style");
+  styles.textContent = previewStyles;
+  document.head.append(styles);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      styles.remove();
+    },
+    { once: true },
+  );
+  await openFullscreenArtifact(
+    "Field guide.pptx",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "https://media.example.test/guide.pptx",
+  );
+  const frame = await screen.findByTitle("Field guide.pptx preview");
+  expect(screen.getByRole("main")).toContainElement(frame);
+  expect(getNamedButton("Enter fullscreen")).toBeEnabled();
+  const stage = screen.getByTestId("artifact-dialog-stage");
+  const content = stage.firstElementChild;
+  expect.assert(content);
+  expect(content).toContainElement(frame);
+  expect(getComputedStyle(content).maxWidth).toBe("none");
+  expect(getComputedStyle(stage).padding).toBe("0px");
+});
+
+test("a shared DOCX keeps the framed reading layout before entering fullscreen", async () => {
+  const styles = document.createElement("style");
+  styles.textContent = previewStyles;
+  document.head.append(styles);
+  context.signal.addEventListener(
+    "abort",
+    () => {
+      styles.remove();
+    },
+    { once: true },
+  );
+  await openFullscreenArtifact(
+    "Field notes.docx",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "https://media.example.test/notes.docx",
+  );
+  const frame = await screen.findByTitle("Field notes.docx preview");
+  expect(screen.getByRole("main")).toContainElement(frame);
+  const stage = screen.getByTestId("artifact-dialog-stage");
+  const content = stage.firstElementChild;
+  expect.assert(content);
+  expect(content).toContainElement(frame);
+  expect(getComputedStyle(content).maxWidth).toBe("900px");
+  expect(getComputedStyle(stage).padding).not.toBe("0px");
 });
 
 test.each([

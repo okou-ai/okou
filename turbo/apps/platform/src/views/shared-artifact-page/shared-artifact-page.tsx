@@ -48,6 +48,7 @@ import {
   artifactFallbackSubtitle,
   artifactSupportsFullscreen,
 } from "../okou-page/artifact-display.ts";
+import { officeFilePreviewKind } from "../okou-page/office-file-preview.ts";
 import { copyAttachmentLinkToClipboard } from "../okou-page/attachment-url.ts";
 
 function ArtifactViewerActions({
@@ -323,6 +324,9 @@ export function SharedArtifactPage({
               // Escape leaves fullscreen through a document listener, which a
               // cross-origin frame would swallow, so the frame keeps the focus
               // it took on mount instead of claiming it again on the switch.
+              flushOffice={
+                officeFilePreviewKind(artifact.filename) === "presentation"
+              }
               focusHtmlOnMount={!fullscreen}
               fullscreen={fullscreen}
               imageCanvasSignals={viewer.imageCanvas}

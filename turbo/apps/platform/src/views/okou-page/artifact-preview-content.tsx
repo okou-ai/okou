@@ -42,6 +42,7 @@ type Surface = "dialog" | "sidebar";
 
 interface PreviewProps {
   surface: Surface;
+  flushOffice?: boolean;
   filename: string;
   fullscreen: boolean;
   url: string;
@@ -716,23 +717,23 @@ function HtmlBody({
 
 function DocumentFrame({
   surface,
-  fullscreen,
+  flush,
   children,
   pdf = false,
 }: {
   surface: Surface;
-  fullscreen: boolean;
+  flush: boolean;
   children: ReactNode;
   pdf?: boolean;
 }) {
   const dialog = surface === "dialog";
   return (
-    <Stage surface={surface} flush={dialog && fullscreen} scrollable={false}>
+    <Stage surface={surface} flush={dialog && flush} scrollable={false}>
       <div
         className={cn(
           "flex h-full min-h-0 w-full flex-1 overflow-hidden",
           (!dialog || !pdf) && "bg-background",
-          (!dialog || (!pdf && !fullscreen)) &&
+          (!dialog || (!pdf && !flush)) &&
             "rounded-xl border border-border/70 shadow-sm",
         )}
         data-testid={
@@ -764,7 +765,7 @@ function PdfBody({
   // Remount on URL changes so iframe navigation doesn't add a second Back step.
   // Hide Chromium's side rail, keeping explicit open parameters in the dialog.
   return (
-    <DocumentFrame surface={surface} fullscreen={fullscreen} pdf>
+    <DocumentFrame surface={surface} flush={fullscreen} pdf>
       {src === null ? (
         <Spinner surface={surface} />
       ) : (
@@ -791,6 +792,7 @@ function PdfBody({
 
 function OfficeBody({
   surface,
+  flushOffice = false,
   filename,
   url,
   fullscreen,
@@ -798,7 +800,7 @@ function OfficeBody({
   shareUrl,
 }: PreviewProps & { src: string | null; shareUrl: string | null | undefined }) {
   return (
-    <DocumentFrame surface={surface} fullscreen={fullscreen}>
+    <DocumentFrame surface={surface} flush={fullscreen || flushOffice}>
       <OfficeDocumentPreview
         resourceUrl={shareUrl === undefined ? null : (shareUrl ?? src)}
         filename={filename}
