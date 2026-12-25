@@ -13,6 +13,7 @@ import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openWebLink
+import ai.okou.android.rememberCopyConfirmation
 import ai.okou.android.rememberOkouHaptics
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
@@ -74,7 +75,6 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -293,15 +293,9 @@ internal fun ConversationReplyActions(
                 val timeFormat = LocalMarkdownTimeFormat.current
                 val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
                 // As on iOS, a copied reply confirms in place: the glyph is a check for a moment.
-                var copiedAt by remember { mutableStateOf<Long?>(null) }
-                copiedAt?.let { stamp ->
-                    LaunchedEffect(stamp) {
-                        delay(OkouMotion.confirmationMillis.toLong())
-                        copiedAt = null
-                    }
-                }
+                val copyConfirmation = rememberCopyConfirmation()
                 ReplyIconButton(
-                    if (copiedAt != null) UiR.drawable.okou_ic_check
+                    if (copyConfirmation.confirmed) UiR.drawable.okou_ic_check
                     else UiR.drawable.okou_ic_content_copy,
                     R.string.conversation_copy_reply,
                     canInvoke,
@@ -331,7 +325,7 @@ internal fun ConversationReplyActions(
                                 R.string.conversation_reply_copy_failed,
                             )
                         if (notice?.isError != true) {
-                            copiedAt = System.nanoTime()
+                            copyConfirmation.confirm()
                             haptics(OkouHaptic.Success)
                         }
                         notice?.let(currentOnCopyFeedback)
