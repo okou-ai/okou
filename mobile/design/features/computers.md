@@ -111,6 +111,8 @@ gets local controls. The active workspace is implicit.
   locations. Allow long labels and large text to wrap. While offline or
   paused, explain that access has stopped and link back to **This phone**.
   When online, link to **Agent access** for a confirmed ask or block policy.
+- If a shared folder keeps its system permission after a rename, show its
+  new name on refresh. Keep the same access settings and ongoing transfers.
 - **Add folder** opens the Android folder picker. Confirm the folder and its
   subtree in an Okou sheet before sharing. Cancelling either step leaves
   existing access intact. Reject duplicates and parent/child overlaps. An
@@ -489,8 +491,9 @@ iOS, outdated computers surface the Help card message
   `Allow agent access?` duration confirmation (reverification on grants only),
   and strict `Shared with me` read-only gating on both Android and iOS.
 - On Android, check empty, populated and unavailable folder states on a narrow
-  screen with large text. Cancel at the picker and at confirmation. Reopen a
-  folder, verify read-only behavior, renew lost permission and remove it
+  screen with large text. Cancel at the picker and at confirmation. Rename a
+  shared folder without losing permission, return and check its name and access level.
+  Reopen it, verify read-only behavior, renew lost permission and remove it
   during a transfer. Verify its original documents remain intact.
 - On Android, open a cached phone before its local identity resolves. Verify
   revocation stays available and grant durations appear once the link state

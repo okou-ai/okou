@@ -150,7 +150,7 @@ internal class DocumentTree(
             ?: throw IOException("Cannot open document")
     }
 
-    fun mode(systemWrite: Boolean, rootDocument: PhoneDocument = directory()): FolderMode {
+    fun mode(systemWrite: Boolean, rootDocument: PhoneDocument): FolderMode {
         if (!systemWrite || rootDocument.flags and Document.FLAG_DIR_SUPPORTS_CREATE == 0)
             return FolderMode.ReadOnly
         return if (localDirectory(rootDocument)?.use { true } == true) FolderMode.Writable

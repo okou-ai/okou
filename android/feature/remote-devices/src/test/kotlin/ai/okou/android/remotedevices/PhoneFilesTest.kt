@@ -74,6 +74,7 @@ internal class PhoneFilesTest {
     private var extraRows = 0
     private var rootFiles = 0
     private var duplicate = false
+    private var secondName = "Projects"
 
     private fun installProvider(listedSize: Long? = null) {
         val note = File(context.cacheDir, "note.txt").apply { writeText("hello") }
@@ -95,8 +96,8 @@ internal class PhoneFilesTest {
                 private fun MatrixCursor.document(id: String) {
                     val name =
                         when (id) {
-                            "r",
-                            "second" -> "Projects"
+                            "r" -> "Projects"
+                            "second" -> secondName
                             "sub" -> "Reports"
                             "file" -> "note.txt"
                             "other" -> "note.pdf"
@@ -338,10 +339,10 @@ internal class PhoneFilesTest {
         val secondMount = add(second)
         phone.activate(Long.MAX_VALUE)
         val session = checkNotNull(phone.session)
-        fun paths(root: String, limit: Int = 10) =
+        fun paths(root: String, limit: Int = 10, query: String = "note") =
             session
                 .transfer()
-                .open("search", root, ""","q":"note","limit":$limit""")
+                .open("search", root, ""","q":"$query","limit":$limit""")
                 .body
                 .getValue("items")
                 .jsonArray
@@ -368,11 +369,23 @@ internal class PhoneFilesTest {
         var cancelled = false
         val browsing = session.newTransfer(Long.MAX_VALUE) { cancelled = true }
         assertEquals(200, browsing.open("search", "~/", ""","q":"","limit":10""").status)
+        secondName = "Receipts"
+        phone.refresh()
+        assertFalse(cancelled)
+        assertEquals(listOf(secondMount), paths("~", limit = 1, query = "Receipts"))
         phone.remove(firstMount)
         assertTrue(cancelled)
+        val home = session.transfer().open("list", "~").body
+        val remaining = home.getValue("directories").jsonArray.single().jsonObject
+        assertEquals("Receipts", remaining.getValue("name").jsonPrimitive.content)
+        assertEquals("/$secondMount", remaining.getValue("path").jsonPrimitive.content)
         assertEquals(listOf(other), paths("/"))
         phone.resolver.releasePersistableUriPermission(second, flags)
         assertTrue(paths("~").isEmpty())
+        phone.refresh()
+        val lost = checkNotNull(phone.state.value.entries).single()
+        assertEquals(FolderMode.Lost, lost.mode)
+        assertEquals("Receipts", lost.folder.name)
         phone.deactivate()
     }
 

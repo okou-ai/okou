@@ -139,7 +139,7 @@ internal constructor(
         withContext(io) {
             try {
                 val folders = store.data.data.first().folders(key)
-                val entries = folders.map { inspect(it) }
+                val entries = resolveEntries(folders, refresh = true)
                 store.lock.withLock {
                     if (store.data.data.first().folders(key) == folders) publish(entries)
                 }
@@ -150,22 +150,32 @@ internal constructor(
             }
         }
 
+    private fun resolveEntries(folders: List<PhoneFolder>, refresh: Boolean): List<FolderEntry> {
+        val previous = state.value.entries.orEmpty().associateBy { it.folder.mount }
+        return folders.map { saved ->
+            val entry = previous[saved.mount] ?: return@map inspect(saved)
+            // Keep the last provider name through settings changes and loss of access.
+            val folder = saved.copy(name = entry.folder.name)
+            if (refresh) inspect(folder) else entry.copy(folder = folder)
+        }
+    }
+
     private fun inspect(folder: PhoneFolder): FolderEntry {
-        val mode =
-            try {
-                val uri = folder.uri
-                val grant =
-                    resolver.persistedUriPermissions.find { it.uri == uri && it.isReadPermission }
-                if (grant == null) FolderMode.Lost
-                else DocumentTree(resolver, uri).mode(grant.isWritePermission)
-            } catch (_: SecurityException) {
-                FolderMode.Lost
-            } catch (_: java.io.FileNotFoundException) {
-                FolderMode.Lost
-            } catch (_: Exception) {
-                FolderMode.Unavailable
-            }
-        return FolderEntry(folder, mode)
+        return try {
+            val uri = folder.uri
+            val grant =
+                resolver.persistedUriPermissions.find { it.uri == uri && it.isReadPermission }
+                    ?: return FolderEntry(folder, FolderMode.Lost)
+            val tree = DocumentTree(resolver, uri)
+            val root = tree.directory()
+            FolderEntry(folder.copy(name = root.name), tree.mode(grant.isWritePermission, root))
+        } catch (_: SecurityException) {
+            FolderEntry(folder, FolderMode.Lost)
+        } catch (_: java.io.FileNotFoundException) {
+            FolderEntry(folder, FolderMode.Lost)
+        } catch (_: Exception) {
+            FolderEntry(folder, FolderMode.Unavailable)
+        }
     }
 
     private fun publish(entries: List<FolderEntry>, failed: Boolean = false) {
@@ -277,12 +287,7 @@ internal constructor(
                             releaseUnused(added, store.data.data.first())
                             throw failure
                         }
-                    val previous = state.value.entries.orEmpty().associateBy { it.folder.mount }
-                    publish(
-                        next.map { item ->
-                            previous[item.mount]?.copy(folder = item) ?: inspect(item)
-                        },
-                    )
+                    publish(resolveEntries(next, refresh = false))
                     releaseUnused(
                         current.filter { old -> next.none { it.tree == old.tree } },
                         saved,
