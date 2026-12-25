@@ -18,6 +18,7 @@ import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -166,7 +167,7 @@ suspend fun uploadChatAttachment(
             } finally {
                 // Once completion is attempted the server may already own the confirmed object.
                 if (!partsUploaded) {
-                    withContext(NonCancellable) {
+                    withContext(NonCancellable + Dispatchers.IO) {
                         withTimeoutOrNull(5.seconds) {
                             try {
                                 api.write {
