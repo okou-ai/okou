@@ -143,10 +143,13 @@ const loadScopedCodexAccountsWithRefreshSecrets$ = command(
     readonly dueAccountIds: ReadonlySet<string>;
   } | null> => {
     const db = get(db$);
-    const activeCodex = and(
+    const connectedCodex = and(
       eq(modelProviderAccounts.type, CODEX_ACCOUNT_TYPE),
-      eq(modelProviderAccounts.needsReconnect, false),
       isNull(modelProviderAccounts.disconnectedAt),
+    );
+    const activeCodex = and(
+      connectedCodex,
+      eq(modelProviderAccounts.needsReconnect, false),
     );
     const refreshSecretName = getChatgptRefreshSecretName();
     const dueAccounts = await db
@@ -192,9 +195,10 @@ const loadScopedCodexAccountsWithRefreshSecrets$ = command(
       return { accounts: dueAccounts, dueAccountIds };
     }
 
-    // Load only connected same-identity candidate siblings so unrelated non-due
-    // bindings are never fetched or decrypted via KMS while shared refresh
-    // tokens still rotate together across organizations.
+    // Load connected same-identity candidate siblings (including bindings marked
+    // needsReconnect from an earlier race) so unrelated non-due bindings are
+    // never fetched or KMS-decrypted while shared refresh tokens rotate and heal
+    // together across organizations.
     const siblingAccounts = await db
       .select(codexRefreshAccountColumns)
       .from(modelProviderAccounts)
@@ -210,7 +214,7 @@ const loadScopedCodexAccountsWithRefreshSecrets$ = command(
       )
       .where(
         and(
-          activeCodex,
+          connectedCodex,
           notInArray(modelProviderAccounts.id, dueIds),
           identityMatch,
         ),

@@ -607,4 +607,166 @@ describe("GET /api/cron/refresh-codex-tokens", () => {
       datedRefreshToken,
     ]);
   });
+
+  it("heals reconnect-marked siblings sharing a due refresh token without retrying unrelated revoked siblings", async () => {
+    mockEnv("CRON_SECRET", "codex-cron-secret");
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-client-id");
+    mockNow(BASE_TIME);
+
+    const app = setupApp({ context, routes });
+    const cronClient = app(cronRefreshCodexTokensContract);
+
+    const sharedAccountId = `acct_cron_heal_${randomUUID()}`;
+    const sharedEmail = `cron-heal-${randomUUID()}@example.test`;
+    const sharedRefreshToken = `rt_cron_heal_1_${randomUUID()}`;
+    const rotatedRefreshToken = `rt_cron_heal_2_${randomUUID()}`;
+    const deadRefreshToken = `rt_cron_dead_${randomUUID()}`;
+    const expSoonSeconds = Math.floor((BASE_TIME + 2 * HOUR_MS) / 1000);
+    const rotatedExpSeconds = Math.floor((BASE_TIME + 10 * DAY_MS) / 1000);
+
+    const memberA = {
+      orgId: `org_${randomUUID()}`,
+      userId: `user_${randomUUID()}`,
+    };
+    const memberB = {
+      orgId: `org_${randomUUID()}`,
+      userId: `user_${randomUUID()}`,
+    };
+    const memberC = {
+      orgId: `org_${randomUUID()}`,
+      userId: `user_${randomUUID()}`,
+    };
+
+    const idB = await connectCodexMember(app, {
+      ...memberB,
+      accountId: sharedAccountId,
+      email: sharedEmail,
+      accessToken: encodeJwt({ exp: expSoonSeconds, jti: "at_cron_heal_b" }),
+      refreshToken: sharedRefreshToken,
+      expSeconds: expSoonSeconds,
+    });
+    const idC = await connectCodexMember(app, {
+      ...memberC,
+      accountId: sharedAccountId,
+      email: sharedEmail,
+      accessToken: encodeJwt({ exp: expSoonSeconds, jti: "at_cron_dead_c" }),
+      refreshToken: deadRefreshToken,
+      expSeconds: expSoonSeconds,
+    });
+
+    // Mark both B (same refresh token) and C (different revoked refresh token)
+    // as needsReconnect before A becomes due.
+    server.use(
+      codexRefreshHandler(
+        [sharedRefreshToken, deadRefreshToken],
+        (refreshToken) => {
+          return HttpResponse.json(
+            {
+              error: {
+                code:
+                  refreshToken === sharedRefreshToken
+                    ? "refresh_token_reused"
+                    : "refresh_token_expired",
+                message: "Refresh token rejected",
+              },
+            },
+            { status: 401 },
+          );
+        },
+      ),
+    );
+    await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    const [markedB] = await listCodexProviders(app, memberB);
+    const [markedC] = await listCodexProviders(app, memberC);
+    expect(markedB).toMatchObject({
+      id: idB,
+      needsReconnect: true,
+      lastRefreshErrorCode: "refresh_token_reused",
+    });
+    expect(markedC).toMatchObject({
+      id: idC,
+      needsReconnect: true,
+      lastRefreshErrorCode: "refresh_token_expired",
+    });
+
+    const idA = await connectCodexMember(app, {
+      ...memberA,
+      accountId: sharedAccountId,
+      email: sharedEmail,
+      accessToken: encodeJwt({ exp: expSoonSeconds, jti: "at_cron_heal_a" }),
+      refreshToken: sharedRefreshToken,
+      expSeconds: expSoonSeconds,
+    });
+
+    const refreshCalls: string[] = [];
+    server.use(
+      codexRefreshHandler(
+        [sharedRefreshToken, rotatedRefreshToken, deadRefreshToken],
+        (refreshToken) => {
+          refreshCalls.push(refreshToken);
+          return HttpResponse.json({
+            access_token: encodeJwt({
+              exp: rotatedExpSeconds,
+              jti: `at_cron_healed_${randomUUID()}`,
+            }),
+            refresh_token: rotatedRefreshToken,
+          });
+        },
+      ),
+    );
+
+    await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(refreshCalls).toStrictEqual([sharedRefreshToken]);
+
+    const [healedA] = await listCodexProviders(app, memberA);
+    const [healedB] = await listCodexProviders(app, memberB);
+    const [stillDeadC] = await listCodexProviders(app, memberC);
+    expect(healedA).toMatchObject({
+      id: idA,
+      needsReconnect: false,
+      lastRefreshErrorCode: null,
+    });
+    expect(healedB).toMatchObject({
+      id: idB,
+      needsReconnect: false,
+      lastRefreshErrorCode: null,
+    });
+    expect(stillDeadC).toMatchObject({
+      id: idC,
+      needsReconnect: true,
+      lastRefreshErrorCode: "refresh_token_expired",
+    });
+
+    // Running immediately is a no-op because both A and B now expire at +10d.
+    await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(refreshCalls).toStrictEqual([sharedRefreshToken]);
+
+    // Advancing to +9.5d rotates the healed group once with the new refresh token.
+    mockNow(BASE_TIME + 9 * DAY_MS + 12 * HOUR_MS);
+    await accept(
+      cronClient.refresh({
+        headers: { authorization: "Bearer codex-cron-secret" },
+      }),
+      [200],
+    );
+    expect(refreshCalls).toStrictEqual([
+      sharedRefreshToken,
+      rotatedRefreshToken,
+    ]);
+  });
 });
