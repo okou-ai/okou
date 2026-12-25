@@ -1,6 +1,10 @@
 /** Disallow tests that depend on a real delay, fake timer, or elapsed wall time. */
 
-import { AST_NODE_TYPES, type TSESTree } from "@typescript-eslint/utils";
+import {
+  AST_NODE_TYPES,
+  ASTUtils,
+  type TSESTree,
+} from "@typescript-eslint/utils";
 import { createRule } from "../utils.ts";
 
 type DelayKind = "delay" | "fakeTimer" | "elapsedTime";
@@ -18,6 +22,7 @@ type MessageIds =
   | "noDelayImport"
   | "noSetTimeout"
   | "noSetInterval"
+  | "noBusyWait"
   | "noFakeTimer"
   | "noElapsedTime";
 
@@ -69,6 +74,29 @@ function isWallClockDelta(node: TSESTree.Expression): boolean {
   );
 }
 
+function isLoopClock(node: TSESTree.CallExpression): boolean {
+  const { callee } = node;
+  if (callee.type === AST_NODE_TYPES.Identifier) {
+    return callee.name === "monotonicNow";
+  }
+  if (isWallClockNow(node)) {
+    return true;
+  }
+  if (
+    callee.type !== AST_NODE_TYPES.MemberExpression ||
+    callee.object.type !== AST_NODE_TYPES.MemberExpression ||
+    !ASTUtils.isIdentifier(callee.object.object)
+  ) {
+    return false;
+  }
+  const clock = memberName(callee.object);
+  return (
+    ["globalThis", "window"].includes(callee.object.object.name) &&
+    (clock === "Date" || clock === "performance") &&
+    memberName(callee) === "now"
+  );
+}
+
 export default createRule<Options, MessageIds>({
   name: "no-test-delay",
   defaultOptions: [{}],
@@ -111,6 +139,8 @@ export default createRule<Options, MessageIds>({
       noDelayImport: DELAY_MESSAGE,
       noSetTimeout: DELAY_MESSAGE,
       noSetInterval: DELAY_MESSAGE,
+      noBusyWait:
+        "Do not spin on a clock in tests. Advance a controlled clock or wait for an observable result.",
       noFakeTimer:
         "Do not use fake timers in tests. Use the scoped application clock or synchronize on observable behavior.",
       noElapsedTime:
@@ -159,7 +189,115 @@ export default createRule<Options, MessageIds>({
       return false;
     }
 
+    function checkLoop(
+      loop:
+        | TSESTree.WhileStatement
+        | TSESTree.DoWhileStatement
+        | TSESTree.ForStatement,
+    ) {
+      const { test, body } = loop;
+      const update =
+        loop.type === AST_NODE_TYPES.ForStatement ? loop.update : null;
+      const unbounded =
+        !test || (test.type === AST_NODE_TYPES.Literal && Boolean(test.value));
+
+      function readsClock(node: TSESTree.Node, followWrites = true): boolean {
+        switch (node.type) {
+          case AST_NODE_TYPES.CallExpression:
+            if (
+              node.callee.type === AST_NODE_TYPES.MemberExpression &&
+              ASTUtils.isIdentifier(node.callee.object) &&
+              node.callee.object.name === "Math"
+            ) {
+              return node.arguments.some((arg) =>
+                readsClock(arg, followWrites),
+              );
+            }
+            return isLoopClock(node);
+          case AST_NODE_TYPES.BinaryExpression:
+          case AST_NODE_TYPES.LogicalExpression:
+            return (
+              readsClock(node.left, followWrites) ||
+              readsClock(node.right, followWrites)
+            );
+          case AST_NODE_TYPES.UnaryExpression:
+            return readsClock(node.argument, followWrites);
+          case AST_NODE_TYPES.ChainExpression:
+          case AST_NODE_TYPES.TSAsExpression:
+          case AST_NODE_TYPES.TSNonNullExpression:
+            return readsClock(node.expression, followWrites);
+          case AST_NODE_TYPES.AssignmentExpression:
+            return readsClock(node.right, followWrites);
+          case AST_NODE_TYPES.Identifier: {
+            if (!followWrites) {
+              return false;
+            }
+            // Follow one local sample per iteration, never a fixed start time
+            // from before the loop, a for initializer, or a nested callback.
+            const scope = context.sourceCode.getScope(node);
+            const variable = ASTUtils.findVariable(scope, node.name);
+            return (
+              variable?.references.some(
+                ({ from, writeExpr }) =>
+                  writeExpr != null &&
+                  from.variableScope === scope.variableScope &&
+                  writeExpr.range[0] >= (update ?? body).range[0] &&
+                  writeExpr.range[1] <= body.range[1] &&
+                  readsClock(writeExpr, false),
+              ) ?? false
+            );
+          }
+          default:
+            return false;
+        }
+      }
+
+      // Only a clock guard that controls iteration matters. Stop at nested
+      // functions and loops, which have their own control flow.
+      function hasTimedJump(
+        statement: TSESTree.Statement,
+        timed = false,
+      ): boolean {
+        switch (statement.type) {
+          case AST_NODE_TYPES.BlockStatement:
+            return statement.body.some((child) => hasTimedJump(child, timed));
+          case AST_NODE_TYPES.IfStatement: {
+            const guarded = timed || readsClock(statement.test);
+            return (
+              hasTimedJump(statement.consequent, guarded) ||
+              (statement.alternate !== null &&
+                hasTimedJump(statement.alternate, guarded))
+            );
+          }
+          case AST_NODE_TYPES.ContinueStatement:
+            // A counted for-loop still advances when filtering items by time.
+            return timed && (unbounded || !update);
+          case AST_NODE_TYPES.BreakStatement:
+          case AST_NODE_TYPES.ReturnStatement:
+          case AST_NODE_TYPES.ThrowStatement:
+            return timed;
+          default:
+            return false;
+        }
+      }
+
+      const only =
+        body.type === AST_NODE_TYPES.BlockStatement && body.body.length === 1
+          ? body.body[0]
+          : body;
+      const spins =
+        unbounded &&
+        only.type === AST_NODE_TYPES.ExpressionStatement &&
+        readsClock(only.expression);
+      if ((test && readsClock(test)) || hasTimedJump(body) || spins) {
+        context.report({ node: loop, messageId: "noBusyWait" });
+      }
+    }
+
     return {
+      WhileStatement: checkLoop,
+      DoWhileStatement: checkLoop,
+      ForStatement: checkLoop,
       ImportDeclaration(node) {
         if (allowedKinds.has("delay")) {
           return;
