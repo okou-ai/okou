@@ -168,9 +168,10 @@ function ImageThumbnails({ images, index }: Thumbnails) {
                   }
                 }}
                 className={cn(
-                  "size-12 shrink-0 overflow-hidden border-0 bg-muted p-0 hover:opacity-90 sm:size-14",
-                  selected &&
-                    "ring-2 ring-primary ring-offset-2 ring-offset-background",
+                  "relative size-12 shrink-0 overflow-hidden border-(length:--border-width-emphasis) bg-muted p-0 hover:opacity-90 sm:size-14",
+                  selected
+                    ? "border-primary dark:border-primary"
+                    : "border-transparent",
                 )}
               >
                 <ThumbnailImage image={image} />
