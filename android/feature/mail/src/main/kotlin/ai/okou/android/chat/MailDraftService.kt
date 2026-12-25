@@ -194,22 +194,25 @@ val MailDraftStatus.isInFlight: Boolean
     get() = this == MailDraftStatus.SENDING || this == MailDraftStatus.QUEUED
 
 private fun resolveEffectiveStatus(
-    stored: MailDraftStatus?,
+    member: MailDraftBatchMember?,
     detail: MailDraftStatus?,
-): MailDraftStatus? =
-    when {
+): MailDraftStatus? {
+    if (member != null && !member.isAvailable) return null
+    val stored = member?.status
+    return when {
         stored?.isTerminal == true -> stored
         // The batch can learn about a send while the previous editable details are still visible.
         stored?.isInFlight == true && detail == MailDraftStatus.DRAFT -> stored
         else -> detail ?: stored
     }
+}
 
 internal fun MailDraftBatchMember?.effectiveStatus(draft: MailDraft?): MailDraftStatus? =
-    resolveEffectiveStatus(this?.status, draft?.status)
+    resolveEffectiveStatus(this, draft?.status)
 
 internal fun MailDraftBatchMember?.effectiveReviewStatus(
     summary: MailReviewDraft?,
-): MailDraftStatus? = resolveEffectiveStatus(this?.status, summary?.status)
+): MailDraftStatus? = resolveEffectiveStatus(this, summary?.status)
 
 internal fun MailDraftBatchMember?.needsReconnect(draft: MailDraft?): Boolean {
     val status = effectiveStatus(draft)

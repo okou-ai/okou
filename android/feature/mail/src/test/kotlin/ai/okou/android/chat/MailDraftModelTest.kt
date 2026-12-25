@@ -6,6 +6,7 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import java.io.IOException
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -358,6 +359,7 @@ class MailDraftModelTest {
         var onGet: (suspend (String) -> MailDraft)? = null
         var beforeRead: suspend () -> Unit = {}
         var beforeBatch: suspend () -> Unit = {}
+        var unavailableBatchMembers: Set<String> = emptySet()
 
         override fun draftFor(id: String): MailDraft? = drafts[id]
 
@@ -365,7 +367,8 @@ class MailDraftModelTest {
             drafts[id] = draft
         }
 
-        override fun batchMembers(): Map<String, MailDraft?> = drafts.toMap()
+        override fun batchMembers(): Map<String, MailDraft?> =
+            drafts.mapValues { (id, draft) -> draft.takeUnless { id in unavailableBatchMembers } }
 
         override suspend fun get(id: String): MailDraft {
             reads += id
@@ -380,7 +383,7 @@ class MailDraftModelTest {
 
         override suspend fun getBatch(id: String): MailDraftBatch {
             batchReads += id
-            val snapshot = mailBatch(drafts)
+            val snapshot = mailBatch(batchMembers())
             beforeBatch()
             return snapshot
         }
@@ -658,9 +661,11 @@ class MailDraftBulkModelTest {
     fun bulkSendLocksMissingResponseItemsSuppressesEnqueueGetStormsAndGuardsReviewedDrafts() =
         mailTest {
             fixture.onSessionFailure = {}
+            val reviewedThird = mailDraft("Before edit")
             fixture[firstMailId] = mailDraft("Original")
             fixture[secondMailId] = mailDraft("Queued")
-            activateWithBatch(firstMailId, secondMailId)
+            fixture[thirdMailId] = reviewedThird.copy(subject = "Edited remotely")
+            activateWithBatch(firstMailId, secondMailId, thirdMailId)
             // 1. Missing item in 200 response stays PendingWrite.Send / SendUnconfirmed, while
             // in-flight enqueue mailDraftChanged for QUEUED does not trigger per-draft GETs.
             val readsBeforeMissing = fixture.reads.size
@@ -677,9 +682,6 @@ class MailDraftBulkModelTest {
             assertSendLocked(firstMailId)
             assertEquals(readsBeforeMissing, fixture.reads.size)
             // 2. Reviewed snapshot mismatch skips sending and marks Error.ReviewChanged.
-            val reviewedThird = mailDraft("Before edit")
-            fixture[thirdMailId] = reviewedThird.copy(subject = "Edited remotely")
-            activate(thirdMailId)
             fixture.batchSends.clear()
             idle {
                 model.sendBatch(
@@ -923,6 +925,238 @@ class MailDraftBulkModelTest {
         assertEquals(batchReadsBeforeReadback, fixture.batchReads.size)
         assertEquals(sessionsBeforeReadback + 1, fixture.sessionFailures.size)
         assertTrue(fixture.sessionFailures.last() is ApiFailure.UpdateRequired)
+    }
+
+    @Test
+    fun unavailableBatchMemberBlocksSendAndDiscardWhileStreamIsHeldAndKeepsSiblingReady() =
+        mailTest {
+            val first = outlookDraft("First outlook")
+            val second = outlookDraft("Second outlook")
+            fixture.setDrafts(firstMailId to first, secondMailId to second)
+            idle { model.activateBatch(mailBatchId, reviewing = true) }
+            assertTrue(fixture.reads.isEmpty())
+
+            val firstSummary = first.toReviewDraft()
+            val secondSummary = second.toReviewDraft()
+            model.toggleBatchSelection(mailBatchId, firstMailId, checked = true)
+            model.toggleBatchSelection(mailBatchId, secondMailId, checked = true)
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                listOf(firstMailId to firstSummary),
+            )
+
+            val streamGate = CompletableDeferred<Unit>()
+            completeOnExit(streamGate) {
+                fixture.reviewStreamHandler = { flow { streamGate.await() } }
+                fixture.unavailableBatchMembers = setOf(firstMailId)
+                step { fixture.changes.emit(ChatChanges(resync = true)) }
+
+                val membersById = batchDrafts().associateBy { it.mailDraftId }
+                val memberReviews = checkNotNull(model.batchMemberReviews.value[mailBatchId])
+                assertFalse(membersById.getValue(firstMailId).isAvailable)
+                assertTrue(membersById.getValue(secondMailId).isAvailable)
+                assertEquals(
+                    setOf(secondMailId),
+                    model.batchReviews.value[mailBatchId]?.selectedIds,
+                )
+                val sendConfirm = checkNotNull(model.batchReviews.value[mailBatchId]?.confirmation)
+                assertFalse(sendConfirm.isEligible(membersById, memberReviews))
+
+                // Confirming Send while the replacement stream is held skips A without writes.
+                step { model.confirmAndSendBatch(mailBatchId) }
+                assertTrue(fixture.batchSends.isEmpty())
+                batchResult().assertFields(skipped = 1, clearedIds = setOf(firstMailId))
+                assertTrue(fixture.reads.isEmpty())
+
+                // Confirming Discard while the replacement stream is held also skips A.
+                model.openBatchConfirmation(
+                    mailBatchId,
+                    MailDraftModel.Write.Delete,
+                    listOf(firstMailId to firstSummary),
+                )
+                val discardConfirm =
+                    checkNotNull(model.batchReviews.value[mailBatchId]?.confirmation)
+                assertFalse(discardConfirm.isEligible(membersById, memberReviews))
+                step { model.confirmAndDiscardBatch(mailBatchId) }
+                assertTrue(fixture.deletes.isEmpty())
+                batchResult().assertFields(skipped = 1, clearedIds = setOf(firstMailId))
+                assertTrue(fixture.reads.isEmpty())
+
+                // Ready sibling B stays usable for Send without fetching full details.
+                model.openBatchConfirmation(
+                    mailBatchId,
+                    MailDraftModel.Write.Send,
+                    listOf(secondMailId to secondSummary),
+                )
+                val siblingConfirm =
+                    checkNotNull(model.batchReviews.value[mailBatchId]?.confirmation)
+                assertTrue(siblingConfirm.isEligible(membersById, memberReviews))
+                step { model.confirmAndSendBatch(mailBatchId) }
+                assertEquals(listOf(listOf(secondMailId)), fixture.batchSends)
+                batchResult().assertFields(sent = 1, clearedIds = setOf(secondMailId))
+                assertTrue(fixture.reads.isEmpty())
+            }
+        }
+
+    @Test
+    fun gmailReviewCheckAndSequentialSendRecheckMemberAvailabilityBeforeWriting() = mailTest {
+        val first = mailDraft("First gmail").copy(gmailMessageId = "rev-1")
+        val second = outlookDraft("Second outlook")
+        fixture.setDrafts(firstMailId to first, secondMailId to second)
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        assertTrue(fixture.reads.isEmpty())
+
+        val switchGate = SuspendGate()
+        val streamGate = CompletableDeferred<Unit>()
+        completeOnExit(switchGate.release, streamGate) {
+            fixture.onSwitches = {
+                switchGate.hold()
+                setOf("_googleOAuthRemediation")
+            }
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Send,
+                listOf(
+                    firstMailId to first.toReviewDraft(),
+                    secondMailId to second.toReviewDraft(),
+                ),
+            )
+            step { model.confirmAndSendBatch(mailBatchId) }
+            switchGate.started.await()
+            assertTrue(model.batchReviews.value[mailBatchId]?.checkingGmailReview == true)
+
+            // Resync marks Gmail member A unavailable while featureSwitches.read() is in flight
+            // and holds the replacement summary stream.
+            fixture.reviewStreamHandler = { flow { streamGate.await() } }
+            fixture.unavailableBatchMembers = setOf(firstMailId)
+            step { fixture.changes.emit(ChatChanges(resync = true)) }
+
+            step { switchGate.release.complete(Unit) }
+            // Gmail member A is skipped without review/write; Outlook sibling B sends directly
+            // without fetching full details.
+            assertTrue(fixture.reviewActions.isEmpty())
+            assertTrue(fixture.sends.isEmpty())
+            assertTrue(fixture.reads.isEmpty())
+            assertEquals(listOf(listOf(secondMailId)), fixture.batchSends)
+            batchResult()
+                .assertFields(sent = 1, skipped = 1, clearedIds = setOf(firstMailId, secondMailId))
+        }
+
+        // Sequential reviewed Gmail send rechecks queued sibling availability after an approval
+        // decision and retires an active prompt if its own batch member becomes unavailable.
+        val gmailOne = mailDraft("Gmail one").copy(gmailMessageId = "rev-a")
+        val gmailTwo = mailDraft("Gmail two").copy(gmailMessageId = "rev-b")
+        val gmailThree = mailDraft("Gmail three").copy(gmailMessageId = "rev-c")
+        fixture.reviewStreamHandler = null
+        fixture.unavailableBatchMembers = emptySet()
+        fixture.onSwitches = { setOf("_googleOAuthRemediation") }
+        fixture.setDrafts(
+            firstMailId to gmailOne,
+            secondMailId to gmailTwo,
+            thirdMailId to gmailThree,
+        )
+        val reviewedIds = mutableListOf<String>()
+        fixture.onReviewed = { id, _, answer ->
+            reviewedIds += id
+            if (answer == null) {
+                gmailPrompt(id)
+            } else {
+                val sent = fixture[id].copy(status = Status.SENT)
+                fixture[id] = sent
+                GmailSendResult.Updated(sent)
+            }
+        }
+        model.closeBatchReview(mailBatchId)
+        model.deactivateBatch(mailBatchId)
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        idle { model.observeBatchResumed(mailBatchId, refresh = false) }
+        fixture.reads.clear()
+        fixture.sends.clear()
+        fixture.batchSends.clear()
+
+        model.openBatchConfirmation(
+            mailBatchId,
+            MailDraftModel.Write.Send,
+            listOf(
+                firstMailId to gmailOne.toReviewDraft(),
+                secondMailId to gmailTwo.toReviewDraft(),
+            ),
+        )
+        step { model.confirmAndSendBatch(mailBatchId) }
+        val firstPrompt = model.gmailReviews.value.getValue(firstMailId)
+
+        // While waiting on Gmail approval for firstMailId, resync marks secondMailId unavailable.
+        fixture.unavailableBatchMembers = setOf(secondMailId)
+        step { fixture.changes.emit(ChatChanges(resync = true)) }
+        idle { model.chooseGmail(firstPrompt, firstPrompt.approval.allow) }
+
+        assertEquals(listOf(firstMailId, firstMailId), reviewedIds)
+        assertTrue(secondMailId !in fixture.reads)
+        assertTrue(fixture.reads.all { it == firstMailId })
+        assertTrue(fixture.sends.isEmpty())
+        assertTrue(fixture.batchSends.isEmpty())
+        batchResult()
+            .assertFields(sent = 1, skipped = 1, clearedIds = setOf(firstMailId, secondMailId))
+
+        // Retiring an active prompt when its own batch member becomes unavailable on refresh.
+        reviewedIds.clear()
+        fixture.reads.clear()
+        model.openBatchConfirmation(
+            mailBatchId,
+            MailDraftModel.Write.Send,
+            listOf(thirdMailId to gmailThree.toReviewDraft()),
+        )
+        step { model.confirmAndSendBatch(mailBatchId) }
+        assertTrue(thirdMailId in model.gmailReviews.value)
+
+        fixture.unavailableBatchMembers = setOf(secondMailId, thirdMailId)
+        idle { model.observeBatchResumed(mailBatchId, refresh = true) }
+        assertTrue(model.gmailReviews.value.isEmpty())
+        assertEquals(listOf(thirdMailId), reviewedIds)
+        batchResult().assertFields(skipped = 1, clearedIds = setOf(thirdMailId))
+    }
+
+    @Test
+    fun sequentialBulkDiscardRechecksMemberAvailabilityBeforeEachDelete() = mailTest {
+        val first = mailDraft("First gmail")
+        val second = mailDraft("Second gmail")
+        fixture.setDrafts(firstMailId to first, secondMailId to second)
+        idle { model.activateBatch(mailBatchId, reviewing = true) }
+        assertTrue(fixture.reads.isEmpty())
+
+        val deleteGate = SuspendGate()
+        completeOnExit(deleteGate.release) {
+            fixture.beforeDelete = {
+                if (fixture.deletes.lastOrNull() == firstMailId) deleteGate.hold()
+            }
+            model.openBatchConfirmation(
+                mailBatchId,
+                MailDraftModel.Write.Delete,
+                listOf(
+                    firstMailId to first.toReviewDraft(),
+                    secondMailId to second.toReviewDraft(),
+                ),
+            )
+            step { model.confirmAndDiscardBatch(mailBatchId) }
+            deleteGate.started.await()
+            assertEquals(listOf(firstMailId), fixture.deletes)
+
+            // While the first delete is in flight (replacement stream deferred because busy),
+            // a batch resync marks the second member unavailable.
+            fixture.unavailableBatchMembers = setOf(secondMailId)
+            step { fixture.changes.emit(ChatChanges(resync = true)) }
+
+            idle { deleteGate.release.complete(Unit) }
+            assertEquals(listOf(firstMailId), fixture.deletes)
+            batchResult()
+                .assertFields(
+                    discarded = 1,
+                    skipped = 1,
+                    clearedIds = setOf(firstMailId, secondMailId),
+                )
+            assertTrue(fixture.reads.isEmpty())
+        }
     }
 }
 
