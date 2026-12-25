@@ -18,7 +18,7 @@ android-gradle-dependencies/:
 - robolectric-v1/<os>-<arch>/<robolectric-version>.tar.zst: preinstrumented
   Robolectric Android SDK JARs unpacked into ~/.m2/repository, restored in
   parallel on app-jvm-tests, module-tests, and feature-tests (published on main
-  module-tests).
+  module-tests, with additive new-SDK updates from main feature-tests).
 
 Both commands log safe numeric phase timings without URLs, keys or credentials.
 Configuration errors fail the step. Restore misses let Gradle and Robolectric
@@ -64,6 +64,7 @@ MAVEN_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._+-]{1,255}")
 HELPER_MS_PATTERN = re.compile(r"[0-9]{1,7}")
 UNIT_TEST_SEED_JOBS = frozenset({"app-jvm-tests", "module-tests", "feature-tests", "lint"})
 ROBOLECTRIC_SEED_JOBS = frozenset({"app-jvm-tests", "module-tests", "feature-tests"})
+ROBOLECTRIC_SEED_WRITER_JOBS = frozenset({"module-tests", "feature-tests"})
 BASE_FILES_MANIFEST = "android-gradle-base-files.json"
 ROBOLECTRIC_MANIFEST = "android-robolectric-restored.json"
 METRIC_ORDER = (
@@ -389,6 +390,14 @@ def is_test_seed_writer():
     )
 
 
+def is_robolectric_seed_writer():
+    return (
+        os.getenv("GITHUB_EVENT_NAME") == "push"
+        and os.getenv("GITHUB_REF") == "refs/heads/main"
+        and os.getenv("GITHUB_JOB") in ROBOLECTRIC_SEED_WRITER_JOBS
+    )
+
+
 def restores_unit_test_seed():
     return os.getenv("GITHUB_JOB") in UNIT_TEST_SEED_JOBS
 
@@ -679,7 +688,7 @@ def run_restore(inputs):
                 else:
                     if hit != "exact" and is_test_seed_writer():
                         write_github_outputs(**{"robolectric-refresh": "true"})
-                    if is_test_seed_writer():
+                    if is_robolectric_seed_writer():
                         write_manifest(ROBOLECTRIC_MANIFEST, staged_jars)
                     summary = format_metrics(robo_res["metrics"], robo_res["start"])
                     print(f"Android Robolectric SDKs: {hit} R2 hit ({summary})")
@@ -828,15 +837,15 @@ def run_publish(inputs):
 
 def run_publish_test(inputs):
     start = time.monotonic()
-    if not is_test_seed_writer():
+    if not is_robolectric_seed_writer():
         summary = format_metrics({}, start)
         print(f"::warning::Android unit-test dependency cache publish skipped (ValueError; {summary})")
         return
     did_work = False
-    if os.getenv("GRADLE_TEST_REFRESH") == "true":
+    if is_test_seed_writer() and os.getenv("GRADLE_TEST_REFRESH") == "true":
         publish_unit_test_seed(inputs)
         did_work = True
-    if publish_robolectric_seed(os.getenv("ROBOLECTRIC_REFRESH") == "true"):
+    if publish_robolectric_seed(is_test_seed_writer() and os.getenv("ROBOLECTRIC_REFRESH") == "true"):
         did_work = True
     if not did_work:
         summary = format_metrics({}, start)

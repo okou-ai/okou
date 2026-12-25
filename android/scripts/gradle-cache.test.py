@@ -413,6 +413,28 @@ class CacheTest(unittest.TestCase):
     def test_unit_test_and_robolectric_seeds_lifecycle_and_job_scoping(self):
         self.seed()
 
+        # Cold main feature-tests restore does not schedule or race initial seed publication.
+        cold_feat_home = self.root / "main-feature-tests-cold"
+        cold_feat_m2 = self.root / "main-feature-m2-cold"
+        cold_feat_tmp = self.root / "main-feature-tmp-cold"
+        cold_feat_out, _, _ = self.run_cli(
+            "restore", cold_feat_home, GITHUB_JOB="feature-tests",
+            OKOU_M2_REPOSITORY=str(cold_feat_m2), RUNNER_TEMP=str(cold_feat_tmp),
+        )
+        self.assertEqual(cold_feat_out, {})
+        self.write_files(
+            cold_feat_m2,
+            [Path("org/robolectric/android-all-instrumented/12.1-robolectric-8229987-i7/android-all-instrumented-12.1-robolectric-8229987-i7.jar")],
+        )
+        (self.root / "aws-called").unlink(missing_ok=True)
+        _, cold_feat_pub, _ = self.run_cli(
+            "publish-test", cold_feat_home, GITHUB_JOB="feature-tests",
+            OKOU_M2_REPOSITORY=str(cold_feat_m2), RUNNER_TEMP=str(cold_feat_tmp),
+            GRADLE_INPUTS="base", GRADLE_TEST_REFRESH="true", ROBOLECTRIC_REFRESH="true",
+        )
+        self.assertIn("Android unit-test dependencies: seeds up to date (", cold_feat_pub)
+        self.assertFalse((self.root / "aws-called").exists())
+
         # First main module-tests restore hits dependencies-v2 and schedules both overlays.
         module_home = self.root / "main-module-tests-1"
         module_m2 = self.root / "main-m2-1"
@@ -502,17 +524,56 @@ class CacheTest(unittest.TestCase):
         self.assertIn("Android unit-test dependencies: seeds up to date (", noop_stdout)
         self.assertFalse((self.root / "aws-called").exists())
 
-        # Adding a new Robolectric SDK JAR during main module-tests auto-republishes robolectric-v1
-        # even when GRADLE_INPUTS and ROBOLECTRIC_REFRESH are empty.
+        # Adding a new Robolectric SDK JAR during main feature-tests auto-republishes
+        # robolectric-v1 with both restored and newly resolved JARs, while ignoring
+        # unit-test refresh flags and skipping AWS when no new JARs appear.
+        feat_home = self.root / "main-feature-tests-steady"
+        feat_m2 = self.root / "main-feature-m2-steady"
+        feat_tmp = self.root / "main-feature-tmp-steady"
+        feat_out, _, _ = self.run_cli(
+            "restore", feat_home, GITHUB_JOB="feature-tests",
+            OKOU_M2_REPOSITORY=str(feat_m2), RUNNER_TEMP=str(feat_tmp),
+        )
+        self.assertEqual(feat_out, {})
+        (self.root / "aws-called").unlink(missing_ok=True)
+        _, feat_noop, _ = self.run_cli(
+            "publish-test", feat_home, GITHUB_JOB="feature-tests",
+            OKOU_M2_REPOSITORY=str(feat_m2), RUNNER_TEMP=str(feat_tmp),
+            GRADLE_INPUTS="base", GRADLE_TEST_REFRESH="true", ROBOLECTRIC_REFRESH="true",
+        )
+        self.assertIn("Android unit-test dependencies: seeds up to date (", feat_noop)
+        self.assertFalse((self.root / "aws-called").exists())
+
         sdk32_jar = Path("org/robolectric/android-all-instrumented/12.1-robolectric-8229987-i7/android-all-instrumented-12.1-robolectric-8229987-i7.jar")
-        self.write_files(steady_m2, [sdk32_jar])
+        self.write_files(feat_m2, [sdk32_jar])
+        unit_seed_before = self.unit_test_seed_path().read_bytes()
+        _, feat_auto, _ = self.run_cli(
+            "publish-test", feat_home, GITHUB_JOB="feature-tests",
+            OKOU_M2_REPOSITORY=str(feat_m2), RUNNER_TEMP=str(feat_tmp),
+            GRADLE_INPUTS="base", GRADLE_TEST_REFRESH="true", ROBOLECTRIC_REFRESH="true",
+        )
+        self.assertIn("Android Robolectric SDKs: published R2 seed (", feat_auto)
+        self.assertIn("files=5)", feat_auto)
+        self.assertNotIn("Android unit-test dependencies: published", feat_auto)
+        self.assertEqual(self.unit_test_seed_path().read_bytes(), unit_seed_before)
+
+        # Adding another new Robolectric SDK JAR during main module-tests also auto-republishes.
+        sdk28_jar = Path("org/robolectric/android-all-instrumented/9-robolectric-4913185-2-i7/android-all-instrumented-9-robolectric-4913185-2-i7.jar")
+        steady2_home = self.root / "main-module-tests-steady2"
+        steady2_m2 = self.root / "main-m2-steady2"
+        steady2_tmp = self.root / "main-tmp-steady2"
+        self.run_cli(
+            "restore", steady2_home, GITHUB_JOB="module-tests", OKOU_M2_REPOSITORY=str(steady2_m2),
+            RUNNER_TEMP=str(steady2_tmp),
+        )
+        self.write_files(steady2_m2, [sdk28_jar])
         _, auto_stdout, _ = self.run_cli(
-            "publish-test", steady_home, GITHUB_JOB="module-tests", OKOU_M2_REPOSITORY=str(steady_m2),
-            RUNNER_TEMP=str(steady_tmp), GRADLE_INPUTS="", GRADLE_TEST_REFRESH="",
+            "publish-test", steady2_home, GITHUB_JOB="module-tests", OKOU_M2_REPOSITORY=str(steady2_m2),
+            RUNNER_TEMP=str(steady2_tmp), GRADLE_INPUTS="", GRADLE_TEST_REFRESH="",
             ROBOLECTRIC_REFRESH="",
         )
         self.assertIn("Android Robolectric SDKs: published R2 seed (", auto_stdout)
-        self.assertIn("files=5)", auto_stdout)
+        self.assertIn("files=6)", auto_stdout)
         check_m2 = self.root / "check-sdk32-m2"
         self.run_cli(
             "restore", self.root / "check-sdk32-home", GITHUB_EVENT_NAME="pull_request",
@@ -520,6 +581,7 @@ class CacheTest(unittest.TestCase):
         )
         self.assertTrue((check_m2 / sdk35_files[0]).is_file())
         self.assertTrue((check_m2 / sdk32_jar).is_file())
+        self.assertTrue((check_m2 / sdk28_jar).is_file())
 
     def test_unit_test_refresh_rebuilds_clean_delta_and_guards_cold_base(self):
         self.seed()
@@ -609,6 +671,9 @@ class CacheTest(unittest.TestCase):
             dict(GITHUB_EVENT_NAME="pull_request", GITHUB_JOB="module-tests"),
             dict(GITHUB_EVENT_NAME="merge_group", GITHUB_JOB="module-tests"),
             dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature", GITHUB_JOB="module-tests"),
+            dict(GITHUB_EVENT_NAME="pull_request", GITHUB_JOB="feature-tests"),
+            dict(GITHUB_EVENT_NAME="merge_group", GITHUB_JOB="feature-tests"),
+            dict(GITHUB_EVENT_NAME="push", GITHUB_REF="refs/heads/feature", GITHUB_JOB="feature-tests"),
             dict(GITHUB_EVENT_NAME="push", GITHUB_JOB="app-jvm-tests"),
             dict(GITHUB_EVENT_NAME="push", GITHUB_JOB="instrumentation"),
         ):

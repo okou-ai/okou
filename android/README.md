@@ -1065,22 +1065,24 @@ validates the archive with the same checks as readers before uploading it with
 To avoid repeated per-file unit-test and Robolectric SDK downloads without
 bloating `dependencies-v2` for device or release jobs, `gradle-cache.py` also
 manages two supplemental overlays under the same 14-day lifecycle prefix,
-published solely by `module-tests` on a successful main push (`publish-test`):
+published on a successful main push (`publish-test`):
 
 - `android-gradle-dependencies/unit-test-v1/<os>-<arch>/<wrapper-hash>.tar.zst`:
   `caches/modules-2/files-2.1` delta for JVM unit-test, `:checks`, Spotless, and
-  lint dependencies, restored in parallel on `app-jvm-tests`, `module-tests`,
-  `feature-tests`, and `lint` via non-overwriting merge. On a main refresh
-  `module-tests` skips unpacking the stale overlay so obsolete versions do not
-  accumulate, and only publishes when `dependencies-v2` was restored and
-  recorded its baseline file manifest.
+  lint dependencies, published solely by `module-tests` and restored in parallel
+  on `app-jvm-tests`, `module-tests`, `feature-tests`, and `lint` via
+  non-overwriting merge. On a main refresh `module-tests` skips unpacking the
+  stale overlay so obsolete versions do not accumulate, and only publishes when
+  `dependencies-v2` was restored and recorded its baseline file manifest.
 - `android-gradle-dependencies/robolectric-v1/<os>-<arch>/<robolectric-version>.tar.zst`:
   preinstrumented Robolectric Android SDK JARs unpacked into `~/.m2/repository`
   (keyed by the `robolectric` version in `android/gradle/libs.versions.toml`),
-  restored in parallel on `app-jvm-tests`, `module-tests`, and `feature-tests`. Republished on
-  main when missing, aging (>= 7d), or when `module-tests` resolves an
-  additional SDK JAR. Any unseeded SDK or version bump falls back transparently
-  through `robolectric.dependency.repo.url`.
+  restored in parallel on `app-jvm-tests`, `module-tests`, and `feature-tests`.
+  `module-tests` owns cold and aging (>= 7d) refreshes on main, and both
+  `module-tests` and `feature-tests` republish on main when they resolve an
+  additional SDK JAR (such as API 32 used by `:feature:artifacts` and `:app`).
+  Any unseeded SDK or version bump falls back transparently through
+  `robolectric.dependency.repo.url`.
 
 Readers download the wrapper-scoped seed from R2 and validate every
 tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's

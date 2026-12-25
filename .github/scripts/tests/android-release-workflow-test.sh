@@ -473,6 +473,14 @@ for consumer in [android[name] for name in validation_jobs] + [android['instrume
         assert test_writer['env']['GRADLE_TEST_REFRESH'] == '${{ steps.gradle-r2.outputs.test-refresh }}'
         assert test_writer['env']['ROBOLECTRIC_REFRESH'] == '${{ steps.gradle-r2.outputs.robolectric-refresh }}'
         assert test_writer['run'] == 'python3 -I android/scripts/gradle-cache.py publish-test'
+    elif consumer is android['feature-tests']:
+        test_writer, = test_writers
+        assert test_writer['if'] == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+        assert not test_writer.get('continue-on-error', False)
+        assert credentials.items() <= test_writer['env'].items()
+        for key in ('GRADLE_INPUTS', 'GRADLE_TEST_REFRESH', 'ROBOLECTRIC_REFRESH'):
+            assert key not in test_writer['env'], key
+        assert test_writer['run'] == 'python3 -I android/scripts/gradle-cache.py publish-test'
     else:
         assert not test_writers
         assert all('gradle-cache.py publish-test' not in str(s) for s in steps)
@@ -1981,6 +1989,8 @@ assert module_test_steps.index(module_test_step) < module_test_steps.index(core_
 feature_count_step, = (step for step in feature_test_steps if 'check-jvm-test-counts.py' in step.get('run', ''))
 assert shlex.split(feature_count_step['run']) == ['python3', 'android/scripts/check-jvm-test-counts.py', *feature_report_dirs]
 assert feature_test_steps.index(feature_test_step) < feature_test_steps.index(feature_count_step)
+feature_publish_step, = (step for step in feature_test_steps if step.get('id') == 'publish-gradle-test')
+assert feature_test_steps.index(feature_count_step) < feature_test_steps.index(feature_publish_step)
 device_steps = android['instrumentation']['steps']
 device_step, = (step for step in device_steps if step.get('name') == 'Run Debug device test shard')
 debug_artifact, = (step for job in (*android.values(), node) for step in job.get('steps', [])
