@@ -21,7 +21,7 @@ export const files = {
   "downloads.wait": "download timeout?",
   "downloads.cancel": "download",
   "downloads.deliver": "asset? download?",
-  "uploads.choose": "tab frame?",
+  "uploads.choose": "tab frame? nextClick? chooser?",
   "uploads.attach": "field file",
 };
 
@@ -94,22 +94,26 @@ function fileInputs(field, name, data) {
       node.name ||
       "File input"
     ).slice(0, 120);
-  if (!field)
-    return Array.from(nodes)
-      .slice(0, 30)
-      .map((node, index) => {
-        if (!fields.ids.has(node)) fields.ids.set(node, ++fields.next);
-        return {
-          index,
-          key: fields.ids.get(node),
-          label: label(node),
-          name: node.name,
-          id: node.id,
-          accept: node.accept,
-          disabled: node.disabled,
-          occupied: !!node.files.length,
-        };
-      });
+  if (!field || field === "chooser") {
+    const describe = (node, index) => {
+      if (!fields.ids.has(node)) fields.ids.set(node, ++fields.next);
+      return {
+        index,
+        key: fields.ids.get(node),
+        label: label(node),
+        name: node.name,
+        id: node.id,
+        accept: node.accept,
+        disabled: node.disabled,
+        occupied: !!node.files.length,
+      };
+    };
+    if (field === "chooser") {
+      const index = Array.prototype.indexOf.call(nodes, this);
+      return index < 0 ? null : describe(this, index);
+    }
+    return Array.from(nodes).slice(0, 30).map(describe);
+  }
   const input = nodes[field.index];
   if (
     !input ||
@@ -130,6 +134,29 @@ function fileInputs(field, name, data) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
   return { attached: true, bytes: bytes.byteLength };
 }
+
+// Resolve Chrome's file chooser in the same isolated world as uploads.attach.
+// Never accept a node ID from the caller or expose a debugger handle.
+export async function chosenInput(send, backendNodeId, executionContextId) {
+  const { object } = await send("DOM.resolveNode", {
+    backendNodeId,
+    executionContextId,
+  });
+  const { objectId } = object;
+  if (!objectId) return;
+  try {
+    const { result } = await send("Runtime.callFunctionOn", {
+      objectId,
+      functionDeclaration: fileInputs.toString(),
+      arguments: [{ value: "chooser" }],
+      returnByValue: true,
+    });
+    return result.value;
+  } finally {
+    await send("Runtime.releaseObject", { objectId });
+  }
+}
+
 async function listAssets(ctx, a) {
   const target = await documentTarget(ctx, a);
   const items = await inject(ctx, a, resources, [], target.doc);
@@ -173,12 +200,25 @@ async function download(ctx, id) {
 function filename(item) {
   return safeName(item.filename.split(/[\\/]/).pop());
 }
-export async function validateUpload(ctx, a) {
+async function uploadField(ctx, a, consume = false) {
   const field = ctx.scope.get("field", a.field);
+  const owner = await ctx.bound(field.a.tab);
+  if (field.a.chooser) {
+    // One hidden input can serve several rows. Another click can change
+    // the destination without changing the input itself.
+    check(
+      owner.driver.fileChooser(field.a.chooser),
+      "Upload target changed. Inspect the page again.",
+    );
+    if (consume) owner.driver.cancelFileChooser();
+  }
+  return field;
+}
+export async function validateUpload(ctx, a) {
   const { size, name } = a.file;
   integer(size, maxFile, 1);
   check(text(name, 180) === safeName(name) && !/[\\/]/.test(name));
-  await ctx.bound(field.a.tab);
+  const field = await uploadField(ctx, a);
   const target = await documentTarget(ctx, field.a);
   check(target.doc === field.doc, "Document changed.");
 }
@@ -265,8 +305,34 @@ export async function performFile(ctx, op, a, bytes) {
   switch (op) {
     case "uploads.choose": {
       const target = await documentTarget(ctx, a);
-      const fields = await inject(ctx, a, fileInputs, [], target.doc);
+      let fields;
+      if (a.nextClick !== undefined || a.chooser !== undefined) {
+        check(a.frame === undefined);
+        const { driver } = await ctx.bound(a.tab);
+        if (a.nextClick !== undefined) {
+          check(a.nextClick === true && a.chooser === undefined);
+          return {
+            chooser: driver.armFileChooser(),
+            usage:
+              "Click the upload control once with agent-browser, then call uploads.choose with tab and chooser.",
+          };
+        }
+        const chooser = driver.fileChooser(text(a.chooser));
+        check(
+          chooser?.input,
+          "No unique file chooser for this click. Inspect the page before continuing.",
+        );
+        fields = [chooser.input];
+        delete chooser.input;
+      } else {
+        fields = await inject(ctx, a, fileInputs, [], target.doc);
+      }
       return {
+        ...(!a.frame &&
+          !a.chooser && {
+            usage:
+              "For a specific upload button, call uploads.choose with tab and nextClick: true before clicking.",
+          }),
         items: fields
           .filter((f) => !f.disabled && !f.occupied)
           .map((f) => ({
@@ -278,8 +344,7 @@ export async function performFile(ctx, op, a, bytes) {
       };
     }
     case "uploads.attach": {
-      const field = ctx.scope.get("field", a.field);
-      await ctx.bound(field.a.tab);
+      const field = await uploadField(ctx, a, true);
       ctx.check();
       return inject(
         ctx,

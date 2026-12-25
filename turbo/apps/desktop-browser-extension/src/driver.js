@@ -15,6 +15,7 @@ import {
   probe,
 } from "./agent-browser.js";
 import { documentAction } from "./pages.js";
+import { chosenInput } from "./files.js";
 import { pressEnter } from "./enter.js";
 
 // Chrome's debugger is privileged. Reconstruct every request locally. In
@@ -196,14 +197,90 @@ export function controller(
   let keyboardTarget;
   let down;
   let pendingClick;
+  let chooser;
+
+  function armFileChooser() {
+    chooser = {
+      id: crypto.randomUUID(),
+      armed: true,
+      until: Date.now() + 60000,
+    };
+    return chooser.id;
+  }
+  function fileChooser(id) {
+    if (chooser && chooser.id === id && chooser.until > Date.now())
+      return chooser;
+  }
 
   function confirmClick(id) {
     if (pendingClick && pendingClick.id === id) pendingClick.resolve(true);
   }
 
+  async function nativeClick(send, clickId, { x, y }, takenOver, ticket) {
+    if (pendingClick) throw new ActionError("CLICK_BLOCKED");
+    const coords = { x, y, button: "left", clickCount: 1 };
+    // The source document can be gone by the time mouseReleased resolves.
+    // Only the trusted click on this target can acknowledge the press.
+    const { promise, resolve } = Promise.withResolvers();
+    const opened = ticket && Promise.withResolvers();
+    pendingClick = { id: clickId, resolve, chooser: ticket, opened };
+    let timer;
+    try {
+      if (ticket) {
+        await send("Page.setInterceptFileChooserDialog", { enabled: true });
+        if (takenOver() || ticket !== chooser)
+          throw new Error("Tab changed before press");
+      }
+      await send("Input.dispatchMouseEvent", {
+        ...coords,
+        type: "mousePressed",
+        buttons: 1,
+      });
+      if (takenOver() || (ticket && ticket !== chooser))
+        throw new Error("Tab changed during press");
+      await send("Input.dispatchMouseEvent", {
+        ...coords,
+        type: "mouseReleased",
+        buttons: 0,
+      });
+      // Chrome can report the chooser after acknowledging mouseReleased.
+      timer = setTimeout(() => {
+        resolve(false);
+        opened?.resolve();
+      }, 1000);
+      if (!(await promise) || !current()) throw new Error("Click not observed");
+      if (opened) await opened.promise;
+    } catch {
+      // Dispatch itself may fail after the page handled the press.
+      throw new ActionError("CLICK_UNCONFIRMED");
+    } finally {
+      clearTimeout(timer);
+      try {
+        // A navigation invalidates send(), but the same debugger still needs cleanup.
+        if (ticket && current())
+          await chrome.debugger.sendCommand(
+            { tabId },
+            "Page.setInterceptFileChooserDialog",
+            { enabled: false },
+          );
+      } finally {
+        pendingClick = undefined;
+      }
+    }
+  }
+
   // Share the isolated activity tracker with element.fill. Use only the
   // extension context reported by Chrome for the snapshot's frame.
-  function observe(method, params) {
+  function observe(method, params, sessionId) {
+    if (method === "Page.fileChooserOpened" && pendingClick?.chooser) {
+      const ticket = pendingClick.chooser;
+      // A second event, a different frame or a missing node is ambiguous.
+      ticket.node =
+        ticket.node === undefined && !sessionId && params.frameId === frameId
+          ? (params.backendNodeId ?? null)
+          : null;
+      pendingClick.opened.resolve();
+    }
     if (method === "Runtime.executionContextCreated") {
       const { id, origin, name, auxData } = params.context;
       if (auxData?.type !== "isolated" || !auxData.frameId) return;
@@ -271,6 +348,7 @@ export function controller(
   }
   function invalidate() {
     ++documentVersion;
+    chooser = undefined;
     clearSnapshot();
     resetTargets();
   }
@@ -710,6 +788,10 @@ export function controller(
           // Chrome normally leaves the text control on mouse down. The
           // release still has to pass the final hit test after any handlers.
           const target = candidate;
+          if (chooser?.armed && chooser.until > Date.now()) {
+            chooser.armed = false;
+            target.chooser = chooser;
+          } else chooser = undefined;
           await finishEdit(target.objectId);
           pressed = target;
           return {};
@@ -725,6 +807,13 @@ export function controller(
         if (hit.blocker || hit.reason) throw new ActionError("CLICK_BLOCKED");
         const object = objects.get(target.objectId);
         const { backendNodeId: nodeId, toggle } = object;
+        const ticket = target.chooser;
+        const context = worlds.get(frameId);
+        if (
+          ticket &&
+          (!context || ticket !== chooser || !object.isolated || toggle)
+        )
+          throw new ActionError("CLICK_BLOCKED");
         delete object.toggle;
         if (toggle) {
           const state = (await call(target.objectId, probe)).result.value;
@@ -741,6 +830,7 @@ export function controller(
               y: p.y,
               backgroundOnly: wasBackgroundOnly,
               isolated: isolated(target.objectId),
+              fileChooser: !!ticket,
               clickId,
             },
           ])
@@ -753,34 +843,14 @@ export function controller(
         if (outcome?.skipped || (outcome?.native && takenOver()))
           throw new ActionError("CLICK_BLOCKED");
         if (!outcome?.dispatched && !outcome?.native) break;
-        if (outcome.dispatched) {
-          keyboardTarget = nodeId;
-          return {};
+        if (outcome.native) {
+          await nativeClick(send, clickId, p, takenOver, ticket);
+          if (ticket?.node && ticket === chooser)
+            ticket.input = await chosenInput(send, ticket.node, context);
         }
-        const coords = { x: p.x, y: p.y, button: "left", clickCount: 1 };
-        // The source document can be gone by the time mouseReleased resolves.
-        // Only the trusted click on this target can acknowledge the press.
-        const { promise, resolve } = Promise.withResolvers();
-        pendingClick = { id: clickId, resolve };
-        let timer;
-        let delivered;
-        try {
-          await send(method, { ...coords, type: "mousePressed", buttons: 1 });
-          if (takenOver()) throw new Error("Tab activated during press");
-          await send(method, { ...coords, type: "mouseReleased", buttons: 0 });
-          timer = setTimeout(() => resolve(false), 1000);
-          delivered = (await promise) && current();
-        } catch {
-          // Dispatch itself may fail after the page handled the press.
-          throw new ActionError("CLICK_UNCONFIRMED");
-        } finally {
-          clearTimeout(timer);
-          pendingClick = undefined;
-        }
-        if (!delivered) throw new ActionError("CLICK_UNCONFIRMED");
         if (toggle) {
-          // A trusted click can leave the state unchanged or replace the
-          // control. Neither is a confirmed change. Never replay the press.
+          // Both virtual and trusted clicks can be cancelled or replace the
+          // control. Verify the requested state without replaying the press.
           const after = await call(target.objectId, probe).catch(() => null);
           if (after?.result.value.checked !== toggle.to)
             throw new ActionError("CHECK_UNCONFIRMED");
@@ -795,6 +865,11 @@ export function controller(
     invalidate,
     observe,
     execute,
+    armFileChooser,
+    fileChooser,
+    cancelFileChooser() {
+      chooser = undefined;
+    },
     confirmClick,
     startSnapshot,
     readSnapshotChunk,
