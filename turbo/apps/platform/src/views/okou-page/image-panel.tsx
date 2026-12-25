@@ -1,3 +1,4 @@
+import { useClosePanel } from "./use-panel-actions.ts";
 import { panelSurfaceClassName } from "@okouai/ui";
 import { useLoadable, useSet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
@@ -15,7 +16,7 @@ import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 
 export function ImagePanel({ panel }: { readonly panel: ImagePanelState }) {
   const { t } = useTranslation();
-  const close = useSet(closeWorkspacePanel$);
+  const close = useClosePanel(closeWorkspacePanel$);
   const toggle = useSet(toggleImageFullscreen$);
   const move = useSet(navigateGallery$);
   const { current, previous, next, threadId, fullscreen } = panel;

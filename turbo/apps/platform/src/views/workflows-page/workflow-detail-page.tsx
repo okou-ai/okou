@@ -185,6 +185,7 @@ import {
   saveWorkflowFileDraft$,
   uploadWorkflowFiles$,
 } from "../../signals/workflows-page/workflow-detail-actions.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -6091,6 +6092,7 @@ function AutomationControls({
   const setRevealWebhookSecretAutomationId = useSet(
     setRevealWebhookSecretAutomationId$,
   );
+  const rootSignal = useGet(rootSignal$);
   const [runNowLoadable, runNow] = useLoadableSet(
     runWorkflowAutomationAndOpenThread$,
   );
@@ -6116,7 +6118,7 @@ function AutomationControls({
             }
             onClick={() => {
               detach(
-                runNow(automation.id, pageSignal),
+                runNow(automation.id, rootSignal, pageSignal),
                 Reason.DomCallback,
                 "run workflow automation now",
               );

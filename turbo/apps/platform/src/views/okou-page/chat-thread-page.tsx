@@ -1,3 +1,4 @@
+import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { useAttachmentLink } from "./attachment-link.ts";
@@ -2239,7 +2240,7 @@ export function ThreadAutomationsSidebarSlot({
 }: {
   thread: ToolPanel;
 }) {
-  const close = useSet(thread.panel.close$);
+  const close = useClosePanel(thread.panel.close$);
   return <HeaderAutomationSidebar thread={thread} onClose={close} />;
 }
 

@@ -774,11 +774,8 @@ function createMailLocationSignals(threadId: string) {
     }
     set(replacePanelParams$, params);
   });
-  const close$ = command(({ get, set }) => {
-    // A delayed popup dismissal must not close the detail that replaced it.
-    if (get(open$)) {
-      set(closeThreadMailLocation$, threadId);
-    }
+  const close$ = command(({ set }, signal: AbortSignal) => {
+    set(closeThreadMailLocation$, threadId, signal);
   });
   return { open$, close$, query$, setQuery$, filter$, setFilter$ };
 }

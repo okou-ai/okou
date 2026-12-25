@@ -1,3 +1,7 @@
+import {
+  useClosePanel,
+  useTogglePanelFullscreen,
+} from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import {
   openToolArtifact$,
@@ -80,8 +84,8 @@ function ThreadArtifactsPanel({ thread }: { readonly thread: ToolPanel }) {
   const sidebar = thread.panel;
   const catalogLoadable = useLastLoadable(sidebar.artifactCatalog.catalog$);
   const fullscreen = useGet(sidebar.fullscreen$);
-  const toggleFullscreen = useSet(sidebar.toggleFullscreen$);
-  const close = useSet(sidebar.close$);
+  const toggleFullscreen = useTogglePanelFullscreen(sidebar.toggleFullscreen$);
+  const close = useClosePanel(sidebar.close$);
   const openCatalogArtifact = useSet(openToolArtifact$);
   const [paging, loadMore] = useLoadableSet(sidebar.artifactCatalog.loadMore$);
   const viewSignal = useViewSignal();
@@ -168,7 +172,7 @@ export function ThreadArtifactUnavailable({
   readonly thread: ToolPanel;
 }) {
   const { t } = useTranslation();
-  const close = useSet(thread.panel.close$);
+  const close = useClosePanel(thread.panel.close$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
   return (
     <aside
@@ -230,8 +234,8 @@ function ThreadArtifactDetail({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
   const sidebar = thread.panel;
   const fullscreen = useGet(sidebar.fullscreen$);
-  const toggleFullscreen = useSet(sidebar.toggleFullscreen$);
-  const close = useSet(sidebar.close$);
+  const toggleFullscreen = useTogglePanelFullscreen(sidebar.toggleFullscreen$);
+  const close = useClosePanel(sidebar.close$);
   const setArtifactSourceRef = useSet(thread.feedback.setArtifactSourceRef$);
   const backToArtifacts = useOpenThreadArtifacts(thread);
   const detailLoadable = useLastLoadable(
@@ -429,7 +433,9 @@ function ThreadMailDraftPanel({
 
 function ThreadBrowserSessionPanel({ thread }: { readonly thread: ToolPanel }) {
   const fullscreen = useGet(thread.panel.fullscreen$);
-  const toggleFullscreen = useSet(thread.panel.toggleFullscreen$);
+  const toggleFullscreen = useTogglePanelFullscreen(
+    thread.panel.toggleFullscreen$,
+  );
   const presence = useGet(browserPresence$);
   const viewer = useGet(browserPanel$);
   if (!viewer || !presence || viewer.threadId !== thread.threadId) {
@@ -467,7 +473,7 @@ export function GitPanel({
 
 function ThreadComputers({ thread }: { readonly thread: ToolPanel }) {
   const { t } = useTranslation();
-  const close = useSet(thread.panel.close$);
+  const close = useClosePanel(thread.panel.close$);
   const session = useGet(authenticatedSessionKey$);
   const title = t(($) => {
     return $.remoteDevices.title;
@@ -488,8 +494,8 @@ function AttachmentPanel({
   target: ThreadPanelTarget;
 }) {
   const active = useGet(thread.panel.fullscreen$);
-  const toggle = useSet(thread.panel.toggleFullscreen$);
-  const close = useSet(thread.panel.close$);
+  const toggle = useTogglePanelFullscreen(thread.panel.toggleFullscreen$);
+  const close = useClosePanel(thread.panel.close$);
   if (target.type !== "artifact" || target.source.kind !== "attachment") {
     return null;
   }
