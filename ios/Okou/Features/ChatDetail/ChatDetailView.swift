@@ -21,6 +21,7 @@ struct ChatDetailView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.openURL) private var openURL
   @Environment(\.chatFeedbackClearance) private var feedbackClearance
+  @Environment(\.chatFold) private var fold
   @Environment(\.chatReadingHeight) private var readingHeight
   @Environment(\.workspaceDisplay) private var display
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
@@ -156,25 +157,9 @@ struct ChatDetailView: View {
     }
     .onChange(of: reduceMotion) { _, value in scrolling.setReduceMotion(value) }
     .overlay(alignment: .bottom) {
-      ZStack {
-        if showsBottomButton {
-          Button {
-            scrolling.jumpToLatest()
-          } label: {
-            // The same 44 pt glass circle as the header's controls.
-            OkouToolbarIcon("arrow-down").modifier(OkouGlassControl(shape: .circle))
-          }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Scroll to bottom")
-          .accessibilityIdentifier("scroll-to-bottom")
-          .transition(
-            reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
-        }
+      if fold?.hasRoomForControls != true {
+        latestButton.padding(.bottom, feedbackClearance + OkouSpace.sm)
       }
-      .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-      .animation(reduceMotion ? nil : OkouMotion.press, value: showsBottomButton)
-      .allowsHitTesting(showsBottomButton)
-      .padding(.bottom, feedbackClearance + OkouSpace.sm)
     }
     .task(id: displayedMessages.last) { await scrolling.latestMessageChanged() }
     .onChange(of: gmailAttachmentReviews) { _, enabled in
@@ -281,6 +266,12 @@ struct ChatDetailView: View {
       }
       .chatFeedbackAnchor()
       .modifier(ChatWritingPane())
+      .overlay(alignment: .top) {
+        // The center of the lower navigation row stays clear of the last readable line.
+        if fold?.hasRoomForControls == true {
+          latestButton.padding(.top, OkouSpace.md)
+        }
+      }
     }
     .modifier(
       ComposerVoiceAnimation(
@@ -620,6 +611,28 @@ extension ChatDetailView {
   private var models: ChatModelSelectionStore.Presentation? {
     resolvedModels ?? conversation.modelSelection?.presentation
   }
+
+  private var latestButton: some View {
+    ZStack {
+      if showsBottomButton {
+        Button {
+          scrolling.jumpToLatest()
+        } label: {
+          // The same 44 pt glass circle as the header's controls.
+          OkouToolbarIcon("arrow-down").modifier(OkouGlassControl(shape: .circle))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Scroll to bottom")
+        .accessibilityIdentifier("scroll-to-bottom")
+        .transition(
+          reduceMotion ? .opacity : .scale(scale: 0.8).combined(with: .opacity))
+      }
+    }
+    .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+    .animation(reduceMotion ? nil : OkouMotion.press, value: showsBottomButton)
+    .allowsHitTesting(showsBottomButton)
+  }
+
   /// The jump-to-latest control needs a displayed message as well as the reader's position.
   private var showsBottomButton: Bool {
     scrolling.isAwayFromLatest && window.items.contains { $0.message != nil }

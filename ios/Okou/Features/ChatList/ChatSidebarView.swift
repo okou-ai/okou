@@ -174,8 +174,8 @@ struct ChatSidebarView: View {
     .scrollContentBackground(.hidden)
     // The top is the system's soft edge (the app's default): rows blur away under the glass
     // buttons. The workspace name would sit over chat titles there, so it leaves as soon as
-    // rows scroll under the bar, as Slack's does. The bottom has no edge effect, as
-    // everywhere in the app: rows pass plainly under the footer's glass.
+    // rows scroll under the bar. Keep the bottom free of blur. Only the column footer
+    // reserves a solid strip when both panes are visible.
     .scrollEdgeEffectHidden(true, for: .bottom)
     .onScrollGeometryChange(for: Bool.self) { geometry in
       geometry.contentOffset.y + geometry.contentInsets.top > OkouSpace.xs

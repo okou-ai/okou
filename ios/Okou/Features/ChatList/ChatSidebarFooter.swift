@@ -64,5 +64,9 @@ struct ChatSidebarFooter: View {
     .frame(height: OkouControl.minimumTarget + OkouSpace.md)
     .padding(.horizontal, rowInset)
     .padding(.top, OkouSpace.sm)
+    .background {
+      // In a column, keep titles out of the gaps between the controls above the keyboard.
+      if column { OkouColor.sidebar }
+    }
   }
 }
