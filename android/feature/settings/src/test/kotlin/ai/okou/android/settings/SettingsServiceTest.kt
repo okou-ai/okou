@@ -1,9 +1,11 @@
 package ai.okou.android.settings
 
 import ai.okou.android.*
-import ai.okou.android.api.*
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.settings.*
+import ai.okou.android.api.generated.settings.SettingsApi
+import ai.okou.android.api.generated.settings.dataRouterProtocolVersion
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.instructions.InstructionsDraft
 import ai.okou.android.preferences.*

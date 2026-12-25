@@ -4,11 +4,16 @@ import android.app.Activity
 import android.os.Looper
 import androidx.activity.result.ActivityResult
 import androidx.test.core.app.ApplicationProvider
-import com.google.android.gms.tasks.*
-import com.google.android.play.core.appupdate.*
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.play.core.appupdate.AppUpdateInfo
+import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
-import com.google.android.play.core.install.*
-import com.google.android.play.core.install.model.*
+import com.google.android.play.core.install.InstallException
+import com.google.android.play.core.install.InstallState
+import com.google.android.play.core.install.InstallStateUpdatedListener
+import com.google.android.play.core.install.model.InstallErrorCode
+import com.google.android.play.core.install.model.UpdateAvailability
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import org.junit.*
@@ -154,7 +159,9 @@ internal class PlayUpdateDiscoveryTest : PlayUpdateOrderingFixture() {
     @Test
     fun theFirstCheckKeepsTheFurthestProgress() = runTest {
         openWindow()
-        refreshDuring { deliverProgressOutOfOrder() }
+        refreshDuring {
+            deliverProgressOutOfOrder()
+        }
         assertEquals(75, flow.status.progress?.percent)
     }
 

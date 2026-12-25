@@ -236,7 +236,7 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
         compose.setContent {
             OkouTheme {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                    Box(Modifier.fillMaxSize(), Alignment.BottomCenter) {
                         WorkspaceFeedbackHost(
                             snackbar,
                             Modifier,
@@ -337,11 +337,9 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
                 OkouTheme {
                     Column {
                         val modifier = Modifier.focusRequester(paneFocus).testTag("pane_target")
-                        Button(onClick = {}, modifier = modifier) { Text("Pane") }
+                        Button({}, modifier) { Text("Pane") }
                         if (includeOtherTarget)
-                            Button(onClick = {}, modifier = Modifier.testTag("other_target")) {
-                                Text("Other")
-                            }
+                            Button({}, Modifier.testTag("other_target")) { Text("Other") }
                         WorkspaceFeedbackHost(snackbar, Modifier) { threadId ->
                             restored += threadId
                             paneFocus.requestFocus()

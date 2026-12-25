@@ -2,7 +2,8 @@ package ai.okou.android.remotedevices
 
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.remotedevices.*
+import ai.okou.android.api.generated.remotedevices.ComputerConnectionTarget
+import ai.okou.android.api.generated.remotedevices.RemoteDevicesApi
 import java.io.*
 import java.nio.ByteBuffer
 import kotlinx.coroutines.ExperimentalCoroutinesApi

@@ -12,7 +12,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import java.io.IOException
-import java.net.*
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.JsonNull

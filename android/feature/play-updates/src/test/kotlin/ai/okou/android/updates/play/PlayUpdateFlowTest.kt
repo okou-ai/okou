@@ -1,17 +1,22 @@
 package ai.okou.android.updates.play
 
 import android.app.Activity
-import android.content.*
+import android.content.Intent
+import android.content.IntentSender
 import android.os.Looper
-import androidx.activity.result.*
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult
 import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
-import com.google.android.gms.tasks.*
+import com.google.android.gms.tasks.Task
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
 import com.google.android.play.core.install.InstallException
-import com.google.android.play.core.install.model.*
+import com.google.android.play.core.install.model.AppUpdateType
+import com.google.android.play.core.install.model.InstallErrorCode
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import org.junit.*

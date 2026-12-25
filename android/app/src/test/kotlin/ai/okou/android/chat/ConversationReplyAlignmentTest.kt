@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.chat.ConversationCodeActions as CodeActions
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -20,9 +19,37 @@ import org.robolectric.annotation.*
 @Config(qualifiers = "en-rUS-w400dp-h1600dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
+    private val pageWidth = 360.dp
+    private val links =
+        ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {})
+    private val code =
+        ConversationCodeActions(open = null, returning = null, restored = {}, feedback = {})
+    private val artifacts =
+        ChatArtifactActions(open = { _, _ -> }, restoreKey = null, restored = {})
+    private val direction = mutableStateOf(LayoutDirection.Ltr)
+
+    @Composable
+    private fun ReplyColumn(content: @Composable ColumnScope.() -> Unit) {
+        val modifier =
+            Modifier.width(pageWidth)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = ConversationPageInset)
+        Box(modifier) { Column(Modifier.fillMaxWidth(), content = content) }
+    }
+
+    private fun initialHighlight(id: String, path: String?) =
+        ConversationFindHighlight(
+            ConversationFindTarget(
+                id,
+                path,
+                initiallyPositioned = true,
+                initiallyHighlighted = true,
+            ),
+            reveal = null,
+        )
+
     @Test
     fun assistantReplyAlignsCardsAndTablesSymmetricallyWhileProseAndTailKeepSixDpInset() {
-        val pageWidth = 360.dp
         val threadId = "11111111-1111-4111-8111-111111111111"
         val artifactName = "ab12cd34ef.pdf"
         val actionUrl = "https://app.okou.ai/browsers/$threadId"
@@ -44,35 +71,25 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
             """
                 .trimIndent()
         val entry = ConversationMessage(testReply(markdown, id = "reply-1"))
-        val direction = mutableStateOf(LayoutDirection.Ltr)
-        val links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {})
-        val code = CodeActions(open = null, returning = null, restored = {}, feedback = {})
-        val artifacts = ChatArtifactActions(open = { _, _ -> }, restoreKey = null, restored = {})
 
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                 OkouTheme {
-                    val modifier =
-                        Modifier.width(pageWidth)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = ConversationPageInset)
-                    Box(modifier) {
-                        Column(Modifier.fillMaxWidth()) {
-                            ConversationMessageRow(
-                                entry = entry,
-                                artifactActions = artifacts,
-                                links = links,
-                                code = code,
-                                actionContext = ConversationActionContext(threadId),
-                                onQuoteSelection = { true },
-                            )
-                            ConversationReplyActions(ResolvedTurnActions(copyReply = entry.results))
-                            ConversationCompletionRow(
-                                completedAtMillis = 1_796_144_100_000L,
-                                phraseSeed = 0,
-                            )
-                            ConversationActivity("Working…")
-                        }
+                    ReplyColumn {
+                        ConversationMessageRow(
+                            entry = entry,
+                            artifactActions = artifacts,
+                            links = links,
+                            code = code,
+                            actionContext = ConversationActionContext(threadId),
+                            onQuoteSelection = { true },
+                        )
+                        ConversationReplyActions(ResolvedTurnActions(copyReply = entry.results))
+                        ConversationCompletionRow(
+                            completedAtMillis = 1_796_144_100_000L,
+                            phraseSeed = 0,
+                        )
+                        ConversationActivity("Working…")
                     }
                 }
             }
@@ -120,7 +137,6 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
 
     @Test
     fun workflowRecapAndRemainingReplyArtifactsAlignSymmetricallyToPageInset() {
-        val pageWidth = 360.dp
         val recapTitle = "Daily Digest"
         val recapMessage =
             HistoryMessage(
@@ -152,22 +168,13 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                 work = earlierWork,
                 summary = ReplySummary(ReplyPhase.Completed, 0L, 60_000L),
             )
-        val links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {})
-        val artifacts = ChatArtifactActions(open = { _, _ -> }, restoreKey = null, restored = {})
-        val direction = mutableStateOf(LayoutDirection.Ltr)
 
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                 OkouTheme {
-                    val modifier =
-                        Modifier.width(pageWidth)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = ConversationPageInset)
-                    Box(modifier) {
-                        Column(Modifier.fillMaxWidth()) {
-                            ConversationMessageRow(ConversationMessage(recapMessage), links = links)
-                            ConversationMessageRow(replyWithRemaining, artifacts, links = links)
-                        }
+                    ReplyColumn {
+                        ConversationMessageRow(ConversationMessage(recapMessage), links = links)
+                        ConversationMessageRow(replyWithRemaining, artifacts, links = links)
                     }
                 }
             }
@@ -192,7 +199,6 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
 
     @Test
     fun fallbackTextKeepsSixDpInsetWhileEarlierCompactUserAndShareRowsKeepZeroExtraInset() {
-        val pageWidth = 360.dp
         val historyMessage =
             HistoryMessage(
                 id = "fallback-1",
@@ -232,18 +238,12 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         val shareMessage = testReply("Shared prose text", id = "share-1")
 
         compose.setSystemThemedContent {
-            val modifier =
-                Modifier.width(pageWidth)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = ConversationPageInset)
-            Box(modifier) {
-                Column(Modifier.fillMaxWidth()) {
-                    ConversationMessageRow(fallbackReply)
-                    ConversationMessageRow(replyWithEarlier)
-                    ConversationMessageRow(systemMessage)
-                    ConversationMessageRow(userMessage)
-                    ConversationShareMessage(shareMessage)
-                }
+            ReplyColumn {
+                ConversationMessageRow(fallbackReply)
+                ConversationMessageRow(replyWithEarlier)
+                ConversationMessageRow(systemMessage)
+                ConversationMessageRow(userMessage)
+                ConversationShareMessage(shareMessage)
             }
         }
 
@@ -267,7 +267,6 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
 
     @Test
     fun findHighlightBoundsMatchProseEdgeAndFramedCardEdgeAcrossLtrAndRtl() {
-        val pageWidth = 360.dp
         val message =
             testReply(
                 """
@@ -281,8 +280,6 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                 id = "find-reply",
             )
         val targetPath = mutableStateOf<String?>("0")
-        val direction = mutableStateOf(LayoutDirection.Ltr)
-        val code = CodeActions(open = null, returning = null, restored = {}, feedback = {})
 
         compose.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
@@ -290,17 +287,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                     Box(Modifier.width(pageWidth).padding(horizontal = ConversationPageInset)) {
                         ConversationMessageRow(
                             entry = ConversationMessage(message),
-                            findHighlight =
-                                ConversationFindHighlight(
-                                    target =
-                                        ConversationFindTarget(
-                                            id = message.id,
-                                            markdownBlockPath = targetPath.value,
-                                            initiallyPositioned = true,
-                                            initiallyHighlighted = true,
-                                        ),
-                                    reveal = null,
-                                ),
+                            findHighlight = initialHighlight(message.id, targetPath.value),
                             code = code,
                         )
                     }
@@ -327,7 +314,6 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
 
     @Test
     fun wholeMessageFindHighlightInsetsPureProseOnlyAcrossLtrAndRtl() {
-        val pageWidth = 360.dp
         val pureProse = testReply("Highlighted reply copy\nSecond prose line", id = "whole-prose")
         val mixedReply =
             testReply(
@@ -342,8 +328,6 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                 id = "whole-mixed",
             )
         val activeMessage = mutableStateOf(pureProse)
-        val direction = mutableStateOf(LayoutDirection.Ltr)
-        val code = CodeActions(open = null, returning = null, restored = {}, feedback = {})
         lateinit var density: Density
 
         compose.setContent {
@@ -355,17 +339,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                             val current = activeMessage.value
                             ConversationMessageRow(
                                 entry = ConversationMessage(current),
-                                findHighlight =
-                                    ConversationFindHighlight(
-                                        target =
-                                            ConversationFindTarget(
-                                                id = current.id,
-                                                markdownBlockPath = null,
-                                                initiallyPositioned = true,
-                                                initiallyHighlighted = true,
-                                            ),
-                                        reveal = null,
-                                    ),
+                                findHighlight = initialHighlight(current.id, null),
                                 code = code,
                             )
                         }
