@@ -232,8 +232,9 @@ internal fun CreditUsageContent(
         } else {
             emptyMap()
         }
-    val selectedPersonalRow =
-        selectedKey?.let { key -> personalRows.firstOrNull { key.matches(it) } }
+    val selectedPersonalRow = selectedKey?.let { key ->
+        personalRows.firstOrNull { key.matches(it) }
+    }
     val selectedTeamMember =
         (selectedKey as? CreditUsageSelectionKey.Member)?.let { key ->
             teamMembers.firstOrNull { it.userId == key.userId }
@@ -374,8 +375,7 @@ private fun personalRowTitle(
 private fun formatCreditUsageTimestamp(
     lastActivityAt: String,
     dates: LocalActivityDates,
-): String? =
-    Instant.parseOrNull(lastActivityAt)?.let { dates.timestamp(it.toEpochMilliseconds()) }
+): String? = Instant.parseOrNull(lastActivityAt)?.let { dates.timestamp(it.toEpochMilliseconds()) }
 
 private fun formatTeamMemberHeader(
     member: TeamMemberUsageItem,
