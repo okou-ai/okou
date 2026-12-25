@@ -966,6 +966,52 @@ test("the gallery and library share the dialog choice across page reloads while 
   ).toBeNull();
 });
 
+test("the gallery and library share the sidebar choice across page reloads while enabled", async () => {
+  await chatWithImageActions();
+  click(await findNamedButton("Open in sidebar"));
+  await screen.findByRole("group", { name: "first.png preview" });
+  click(await findNamedButton("Close artifact"));
+  await waitFor(() => {
+    expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
+  });
+  cleanup();
+
+  privateArtwork().reply.resolve();
+  const path = "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId;
+  await setupPage({
+    context: createTestRuntime(context),
+    featureSwitches: imageActions(),
+    path,
+  });
+  await screen.findByRole("group", { name: filename + " preview" });
+  expect(
+    screen.queryByRole("dialog", { name: filename + " preview" }),
+  ).toBeNull();
+});
+
+test("keyboard enlargement focuses the image, supports arrows and returns focus on Escape", async () => {
+  await chatWithImageActions();
+  const button = await findNamedButton("Enlarge image");
+  button.focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = await screen.findByRole("dialog", {
+    name: "first.png preview",
+  });
+  const owner = await within(dialog).findByRole("group", {
+    name: "first.png preview",
+  });
+  await waitFor(() => {
+    expect(owner).toHaveFocus();
+  });
+  await userEvent.keyboard("{ArrowRight}");
+  await within(dialog).findByRole("group", { name: "second.png preview" });
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(button).toHaveFocus();
+  });
+  expect(dialog).not.toBeInTheDocument();
+});
+
 test("clicking the image defaults to a dialog and follows explicit choices in both directions", async () => {
   const photo = await chatWithImageActions();
   await findNamedButton("Open in sidebar");

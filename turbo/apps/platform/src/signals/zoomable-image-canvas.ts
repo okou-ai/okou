@@ -111,6 +111,10 @@ export function createZoomableImageCanvasSignals(): ZoomableImageCanvasSignals {
     navigationOwnerRef$: onRef(
       command(({ get, set }, element: HTMLDivElement, signal: AbortSignal) => {
         set(navigationOwner$, element);
+        // Only take focus from a loading popup, never from a user-selected control.
+        if (element.closest("[data-image-preview-dialog]:focus")) {
+          element.focus({ preventScroll: true });
+        }
         signal.addEventListener(
           "abort",
           () => {

@@ -1,7 +1,6 @@
 import { imagePreviewMode$ } from "../../signals/image-preview-mode.ts";
 import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
 import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
-import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ArtifactCatalogSidebar } from "../artifacts-page/artifact-catalog-sidebar.tsx";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
@@ -25,10 +24,7 @@ import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
 import { ImagePanel } from "./image-panel.tsx";
-import {
-  imagePanel$,
-  imagePanelCanvas,
-} from "../../signals/chat-page/image-panel.ts";
+import { imagePanel$ } from "../../signals/chat-page/image-panel.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
@@ -370,17 +366,14 @@ function ImagePreviewDialog({
   children,
   filename,
   fullscreen,
-  canvas,
   onClose,
 }: {
   children: ReactNode;
-  filename: string;
+  filename: string | undefined;
   fullscreen: boolean;
-  canvas: ZoomableImageCanvasSignals;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const focusImage = useSet(canvas.focusNavigationOwner$);
   return (
     <Dialog
       open
@@ -391,16 +384,30 @@ function ImagePreviewDialog({
       }}
     >
       <DialogContent
-        aria-label={t(
-          ($) => {
-            return $.artifacts.preview.dialogLabel;
-          },
-          { filename },
-        )}
+        data-image-preview-dialog
+        aria-label={
+          filename === undefined
+            ? t(($) => {
+                return $.artifacts.sidebar.singularTitle;
+              })
+            : t(
+                ($) => {
+                  return $.artifacts.preview.dialogLabel;
+                },
+                { filename },
+              )
+        }
         showCloseButton={false}
         initialFocus={() => {
-          focusImage();
-          return false;
+          // The gallery may still be resolving when Base UI requests focus.
+          const dialog = document.querySelector<HTMLElement>(
+            "[data-image-preview-dialog]",
+          );
+          return (
+            dialog?.querySelector<HTMLElement>(
+              "[data-image-navigation-owner]",
+            ) ?? dialog
+          );
         }}
         maxWidth={1120}
         height={720}
@@ -417,9 +424,8 @@ function ImagePreviewDialog({
 
 function imageDialogPanel(
   content: ReactNode,
-  filename: string,
+  filename: string | undefined,
   fullscreen: boolean,
-  canvas: ZoomableImageCanvasSignals,
   onClose: () => void,
 ): WorkspacePanel {
   return {
@@ -429,7 +435,6 @@ function imageDialogPanel(
       <ImagePreviewDialog
         filename={filename}
         fullscreen={fullscreen}
-        canvas={canvas}
         onClose={onClose}
       >
         {content}
@@ -446,9 +451,8 @@ function useGalleryPanel(dialog: boolean) {
     return dialog
       ? imageDialogPanel(
           content,
-          image.current?.filename ?? "",
+          image.current?.filename,
           image.fullscreen,
-          imagePanelCanvas,
           close,
         )
       : { open: true, fullscreen: image.fullscreen, content };
@@ -496,7 +500,6 @@ function useImageDialogPanel(panel: WorkspacePanel | undefined) {
     panel.content,
     filename,
     library ? libraryFullscreen : Boolean(panel.fullscreen),
-    tools?.panel.imageCanvas ?? artifactCatalogSidebar.imageCanvas,
     closeArtifact,
   );
 }

@@ -1,3 +1,4 @@
+import type { ImagePreviewMode } from "../image-preview-mode.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
 import { command } from "ccstate";
 import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
@@ -13,7 +14,9 @@ import { openAttachmentLightbox$ } from "./attachment-chips.ts";
 export const openMarkdownArtifact$ = command(
   async (
     { get, set },
-    card: Extract<MarkdownCardRef, { kind: "artifact" }>,
+    card: Extract<MarkdownCardRef, { kind: "artifact" }> & {
+      readonly imagePreviewMode?: ImagePreviewMode;
+    },
     signal: AbortSignal,
   ) => {
     const { signals, threadId } = card;
@@ -54,7 +57,12 @@ export const openMarkdownArtifact$ = command(
     set(
       openAttachmentLightbox$,
       kind === "image"
-        ? { ...input, kind, sourceEventId: card.eventId }
+        ? {
+            ...input,
+            kind,
+            sourceEventId: card.eventId,
+            imagePreviewMode: card.imagePreviewMode,
+          }
         : isTextPreviewKind(kind)
           ? { ...input, kind, text$: signals.text$ }
           : { ...input, kind },

@@ -16,7 +16,7 @@ import {
 import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { imagePreviewModeEnabled$ } from "../../signals/external/feature-switch.ts";
-import { setImagePreviewMode$ } from "../../signals/image-preview-mode.ts";
+import type { ImagePreviewMode } from "../../signals/image-preview-mode.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
@@ -225,9 +225,12 @@ function GalleryQuoteButton({
   );
 }
 
-function ImagePreviewActions({ onOpen }: { onOpen: () => void }) {
+function ImagePreviewActions({
+  onOpen,
+}: {
+  onOpen: (mode: ImagePreviewMode) => void;
+}) {
   const { t } = useTranslation();
-  const choose = useSet(setImagePreviewMode$);
   const buttonClass =
     "pointer-events-auto size-8 rounded-full bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled";
   return (
@@ -242,8 +245,7 @@ function ImagePreviewActions({ onOpen }: { onOpen: () => void }) {
           return $.artifacts.actions.openInSidebar;
         })}
         onClick={() => {
-          choose("sidebar");
-          onOpen();
+          onOpen("sidebar");
         }}
       >
         <PanelRight size={16} />
@@ -258,8 +260,7 @@ function ImagePreviewActions({ onOpen }: { onOpen: () => void }) {
           return $.artifacts.actions.enlargeImage;
         })}
         onClick={() => {
-          choose("dialog");
-          onOpen();
+          onOpen("dialog");
         }}
       >
         <Expand size={16} />
@@ -293,11 +294,14 @@ function MediaPreviewLink({
   );
   const previewEnabled = useGet(imagePreviewModeEnabled$);
   const showActions = previewEnabled && item.kind === "image" && ready;
-  const openPreview = () => {
+  const openPreview = (imagePreviewMode?: ImagePreviewMode) => {
     if (item.card) {
-      detach(open(item.card, signal), Reason.DomCallback);
+      detach(
+        open({ ...item.card, imagePreviewMode }, signal),
+        Reason.DomCallback,
+      );
     } else if (item.kind === "image") {
-      openImage(galleryImageInput(item), signal);
+      openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
     }
   };
   const link = (
