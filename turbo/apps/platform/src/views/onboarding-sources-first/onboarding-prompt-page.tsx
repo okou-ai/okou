@@ -28,6 +28,7 @@ import {
   selectOnboardingPromptOutput$,
 } from "../../signals/onboarding/onboarding-state.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ProductBrandMark } from "../components/product-brand-mark.tsx";
 import { OnboardingConnectorSetup } from "../onboarding/onboarding-connectors.tsx";
@@ -51,6 +52,7 @@ function usePromptOnboarding() {
   const selectOutput = useSet(selectOnboardingPromptOutput$);
   const [runLoadable, runPrompt] = useLoadableSet(runPromptOnboarding$);
   const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const connectorSlugs = useGet(onboardingMakeConnectorSlugs$);
   const unresolvedFiles = useGet(hasUnresolvedOnboardingPastedFiles$);
   const tooLong = useGet(onboardingPromptTooLong$);
@@ -77,7 +79,7 @@ function usePromptOnboarding() {
   };
 
   const run = (): void => {
-    detach(runPrompt(pageSignal), Reason.DomCallback);
+    detach(runPrompt(pageSignal, rootSignal), Reason.DomCallback);
   };
 
   return {

@@ -24,6 +24,7 @@ import {
 } from "../../signals/onboarding/onboarding-sources-first-state.ts";
 import { onboardingPasskeyFinished$ } from "../../signals/onboarding/onboarding-passkey.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
+import { rootSignal$ } from "../../signals/root-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ONBOARDING_TEXTAREA_CLASS } from "../onboarding/onboarding-shell.tsx";
 import {
@@ -199,6 +200,7 @@ export function OnboardingReadyPage() {
   const editPrompt = useSet(editSourcesFirstStartingPrompt$);
   const catalogLoadable = useLastLoadable(onboardingSourceConnectors$);
   const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const [runLoadable, startRequest] = useLoadableSet(
     startSourcesFirstOnboardingRequest$,
   );
@@ -258,7 +260,7 @@ export function OnboardingReadyPage() {
           : $.onboarding.sourcesFirst.welcome.start;
       })}
       onPrimary={() => {
-        detach(startRequest(text, pageSignal), Reason.DomCallback);
+        detach(startRequest(text, pageSignal, rootSignal), Reason.DomCallback);
       }}
       primaryDisabled={isLoading || text.trim().length === 0}
       primaryBusy={runLoadable.state === "loading"}
