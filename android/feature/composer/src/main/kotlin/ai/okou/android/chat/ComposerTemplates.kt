@@ -14,8 +14,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-class ComposerTemplateService
-internal constructor(
+class ComposerTemplateService(
     internal val builtins: suspend () -> BuiltinTemplates,
     internal val workspace: suspend () -> UserTemplates,
 )

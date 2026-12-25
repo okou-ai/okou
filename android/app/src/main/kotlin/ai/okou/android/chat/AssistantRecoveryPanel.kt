@@ -183,20 +183,21 @@ internal fun AssistantRecoveryPanel(
         entry.recovery?.let {
             it.selection != read.selection && it.reset != null && it.outcome == null
         } == true
-    val unknownReset = attempt?.reset != null && attempt.outcome == null
+    val attemptReset = attempt?.reset
+    val unknownReset = attemptReset != null && attempt.outcome == null
     val confirmedReset =
         resolvedData != null &&
-            attempt?.reset?.accountId == resolvedData.account?.id &&
-            attempt?.reset != null &&
+            attemptReset?.accountId == resolvedData.account?.id &&
+            attemptReset != null &&
             attempt.outcome != null &&
             attempt.outcome != RecoveryResetOutcome.NOCREDIT
-    val hasNewerLocalPending =
-        entry.pending != null && entry.pending.eventId != attempt?.send?.clientEventId
+    val pending = entry.pending
+    val hasNewerLocalPending = pending != null && pending.eventId != attempt?.send?.clientEventId
     val resetWithNewerMessage =
         resetNewerNotice ||
             (confirmedReset && (resolvedData.hasQueuedMessage || hasNewerLocalPending))
     val showActions =
-        entry.pending == null &&
+        pending == null &&
             !input.hasRejectedContinuation(attempt) &&
             attempt?.submitted != true &&
             !resetWithNewerMessage
@@ -214,7 +215,7 @@ internal fun AssistantRecoveryPanel(
         !busy &&
             !savingModel &&
             !unresolvedOther &&
-            (!unknownReset || attempt.reset.accountId == read.data?.account?.id)
+            (!unknownReset || attemptReset?.accountId == read.data?.account?.id)
     val resetFocus =
         if (cards != null && cards.recovery != null && cards.composer != null) {
             rememberCardOverlayFocus(
@@ -333,11 +334,11 @@ internal fun AssistantRecoveryPanel(
                         OkouActionButton(
                             label = if (pendingReset) resetPendingLabel else resetIdleLabel,
                             onClick = {
-                                if (unknownReset)
+                                if (unknownReset && attemptReset != null)
                                     composer.checkRecoveryReset(
                                         target,
                                         failure.id,
-                                        attempt.reset.idempotencyKey,
+                                        attemptReset.idempotencyKey,
                                     )
                                 else if (account != null && composer.canOpenPanel())
                                     resetFocus.open(

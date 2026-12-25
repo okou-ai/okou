@@ -62,6 +62,7 @@ data class PendingText(
             val hasStructuredParts =
                 send.userMessage.parts.any {
                     it !is SendRequestVariant1UserMessagePartsItemVariant1 &&
+                        it !is SendRequestVariant1UserMessagePartsItemVariant7 &&
                         it !is SendRequestVariant1UserMessagePartsItemVariant9 &&
                         it !is SendRequestVariant1UserMessagePartsItemVariant12
                 }

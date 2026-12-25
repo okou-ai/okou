@@ -177,7 +177,7 @@ open class FakeDraftComposerService(
 
     override suspend fun createThread(request: CreateThreadRequest): CreatedThread =
         CreatedThread(
-            id = request.clientThreadId,
+            id = request.clientThreadId ?: "thread",
             projectId = request.projectId,
             title = null,
             createdAt = "2026-04-01T00:00:00.000Z",

@@ -76,7 +76,7 @@ private val VisualizationChart.label: Int
         }
 
 @Composable
-internal fun VisualizationSelection.summary(): String {
+fun VisualizationSelection.summary(): String {
     val labels = listOfNotNull(output?.label) + charts.map { it.label }
     return labels.map { stringResource(it) }.joinToString(" · ")
 }
