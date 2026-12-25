@@ -1,12 +1,10 @@
 import { command, type Computed } from "ccstate";
-import { logger } from "../../log.ts";
-import {
-  BrowserBridgeError,
-  type OkouBrowserClient,
-  type NativeTab,
-  type NativeEvent,
+import type {
+  OkouBrowserClient,
+  NativeTab,
+  NativeEvent,
 } from "@okouai/browser-extension-client";
-import { createDeferredPromise, throwIfAbort } from "../../utils.ts";
+import { createDeferredPromise } from "../../utils.ts";
 import type { CdpClient, CdpEvent } from "./client.ts";
 import { CdpFault, isRecord } from "./errors.ts";
 import type { TargetDirectory } from "./targets.ts";
@@ -480,21 +478,9 @@ export function createTabCreation(
             // Genuine cleanup belongs to the unchanged original native lifetime,
             // not this finite observer's potentially cancelled admission.
             if (attempt.receipt && !native.signal.aborted) {
-              const [cleanup] = await Promise.allSettled([
-                set(cleanup$, attempt, native.signal),
-              ]);
-              if (cleanup.status === "rejected") {
-                throwIfAbort(cleanup.reason);
-                if (!(cleanup.reason instanceof BrowserBridgeError)) {
-                  throw cleanup.reason;
-                }
-                // The extension owns an unconfirmed close. Never retry it after
-                // the tab could have moved. Retain the original creation failure.
-                logger("Browser").warn(
-                  "New tab cleanup unconfirmed",
-                  cleanup.reason.diagnostics.request,
-                );
-              }
+              // Async disposal preserves both failures if native cleanup also
+              // rejects. Never retry a close with an uncertain outcome.
+              await set(cleanup$, attempt, native.signal);
             }
           }
         },

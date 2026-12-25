@@ -38,7 +38,7 @@ export type TargetResolution =
   | { readonly kind: "present" | "absent" }
   | {
       readonly kind: "window-error" | "inventory-error";
-      readonly error: unknown;
+      readonly error: CdpFault;
     };
 
 type MembershipCheck =
@@ -46,13 +46,19 @@ type MembershipCheck =
 
 export interface TargetDirectory {
   readonly invalidate$: Command<void, []>;
-  readonly assertWindow$: Command<Promise<void>, [AbortSignal]>;
-  readonly contains$: Command<Promise<boolean>, [string, AbortSignal]>;
+  readonly probeWindow$: Command<Promise<CdpFault | null>, [AbortSignal]>;
+  readonly contains$: Command<
+    Promise<boolean | CdpFault>,
+    [string, AbortSignal]
+  >;
   readonly assertMember$: Command<
     Promise<void>,
     [MembershipCheck, AbortSignal]
   >;
-  readonly read$: Command<Promise<readonly ViewerTarget[]>, [AbortSignal]>;
+  readonly read$: Command<
+    Promise<readonly ViewerTarget[] | CdpFault>,
+    [AbortSignal]
+  >;
   readonly resolve$: Command<Promise<TargetResolution>, [string, AbortSignal]>;
 }
 
@@ -79,12 +85,12 @@ function createWindowLookup(client: CdpClient) {
   });
 }
 
-function createWindowAssertion(
+function createWindowProbe(
   native: OkouBrowserClient,
   windowId: number,
   revision$: State<number>,
   assertNative$: Command<void, [AbortSignal]>,
-): TargetDirectory["assertWindow$"] {
+): TargetDirectory["probeWindow$"] {
   return command(async ({ get, set }, signal: AbortSignal) => {
     set(assertNative$, signal);
     const revision = get(revision$);
@@ -98,28 +104,29 @@ function createWindowAssertion(
       if (!(lookup.reason instanceof BrowserBridgeError)) {
         throw lookup.reason;
       }
-      throw nativeReadFault(lookup.reason);
+      return nativeReadFault(lookup.reason);
     }
     const observation = lookup.value;
     set(assertNative$, signal);
     if (revision !== get(revision$)) {
-      throw new CdpFault(
+      return new CdpFault(
         "scope",
         "Window membership changed during verification.",
       );
     }
     if (observation.value?.id !== windowId) {
-      throw new CdpFault(
+      return new CdpFault(
         "scope",
         "The assigned browser window is unavailable.",
       );
     }
+    return null;
   });
 }
 
 function createTargetResolution(
   read$: TargetDirectory["read$"],
-  assertWindow$: TargetDirectory["assertWindow$"],
+  probeWindow$: TargetDirectory["probeWindow$"],
 ): TargetDirectory["resolve$"] {
   return command(
     async (
@@ -130,18 +137,20 @@ function createTargetResolution(
       // These are independent proofs; neither a lookup error nor native IDs prove absence.
       const [targets, window] = await Promise.allSettled([
         set(read$, signal),
-        set(assertWindow$, signal),
+        set(probeWindow$, signal),
       ]);
       signal.throwIfAborted();
       if (targets.status === "rejected") {
-        throwIfAbort(targets.reason);
+        throw targets.reason;
       }
       if (window.status === "rejected") {
-        throwIfAbort(window.reason);
-        return { kind: "window-error", error: window.reason };
+        throw window.reason;
       }
-      if (targets.status === "rejected") {
-        return { kind: "inventory-error", error: targets.reason };
+      if (window.value) {
+        return { kind: "window-error", error: window.value };
+      }
+      if (targets.value instanceof CdpFault) {
+        return { kind: "inventory-error", error: targets.value };
       }
       return {
         kind: targets.value.some((target) => {
@@ -174,7 +183,7 @@ export function createTargetDirectory(
       throw nativeFault(native.signal.reason);
     }
   });
-  const assertWindow$ = createWindowAssertion(
+  const probeWindow$ = createWindowProbe(
     native,
     windowId,
     revision$,
@@ -186,7 +195,7 @@ export function createTargetDirectory(
       { get, set },
       target: MembershipCheck,
       signal: AbortSignal,
-    ): Promise<boolean> => {
+    ): Promise<boolean | CdpFault> => {
       set(assertNative$, signal);
       const { targetId, onChange } =
         typeof target === "string"
@@ -196,10 +205,10 @@ export function createTargetDirectory(
       const result = await set(lookup$, targetId, signal);
       set(assertNative$, signal);
       if (result instanceof CdpFault) {
-        throw result;
+        return result;
       }
       if (!isRecord(result) || !Number.isSafeInteger(result.windowId)) {
-        throw new CdpFault(
+        return new CdpFault(
           "scope",
           "The browser returned invalid window membership.",
         );
@@ -213,7 +222,7 @@ export function createTargetDirectory(
       if (member && onChange === "recheck") {
         return await set(contains$, targetId, signal);
       }
-      throw new CdpFault(
+      return new CdpFault(
         "scope",
         "Window membership changed during verification.",
       );
@@ -221,7 +230,12 @@ export function createTargetDirectory(
   );
   const assertMember$ = command(
     async ({ set }, target: MembershipCheck, signal: AbortSignal) => {
-      if (!(await set(contains$, target, signal))) {
+      const member = await set(contains$, target, signal);
+      signal.throwIfAborted();
+      if (member instanceof CdpFault) {
+        throw member;
+      }
+      if (!member) {
         throw new CdpFault(
           "scope",
           "This target is outside the selected window.",
@@ -230,9 +244,12 @@ export function createTargetDirectory(
     },
   );
   const read$ = command(
-    async ({ set }, signal: AbortSignal): Promise<readonly ViewerTarget[]> => {
+    async (
+      { set },
+      signal: AbortSignal,
+    ): Promise<readonly ViewerTarget[] | CdpFault> => {
       set(assertNative$, signal);
-      const raw: unknown = await client.request(
+      const raw: unknown = await client.exchange(
         "Target.getTargets",
         undefined,
         undefined,
@@ -240,8 +257,11 @@ export function createTargetDirectory(
         signal,
       );
       set(assertNative$, signal);
+      if (raw instanceof CdpFault) {
+        return raw;
+      }
       if (!isRecord(raw) || !Array.isArray(raw.targetInfos)) {
-        throw new CdpFault("protocol", "Invalid browser target list.");
+        return new CdpFault("protocol", "Invalid browser target list.");
       }
       const pages: ViewerTarget[] = [];
       for (const info of raw.targetInfos as unknown[]) {
@@ -253,10 +273,10 @@ export function createTargetDirectory(
       return Object.freeze(pages);
     },
   );
-  const resolve$ = createTargetResolution(read$, assertWindow$);
+  const resolve$ = createTargetResolution(read$, probeWindow$);
   return {
     invalidate$,
-    assertWindow$,
+    probeWindow$,
     contains$,
     assertMember$,
     read$,

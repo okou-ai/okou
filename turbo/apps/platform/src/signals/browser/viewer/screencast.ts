@@ -287,15 +287,15 @@ function createCaptureLane() {
         },
       };
       set(laneWaiters$, [...get(laneWaiters$), waiter]);
-      const [result] = await Promise.allSettled([event.promise]);
-      if (signal.aborted) {
-        set(cancelLaneWaiter$, identity);
-        signal.throwIfAborted();
-      }
-      if (result.status === "rejected") {
-        set(cancelLaneWaiter$, identity);
-        throw result.reason;
-      }
+      using _waiter = {
+        [Symbol.dispose]: () => {
+          if (signal.aborted) {
+            set(cancelLaneWaiter$, identity);
+          }
+        },
+      };
+      await event.promise;
+      signal.throwIfAborted();
     },
   );
   return { releaseLane$, acquireLane$ };
@@ -379,7 +379,7 @@ function createCaptureStop(owner: ScreencastOwner, graph: CaptureState) {
   });
   /** Stop receipts belong to the original native stream after selection retires. */
   const stop$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    async ({ get, set }, signal: AbortSignal): Promise<void | CdpFault> => {
       signal.throwIfAborted();
       if (get(detachedState$)) {
         return;
@@ -389,25 +389,23 @@ function createCaptureStop(owner: ScreencastOwner, graph: CaptureState) {
       set(accepting$, false);
       set(invalidateFrames$);
       owner.sink.invalidate();
-      const [result] = await Promise.allSettled([
-        owner.client.request(
-          "Page.stopScreencast",
-          undefined,
-          owner.sessionId,
-          {
-            late: () => {
-              set(stopConfirmed$, native);
-            },
+      const stopped = await owner.client.exchange(
+        "Page.stopScreencast",
+        undefined,
+        owner.sessionId,
+        {
+          late: () => {
+            set(stopConfirmed$, native);
           },
-          signal,
-        ),
-      ]);
+        },
+        signal,
+      );
       signal.throwIfAborted();
       if (get(detachedState$)) {
         return;
       }
-      if (result.status === "rejected") {
-        throw result.reason;
+      if (stopped instanceof CdpFault) {
+        return stopped;
       }
       set(stopConfirmed$, native);
       signal.throwIfAborted();
@@ -489,18 +487,18 @@ function createCaptureBegin(
       signal.throwIfAborted();
       const identity = {};
       await set(acquireLane$, identity, "cleanup", signal);
-      const [result] = await Promise.allSettled(
-        get(native$) === native || !get(alive$) || get(halted$)
-          ? [set(stop$, signal)]
-          : [],
-      );
-      if (signal.aborted) {
-        set(releaseLane$, identity);
+      using _lane = {
+        [Symbol.dispose]: () => {
+          set(releaseLane$, identity);
+        },
+      };
+      signal.throwIfAborted();
+      if (get(native$) === native || !get(alive$) || get(halted$)) {
+        const refusal = await set(stop$, signal);
         signal.throwIfAborted();
-      }
-      set(releaseLane$, identity);
-      if (result?.status === "rejected") {
-        throw result.reason;
+        if (refusal) {
+          throw refusal;
+        }
       }
     },
   );
@@ -509,7 +507,7 @@ function createCaptureBegin(
       { get, set },
       next: CaptureSettings,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<void | CdpFault> => {
       signal.throwIfAborted();
       await set(owner.waitForAdmission$, signal);
       if (!get(alive$)) {
@@ -529,7 +527,7 @@ function createCaptureBegin(
         return;
       }
       const { quality, ...image } = next;
-      await owner.client.request(
+      const reply = await owner.client.exchange(
         "Page.startScreencast",
         {
           ...image,
@@ -550,6 +548,9 @@ function createCaptureBegin(
       signal.throwIfAborted();
       if (!get(alive$) || get(native$) !== native || get(halted$)) {
         return;
+      }
+      if (reply instanceof CdpFault) {
+        return reply;
       }
       set(applied$, next);
       set(observeFirstFrame$, native);
@@ -591,20 +592,16 @@ function createCaptureNavigation(graph: CaptureState, core: CaptureCore) {
         }
       };
       set(navigationListeners$, new Set(get(navigationListeners$)).add(finish));
-      const [result] = await Promise.allSettled([event.promise]);
-      if (signal.aborted) {
-        const listeners = new Set(get(navigationListeners$));
-        listeners.delete(finish);
-        set(navigationListeners$, listeners);
-        signal.throwIfAborted();
-      }
-      const listeners = new Set(get(navigationListeners$));
-      listeners.delete(finish);
-      set(navigationListeners$, listeners);
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-      return result.value && get(alive$) && !get(halted$);
+      using _listener = {
+        [Symbol.dispose]: () => {
+          const listeners = new Set(get(navigationListeners$));
+          listeners.delete(finish);
+          set(navigationListeners$, listeners);
+        },
+      };
+      const done = await event.promise;
+      signal.throwIfAborted();
+      return done && get(alive$) && !get(halted$);
     },
   );
 
@@ -653,7 +650,7 @@ function createCaptureConfiguration(
     fail$,
   } = ports;
   const configureLane$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+    async ({ get, set }, signal: AbortSignal): Promise<void | CdpFault> => {
       signal.throwIfAborted();
       let recoveredNavigation = false;
       while (get(alive$) && !get(halted$) && !get(reservation$)) {
@@ -662,8 +659,11 @@ function createCaptureConfiguration(
           return;
         }
         if (!get(stopped$)) {
-          await set(stop$, signal);
+          const refusal = await set(stop$, signal);
           signal.throwIfAborted();
+          if (refusal) {
+            return refusal;
+          }
           if (!get(alive$) || get(halted$)) {
             return;
           }
@@ -671,28 +671,31 @@ function createCaptureConfiguration(
         // Coalesce every preference received before the stop receipt.
         const next = get(desired$);
         const navigation = get(navigationRevision$);
-        const [started] = await Promise.allSettled([set(begin$, next, signal)]);
+        const error = await set(begin$, next, signal);
         signal.throwIfAborted();
-        if (started.status === "rejected") {
-          const error: unknown = started.reason;
-          if (
-            !previous ||
-            recoveredNavigation ||
-            !(error instanceof CdpFault) ||
-            error.code !== -32_000 ||
-            (!get(navigating$).size && navigation === get(navigationRevision$))
-          ) {
-            throw error;
-          }
-          recoveredNavigation = true;
-          set(accepting$, false);
-          set(invalidateFrames$);
-          owner.sink.invalidate();
-          if (!(await set(waitForNavigation$, signal))) {
-            throw error;
-          }
-          set(applied$, null);
+        if (!error) {
+          continue;
         }
+        if (
+          !previous ||
+          recoveredNavigation ||
+          error.code !== -32_000 ||
+          (!get(navigating$).size && navigation === get(navigationRevision$))
+        ) {
+          return error;
+        }
+        // A navigation invalidates the previous stream exactly once. Wait
+        // for the new document before re-reading desired settings.
+        recoveredNavigation = true;
+        set(accepting$, false);
+        set(invalidateFrames$);
+        owner.sink.invalidate();
+        const ready = await set(waitForNavigation$, signal);
+        signal.throwIfAborted();
+        if (!ready) {
+          return error;
+        }
+        set(applied$, null);
       }
     },
   );
@@ -701,24 +704,24 @@ function createCaptureConfiguration(
       signal.throwIfAborted();
       const identity = {};
       await set(acquireLane$, identity, "configuration", signal);
-      if (signal.aborted) {
-        set(releaseLane$, identity);
+      // Release before reporting failure. Recovery can synchronously quiesce it.
+      let refusal: CdpFault | void;
+      {
+        using _lane = {
+          [Symbol.dispose]: () => {
+            set(releaseLane$, identity);
+          },
+        };
+        signal.throwIfAborted();
+        if (!get(alive$) || get(halted$) || get(reservation$)) {
+          return;
+        }
+        refusal = await set(configureLane$, signal);
         signal.throwIfAborted();
       }
-      if (!get(alive$) || get(halted$) || get(reservation$)) {
-        set(releaseLane$, identity);
-        return;
-      }
-      const [result] = await Promise.allSettled([set(configureLane$, signal)]);
-      if (signal.aborted) {
-        set(releaseLane$, identity);
-        signal.throwIfAborted();
-      }
-      // Release before reporting failure: recovery can synchronously quiesce it.
-      set(releaseLane$, identity);
-      if (result.status === "rejected") {
-        await set(fail$, result.reason, signal);
-        throw result.reason;
+      if (refusal) {
+        await set(fail$, refusal, signal);
+        throw refusal;
       }
     },
   );
@@ -853,27 +856,16 @@ function createCaptureExclusive(
       }
       const identity = {};
       set(reservation$, identity);
-      const [acquired] = await Promise.allSettled([
-        set(acquireLane$, identity, "exclusive", signal),
-      ]);
-      if (signal.aborted) {
-        set(releaseReservation$, identity);
+      {
+        using _reservation = {
+          [Symbol.dispose]: () => {
+            set(releaseReservation$, identity);
+          },
+        };
+        await set(acquireLane$, identity, "exclusive", signal);
         signal.throwIfAborted();
-      }
-      if (acquired.status === "rejected") {
-        set(releaseReservation$, identity);
-        throw acquired.reason;
-      }
-      const [result] = await Promise.allSettled([
-        set(runExclusive$, operation$, signal),
-      ]);
-      if (signal.aborted) {
-        set(releaseReservation$, identity);
+        await set(runExclusive$, operation$, signal);
         signal.throwIfAborted();
-      }
-      set(releaseReservation$, identity);
-      if (result.status === "rejected") {
-        throw result.reason;
       }
       await set(reconcile$, signal);
       signal.throwIfAborted();
@@ -893,7 +885,11 @@ function createCaptureCleanup(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
       signal.throwIfAborted();
       if (!get(stopped$)) {
-        await set(stop$, signal);
+        const refusal = await set(stop$, signal);
+        signal.throwIfAborted();
+        if (refusal) {
+          throw refusal;
+        }
       }
       if (!get(stopped$)) {
         throw new CdpFault("frame", "Capture cleanup could not be confirmed.");
@@ -905,15 +901,14 @@ function createCaptureCleanup(
       signal.throwIfAborted();
       const identity = {};
       await set(acquireLane$, identity, "cleanup", signal);
-      const [result] = await Promise.allSettled([set(stopLane$, signal)]);
-      if (signal.aborted) {
-        set(releaseLane$, identity);
-        signal.throwIfAborted();
-      }
-      set(releaseLane$, identity);
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
+      using _lane = {
+        [Symbol.dispose]: () => {
+          set(releaseLane$, identity);
+        },
+      };
+      signal.throwIfAborted();
+      await set(stopLane$, signal);
+      signal.throwIfAborted();
     },
   );
 
@@ -944,7 +939,7 @@ function createCaptureRetry(
       prepare$: Command<Promise<void>, [AbortSignal]>,
       starting$: Command<void, []>,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<void | CdpFault> => {
       signal.throwIfAborted();
       await set(prepare$, signal);
       signal.throwIfAborted();
@@ -957,7 +952,7 @@ function createCaptureRetry(
       }
       set(halted$, false);
       set(applied$, null);
-      await set(begin$, get(desired$), signal);
+      return set(begin$, get(desired$), signal);
     },
   );
   const retry$ = command(
@@ -981,28 +976,21 @@ function createCaptureRetry(
       }
       const identity = {};
       set(reservation$, identity);
-      const [acquired] = await Promise.allSettled([
-        set(acquireLane$, identity, "exclusive", signal),
-      ]);
-      if (signal.aborted) {
-        set(releaseReservation$, identity);
+      let refusal: CdpFault | void;
+      {
+        using _reservation = {
+          [Symbol.dispose]: () => {
+            set(releaseReservation$, identity);
+          },
+        };
+        await set(acquireLane$, identity, "exclusive", signal);
+        signal.throwIfAborted();
+        refusal = await set(retryLane$, prepare$, starting$, signal);
         signal.throwIfAborted();
       }
-      if (acquired.status === "rejected") {
-        set(releaseReservation$, identity);
-        throw acquired.reason;
-      }
-      const [result] = await Promise.allSettled([
-        set(retryLane$, prepare$, starting$, signal),
-      ]);
-      if (signal.aborted) {
-        set(releaseReservation$, identity);
-        signal.throwIfAborted();
-      }
-      set(releaseReservation$, identity);
-      if (result.status === "rejected") {
-        await set(fail$, result.reason, signal);
-        throw result.reason;
+      if (refusal) {
+        await set(fail$, refusal, signal);
+        throw refusal;
       }
       await set(reconcile$, signal);
       signal.throwIfAborted();

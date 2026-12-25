@@ -461,17 +461,25 @@ function createSessionCleanup(graph: SessionActions) {
       signal.throwIfAborted();
     },
   );
-  const suspend$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<void> => {
+  const suspendReceipt$ = command(
+    async ({ get, set }, signal: AbortSignal): Promise<CdpFault | void> => {
       signal.throwIfAborted();
       if (!get(available$)) {
-        throw new CdpFault("input", "Input cleanup is unavailable.");
+        return new CdpFault("input", "Input cleanup is unavailable.");
       }
       set(revoke$);
-      await set(settleInput$, graph.client.signal);
+      await set(queue.settle$);
       signal.throwIfAborted();
+      return set(effects.suspension$);
     },
   );
+  const suspend$ = command(async ({ set }, signal: AbortSignal) => {
+    const fault = await set(suspendReceipt$, signal);
+    signal.throwIfAborted();
+    if (fault) {
+      throw fault;
+    }
+  });
   const dispose$ = command(({ get, set }, reason: InputStop = "disposed") => {
     if (!get(available$)) {
       return;
@@ -522,6 +530,7 @@ function createSessionCleanup(graph: SessionActions) {
   return {
     revoke$,
     suspend$,
+    suspendReceipt$,
     drain$: drainInput$,
     settle$: settleInput$,
     dispose$,

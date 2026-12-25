@@ -43,6 +43,12 @@ interface RequestOptions {
 type ReceiptMethod =
   | "Browser.getWindowForTarget"
   | "Browser.getVersion"
+  | "Target.getTargets"
+  | "Target.activateTarget"
+  | "Target.attachToTarget"
+  | "Target.getTargetInfo"
+  | "Inspector.enable"
+  | "Page.enable"
   | "Browser.setWindowBounds"
   | "Browser.setContentsSize"
   | "Emulation.setDeviceMetricsOverride"
@@ -642,15 +648,18 @@ function observeDeadlines(
         connection.pending.delete(id);
         entry.unwatch?.();
         entry.settled = true;
-        entry.reject(
-          new CdpFault(
-            "protocol",
-            "The browser read did not respond in time.",
-            undefined,
-            Object.freeze({ method: entry.method }),
-            { readOnly: true },
-          ),
+        const timeout = new CdpFault(
+          "protocol",
+          "The browser read did not respond in time.",
+          undefined,
+          Object.freeze({ method: entry.method }),
+          { readOnly: true },
         );
+        if (entry.protocolReply) {
+          entry.resolve(timeout);
+        } else {
+          entry.reject(timeout);
+        }
       }
       if ((opening && time >= openingDeadline) || expired) {
         // An unanswered write has an unknown outcome. Retire its original wire;

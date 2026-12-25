@@ -228,7 +228,7 @@ function createEffectRequests(
       { get },
       phase: CompletionPhase,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<void | CdpFault> => {
       while (get(receipts$).size) {
         await Promise.all(
           [...get(receipts$).values()].map((receipt) => {
@@ -241,7 +241,7 @@ function createEffectRequests(
       const failure =
         get(failed$) ?? (get(imeSupported$) ? get(imeUnsupported$) : null);
       if (failure) {
-        throw new CdpFault(
+        return new CdpFault(
           "input",
           "Original input cleanup is unconfirmed.",
           undefined,
@@ -256,11 +256,23 @@ function createEffectRequests(
       }
     },
   );
-  const completion$ = command(
-    ({ set }, phase: CompletionPhase = "completion"): Promise<void> => {
-      return set(awaitCompletion$, phase, graph.client.signal);
+  const requireCompletion$ = command(
+    async ({ set }, phase: CompletionPhase, signal: AbortSignal) => {
+      const fault = await set(awaitCompletion$, phase, signal);
+      signal.throwIfAborted();
+      if (fault) {
+        throw fault;
+      }
     },
   );
+  const completion$ = command(
+    ({ set }, phase: CompletionPhase = "completion"): Promise<void> => {
+      return set(requireCompletion$, phase, graph.client.signal);
+    },
+  );
+  const suspension$ = command(({ set }) => {
+    return set(awaitCompletion$, "suspension", graph.client.signal);
+  });
   const awaitDrain$ = command(
     async ({ get }, signal: AbortSignal): Promise<void> => {
       for (
@@ -277,7 +289,7 @@ function createEffectRequests(
   const drain$ = command(({ set }): Promise<void> => {
     return set(awaitDrain$, graph.client.signal);
   });
-  return { request$, notify$, completion$, drain$ };
+  return { request$, notify$, completion$, suspension$, drain$ };
 }
 
 /** Native receipts retain their original session, independently of input admission. */
