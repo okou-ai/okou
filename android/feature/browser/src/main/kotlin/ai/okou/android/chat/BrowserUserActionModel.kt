@@ -404,8 +404,12 @@ class BrowserUserActionModel(
     }
 
     fun cancel(request: BrowserUserActionRequest) {
-        if (current(request)?.canStart != true) return
-        run(request, BrowserActionOperation.Cancelling) {
+        val entry = current(request) ?: return
+        if (retired || !entry.pending || entry.terminalProblem) return
+        if (entry.operation != null && !entry.operation.isEditorJob()) return
+        returnedFiles.remove(request.token)
+        jobs.cancel(request)
+        run(request, BrowserActionOperation.Cancelling, clearEditor = true) {
             write(request, BrowserActionWrite.Cancel) { service.cancel(request) }
         }
     }
@@ -470,14 +474,11 @@ class BrowserUserActionModel(
         entries.update { it - evicted.token }
     }
 
+    private fun BrowserActionOperation?.isEditorJob(): Boolean =
+        this == BrowserActionOperation.Preflight || this == BrowserActionOperation.PickingFiles
+
     private fun cancelEditorJob(request: BrowserUserActionRequest): Boolean {
-        val operation = current(request)?.operation
-        if (
-            operation != BrowserActionOperation.Preflight &&
-                operation != BrowserActionOperation.PickingFiles
-        ) {
-            return false
-        }
+        if (!current(request)?.operation.isEditorJob()) return false
         jobs.cancel(request, clearPending = false)
         return true
     }
@@ -489,12 +490,17 @@ class BrowserUserActionModel(
     private fun run(
         request: BrowserUserActionRequest,
         operation: BrowserActionOperation,
+        clearEditor: Boolean = false,
         action: suspend CoroutineScope.() -> Unit,
     ) {
         if (retired || current(request) == null) return
         jobs.launchExclusive(
             key = request,
-            onStarted = { update(request) { it.copy(operation = operation) } },
+            onStarted = {
+                update(request) {
+                    it.copy(editor = if (clearEditor) null else it.editor, operation = operation)
+                }
+            },
             onFinally = {
                 if (!retired) {
                     update(request) { it.copy(operation = null) }
