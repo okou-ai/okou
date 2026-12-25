@@ -66,7 +66,8 @@ final class DesktopModel: ObservableObject {
   @Published var chromeProfiles: [ChromeProfile] = []
   @Published var chromeNotice: String?
   private let chromeNode: NodeProcessManager
-  private var chromeTask: Task<Void, Never>?
+  private var chromeConnectionTask: Task<Void, Never>?
+  private var chromeSwitchTask: Task<Void, Never>?
   private var chromeRegistration: ChromeRegistration? {
     guard let id = Bundle.main.object(forInfoDictionaryKey: "OkouChromeExtensionID") as? String
     else { return nil }
@@ -211,9 +212,11 @@ final class DesktopModel: ObservableObject {
         guard let self else { return }
         let newlyRejected = state.updateRequired && !self.runtime.updateRequired
         let authorityChanged = state.authorityFailure != self.runtime.authorityFailure
+        let onlineChanged = (state.status == "online") != (self.runtime.status == "online")
         let accessChanged =
           state.accessState != self.runtime.accessState || state.status != self.runtime.status
         self.runtime = state
+        if onlineChanged && self.chromeAvailable { self.updateChromeConnection() }
         if accessChanged {
           self.accessError = nil
           self.accessNow = Date()
@@ -600,53 +603,47 @@ final class DesktopModel: ObservableObject {
     } catch { self.error = error.localizedDescription }
   }
   private func configureChrome(available: Bool) {
-    chromeTask?.cancel()
-    chromeTask = nil
-    chromeAvailable = available && chromeRegistration != nil
-    if !chromeAvailable {
-      chromeProfiles = []
-      chromeNotice = nil
-      Task { await chromeNode.configureChrome(nil) }
-      return
+    let enabled = available && chromeRegistration != nil
+    if chromeAvailable != enabled {
+      chromeAvailable = enabled
+      updateChromeConnection()
     }
-    guard let registration = chromeRegistration else { return }
-    chromeTask = Task {
-      var nextCheck = ContinuousClock.now.advanced(by: .seconds(30))
+    chromeSwitchTask?.cancel()
+    chromeSwitchTask = nil
+    guard enabled else { return }
+    chromeSwitchTask = Task { [weak self] in
       while !Task.isCancelled {
-        if ContinuousClock.now >= nextCheck {
-          let response = try? await api.authenticatedRequest(
-            ApiRoutes.enabledFeatureSwitches, timeout: 10
-          ) { [weak self] forceRefresh in
-            guard let self else { throw CancellationError() }
-            return try await self.sessionToken(forceRefresh: forceRefresh)
-          }
-          guard !Task.isCancelled else { return }
-          guard let response, response.status == 200,
-            let switches = try? response.decode(EnabledFeatureSwitches.self),
-            switches.enabled.contains("okouChromeExtension")
-          else {
-            configureChrome(available: false)
-            return
-          }
-          nextCheck = ContinuousClock.now.advanced(by: .seconds(30))
+        do { try await Task.sleep(for: .seconds(30)) } catch { return }
+        guard let self, !Task.isCancelled else { return }
+        let response = try? await api.authenticatedRequest(
+          ApiRoutes.enabledFeatureSwitches, timeout: 10
+        ) { [weak self] forceRefresh in
+          guard let self else { throw CancellationError() }
+          return try await self.sessionToken(forceRefresh: forceRefresh)
         }
-        if runtime.status == "online" {
-          do {
-            try registration.install()
-            await chromeNode.configureChrome(registration.extensionID)
-            let profiles = await chromeNode.chromeProfiles
-            guard !Task.isCancelled else { return }
-            if chromeNotice != nil { chromeNotice = nil }
-            if chromeProfiles != profiles { chromeProfiles = profiles }
-          } catch {
-            chromeNotice = error.localizedDescription
-            await chromeNode.configureChrome(nil)
-          }
-        } else {
-          await chromeNode.configureChrome(nil)
-          if !chromeProfiles.isEmpty { chromeProfiles = [] }
+        guard !Task.isCancelled else { return }
+        guard let response, response.status == 200,
+          let switches = try? response.decode(EnabledFeatureSwitches.self),
+          switches.enabled.contains("okouChromeExtension")
+        else {
+          configureChrome(available: false)
+          return
         }
-        try? await Task.sleep(for: .seconds(2))
+      }
+    }
+  }
+
+  private func updateChromeConnection() {
+    chromeConnectionTask?.cancel()
+    if !chromeProfiles.isEmpty { chromeProfiles = [] }
+    if chromeNotice != nil { chromeNotice = nil }
+    let registration = chromeAvailable && runtime.status == "online" ? chromeRegistration : nil
+    chromeConnectionTask = Task { [weak self, chromeNode] in
+      guard let updates = await chromeNode.configureChrome(registration) else { return }
+      for await status in updates {
+        guard let self, !Task.isCancelled else { return }
+        if self.chromeProfiles != status.profiles { self.chromeProfiles = status.profiles }
+        if self.chromeNotice != status.notice { self.chromeNotice = status.notice }
       }
     }
   }
@@ -885,7 +882,8 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()
-    chromeTask?.cancel()
+    chromeSwitchTask?.cancel()
+    chromeConnectionTask?.cancel()
     startupComplete = false
     permissionRevision += 1
     permissionEvents?.stop()
