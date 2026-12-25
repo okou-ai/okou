@@ -618,7 +618,7 @@ export function ChatMediaGalleryView({
                       key={media.url}
                       aria-label={`${position + 1} / ${items.length} · ${media.label}`}
                       selected={index === position}
-                      onLoad={({ target }) => {
+                      onLoadCapture={({ target }) => {
                         if (
                           media.kind === "image" &&
                           !media.ratio &&
