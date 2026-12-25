@@ -160,4 +160,18 @@
     <string name="updates_open_settings">前往設定</string>
     <string name="voice_clip">第 %1$d 段，共 %2$d 段</string>
     <string name="voice_message">語音訊息</string>
+    <string name="approval_service">服務</string>
+    <string name="browser_input_clear">清除</string>
+    <string name="browser_input_choose_date">選擇日期</string>
+    <string name="browser_input_choose_time">選擇時間</string>
+    <string name="browser_input_picker_confirm">確定</string>
+    <string name="mail_review_deny_send">不允許</string>
+    <string name="mail_review_allow_any_recipient">一律允許寄給任何收件人</string>
+    <string name="mail_review_allow_once">僅允許這一次</string>
+    <string name="mail_review_allow_recipient">一律允許寄給這位收件人</string>
+    <string name="mail_review_allow_recipients">一律允許寄給這些收件人</string>
+    <string name="mail_review_read_draft">讀取郵件草稿</string>
+    <string name="mail_review_allow_draft">一律允許 Okou 讀取郵件草稿</string>
+    <string name="mail_review_allow_owner">一律允許存取此人擁有的內容</string>
+    <string name="mail_review_allow_owners">一律允許存取這些人擁有的內容</string>
 </resources>

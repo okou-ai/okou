@@ -7,6 +7,7 @@ import org.commonmark.node.Link
 // Match UserMessageBlocks' visible indices, including the note's position in a quote group.
 internal fun HistoryMessage.userMessageLinks(
     context: ConversationActionContext,
+    externalActions: ConversationExternalActions? = null,
 ): Map<String, List<UserMessageLink>> = buildMap {
     fun collect(blocks: List<HistoryBlock>, prefix: String) {
         var index = 0
@@ -17,7 +18,7 @@ internal fun HistoryMessage.userMessageLinks(
                 block.inlineReference != null ->
                     put(key, listOf(UserMessageLink.Reference(key, block.inlineReference)))
                 block.kind == HistoryBlockKind.Text -> {
-                    val urls = userMessageUrls(block.text, key, context)
+                    val urls = userMessageUrls(block.text, key, context, externalActions)
                     if (urls.isNotEmpty()) put(key, urls)
                 }
                 block.feedback != null -> collect(block.feedback.note, key)
@@ -32,6 +33,7 @@ internal fun userMessageUrls(
     text: String,
     key: String,
     context: ConversationActionContext,
+    externalActions: ConversationExternalActions? = null,
 ): List<UserMessageLink.Url> {
     if (!mayContainUrlCandidate(text)) return emptyList()
     val result = mutableListOf<UserMessageLink.Url>()
@@ -40,11 +42,10 @@ internal fun userMessageUrls(
             object : AbstractVisitor() {
                 private fun add(start: Int, label: String, destination: String) {
                     if (!text.startsWith(label, start)) return
-                    if (
-                        classifyConversationActionUrl(destination, context)
-                            is ConversationActionBlock.Unavailable
-                    )
-                        return
+                    val classified =
+                        classifyBuiltInConversationActionUrl(destination, context)
+                            ?: externalActions?.classifyUrl(destination, context)
+                    if (classified is ConversationActionBlock.Unavailable) return
                     val link = conversationLink(destination) ?: return
                     result += UserMessageLink.Url("$key/$start", start, start + label.length, link)
                 }

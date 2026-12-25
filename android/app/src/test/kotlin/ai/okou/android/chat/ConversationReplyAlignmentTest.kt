@@ -26,6 +26,7 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
         ConversationCodeActions(open = null, returning = null, restored = {}, feedback = {})
     private val artifacts =
         ChatArtifactActions(open = { _, _ -> }, restoreKey = null, restored = {})
+            .toConversationPresentation()
     private val direction = mutableStateOf(LayoutDirection.Ltr)
 
     @Composable
@@ -78,10 +79,11 @@ internal class ConversationReplyAlignmentTest : ActivityComposeFixture() {
                     ReplyColumn {
                         ConversationMessageRow(
                             entry = entry,
-                            artifactActions = artifacts,
+                            artifacts = artifacts,
                             links = links,
                             code = code,
                             actionContext = ConversationActionContext(threadId),
+                            externalActions = WorkspaceExternalActions(),
                             onQuoteSelection = { true },
                         )
                         ConversationReplyActions(ResolvedTurnActions(copyReply = entry.results))

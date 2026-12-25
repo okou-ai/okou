@@ -4,6 +4,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
+import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.MessageArtifactCover
 import ai.okou.android.artifacts.MessageCoverRequest
 import ai.okou.android.artifacts.MessageCoverStatus
@@ -51,6 +52,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/**
+ * The result a link names, known from the link as the message writes it. Its card takes its shape
+ * from here and never from what loads later, so the row's height does not change.
+ */
+internal fun messageResult(link: String): MessageResult =
+    when (val artifact = parseMessageArtifact(link)) {
+        is MessageArtifact.HostedSite -> websiteMessageResult(artifact.url.host)
+        is MessageArtifact.PublishedSite -> websiteMessageResult(artifact.url.host)
+        is MessageArtifact.Reference -> fileResult(artifact.reference)
+        is MessageArtifact.AuthenticatedFile ->
+            fileResult(artifact.filenameWithExtension ?: artifact.defaultTitle)
+        is MessageArtifact.PublishedFile ->
+            fileResult(artifact.filename, artifact.contentType.orEmpty(), artifact.url.host)
+        null -> fileResult(link.substringAfterLast('/'))
+    }
 
 /**
  * A result in the transcript, as iOS `MessageArtifactCard`: a picture or a video is the fixed tile;

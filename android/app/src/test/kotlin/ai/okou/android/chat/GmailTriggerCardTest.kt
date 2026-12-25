@@ -55,10 +55,15 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
                     ConversationActionCardStores(gmailTriggers = gmailTriggerModel)
                 }
             }
-            CompositionLocalProvider(LocalConversationActionCards provides cards) {
+            CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    val context = ConversationActionContext(thread, gmailTriggersEnabled = true)
-                    ActionCardMarkdown(source, context, event)
+                    val context = ConversationActionContext(thread)
+                    ActionCardMarkdown(
+                        source,
+                        context,
+                        event,
+                        externalActions = WorkspaceExternalActions(gmailTriggersEnabled = true),
+                    )
                 }
             }
         }

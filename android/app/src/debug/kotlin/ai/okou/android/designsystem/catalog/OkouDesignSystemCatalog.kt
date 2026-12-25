@@ -18,7 +18,6 @@ import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.enableOkouEdgeToEdge
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.state.rememberCatalogPages
 import ai.okou.android.state.rememberSavedBoolean
@@ -148,7 +147,7 @@ internal enum class CatalogPage(
         "Lists & rows",
         CatalogGroup.Components,
         "Grouped rows with section text, and the app's own row layouts.",
-        CatalogIcon.Res(ArtifactsR.drawable.okou_ic_table_chart),
+        CatalogIcon.Res(UiR.drawable.okou_ic_table_chart),
     ),
     NavigationAndSearch(
         "Navigation & search",

@@ -436,7 +436,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                         CHAT_PERSONAL,
                         list,
                         Modifier.weight(1f),
-                        modelOptions = options,
+                        modelLabels = options.toModelLabelMap(),
                     )
                 }
             }

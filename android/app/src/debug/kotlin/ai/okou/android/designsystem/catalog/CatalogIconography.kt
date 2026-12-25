@@ -347,7 +347,7 @@ private val LucideIcons: List<Pair<String, Int>> =
         "square-pen" to UiR.drawable.okou_ic_edit_square,
         "sun-moon" to SettingsR.drawable.okou_ic_brightness_6,
         "sunset" to SettingsR.drawable.okou_ic_wb_twilight,
-        "table" to ArtifactsR.drawable.okou_ic_table_chart,
+        "table" to UiR.drawable.okou_ic_table_chart,
         "tag" to SettingsR.drawable.okou_ic_sell,
         "terminal" to UiR.drawable.okou_ic_terminal,
         "thumbs-down" to AppR.drawable.ic_thumb_down,

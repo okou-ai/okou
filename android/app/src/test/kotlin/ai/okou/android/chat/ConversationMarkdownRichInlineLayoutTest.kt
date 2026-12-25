@@ -200,12 +200,15 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
             HistoryMarkdown(
                 source,
                 MaterialTheme.typography.bodyLarge,
-                artifacts = testArtifactActions { link, _ -> openedArtifacts += link },
+                artifacts =
+                    testArtifactActions { link, _ -> openedArtifacts += link }
+                        .toConversationPresentation(),
                 messageId = "reply",
                 artifactTurnKey = "reply",
                 links = linkActions { openedLinks += it },
                 requireUrlTerminator = true,
                 actionContext = ConversationActionContext(threadId),
+                externalActions = WorkspaceExternalActions(),
             )
         }
         text("$artifact<br").assertIsDisplayed()
@@ -485,7 +488,14 @@ internal class ConversationMarkdownRichInlineLayoutTest : ActivityComposeFixture
         compose.setOkouContent {
             CompositionLocalProvider(LocalConversationCopy provides copy) {
                 val style = MaterialTheme.typography.bodyLarge
-                HistoryMarkdown(source, style, artifacts, "reply", "turn", links = links)
+                HistoryMarkdown(
+                    source,
+                    style,
+                    artifacts?.toConversationPresentation(),
+                    "reply",
+                    "turn",
+                    links = links,
+                )
             }
         }
     }

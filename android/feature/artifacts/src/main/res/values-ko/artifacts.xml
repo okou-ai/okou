@@ -32,8 +32,6 @@
     <string name="artifact_filter_sites">웹사이트</string>
     <string name="artifact_filter_images">이미지</string>
     <string name="artifact_filter_presentations">프레젠테이션</string>
-    <string name="artifact_site">웹사이트</string>
-    <string name="artifact_image">이미지</string>
     <string name="artifact_shared_chat">공유 대화</string>
     <string name="artifact_empty">아직 결과물이 없습니다</string>
     <string name="artifact_empty_type">이 유형의 결과물이 없습니다</string>

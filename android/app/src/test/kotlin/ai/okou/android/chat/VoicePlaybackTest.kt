@@ -99,7 +99,10 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             app.mediaPlayerFactory = players.factory()
             try {
                 compose.setContent {
-                    CompositionLocalProvider(LocalVoicePlayback provides playback) {
+                    CompositionLocalProvider(
+                        LocalVoicePlayback provides playback,
+                        LocalConversationVoicePlayback provides playback,
+                    ) {
                         val block = HistoryBlock(HistoryBlockKind.Voice, "", voiceClipIds = ids)
                         val message = HistoryMessage("voice", null, HistoryRole.User, listOf(block))
                         LiveTransitionLayer(interactive(), Lifecycle.State.RESUMED, Modifier) {
@@ -422,6 +425,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                             Density(LocalDensity.current.density, if (narrow) 1.6f else 1f),
                         LocalVoicePlayback provides playback,
                         LocalComposerVoicePlayback provides playback,
+                        LocalConversationVoicePlayback provides playback,
                     ) {
                         Box(Modifier.width(if (narrow) 320.dp else 360.dp).testTag("clips")) {
                             checkNotNull(LocalComposerVoicePlayback.current)

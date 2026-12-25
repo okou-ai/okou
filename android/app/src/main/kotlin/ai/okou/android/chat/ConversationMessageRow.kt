@@ -14,7 +14,6 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.designsystem.foundations.OkouRadius
 import ai.okou.android.designsystem.foundations.OkouSpace
-import ai.okou.android.rememberPendingInteraction
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.rememberSavedBoolean
@@ -59,7 +58,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -144,7 +142,7 @@ internal data class ConversationMessage(
 @Composable
 internal fun ConversationMessageRow(
     entry: ConversationMessage,
-    artifactActions: ChatArtifactActions? = null,
+    artifacts: ConversationArtifactPresentation? = null,
     retryRejectedSend: (() -> Unit)? = null,
     userActions: UserMessageActions? = null,
     findHighlight: ConversationFindHighlight? = null,
@@ -159,6 +157,7 @@ internal fun ConversationMessageRow(
     onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
     avatarInset: Dp = 0.dp,
     optionsText: OptionsText? = null,
+    externalActions: ConversationExternalActions? = null,
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
@@ -179,13 +178,13 @@ internal fun ConversationMessageRow(
                 ) {
                     message.trigger?.let { ConversationTriggerSource(message.id, it.origin, links) }
                     if (message.trigger != null && message.blocks.isEmpty()) return@Column
-                    OutgoingMessageBubble(entry, artifactActions, findHighlight, userActions)
+                    OutgoingMessageBubble(entry, artifacts, findHighlight, userActions)
                     if (message.rejected) DeliveryFailure(retryRejectedSend)
                 }
             }
         message.hasReplyBody() ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
-                val replyActions = artifactActions?.withReplyCardFocus(entry)
+                val replyActions = artifacts?.withReplyCardFocus(entry)
                 val belowHeader = motion.entrance(entry, ConversationEntrance.ReplyBelowHeader)
                 val summary = entry.summary
                 val work = entry.work
@@ -246,7 +245,7 @@ internal fun ConversationMessageRow(
                                             MessageBody(
                                                 earlier,
                                                 earlierReply = true,
-                                                artifactActions = replyActions,
+                                                artifacts = replyActions,
                                                 findHighlight =
                                                     findHighlight?.takeIf {
                                                         it.messageId == earlier.id
@@ -256,6 +255,7 @@ internal fun ConversationMessageRow(
                                                 code = codeActions,
                                                 actionContext = actionContext,
                                                 optionsText = optionsText,
+                                                externalActions = externalActions,
                                                 onQuoteSelection = onQuoteSelection,
                                                 onForkSelection = onForkSelection,
                                             )
@@ -268,7 +268,7 @@ internal fun ConversationMessageRow(
                 val entrance =
                     belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody)
                 // A tap belongs to the reply even if a new result moves the artifact to the footer.
-                val pendingMedia = rememberPendingInteraction<ReplyMediaOpen>(entry.key)
+                val turnArtifacts = replyActions?.rememberTurnPresentation(entry.key)
                 Column(Modifier.fillMaxWidth()) {
                     for ((index, result) in entry.results.withIndex()) {
                         val last = result === message
@@ -277,15 +277,15 @@ internal fun ConversationMessageRow(
                                 result,
                                 followsCard = index > 0,
                                 proseStartInset = ReplyBodyInset,
-                                artifactActions = if (last) replyActions else null,
+                                artifacts = if (last) turnArtifacts else null,
                                 artifactTurnKey = entry.key,
-                                pendingMedia = pendingMedia,
                                 earlier = if (last) entry.work else emptyList(),
                                 findHighlight = findHighlight?.takeIf { it.messageId == result.id },
                                 links = links,
                                 code = codeActions,
                                 actionContext = actionContext,
                                 optionsText = optionsText,
+                                externalActions = externalActions,
                                 onQuoteSelection = onQuoteSelection,
                                 onForkSelection = onForkSelection,
                                 modifier =
@@ -322,7 +322,7 @@ internal fun ConversationMessageRow(
 @Composable
 private fun OutgoingMessageBubble(
     entry: ConversationMessage,
-    artifactActions: ChatArtifactActions?,
+    artifacts: ConversationArtifactPresentation?,
     findHighlight: ConversationFindHighlight?,
     userActions: UserMessageActions?,
 ) {
@@ -339,7 +339,7 @@ private fun OutgoingMessageBubble(
                 showsSending -> stringResource(UiR.string.composer_sending)
                 else -> null
             }
-        val returnKey = artifactActions?.restoreKey
+        val returnKey = artifacts?.restoreKey
         val missingAttachment =
             attachmentFocusMessage(returnKey) == entry.key &&
                 attachments.withIndex().none { (index, attachment) ->
@@ -357,7 +357,7 @@ private fun OutgoingMessageBubble(
                     .focusable()
                     .onGloballyPositioned {
                         if (missingAttachment && messageFocus.restoreFocusIfKeyboard(inputMode))
-                            artifactActions?.restored?.invoke()
+                            artifacts?.restored()
                     }
             } else Modifier
         val hasBody =
@@ -380,7 +380,7 @@ private fun OutgoingMessageBubble(
                 ChatMessageAttachments(
                     entry.key,
                     attachments,
-                    artifactActions,
+                    artifacts,
                     entry.preview?.attachmentFiles.orEmpty(),
                 )
             for (label in labels) ChatAttachmentLabel(label)
@@ -605,9 +605,8 @@ private fun MessageBody(
     earlierReply: Boolean = false,
     followsCard: Boolean = false,
     proseStartInset: Dp = 0.dp,
-    artifactActions: ChatArtifactActions? = null,
+    artifacts: ConversationArtifactPresentation? = null,
     artifactTurnKey: String = message.id,
-    pendingMedia: MutableState<ReplyMediaOpen?> = rememberPendingInteraction(artifactTurnKey),
     earlier: List<HistoryMessage> = emptyList(),
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
@@ -617,6 +616,7 @@ private fun MessageBody(
     userActions: UserMessageActions? = null,
     actionContext: ConversationActionContext? = null,
     optionsText: OptionsText? = null,
+    externalActions: ConversationExternalActions? = null,
     onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
     onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
 ) {
@@ -626,7 +626,7 @@ private fun MessageBody(
         message.role == HistoryRole.Assistant && !message.isWorkflowRecap
     }
     val bodyHighlight = findHighlight.takeUnless { markdownHighlight != null }
-    val sourceFocus = artifactActions?.restoreKey ?: links?.restoreKey
+    val sourceFocus = artifacts?.restoreKey ?: links?.restoreKey
     val imageRestore = imageFocusReply(sourceFocus) == message.id
     val linkRestore = markdownLinkFocusReply(links?.restoreKey) == message.id
     val selectionState = remember(message.id) { SelectionState() }
@@ -636,8 +636,8 @@ private fun MessageBody(
             ?.takeIf { userProse }
             ?.let { host ->
                 val candidates =
-                    remember(message.id, message.blocks, host.context) {
-                        message.userMessageLinks(host.context)
+                    remember(message.id, message.blocks, host.context, host.externalActions) {
+                        message.userMessageLinks(host.context, host.externalActions)
                     }
                 if (candidates.isEmpty()) emptyMap()
                 else
@@ -699,24 +699,27 @@ private fun MessageBody(
                 message.id,
                 message.blocks,
                 earlier,
-                artifactActions,
+                artifacts,
                 links != null,
                 code != null,
                 message.streaming,
-                actionContext?.forReply(message),
+                actionContext,
                 beforeParsedLayout,
                 readOnlyOptions = optionsText,
+                externalActions = externalActions,
+                isOutputReply = message.isOutputReply(),
+                hasSourceSeqId = message.sourceSeqId != null,
             )
         else null to true
     if (followsCard) {
         Spacer(Modifier.height(replyBlockSpacing(markdown?.startsWithCard == true)))
     }
     val group = markdown?.footer ?: ReplyArtifactGroup()
-    val missingTurnCard = artifactActions?.takeIf { actions ->
+    val missingTurnCard = artifacts?.takeIf { actions ->
         !earlierReply &&
             layoutCurrent &&
-            actions.openPreview != null &&
-            actions.images != null &&
+            actions.canOpenPreview &&
+            actions.hasInlineImages &&
             artifactCardFocusTurn(actions.restoreKey) == artifactTurnKey &&
             group.cards.none {
                 it.turnFocusKey(artifactTurnKey) == actions.restoreKey
@@ -728,17 +731,13 @@ private fun MessageBody(
         }
     }
     val returnActions =
-        if (!imageRestore) artifactActions
+        if (!imageRestore) artifacts
         else
-            artifactActions?.let { actions ->
-                actions.copy(
-                    restoreReply = {
-                        if (!keyboardMode || replyFocus.requestFocus()) {
-                            if (actions.restoreKey != null) actions.restored()
-                            else links?.restored?.invoke()
-                        }
-                    },
-                )
+            artifacts?.withRestoreReply {
+                if (!keyboardMode || replyFocus.requestFocus()) {
+                    if (artifacts.restoreKey != null) artifacts.restored()
+                    else links?.restored?.invoke()
+                }
             }
     if (imageRestore && returnActions != null) {
         LaunchedEffect(sourceFocus, message.blocks) {
@@ -748,22 +747,13 @@ private fun MessageBody(
                     ?.substringBefore('/')
                     ?.toIntOrNull()
             if (section == null || message.blocks.getOrNull(section)?.kind != HistoryBlockKind.Text)
-                returnActions.restoreReply()
+                returnActions.restoreReply?.invoke()
         }
     }
-    val replyArtifacts =
-        replyArtifactActions(
-            returnActions,
-            pendingMedia,
-            message.id,
-            markdown,
-            artifactTurnKey,
-            links,
-        )
-    val replyLinks =
-        remember(links, replyArtifacts?.openInlineImage) {
-            links?.withReplyPreviews(replyArtifacts)
-        }
+    val scopedArtifacts =
+        returnActions?.rememberReplyScope(artifactTurnKey, message.id, markdown, links)
+    val replyArtifacts = scopedArtifacts?.first
+    val replyLinks = scopedArtifacts?.second ?: links
     val highlighted = bodyHighlight?.target?.highlighted == true
     val foreground =
         when {
@@ -858,7 +848,7 @@ private fun MessageBody(
                                 mutedForeground = mutedForeground,
                                 modifier = proseModifier,
                             )
-                        HistoryBlockKind.Voice -> VoiceMessagePlayer(block.voiceClipIds)
+                        HistoryBlockKind.Voice -> ConversationVoiceMessagePlayer(block.voiceClipIds)
                         HistoryBlockKind.WorkflowRecap ->
                             WorkflowRecapCard(checkNotNull(block.workflowRecap), message.id, links)
                         HistoryBlockKind.Attachment -> Unit
@@ -892,6 +882,7 @@ private fun MessageBody(
                                     code = codeBody,
                                     restoreLinkReply = restoreLinkReply,
                                     proseStartInset = proseStartInset,
+                                    externalActions = externalActions,
                                 )
                             } else
                                 Text(block.text, proseModifier, style = style, color = foreground)
@@ -943,11 +934,31 @@ private fun MessageBody(
         )
     }
     if (replyArtifacts != null && group.cards.isNotEmpty()) {
-        RemainingReplyArtifacts(
-            group.cards,
-            artifactTurnKey,
-            if (layoutCurrent) replyArtifacts else replyArtifacts.copy(restoreKey = null),
-            Modifier.padding(top = replyBlockSpacing(group.followsCard)),
+        val footerArtifacts =
+            if (layoutCurrent) replyArtifacts else replyArtifacts.withoutRestoreKey()
+        footerArtifacts.RemainingArtifacts(
+            cards = group.cards,
+            turnKey = artifactTurnKey,
+            modifier = Modifier.padding(top = replyBlockSpacing(group.followsCard)),
+        )
+    }
+}
+
+@Composable
+private fun ConversationVoiceMessagePlayer(clipIds: List<String>) {
+    val playback = LocalConversationVoicePlayback.current
+    if (playback != null) {
+        playback.MessagePlayer(clipIds)
+    } else {
+        val description =
+            if (clipIds.size > 1) stringResource(UiR.string.voice_clip, 1, clipIds.size) else null
+        VoiceClip(
+            style = VoiceClipStyle.Full,
+            state = VoiceClipState.Ready,
+            seconds = null,
+            onClick = {},
+            enabled = false,
+            description = description,
         )
     }
 }
@@ -976,7 +987,7 @@ internal fun UserMessageBlocks(
                         stringResource(UiR.string.voice_message),
                         color = mutedForeground,
                     )
-                else VoiceMessagePlayer(block.voiceClipIds)
+                else ConversationVoiceMessagePlayer(block.voiceClipIds)
                 index += 1
             }
             block.kind == HistoryBlockKind.Feedback -> {

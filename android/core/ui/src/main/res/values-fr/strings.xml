@@ -160,4 +160,18 @@
     <string name="updates_open_settings">Ouvrir les paramètres</string>
     <string name="voice_clip">Extrait %1$d sur %2$d</string>
     <string name="voice_message">Message vocal</string>
+    <string name="approval_service">Service</string>
+    <string name="browser_input_clear">Effacer</string>
+    <string name="browser_input_choose_date">Choisir une date</string>
+    <string name="browser_input_choose_time">Choisir une heure</string>
+    <string name="browser_input_picker_confirm">Sélectionner</string>
+    <string name="mail_review_deny_send">Ne pas autoriser</string>
+    <string name="mail_review_allow_any_recipient">Toujours autoriser pour tous les destinataires</string>
+    <string name="mail_review_allow_once">Autoriser une fois</string>
+    <string name="mail_review_allow_recipient">Toujours autoriser pour ce destinataire uniquement</string>
+    <string name="mail_review_allow_recipients">Toujours autoriser pour ces destinataires uniquement</string>
+    <string name="mail_review_read_draft">Lire un brouillon d’e-mail</string>
+    <string name="mail_review_allow_draft">Toujours autoriser Okou à lire les brouillons d’e-mails</string>
+    <string name="mail_review_allow_owner">Toujours autoriser l’accès aux éléments appartenant à cette personne</string>
+    <string name="mail_review_allow_owners">Toujours autoriser l’accès aux éléments appartenant à ces personnes</string>
 </resources>

@@ -218,7 +218,8 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
                 "/browsers/${threadId.uppercase()}/",
                 "https://app.okou.ai/browsers/$threadId?mode=view#screen",
             )) {
-            val expectedBrowserSession = ConversationActionBlock.BrowserSession(value, threadId)
+            val expectedBrowserSession =
+                ExternalConversationActionBlock.BrowserSession(value, threadId)
             assertEquals(expectedBrowserSession, classifyConversationActionUrl(value, context))
         }
         for (value in
@@ -236,7 +237,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
     @Test
     fun existingConnectorLinksKeepTheirOriginalFollowupIds() {
         fun check(expected: String, url: String) {
-            val block = action(url) as ConversationActionBlock.Connector
+            val block = action(url) as ExternalConversationActionBlock.Connector
             assertEquals(url, expected, connectorConversationId(block, "assistant-message"))
         }
         check("b55ed52e-15cf-3949-b883-dc14c793a6c6", authorizeUrl)
@@ -304,7 +305,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val network =
             """{"deviceId":"$deviceId","service":"network","reason":"Preview","operations":["forward"]}"""
         val link = remoteBatchUrl("[$control,$network]").toString()
-        val card = action(link) as ConversationActionBlock.RemoteDevice
+        val card = action(link) as ExternalConversationActionBlock.RemoteDevice
         assertEquals(listOf("Build", "Preview"), card.request.batch?.items?.map { it.reason })
         for (invalid in
             listOf(
@@ -387,7 +388,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         assertTrue(mayContainUrlCandidate("Approve $relative"))
 
         assertEquals(listOf(relative), bareLinks("Approve $relative ").map { it.destination })
-        val card = action(relative) as ConversationActionBlock.RemoteDevice
+        val card = action(relative) as ExternalConversationActionBlock.RemoteDevice
         assertEquals(listOf("Build"), card.request.batch?.items?.map { it.reason })
         assertUnavailable("/remote/permissions/batch")
     }
@@ -476,7 +477,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val asciiControl = batchItem("control", exactAscii, "\"exec\"")
         val asciiEncoded = "[$asciiControl,$network]"
         val asciiUrl = remoteBatchUrl(asciiEncoded, callbackPrompt = "Continue").toString()
-        val asciiCard = action(asciiUrl) as ConversationActionBlock.RemoteDevice
+        val asciiCard = action(asciiUrl) as ExternalConversationActionBlock.RemoteDevice
         assertEquals(exactAscii, asciiCard.request.reason)
         assertEquals(asciiEncoded, asciiCard.request.batch?.encoded)
         val expected = listOf(exactAscii, "Preview")
@@ -489,7 +490,7 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val singleEmojiUrl =
             remoteBatchUrl(singleEmojiEncoded, callbackPrompt = "Continue").toString()
         assertTrue(singleEmojiUrl.toByteArray().size <= 8192)
-        val singleEmojiCard = action(singleEmojiUrl) as ConversationActionBlock.RemoteDevice
+        val singleEmojiCard = action(singleEmojiUrl) as ExternalConversationActionBlock.RemoteDevice
         assertEquals(emojiReason, singleEmojiCard.request.reason)
         assertEquals(singleEmojiEncoded, singleEmojiCard.request.batch?.encoded)
 

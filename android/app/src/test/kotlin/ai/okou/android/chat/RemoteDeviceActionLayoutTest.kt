@@ -106,7 +106,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                             )
                         }
                     }
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+                CompositionLocalProvider(*conversationActionCardLocals(cards)) {
                     RemoteDeviceApprovalCard(
                         request(followup = "Continue task"),
                         LocalConversationActionCards.current?.remoteDeviceActions,

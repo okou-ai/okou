@@ -1,11 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.artifacts.label
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -16,20 +14,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.first
 import org.commonmark.ext.gfm.tables.TableBlock
-import org.commonmark.node.AbstractVisitor
 import org.commonmark.node.BlockQuote
-import org.commonmark.node.Document
-import org.commonmark.node.Link
 import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.ListBlock
-import org.commonmark.node.Node
-import org.commonmark.node.Paragraph
 
 private val SharePreviewHooks = MarkdownParseHooks(linkLabelsOnly = true)
 
@@ -73,16 +66,29 @@ private fun OptionsActionRequest.cardContent(json: String): MarkdownContent {
     )
 }
 
+private fun baseParseHooks(artifactParser: ConversationArtifactParser?): MarkdownParseHooks =
+    if (artifactParser == null) {
+        MarkdownParseHooks()
+    } else {
+        MarkdownParseHooks(
+            parseArtifact = artifactParser::parseArtifact,
+            resolveInlineImage = artifactParser::resolveInlineImage,
+        )
+    }
+
 private fun conversationParseHooks(
     actionContext: ConversationActionContext?,
     messageKey: String? = null,
     optionsText: OptionsText? = null,
     optionsPreviewHooks: MarkdownParseHooks? = null,
-    gmailAction: GmailActionLink? = null,
+    artifactParser: ConversationArtifactParser? = null,
+    externalActions: ConversationExternalActions? = null,
+    replyExternalAction: ConversationReplyExternalAction? = null,
+    blockText: String? = null,
     inlineMediaLinks: Boolean = false,
 ): MarkdownParseHooks {
-    if (actionContext == null && optionsText == null && !inlineMediaLinks)
-        return BaseConversationParseHooks
+    val base = baseParseHooks(artifactParser)
+    if (actionContext == null && optionsText == null && !inlineMediaLinks) return base
     val threadId = optionsText?.threadId ?: actionContext?.takeIf { it.chatFormsEnabled }?.threadId
     val optionsFence: ((String, Int) -> MarkdownContent?)? =
         if (threadId != null && messageKey != null) {
@@ -92,24 +98,29 @@ private fun conversationParseHooks(
                 }
             }
         } else null
-    if (actionContext == null)
+    if (actionContext == null) {
         return MarkdownParseHooks(
-            parseArtifact = BaseConversationParseHooks.parseArtifact,
-            resolveInlineImage = BaseConversationParseHooks.resolveInlineImage,
+            parseArtifact = base.parseArtifact,
+            resolveInlineImage = base.resolveInlineImage,
             optionsFence = optionsFence,
             inlineMediaLinks = inlineMediaLinks,
         )
+    }
     return MarkdownParseHooks(
-        parseArtifact = BaseConversationParseHooks.parseArtifact,
+        parseArtifact = base.parseArtifact,
         classifyAction = { destination, inTable, link ->
-            gmailAction?.match(destination, link)
-                ?: classifyConversationActionUrl(destination, actionContext)?.takeIf {
-                    !inTable || it is ConversationActionBlock.Unavailable
-                }
+            val matched =
+                blockText?.let { replyExternalAction?.match(it, destination, link) }
+                    ?: classifyBuiltInConversationActionUrl(destination, actionContext)
+                    ?: externalActions?.classifyUrl(destination, actionContext)
+            matched?.takeIf { !inTable || it is ConversationActionBlock.Unavailable }
         },
-        standaloneParagraphAction = ::classifyStandaloneConversationAction,
-        resolveRootQuery = resolvePlanQuery,
-        resolveInlineImage = BaseConversationParseHooks.resolveInlineImage,
+        standaloneParagraphAction =
+            externalActions?.let { actions ->
+                { destination -> actions.classifyStandaloneUrl(destination) }
+            },
+        resolveRootQuery = externalActions?.resolveRootQuery,
+        resolveInlineImage = base.resolveInlineImage,
         optionsFence = optionsFence,
         inlineMediaLinks = inlineMediaLinks,
     )
@@ -121,6 +132,8 @@ internal fun HistoryMessage.hasOptionsCard(
     artifactCards: Boolean = true,
     inlineImages: Boolean = true,
     timeFormat: MarkdownTimeFormat? = null,
+    artifactParser: ConversationArtifactParser? = null,
+    externalActions: ConversationExternalActions? = null,
 ): Boolean {
     // CommonMark can decode numeric character references in a link destination or fence info.
     if (
@@ -139,9 +152,43 @@ internal fun HistoryMessage.hasOptionsCard(
             artifactCards = artifactCards,
             inlineImages = inlineImages,
             messageId = id,
+            artifactParser = artifactParser,
+            externalActions = externalActions,
+            isOutputReply = isOutputReply(),
+            hasSourceSeqId = sourceSeqId != null,
         )
         .hasOptionsCard()
 }
+
+internal fun imageFocusKey(messageBlock: String, path: String, source: String?): String =
+    "image/$messageBlock/$path/${source.hashCode()}"
+
+internal fun MarkdownInsert.Card.toConversationReplyArtifact(
+    parser: ConversationArtifactParser?,
+): ConversationReplyArtifact =
+    ConversationReplyArtifact(
+        link = link,
+        title = title,
+        identity = parser?.parseArtifact(link)?.identityKey ?: link,
+    )
+
+internal fun MarkdownInsert.viewerFocusKey(
+    messageBlock: String,
+    path: String,
+    parser: ConversationArtifactParser? = null,
+): String =
+    when (this) {
+        is MarkdownInsert.Card ->
+            inlineKey
+                ?: "image/$messageBlock/$path/card/${toConversationReplyArtifact(parser).focusId}"
+        is MarkdownInsert.Image -> imageFocusKey(messageBlock, "$path/$ordinal", source)
+        is MarkdownInsert.Action ->
+            imageFocusKey(
+                messageBlock,
+                "$path/action/$start",
+                (payload as ConversationActionBlock).originalUrl,
+            )
+    }
 
 internal fun imageFocusReply(focusKey: String?): String? =
     focusKey?.takeIf { it.startsWith("image/") }?.substringAfter('/')?.substringBefore('/')
@@ -160,74 +207,11 @@ internal fun markdownLinkFocusReply(focusKey: String?): String? =
         ?.takeIf { '/' in it }
         ?.substringBefore('/')
 
-// The transcript also uses the assistant role for run.completed messages.
-internal fun ConversationActionContext.forReply(
-    message: HistoryMessage,
-): ConversationActionContext =
-    if (gmailTriggersEnabled && (!message.isOutputReply() || message.sourceSeqId == null))
-        copy(gmailTriggersEnabled = false)
-    else this
-
-private fun String.hasGmailRequest() = "#gmail-trigger?" in this || "#gmail-attachment?" in this
-
-private class GmailActionLink(
-    val source: String,
-    private val action: ConversationActionBlock.External,
-) {
-    private val offset = source.indexOf(action.originalUrl)
-
-    fun match(destination: String, node: Node): ConversationActionBlock.External? {
-        if (destination != action.originalUrl) return null
-        // CommonMark lets a quote or list continue on a line without its marker.
-        val paragraph = node.parent as? Paragraph ?: return null
-        val document = paragraph.parent as? Document ?: return null
-        // A decoded link elsewhere must not promote a literal example in a code block.
-        val span = node.sourceSpans.singleOrNull() ?: return null
-        if (offset !in span.inputIndex until span.inputIndex + span.length) return null
-        // CommonMark decodes escapes and character references in Markdown destinations.
-        var duplicate = false
-        document.accept(
-            object : AbstractVisitor() {
-                override fun visit(link: Link) {
-                    if (link !== node && link.destination.hasGmailRequest()) duplicate = true
-                }
-            },
-        )
-        return action.takeUnless { duplicate }
-    }
-}
-
-// Eligibility is per assistant event, even if Markdown splits it into several blocks.
-private fun gmailAction(
-    blocks: List<HistoryBlock>,
-    context: ConversationActionContext,
-    messageId: String,
-): GmailActionLink? {
-    val source =
-        blocks.singleOrNull { it.kind == HistoryBlockKind.Text && it.text.hasGmailRequest() }?.text
-            ?: return null
-    if ("#gmail-trigger?" in source) {
-        if (
-            !context.gmailTriggersEnabled ||
-                "#gmail-attachment?" in source ||
-                source.indexOf("#gmail-trigger?") != source.lastIndexOf("#gmail-trigger?")
-        )
-            return null
-        return GmailTriggerRequest.parse(context.threadId, messageId, source)?.let {
-            GmailActionLink(source, ConversationActionBlock.GmailTrigger(it))
-        }
-    }
-    if (!context.gmailAttachmentsEnabled) return null
-    return GmailAttachmentRequest.parse(context.threadId, messageId, source)?.let {
-        GmailActionLink(source, ConversationActionBlock.GmailAttachment(it.sourceUrl, it))
-    }
-}
-
 // Keep the body, trailing cards and preview candidates on the same displayed revision.
 internal class ReplyMarkdown(
     val blocks: List<HistoryBlock>,
     interactiveLinks: Boolean,
-    earlier: List<ReplyArtifact> = emptyList(),
+    earlier: List<ConversationReplyArtifact> = emptyList(),
     requireUrlTerminator: Boolean = false,
     actionContext: ConversationActionContext? = null,
     timeFormat: MarkdownTimeFormat? = null,
@@ -239,17 +223,28 @@ internal class ReplyMarkdown(
     readOnlyOptions: OptionsText? = null,
     readOnlyHtmlPreview: Boolean = false,
     inlineMediaLinks: Boolean = false,
+    artifactParser: ConversationArtifactParser? = null,
+    externalActions: ConversationExternalActions? = null,
+    isOutputReply: Boolean = true,
+    hasSourceSeqId: Boolean = true,
 ) {
-    private val gmailAction =
+    private val replyExternalAction =
         if (
             actionContext != null &&
-                (actionContext.gmailAttachmentsEnabled || actionContext.gmailTriggersEnabled) &&
+                externalActions != null &&
                 messageId != null &&
                 !requireUrlTerminator &&
                 readOnlyOptions == null
         ) {
-            gmailAction(blocks, actionContext, messageId)
+            externalActions.prepareReply(
+                blocks = blocks,
+                context = actionContext,
+                messageId = messageId,
+                isOutputReply = isOutputReply,
+                hasSourceSeqId = hasSourceSeqId,
+            )
         } else null
+
     val parsed = blocks.mapIndexed { index, block ->
         if (block.kind != HistoryBlockKind.Text) emptyList()
         else
@@ -262,13 +257,18 @@ internal class ReplyMarkdown(
                 requireUrlTerminator = requireUrlTerminator,
                 parseHooks =
                     conversationParseHooks(
-                        actionContext, // A shared snapshot already supplies the original
-                        // message/block key.
-                        if (readOnlyOptions != null && messageId?.contains('/') == true) messageId
-                        else messageId?.let { "$it/$index" },
-                        readOnlyOptions,
+                        actionContext = actionContext,
+                        // A shared snapshot already supplies the original message/block key.
+                        messageKey =
+                            if (readOnlyOptions != null && messageId?.contains('/') == true) {
+                                messageId
+                            } else messageId?.let { "$it/$index" },
+                        optionsText = readOnlyOptions,
                         optionsPreviewHooks = SharePreviewHooks,
-                        gmailAction = gmailAction?.takeIf { it.source == block.text },
+                        artifactParser = artifactParser,
+                        externalActions = externalActions,
+                        replyExternalAction = replyExternalAction,
+                        blockText = block.text,
                         inlineMediaLinks = inlineMediaLinks,
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
@@ -281,7 +281,7 @@ internal class ReplyMarkdown(
         recap || parsed.firstOrNull()?.firstOrNull()?.startsWithVisibleCard(artifactCards) == true
     val footer =
         if (recap) ReplyArtifactGroup(earlier, followsCard = true)
-        else earlier.afterLatestReply(parsed)
+        else earlier.afterLatestReply(parsed, artifactParser)
 
     fun hasOptionsCard(): Boolean = parsed.any { markdown ->
         markdown.hasAction { it.payload is ConversationActionBlock.Options }
@@ -292,7 +292,7 @@ internal class ReplyMarkdown(
         index: Int,
         layoutCurrent: Boolean,
         style: TextStyle,
-        artifacts: ChatArtifactActions?,
+        artifacts: ConversationArtifactPresentation?,
         messageId: String,
         artifactTurnKey: String,
         highlight: ConversationFindHighlight?,
@@ -301,6 +301,7 @@ internal class ReplyMarkdown(
         code: ConversationCodeBody?,
         restoreLinkReply: (() -> Unit)?,
         proseStartInset: Dp = 0.dp,
+        externalActions: ConversationExternalActions? = null,
     ) =
         key(messageId) {
             val blocks = parsed[index]
@@ -313,8 +314,7 @@ internal class ReplyMarkdown(
             if (layoutCurrent) {
                 RestoreMarkdownFocus(blocks, messageId, artifacts, links, code, restoreLinkReply)
             }
-            val renderedArtifacts =
-                if (layoutCurrent) artifacts else artifacts?.copy(restoreKey = null)
+            val renderedArtifacts = if (layoutCurrent) artifacts else artifacts?.withoutRestoreKey()
             val renderedLinks = if (layoutCurrent) links else links?.copy(restoreKey = null)
             HistoryMarkdownBlocks(
                 blocks,
@@ -334,6 +334,7 @@ internal class ReplyMarkdown(
                 parentHighlighted = whole?.target?.highlighted == true,
                 proseStartInset = proseStartInset,
                 wholeHighlight = whole,
+                externalActions = externalActions,
             )
         }
 }
@@ -385,6 +386,10 @@ internal class ReplyMarkdownCache(
         val showCode: Boolean,
         val readOnlyHtmlPreview: Boolean,
         val inlineMediaLinks: Boolean = false,
+        val artifactParserKey: Any? = null,
+        val externalActionsKey: Any? = null,
+        val isOutputReply: Boolean = true,
+        val hasSourceSeqId: Boolean = true,
     ) {
         internal val threadId: String?
             get() =
@@ -470,12 +475,26 @@ private fun ReplyMarkdownCache.Key.estimatedSourceChars(): Long {
 }
 
 private class EarlierReplyArtifactsMemo {
-    @Volatile private var last: Pair<List<HistoryMessage>, List<ReplyArtifact>>? = null
+    private data class Snapshot(
+        val earlier: List<HistoryMessage>,
+        val parserKey: Any?,
+        val cards: List<ConversationReplyArtifact>,
+    )
 
-    fun artifactsFor(earlier: List<HistoryMessage>): List<ReplyArtifact> {
+    @Volatile private var last: Snapshot? = null
+
+    fun artifactsFor(
+        earlier: List<HistoryMessage>,
+        parser: ConversationArtifactParser?,
+    ): List<ConversationReplyArtifact> {
+        val parserKey = parser?.cacheKey
         val cached = last
-        if (cached != null && cached.first == earlier) return cached.second
-        return earlierReplyArtifacts(earlier).also { last = earlier to it }
+        if (cached != null && cached.earlier == earlier && cached.parserKey == parserKey) {
+            return cached.cards
+        }
+        return earlierReplyArtifacts(earlier, parser).also {
+            last = Snapshot(earlier, parserKey, it)
+        }
     }
 }
 
@@ -485,7 +504,7 @@ internal fun rememberReplyMarkdown(
     messageId: String,
     blocks: List<HistoryBlock>,
     earlier: List<HistoryMessage>,
-    artifacts: ChatArtifactActions?,
+    artifacts: ConversationArtifactPresentation?,
     interactiveLinks: Boolean,
     showCode: Boolean,
     requireUrlTerminator: Boolean,
@@ -494,10 +513,14 @@ internal fun rememberReplyMarkdown(
     readOnlyImageLabel: String? = null,
     readOnlyOptions: OptionsText? = null,
     readOnlyHtmlPreview: Boolean = false,
+    externalActions: ConversationExternalActions? = null,
+    isOutputReply: Boolean = true,
+    hasSourceSeqId: Boolean = true,
+    artifactParser: ConversationArtifactParser? = artifacts?.parser,
 ): Pair<ReplyMarkdown, Boolean> {
     val cache = LocalReplyMarkdownCache.current
     val artifactCards = artifacts != null
-    val inlineImages = artifacts?.images != null
+    val inlineImages = artifacts?.hasInlineImages == true
     val effectiveEarlier = if (artifactCards) earlier else emptyList()
     val cacheThreadId =
         actionContext?.threadId?.takeIf { it.isNotBlank() }
@@ -523,6 +546,10 @@ internal fun rememberReplyMarkdown(
             showCode = showCode,
             readOnlyHtmlPreview = readOnlyHtmlPreview,
             inlineMediaLinks = artifacts?.mediaGalleryEnabled == true && interactiveLinks,
+            artifactParserKey = artifactParser?.cacheKey,
+            externalActionsKey = externalActions?.cacheKey,
+            isOutputReply = isOutputReply,
+            hasSourceSeqId = hasSourceSeqId,
         )
     return key(
         cache,
@@ -550,7 +577,7 @@ internal fun rememberReplyMarkdown(
         ) { input ->
             val cards =
                 if (input.artifactCards && input.earlier.isNotEmpty()) {
-                    earlierMemo.artifactsFor(input.earlier)
+                    earlierMemo.artifactsFor(input.earlier, artifactParser)
                 } else emptyList()
             ReplyMarkdown(
                 input.blocks,
@@ -567,6 +594,10 @@ internal fun rememberReplyMarkdown(
                 readOnlyOptions = input.readOnlyOptions,
                 readOnlyHtmlPreview = input.readOnlyHtmlPreview,
                 inlineMediaLinks = input.inlineMediaLinks,
+                artifactParser = artifactParser,
+                externalActions = externalActions,
+                isOutputReply = input.isOutputReply,
+                hasSourceSeqId = input.hasSourceSeqId,
             )
         }
     }
@@ -576,7 +607,7 @@ internal fun rememberReplyMarkdown(
 internal fun HistoryMarkdown(
     source: String,
     style: TextStyle,
-    artifacts: ChatArtifactActions?,
+    artifacts: ConversationArtifactPresentation?,
     messageId: String,
     artifactTurnKey: String,
     highlight: ConversationFindHighlight? = null,
@@ -592,36 +623,42 @@ internal fun HistoryMarkdown(
     readOnlyOptions: OptionsText? = null,
     readOnlyHtmlPreview: Boolean = false,
     proseStartInset: Dp = 0.dp,
+    externalActions: ConversationExternalActions? = null,
+    artifactParser: ConversationArtifactParser? = artifacts?.parser,
 ) {
-    val readOnlyImageLabel = if (readOnlyLabels) artifactImageLabel() else null
+    val readOnlyImageLabel =
+        if (readOnlyLabels) stringResource(MediaR.string.artifact_image) else null
     val (layout, current) =
         rememberReplyMarkdown(
-            messageId,
-            listOf(HistoryBlock(HistoryBlockKind.Text, source)),
-            emptyList(),
-            artifacts,
-            links != null,
-            code != null,
-            requireUrlTerminator,
-            actionContext,
-            beforeParsedLayout,
-            readOnlyImageLabel,
-            readOnlyOptions,
-            readOnlyHtmlPreview,
+            messageId = messageId,
+            blocks = listOf(HistoryBlock(HistoryBlockKind.Text, source)),
+            earlier = emptyList(),
+            artifacts = artifacts,
+            interactiveLinks = links != null,
+            showCode = code != null,
+            requireUrlTerminator = requireUrlTerminator,
+            actionContext = actionContext,
+            beforeParsedLayout = beforeParsedLayout,
+            readOnlyImageLabel = readOnlyImageLabel,
+            readOnlyOptions = readOnlyOptions,
+            readOnlyHtmlPreview = readOnlyHtmlPreview,
+            externalActions = externalActions,
+            artifactParser = artifactParser,
         )
     layout.Content(
-        0,
-        current,
-        style,
-        artifacts,
-        messageId,
-        artifactTurnKey,
-        highlight,
-        links,
-        compactReply,
-        code,
-        restoreLinkReply,
-        proseStartInset,
+        index = 0,
+        layoutCurrent = current,
+        style = style,
+        artifacts = artifacts,
+        messageId = messageId,
+        artifactTurnKey = artifactTurnKey,
+        highlight = highlight,
+        links = links,
+        compactReply = compactReply,
+        code = code,
+        restoreLinkReply = restoreLinkReply,
+        proseStartInset = proseStartInset,
+        externalActions = externalActions,
     )
 }
 
@@ -629,7 +666,7 @@ internal fun HistoryMarkdown(
 internal fun RestoreMarkdownFocus(
     blocks: List<MarkdownBlock>,
     messageId: String,
-    artifacts: ChatArtifactActions?,
+    artifacts: ConversationArtifactPresentation?,
     links: ConversationLinkActions?,
     code: ConversationCodeBody?,
     restoreLinkReply: (() -> Unit)?,
@@ -648,10 +685,10 @@ internal fun RestoreMarkdownFocus(
                     source?.isMermaid == true &&
                         source.closed &&
                         code?.reader?.mermaid != null &&
-                        artifacts?.openPreview != null
+                        artifacts?.canOpenPreview == true
                 } else {
                     blocks.galleryInserts().any { (path, insert) ->
-                        insert.viewerFocusKey(messageId, path) == restore
+                        insert.viewerFocusKey(messageId, path, artifacts?.parser) == restore
                     }
                 }
             if (!present) artifacts?.restoreReply?.invoke()
@@ -691,7 +728,7 @@ internal fun RestoreMarkdownFocus(
 internal fun HistoryMarkdownBlocks(
     blocks: List<MarkdownBlock>,
     style: TextStyle,
-    artifacts: ChatArtifactActions?,
+    artifacts: ConversationArtifactPresentation?,
     focusPrefix: String,
     artifactTurnKey: String,
     modifier: Modifier = Modifier,
@@ -705,25 +742,54 @@ internal fun HistoryMarkdownBlocks(
     htmlBlockScope: String = focusPrefix,
     proseStartInset: Dp = 0.dp,
     wholeHighlight: ConversationFindHighlight? = null,
+    externalActions: ConversationExternalActions? = null,
 ) {
+    val imageLabel = stringResource(MediaR.string.artifact_image)
+    val currentExternalActions by rememberUpdatedState(externalActions)
+    val renderAction: MarkdownActionSlot =
+        remember(focusPrefix, links) {
+            { insert, actionFocusPrefix, inlineText ->
+                ConversationMarkdownActionCard(
+                    insert = insert,
+                    messageBlock = focusPrefix,
+                    focusPrefix = actionFocusPrefix,
+                    links = links,
+                    externalActions = currentExternalActions,
+                    inlineText = inlineText,
+                )
+            }
+        }
     val embeds =
-        conversationMarkdownEmbeds(
-            blocks,
-            compactReply,
-            artifacts,
-            focusPrefix,
-            artifactTurnKey,
-            links,
-            highlight,
-            findImage,
-        ) { insert, actionFocusPrefix, inlineText ->
-            ConversationMarkdownActionCard(
-                insert = insert,
-                messageBlock = focusPrefix,
-                focusPrefix = actionFocusPrefix,
+        if (artifacts != null) {
+            artifacts.rememberMarkdownEmbeds(
+                blocks = blocks,
+                compactReply = compactReply,
+                focusPrefix = focusPrefix,
+                artifactTurnKey = artifactTurnKey,
                 links = links,
-                inlineText = inlineText,
+                highlight = highlight,
+                findImage = findImage,
+                renderAction = renderAction,
             )
+        } else {
+            remember(renderAction, imageLabel) {
+                MarkdownEmbedSlots(
+                    renderAction = renderAction,
+                    copyTable = { source, path ->
+                        val document =
+                            if (mayContainUrlCandidate(source.text)) {
+                                parseConversationMarkdownWithLinks(source.text)
+                            } else {
+                                parseCodeMarkdownDocument(source.text)
+                            }
+                        (document.markdownBlockAt(path) as? TableBlock)?.markdownForCopy(
+                            MarkdownCopyHooks(imageLabel),
+                            source.timeFormat,
+                            MarkdownParseHooks(),
+                        )
+                    },
+                )
+            }
         }
     val highlights =
         if (hit == null) NoOpMarkdownHighlightSlots
@@ -768,6 +834,7 @@ private fun ConversationMarkdownActionCard(
     messageBlock: String,
     focusPrefix: String,
     links: ConversationLinkActions?,
+    externalActions: ConversationExternalActions?,
     inlineText: @Composable () -> Unit,
 ) {
     when (val action = insert.payload as ConversationActionBlock) {
@@ -777,18 +844,17 @@ private fun ConversationMarkdownActionCard(
                 retiredRemoteAccess = action.retiredRemoteAccess,
             )
         is ConversationActionBlock.External ->
-            ExternalConversationCard(
-                action,
-                messageBlock,
-                "$focusPrefix/${insert.start}",
-                links,
-                Modifier.conversationFrame(),
-                inlineText,
-            )
-        is ConversationActionBlock.WorkspaceAction ->
-            when (val request = action.request) {
-                is ConversationWorkspaceRequest.Reset ->
-                    CodexResetCard(request, Modifier.conversationFrame())
+            if (externalActions != null) {
+                externalActions.Card(
+                    action = action,
+                    messageBlock = messageBlock,
+                    focusPrefix = "$focusPrefix/${insert.start}",
+                    links = links,
+                    modifier = Modifier.conversationFrame(),
+                    inlineText = inlineText,
+                )
+            } else {
+                inlineText()
             }
         is ConversationActionBlock.Elicitation ->
             ElicitationActionCard(action.request, Modifier.conversationFrame())
@@ -810,6 +876,8 @@ internal fun conversationMarkdownFindPassages(
     timeFormat: MarkdownTimeFormat? = null,
     messageKey: String? = null,
     optionsText: OptionsText? = null,
+    artifactParser: ConversationArtifactParser? = null,
+    externalActions: ConversationExternalActions? = null,
 ): List<MarkdownFindPassage> =
     markdownBlocks(
             source,
@@ -817,7 +885,14 @@ internal fun conversationMarkdownFindPassages(
             interactiveLinks = true,
             inlineImages = artifactCards,
             requireUrlTerminator = requireUrlTerminator,
-            parseHooks = conversationParseHooks(actionContext, messageKey, optionsText),
+            parseHooks =
+                conversationParseHooks(
+                    actionContext = actionContext,
+                    messageKey = messageKey,
+                    optionsText = optionsText,
+                    artifactParser = artifactParser,
+                    externalActions = externalActions,
+                ),
             timeFormat = timeFormat,
             htmlPreview = actionContext?.htmlPreviewEnabled == true,
         )
@@ -859,13 +934,18 @@ internal fun HistoryMessage.workspaceSearchTarget(
 }
 
 internal data class ReplyArtifactGroup(
-    val cards: List<ReplyArtifact> = emptyList(),
+    val cards: List<ConversationReplyArtifact> = emptyList(),
     val followsCard: Boolean = false,
 )
 
 /** Keep earlier results available when their reply text is collapsed. */
-internal fun earlierReplyArtifacts(earlier: List<HistoryMessage>): List<ReplyArtifact> =
-    earlier
+internal fun earlierReplyArtifacts(
+    earlier: List<HistoryMessage>,
+    parser: ConversationArtifactParser? = null,
+): List<ConversationReplyArtifact> {
+    if (parser == null) return emptyList()
+    val hooks = baseParseHooks(parser)
+    return earlier
         .asSequence()
         .flatMap { message ->
             message.blocks.asSequence().flatMap { block ->
@@ -878,17 +958,19 @@ internal fun earlierReplyArtifacts(earlier: List<HistoryMessage>): List<ReplyArt
                         interactiveLinks = false,
                         inlineImages = true,
                         requireUrlTerminator = message.streaming,
-                        parseHooks = BaseConversationParseHooks,
+                        parseHooks = hooks,
                     )
             }
         }
         .flatMap { it.cardInserts() }
-        .map { it.toReplyArtifact() }
+        .map { it.toConversationReplyArtifact(parser) }
         .distinctBy { it.identity }
         .toList()
+}
 
-private fun List<ReplyArtifact>.afterLatestReply(
+private fun List<ConversationReplyArtifact>.afterLatestReply(
     blocks: List<List<MarkdownBlock>>,
+    parser: ConversationArtifactParser?,
 ): ReplyArtifactGroup {
     if (isEmpty()) return ReplyArtifactGroup()
     val latestIdentities = mutableSetOf<String>()
@@ -897,11 +979,11 @@ private fun List<ReplyArtifact>.afterLatestReply(
         markdown
             .asSequence()
             .flatMap { it.cardInserts() }
-            .mapTo(latestIdentities) { it.toReplyArtifact().identity }
+            .mapTo(latestIdentities) { it.toConversationReplyArtifact(parser).identity }
         markdown.indexedImages().forEach { (_, image) ->
             image.source?.let { source ->
                 latestIdentities.add(source)
-                replyArtifactIdentity(source)?.let(latestIdentities::add)
+                parser?.replyArtifactIdentity(source)?.let(latestIdentities::add)
             }
         }
         endsWithCard = markdown.lastOrNull()?.endsWithVisibleCard(showArtifactCards = true) == true
@@ -918,14 +1000,24 @@ internal fun conversationMarkdownForCopy(
     optionsText: OptionsText? = null,
     streaming: Boolean = false,
     htmlPreviewEnabled: Boolean = false,
+    artifacts: ConversationArtifactPresentation? = null,
+    artifactParser: ConversationArtifactParser? = artifacts?.parser,
+    copyHooks: MarkdownCopyHooks =
+        artifacts?.copyHooks(imageLabel, authorizedImages)
+            ?: MarkdownCopyHooks(imageLabel, authorizedImages),
 ): String {
     val document =
         if (mayContainUrlCandidate(source)) parseConversationMarkdownWithLinks(source)
         else parseHistoryMarkdownDocument(source)
     return document.markdownForCopy(
-        replyCopyHooks(imageLabel, authorizedImages),
+        copyHooks,
         timeFormat,
-        conversationParseHooks(null, messageKey, optionsText),
+        conversationParseHooks(
+            actionContext = null,
+            messageKey = messageKey,
+            optionsText = optionsText,
+            artifactParser = artifactParser,
+        ),
         streaming = streaming,
         htmlPreview = htmlPreviewEnabled,
     )

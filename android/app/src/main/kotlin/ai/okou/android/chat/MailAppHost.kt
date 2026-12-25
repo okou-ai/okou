@@ -33,11 +33,13 @@ internal fun rememberConversationLinkHost(
     threadId: String,
     historyAvailable: Boolean,
     overlayDismissEpoch: Int,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
 ): ConversationLinkHost {
     val cards = LocalConversationActionCards.current
     val mail = cards?.mailDrafts.takeIf { historyAvailable }
+    val currentOnQuoteSelection by rememberUpdatedState(onQuoteSelection)
     return remember(threadId, cards, mail, overlayDismissEpoch) {
-        ConversationLinkHost(threadId, cards, mail)
+        ConversationLinkHost(threadId, cards, mail) { currentOnQuoteSelection }
     }
 }
 
@@ -45,14 +47,15 @@ internal class ConversationLinkHost(
     private val threadId: String,
     private val cards: ConversationActionCards?,
     private val mail: MailDraftModel?,
-) {
-    val hasNativeLinks: Boolean
+    private val quoteSelectionProvider: () -> ((ComposerFeedbackSelection) -> Boolean)? = { null },
+) : ConversationExternalLinkHost {
+    override val hasNativeLinks: Boolean
         get() = mail != null
 
-    var restoreKey by mutableStateOf<String?>(null)
+    override var restoreKey by mutableStateOf<String?>(null)
         private set
 
-    fun restored() {
+    override fun restored() {
         restoreKey = null
     }
 
@@ -63,7 +66,7 @@ internal class ConversationLinkHost(
     }
 
     @Composable
-    fun rememberActions(
+    override fun rememberActions(
         onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
         readingAnchor: () -> ConversationAnchor?,
         restoreKey: String?,
@@ -118,6 +121,14 @@ internal class ConversationLinkHost(
             isNativeMail = { nativeMail(it) != null },
             canOpenNonMail = onLink != null,
         )
+
+    @Composable
+    override fun Overlay(
+        missing: Boolean,
+        onLink: ((ConversationLink, ConversationLinkSource) -> Unit)?,
+    ) {
+        Overlay(missing = missing, onLink = onLink, onQuoteSelection = quoteSelectionProvider())
+    }
 
     @Composable
     fun Overlay(

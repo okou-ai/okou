@@ -1,18 +1,160 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.chat.ConversationCardOverlay.Browser
 import ai.okou.android.chat.ConversationCardOverlay.ExternalReview
 import ai.okou.android.chat.ConversationCardOverlay.Permissions
 import ai.okou.android.chat.ConversationCardOverlay.RemoteBatch
 import ai.okou.android.chat.RemoteDeviceActionModel.Status as RemoteStatus
 import ai.okou.android.connectors.ConnectorMark
+import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.designsystem.components.identity.OkouLogoTile
+import ai.okou.android.designsystem.foundations.OkouIconSize
+import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
+import ai.okou.android.remotedevices.RemoteDeviceReadFailure
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+// The first visit can open the signed-in directory by ID without loading it here.
+// A denied directory also has a null list, but must leave the reference inert.
+internal fun RemoteDeviceDirectoryUiState.allowsComputerLink(deviceId: String): Boolean =
+    directoryFailure != RemoteDeviceReadFailure.Unavailable &&
+        devices?.any { it.id.equals(deviceId, ignoreCase = true) } != false
+
+/** App-supplied external action URL scanner and card renderer wired into conversation rendering. */
+@Stable
+internal data class WorkspaceExternalActions(
+    val gmailAttachmentsEnabled: Boolean = false,
+    val gmailTriggersEnabled: Boolean = false,
+) : ConversationExternalActions {
+    override val cacheKey: Any
+        get() = this
+
+    override fun prepareReply(
+        blocks: List<HistoryBlock>,
+        context: ConversationActionContext,
+        messageId: String,
+        isOutputReply: Boolean,
+        hasSourceSeqId: Boolean,
+    ): ConversationReplyExternalAction? {
+        if (!context.confirmedThread) return null
+        val triggersEnabled = gmailTriggersEnabled && isOutputReply && hasSourceSeqId
+        if (!gmailAttachmentsEnabled && !triggersEnabled) return null
+        return gmailActionMatcher(
+            blocks = blocks,
+            threadId = context.threadId,
+            messageId = messageId,
+            gmailAttachmentsEnabled = gmailAttachmentsEnabled,
+            gmailTriggersEnabled = triggersEnabled,
+        )
+    }
+
+    override fun classifyUrl(
+        value: String,
+        context: ConversationActionContext,
+    ): ConversationActionBlock? = classifyExternalConversationActionUrl(value, context)
+
+    override fun classifyStandaloneUrl(value: String): ConversationActionBlock.External? =
+        classifyStandaloneConversationAction(value)
+
+    override val resolveRootQuery: ((String) -> String?)? = resolvePlanQuery
+
+    @Composable
+    override fun Card(
+        action: ConversationActionBlock.External,
+        messageBlock: String,
+        focusPrefix: String,
+        links: ConversationLinkActions?,
+        modifier: Modifier,
+        inlineText: @Composable () -> Unit,
+    ) {
+        ExternalConversationCard(
+            action = action,
+            messageBlock = messageBlock,
+            cardFocusKey = focusPrefix,
+            links = links,
+            modifier = modifier,
+            inlineText = inlineText,
+        )
+    }
+}
+
+@Composable
+internal fun rememberWorkspaceExternalActions(
+    remoteAccessVerified: Boolean,
+    allowTriggers: Boolean,
+): WorkspaceExternalActions {
+    val cards = LocalConversationActionCards.current
+    val gmailAttachmentsEnabled =
+        cards
+            ?.gmailAttachments
+            ?.switches
+            ?.collectAsStateWithLifecycle()
+            ?.value
+            ?.get(GmailReviewSwitch) == true
+    val gmailTriggersEnabled =
+        remoteAccessVerified &&
+            allowTriggers &&
+            cards
+                ?.gmailTriggers
+                ?.switches
+                ?.collectAsStateWithLifecycle()
+                ?.value
+                ?.get(GmailReviewSwitch) == true
+    return remember(gmailAttachmentsEnabled, gmailTriggersEnabled) {
+        WorkspaceExternalActions(
+            gmailAttachmentsEnabled = gmailAttachmentsEnabled,
+            gmailTriggersEnabled = gmailTriggersEnabled,
+        )
+    }
+}
+
+@Stable
+internal class WorkspaceApprovalPresentation(
+    private val mailDrafts: MailDraftModel?,
+) : ConversationApprovalPresentation {
+    @Composable
+    override fun GrantDurationPicker(
+        selectedWireValue: String,
+        enabled: Boolean,
+        onSelect: (String) -> Unit,
+    ) {
+        ConnectorPermissionDurationRow(
+            PermissionDuration.entries.firstOrNull { it.wireValue == selectedWireValue }
+                ?: PermissionDuration.Hour,
+            enabled = enabled,
+        ) {
+            onSelect(it.wireValue)
+        }
+    }
+
+    @Composable
+    override fun GmailProviderLogo() {
+        val mail = mailDrafts
+        val mark =
+            if (mail != null && LocalDestinationInteractive.current) {
+                val provider = remember(mail) { mail.observeProviderMark(MailDraftProvider.GMAIL) }
+                provider
+                    .collectAsStateWithLifecycle(
+                        initialValue = null,
+                        minActiveState = Lifecycle.State.RESUMED,
+                    )
+                    .value
+            } else null
+        OkouLogoTile(OkouSpace.section) {
+            ConnectorMark((mark as? ConnectorMailProviderMark)?.icon, OkouIconSize.partnerLogo)
+        }
+    }
+}
 
 /** The displayed block identifies the request. Link focus identifies the individual control. */
 @Composable
@@ -25,31 +167,36 @@ internal fun ExternalConversationCard(
     inlineText: @Composable () -> Unit,
 ) {
     when (action) {
-        is ConversationActionBlock.RemoteDevice ->
+        is ExternalConversationActionBlock.RemoteDevice ->
             RemoteDeviceConversationCard(action.request, modifier)
-        is ConversationActionBlock.Connector ->
+        is ExternalConversationActionBlock.Connector ->
             ConnectorConversationCard(action, messageBlock, modifier)
-        is ConversationActionBlock.BrowserAuthorization ->
+        is ExternalConversationActionBlock.WorkspaceAction ->
+            when (val request = action.request) {
+                is ConversationWorkspaceRequest.Reset -> CodexResetCard(request, modifier)
+            }
+        is ExternalConversationActionBlock.BrowserAuthorization ->
             BrowserAuthorizationCard(
                 action.request,
                 LocalConversationActionCards.current?.browserAuthorizations,
                 modifier,
             )
         is FinancialAction -> action.Content(messageBlock, modifier)
-        is ConversationActionBlock.BrowserSession ->
+        is ExternalConversationActionBlock.BrowserSession ->
             BrowserSessionCard(
                 action.originalUrl,
                 action.threadId,
                 LocalConversationActionCards.current?.browserSessions,
                 modifier,
             )
-        is ConversationActionBlock.GmailAttachment ->
+        is ExternalConversationActionBlock.GmailAttachment ->
             if (action.request == null) GmailAttachmentCard(modifier)
             else GmailRunAttachmentCard(action.request, modifier)
-        is ConversationActionBlock.GmailTrigger -> GmailTriggerCard(action.request, modifier)
-        is ConversationActionBlock.BrowserUserAction ->
+        is ExternalConversationActionBlock.GmailTrigger ->
+            GmailTriggerCard(action.request, modifier)
+        is ExternalConversationActionBlock.BrowserUserAction ->
             BrowserUserActionConversationCard(action.request, modifier)
-        is ConversationActionBlock.Mail -> {
+        is ExternalConversationActionBlock.Mail -> {
             val link = conversationLink(action.originalUrl)
             MailReviewCard(
                 review = action.review,
@@ -72,17 +219,18 @@ internal fun ExternalConversationCard(
                 unavailable = inlineText,
             )
         }
+        else -> inlineText()
     }
 }
 
 internal fun connectorConversationId(
-    block: ConversationActionBlock.Connector,
+    block: ExternalConversationActionBlock.Connector,
     messageKey: String,
 ): String = block.request.cardId(block.originalUrl, messageKey)
 
 @Composable
 internal fun ConnectorConversationCard(
-    block: ConversationActionBlock.Connector,
+    block: ExternalConversationActionBlock.Connector,
     messageKey: String,
     modifier: Modifier,
 ) {

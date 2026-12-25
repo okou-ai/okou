@@ -285,12 +285,13 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 model.history,
                 CHAT_PERSONAL,
                 it,
-                artifactActions =
+                artifacts =
                     ChatArtifactActions(
-                        open = { link, key -> opened = link to key },
-                        restoreKey = restoreKey.value,
-                        restored = { restoreKey.value = null },
-                    ),
+                            open = { link, key -> opened = link to key },
+                            restoreKey = restoreKey.value,
+                            restored = { restoreKey.value = null },
+                        )
+                        .toConversationPresentation(),
             )
         }
         openThread(model, CHAT_PERSONAL, waitReady = true, timeoutMs = 5_000)

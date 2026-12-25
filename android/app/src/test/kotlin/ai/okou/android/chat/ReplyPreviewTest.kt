@@ -357,16 +357,17 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
                 OkouTheme {
                     ConversationMessageRow(
                         conversationTurns(replies, emptySet()).messages.single(),
-                        artifactActions =
+                        artifacts =
                             ChatArtifactActions(
-                                open = { _, _ -> error("Expected a reply preview") },
-                                restoreKey = restoreKey,
-                                restored = { restoreKey = null },
-                                threadId = "thread",
-                                images = images,
-                                openPreview = { visit, key -> opened = visit to key },
-                                mediaGalleryEnabled = mediaGalleryEnabled,
-                            ),
+                                    open = { _, _ -> error("Expected a reply preview") },
+                                    restoreKey = restoreKey,
+                                    restored = { restoreKey = null },
+                                    threadId = "thread",
+                                    images = images,
+                                    openPreview = { visit, key -> opened = visit to key },
+                                    mediaGalleryEnabled = mediaGalleryEnabled,
+                                )
+                                .toConversationPresentation(),
                         links =
                             ConversationLinkActions(
                                 open = { _, _ -> error("Artifact left the reply") },

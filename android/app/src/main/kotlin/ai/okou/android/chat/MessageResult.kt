@@ -1,14 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.MessageArtifact
-import ai.okou.android.artifacts.fileArtifactKind
-import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.OkouCoverShape
-import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -37,10 +32,10 @@ internal data class MessageResult(
         Slides(UiR.drawable.okou_ic_layers, R.string.result_slides, OkouCoverShape.Slide),
         Website(
             UiR.drawable.okou_ic_language,
-            ArtifactsR.string.artifact_site,
+            MediaR.string.artifact_site,
             OkouCoverShape.Page,
         ),
-        Image(UiR.drawable.okou_ic_image, ArtifactsR.string.artifact_image),
+        Image(UiR.drawable.okou_ic_image, MediaR.string.artifact_image),
         Video(UiR.drawable.okou_ic_video, MediaR.string.artifact_video),
         Audio(UiR.drawable.okou_ic_speech_to_text, MediaR.string.artifact_audio),
         Pdf(UiR.drawable.okou_ic_description, null, OkouCoverShape.Document),
@@ -51,8 +46,8 @@ internal data class MessageResult(
             OkouCoverShape.Document,
         ),
         Text(UiR.drawable.okou_ic_description, R.string.result_document),
-        Data(ArtifactsR.drawable.okou_ic_table_chart, null),
-        Spreadsheet(ArtifactsR.drawable.okou_ic_table_chart, R.string.result_spreadsheet),
+        Data(UiR.drawable.okou_ic_table_chart, null),
+        Spreadsheet(UiR.drawable.okou_ic_table_chart, R.string.result_spreadsheet),
         Archive(UiR.drawable.okou_ic_folder_zip, MediaR.string.artifact_zip),
         Database(UiR.drawable.okou_ic_database, MediaR.string.artifact_database),
         File(UiR.drawable.okou_ic_description, null),
@@ -86,22 +81,6 @@ internal data class MessageResult(
     }
 }
 
-/**
- * The result a link names, known from the link as the message writes it. Its card takes its shape
- * from here and never from what loads later, so the row's height does not change.
- */
-internal fun messageResult(link: String): MessageResult =
-    when (val artifact = parseMessageArtifact(link)) {
-        is MessageArtifact.HostedSite -> website(artifact.url.host)
-        is MessageArtifact.PublishedSite -> website(artifact.url.host)
-        is MessageArtifact.Reference -> fileResult(artifact.reference)
-        is MessageArtifact.AuthenticatedFile ->
-            fileResult(artifact.filenameWithExtension ?: artifact.defaultTitle)
-        is MessageArtifact.PublishedFile ->
-            fileResult(artifact.filename, artifact.contentType.orEmpty(), artifact.url.host)
-        null -> fileResult(link.substringAfterLast('/'))
-    }
-
 internal fun fileResult(
     filename: String,
     contentType: String = "",
@@ -111,7 +90,8 @@ internal fun fileResult(
     return MessageResult(filename, kind, host.takeIf { kind == MessageResult.Kind.Website })
 }
 
-private fun website(host: String) = MessageResult(host, MessageResult.Kind.Website, host)
+internal fun websiteMessageResult(host: String) =
+    MessageResult(host, MessageResult.Kind.Website, host)
 
 private fun resultFormat(filename: String): String {
     val name = filename.substringAfterLast('/')
@@ -124,7 +104,8 @@ private fun resultFormat(filename: String): String {
 }
 
 private fun resultKind(filename: String, contentType: String): MessageResult.Kind {
-    val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+    val rawType = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
+    val resolved = resolveAttachmentContentType(contentType, filename)
     return when (val format = resultFormat(filename)) {
         in SlideFormats -> MessageResult.Kind.Slides
         "html",
@@ -134,20 +115,17 @@ private fun resultKind(filename: String, contentType: String): MessageResult.Kin
         "csv",
         "json" -> MessageResult.Kind.Data
         else ->
-            when (fileArtifactKind(contentType, filename)) {
-                ArtifactKind.Image -> MessageResult.Kind.Image
-                ArtifactKind.Video -> MessageResult.Kind.Video
-                ArtifactKind.Audio -> MessageResult.Kind.Audio
-                ArtifactKind.Pdf -> MessageResult.Kind.Pdf
-                ArtifactKind.Zip -> MessageResult.Kind.Archive
-                ArtifactKind.Database -> MessageResult.Kind.Database
-                else ->
-                    when {
-                        type == "text/html" -> MessageResult.Kind.Website
-                        format in TextFormats || type == "text/plain" || type == "text/markdown" ->
-                            MessageResult.Kind.Text
-                        else -> MessageResult.Kind.File
-                    }
+            when {
+                resolved.isAttachmentImage -> MessageResult.Kind.Image
+                resolved.isAttachmentVideo -> MessageResult.Kind.Video
+                resolved.isAttachmentAudio -> MessageResult.Kind.Audio
+                resolved.isAttachmentPdf -> MessageResult.Kind.Pdf
+                isAttachmentArchive(resolved, filename) -> MessageResult.Kind.Archive
+                isAttachmentSqlite(resolved, filename) -> MessageResult.Kind.Database
+                rawType == "text/html" -> MessageResult.Kind.Website
+                format in TextFormats || rawType == "text/plain" || rawType == "text/markdown" ->
+                    MessageResult.Kind.Text
+                else -> MessageResult.Kind.File
             }
     }
 }

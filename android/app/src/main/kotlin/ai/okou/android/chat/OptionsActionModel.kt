@@ -57,7 +57,7 @@ internal data class OptionsCardState(
 
 class OptionsActionModel
 internal constructor(
-    private val composer: ChatComposerService,
+    private val continuation: ConversationDocumentContinuation,
     private val history: StateFlow<ConversationUiState>,
     private val onAccepted: (String) -> Unit,
     private val onSessionFailure: (ApiFailure) -> Unit,
@@ -75,7 +75,6 @@ internal constructor(
         val localConfirmed: ChatOptionsSelection? = null,
     )
 
-    private val continuation = ChatActionContinuation(composer, history)
     private val entries = MutableStateFlow<Map<OptionsReceiptKey, Entry>>(emptyMap())
     private val jobs = ConversationCardTracker<OptionsReceiptKey>(scope)
     private var retired = false
@@ -246,7 +245,7 @@ internal constructor(
             try {
                 val observed =
                     readWithBoundedRetry(::canRead) {
-                        composer.observeInput(key.threadId, key.requestId)
+                        continuation.observeInput(key.threadId, key.requestId)
                     }
                 currentCoroutineContext().ensureActive()
                 if (!canRead()) return@launchCoalesced

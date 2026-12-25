@@ -224,13 +224,14 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                         style = MaterialTheme.typography.bodyLarge,
                         artifacts =
                             ChatArtifactActions(
-                                open = { _, _ -> },
-                                restoreKey = null,
-                                restored = {},
-                                images = catalog.inlineImages,
-                                threadId = CHAT_PERSONAL,
-                                mediaGalleryEnabled = true,
-                            ),
+                                    open = { _, _ -> },
+                                    restoreKey = null,
+                                    restored = {},
+                                    images = catalog.inlineImages,
+                                    threadId = CHAT_PERSONAL,
+                                    mediaGalleryEnabled = true,
+                                )
+                                .toConversationPresentation(),
                         messageId = "gallery",
                         artifactTurnKey = "gallery",
                         links = testLinkActions(),
@@ -279,14 +280,19 @@ internal class ConversationMediaGalleryTest : ActivityComposeFixture() {
                                     style = MaterialTheme.typography.bodyLarge,
                                     artifacts =
                                         ChatArtifactActions(
-                                            open = { _, _ -> error("Expected the inline viewer") },
-                                            restoreKey = restore,
-                                            restored = { restore = null },
-                                            images = catalog.inlineImages,
-                                            threadId = CHAT_PERSONAL,
-                                            openInlineImage = { link, key -> opened = link to key },
-                                            mediaGalleryEnabled = true,
-                                        ),
+                                                open = { _, _ ->
+                                                    error("Expected the inline viewer")
+                                                },
+                                                restoreKey = restore,
+                                                restored = { restore = null },
+                                                images = catalog.inlineImages,
+                                                threadId = CHAT_PERSONAL,
+                                                openInlineImage = { link, key ->
+                                                    opened = link to key
+                                                },
+                                                mediaGalleryEnabled = true,
+                                            )
+                                            .toConversationPresentation(),
                                     messageId = "gallery",
                                     artifactTurnKey = "gallery",
                                 )

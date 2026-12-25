@@ -160,4 +160,18 @@
     <string name="updates_open_settings">Buka Setelan</string>
     <string name="voice_clip">Klip %1$d dari %2$d</string>
     <string name="voice_message">Pesan suara</string>
+    <string name="approval_service">Layanan</string>
+    <string name="browser_input_clear">Hapus</string>
+    <string name="browser_input_choose_date">Pilih tanggal</string>
+    <string name="browser_input_choose_time">Pilih waktu</string>
+    <string name="browser_input_picker_confirm">Pilih</string>
+    <string name="mail_review_deny_send">Jangan izinkan</string>
+    <string name="mail_review_allow_any_recipient">Selalu izinkan untuk semua penerima</string>
+    <string name="mail_review_allow_once">Izinkan sekali</string>
+    <string name="mail_review_allow_recipient">Selalu izinkan hanya untuk penerima ini</string>
+    <string name="mail_review_allow_recipients">Selalu izinkan hanya untuk para penerima ini</string>
+    <string name="mail_review_read_draft">Baca draf email</string>
+    <string name="mail_review_allow_draft">Selalu izinkan Okou membaca draf email</string>
+    <string name="mail_review_allow_owner">Selalu izinkan akses ke konten milik orang ini</string>
+    <string name="mail_review_allow_owners">Selalu izinkan akses ke konten milik orang-orang ini</string>
 </resources>

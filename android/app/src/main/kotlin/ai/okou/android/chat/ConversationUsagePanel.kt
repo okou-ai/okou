@@ -7,10 +7,6 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.listsandrows.OkouListDefaults
-import ai.okou.android.settings.CreditUsageDisplayEntry
-import ai.okou.android.settings.CreditUsageDisplayRow
-import ai.okou.android.settings.buildCreditUsageDisplayRows
-import ai.okou.android.settings.resolveCreditUsageDisplayLabel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -22,7 +18,6 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import java.text.NumberFormat
-import kotlin.math.roundToLong
 
 @Composable
 internal fun formatRunCredits(credits: Long): String {
@@ -32,8 +27,32 @@ internal fun formatRunCredits(credits: Long): String {
 }
 
 @Composable
-internal fun ConversationUsagePanel(usage: SettledRunUsage, onDismiss: () -> Unit) {
-    val rows = remember(usage) { creditUsageRows(usage) }
+internal fun defaultConversationUsageRows(usage: SettledRunUsage): List<ConversationUsageRow> {
+    val fallback = stringResource(UiR.string.okou_usage_unspecified)
+    return remember(usage, fallback) {
+        usage.breakdown.flatMap { kind ->
+            kind.providers.map { entry ->
+                val label =
+                    entry.displayName?.takeIf(String::isNotBlank)
+                        ?: entry.provider.takeIf(String::isNotBlank)
+                        ?: fallback
+                ConversationUsageRow(
+                    key = "${kind.kind}:${entry.provider}",
+                    label = label,
+                    credits = entry.credits,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ConversationUsagePanel(
+    usage: SettledRunUsage,
+    onDismiss: () -> Unit,
+    formatRows: ConversationUsageRowsFormatter = ::defaultConversationUsageRows,
+) {
+    val rows = formatRows(usage)
     val inputMode = LocalInputModeManager.current
     val titleFocus = remember { FocusRequester() }
     SettingsSheet(
@@ -59,28 +78,12 @@ internal fun ConversationUsagePanel(usage: SettledRunUsage, onDismiss: () -> Uni
                 rows.forEachIndexed { index, row ->
                     if (index > 0) SettingsDivider(startInset = OkouListDefaults.DividerInset)
                     SettingsRow(
-                        resolveCreditUsageDisplayLabel(row.label),
+                        row.label,
                         leading = null,
-                        value = formatRunCredits(row.credits.roundToLong()),
+                        value = formatRunCredits(row.credits),
                     )
                 }
             }
         }
     }
-}
-
-/** Match the Web UsageChip's grouping and order for the settled ledger's kinds. */
-internal fun creditUsageRows(usage: SettledRunUsage): List<CreditUsageDisplayRow> {
-    val entries =
-        usage.breakdown.flatMap { kind ->
-            kind.providers.map { entry ->
-                CreditUsageDisplayEntry(
-                    kind = kind.kind,
-                    provider = entry.provider,
-                    displayName = entry.displayName,
-                    credits = entry.credits.toDouble(),
-                )
-            }
-        }
-    return buildCreditUsageDisplayRows(entries)
 }

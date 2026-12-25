@@ -46,9 +46,20 @@ class ConversationFindTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         visit.commitQuery(query)
         backgroundScope.launch(dispatcher) {
-            if (timeFormats != null)
-                visit.search(dispatcher = dispatcher, timeFormats = timeFormats)
-            else visit.search(dispatcher = dispatcher)
+            if (timeFormats != null) {
+                visit.search(
+                    dispatcher = dispatcher,
+                    timeFormats = timeFormats,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
+                )
+            } else {
+                visit.search(
+                    dispatcher = dispatcher,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
+                )
+            }
         }
         runCurrent()
         return visit
@@ -387,6 +398,8 @@ class ConversationFindTest {
                     imageNames = emptyMap(),
                     keyword = keyword,
                     actionContext = context,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
                 )
 
             assertTrue(find("connectors/accounts").isEmpty())

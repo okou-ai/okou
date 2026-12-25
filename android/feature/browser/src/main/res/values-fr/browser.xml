@@ -35,14 +35,10 @@
     <string name="browser_input_no_selection">Aucune sélection</string>
     <string name="browser_input_color_choice">Définir la couleur sur %1$s</string>
     <string name="browser_input_confirm_current">Confirmer la valeur actuelle</string>
-    <string name="browser_input_clear">Effacer</string>
     <string name="browser_input_file_limits">Nombre maximal de fichiers : %1$d · 10 Mio au total</string>
     <string name="browser_input_no_files">Aucun fichier sélectionné</string>
     <string name="browser_input_choose_files">Choisir des fichiers</string>
     <string name="browser_input_keep_files">Conserver les fichiers du site</string>
-    <string name="browser_input_choose_date">Choisir une date</string>
-    <string name="browser_input_choose_time">Choisir une heure</string>
-    <string name="browser_input_picker_confirm">Sélectionner</string>
     <string name="browser_input_website">Site web</string>
     <string name="browser_input_private_note">Les valeurs sont saisies directement dans le formulaire du navigateur et ne sont jamais envoyées au chat.</string>
     <string name="browser_input_requested">Informations demandées</string>

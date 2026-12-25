@@ -35,9 +35,9 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         action: ConversationAction.CustomAuthorization,
         callbackPrompt: String?,
         encodedCallback: String?,
-    ): ConversationActionBlock.Connector {
+    ): ExternalConversationActionBlock.Connector {
         val suffix = encodedCallback?.let { "&callbackPrompt=$it" }.orEmpty()
-        return ConversationActionBlock.Connector(
+        return ExternalConversationActionBlock.Connector(
             "/connectors/$path?threadId=$threadId$suffix",
             ConnectorConversationRequest(threadId, callbackPrompt, action),
         )
@@ -65,7 +65,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         requestId: String,
         prompt: String,
     ) =
-        ConversationActionBlock.Connector(
+        ExternalConversationActionBlock.Connector(
             "/connectors/accounts/$accountId/member-approval",
             ConnectorConversationRequest(
                 threadId,

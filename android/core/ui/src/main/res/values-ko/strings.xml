@@ -160,4 +160,18 @@
     <string name="updates_open_settings">설정 열기</string>
     <string name="voice_clip">클립 %1$d / %2$d</string>
     <string name="voice_message">음성 메시지</string>
+    <string name="approval_service">서비스</string>
+    <string name="browser_input_clear">지우기</string>
+    <string name="browser_input_choose_date">날짜 선택</string>
+    <string name="browser_input_choose_time">시간 선택</string>
+    <string name="browser_input_picker_confirm">선택</string>
+    <string name="mail_review_deny_send">허용 안 함</string>
+    <string name="mail_review_allow_any_recipient">모든 수신자에게 항상 전송 허용</string>
+    <string name="mail_review_allow_once">이번만 허용</string>
+    <string name="mail_review_allow_recipient">이 수신자에게만 항상 전송 허용</string>
+    <string name="mail_review_allow_recipients">이 수신자들에게만 항상 전송 허용</string>
+    <string name="mail_review_read_draft">이메일 초안 읽기</string>
+    <string name="mail_review_allow_draft">Okou가 이메일 초안을 읽도록 항상 허용</string>
+    <string name="mail_review_allow_owner">이 사용자가 소유한 항목에 대한 액세스 항상 허용</string>
+    <string name="mail_review_allow_owners">이 사용자들이 소유한 항목에 대한 액세스 항상 허용</string>
 </resources>

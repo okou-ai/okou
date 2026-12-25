@@ -29,6 +29,7 @@ class PlayConversationTest {
                 interactiveLinks = true,
                 requireUrlTerminator = streaming,
                 actionContext = context,
+                externalActions = WorkspaceExternalActions(),
             )
         return (reply.parsed.single().single() as MarkdownBlock.Paragraph).content
     }
@@ -109,7 +110,7 @@ class PlayConversationTest {
         }
         assertTrue(
             classifyConversationActionUrl("/browsers/$CHAT_PERSONAL", context)
-                is ConversationActionBlock.BrowserSession,
+                is ExternalConversationActionBlock.BrowserSession,
         )
     }
 

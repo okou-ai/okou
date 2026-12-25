@@ -87,12 +87,13 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     HistoryMarkdown(
                         source = source(),
                         style = MaterialTheme.typography.bodyLarge,
-                        artifacts = artifacts,
+                        artifacts = artifacts?.toConversationPresentation(),
                         messageId = messageId,
                         artifactTurnKey = messageId,
                         links = links,
                         requireUrlTerminator = requireUrlTerminator(),
                         actionContext = context,
+                        externalActions = WorkspaceExternalActions(),
                     )
                 }
                 if (scrollable || width != null) {
@@ -426,7 +427,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         compose.setSystemThemedContent {
             ConversationMessageRow(
                 conversationTurns(listOf(earlier, latest), setOf("run")).messages.single(),
-                artifactActions = testArtifactActions { link, _ -> opened += link },
+                artifacts =
+                    testArtifactActions { link, _ -> opened += link }.toConversationPresentation(),
             )
         }
         assertCardDisplayed("aaaaaaaaaa.pdf")
@@ -449,12 +451,13 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             HistoryMarkdown(
                 source = source,
                 style = MaterialTheme.typography.bodyLarge,
-                artifacts = testArtifactActions(),
+                artifacts = testArtifactActions().toConversationPresentation(),
                 messageId = messageId,
                 artifactTurnKey = messageId,
                 links = testLinkActions(),
                 requireUrlTerminator = requireTerminator,
                 actionContext = actionContext,
+                externalActions = WorkspaceExternalActions(),
             )
         }
         assertCardDisplayed("j0cekeay38.png")
@@ -539,7 +542,17 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
             )
         for ((expected, markdown, names) in copyCases) {
             val message = "Copy mismatch for $markdown"
-            assertEquals(message, expected, conversationMarkdownForCopy(markdown, "Image", names))
+            assertEquals(
+                message,
+                expected,
+                conversationMarkdownForCopy(
+                    markdown,
+                    "Image",
+                    names,
+                    artifactParser = WorkspaceArtifactParser,
+                    copyHooks = replyCopyHooks("Image", names),
+                ),
+            )
         }
     }
 
@@ -581,6 +594,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     interactiveLinks = false,
                     requireUrlTerminator = mixedMessage.streaming,
                     actionContext = actionContext,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
                 )
                 .previewPages(mixedMessage.id, mixedMessage.id) { false }
         assertEquals(listOf(precedingImage), streamingPages.map { it.second.source })
@@ -594,6 +609,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
         val earlier =
             earlierReplyArtifacts(
                 listOf(assistantMessage("earlier-1", "https://a.okou.io/bbbbbbbbbb.png")),
+                WorkspaceArtifactParser,
             )
         val streamingGroup =
             ReplyMarkdown(
@@ -602,6 +618,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     interactiveLinks = true,
                     requireUrlTerminator = true,
                     actionContext = actionContext,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
                 )
                 .footer
         assertEquals(1, streamingGroup.cards.size)
@@ -611,6 +629,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     earlier = earlier,
                     interactiveLinks = true,
                     actionContext = actionContext,
+                    artifactParser = WorkspaceArtifactParser,
+                    externalActions = WorkspaceExternalActions(),
                 )
                 .footer
         assertTrue(actionTailGroup.followsCard)
@@ -694,7 +714,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                     val replyMessage = assistantMessage(messageId, replyText, runId = "run_1")
                     ConversationMessageRow(
                         ConversationMessage(replyMessage),
-                        artifactActions = testArtifactActions(),
+                        artifacts = testArtifactActions().toConversationPresentation(),
                         links =
                             ConversationLinkActions(
                                 { _, key -> clickedLinkKey = key },
@@ -702,6 +722,7 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                                 { linkRestoreKey = null },
                             ),
                         actionContext = actionContext,
+                        externalActions = WorkspaceExternalActions(),
                     )
                 }
                 if (keyboardMode) Box(Modifier.width(360.dp)) { row() } else row()
@@ -875,6 +896,8 @@ internal class BareUrlMarkdownLayoutTest : ActivityComposeFixture() {
                         artifactCards = true,
                         imageNames = mapOf(imageRef to "banner.png"),
                         actionContext = actionContext,
+                        artifactParser = WorkspaceArtifactParser,
+                        externalActions = WorkspaceExternalActions(),
                     )
                 assertTrue(passages.any { it.text.contains("Banner") })
             }

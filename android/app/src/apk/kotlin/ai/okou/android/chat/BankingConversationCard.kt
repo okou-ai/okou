@@ -49,7 +49,7 @@ private class BankingReview(
 ) : FinancialReview() {
     override fun open() = model.openEditor(key, request)
 
-    override suspend fun awaitInvalidation() {
+    override suspend fun awaitFinancialInvalidation() {
         model.observe(key, request).first { it.workspace.disabled || it.workspace.editor == null }
         close()
     }

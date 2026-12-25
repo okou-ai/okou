@@ -212,7 +212,7 @@ fun ArtifactSqliteOverviewBody(
                 heading = stringResource(R.string.artifact_sqlite_tables_section),
                 sectionTag = "artifact_sqlite_section_tables",
                 objects = index.tables,
-                iconRes = R.drawable.okou_ic_table_chart,
+                iconRes = UiR.drawable.okou_ic_table_chart,
                 enabled = true,
                 active = active,
                 interactiveActive = interactiveActive,
@@ -593,7 +593,7 @@ private fun SqliteTableDetailContent(
                             PreviewStatus(
                                 R.string.artifact_sqlite_table_load_failed,
                                 ratio = false,
-                                icon = R.drawable.okou_ic_table_chart,
+                                icon = UiR.drawable.okou_ic_table_chart,
                             )
                         }
                     is SqliteTableLoadState.Ready ->
@@ -605,7 +605,7 @@ private fun SqliteTableDetailContent(
                                 PreviewStatus(
                                     R.string.artifact_sqlite_table_empty,
                                     ratio = false,
-                                    icon = R.drawable.okou_ic_table_chart,
+                                    icon = UiR.drawable.okou_ic_table_chart,
                                 )
                             }
                         } else {

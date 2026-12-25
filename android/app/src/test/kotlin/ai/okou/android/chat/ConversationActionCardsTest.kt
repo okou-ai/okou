@@ -172,7 +172,7 @@ class ConversationActionCardsTest {
                 val jsonText = """"name":{"type":"string","title":"Display name"}"""
                 val form = elicitationFixtureRequest(jsonText, """"name"""")
                 runStep { elicitationModel.activate(form) }
-                val review = Overlay.Form(form)
+                val review = ConversationFormOverlay(form, elicitationModel)
                 assertFalse(cards.showOverlay(review))
                 assertNull(elicitationModel.currentCard(form).editor)
                 cards.onConversationChanged(browserInputRequest.threadId)
@@ -307,7 +307,7 @@ class ConversationActionCardsTest {
                 )
             val cardRequest = CardRequest(threadId, null, permissions)
             val permissionReview = Overlay.Permissions("permission-card", cardRequest)
-            val interaction = ConversationInteraction(threadId, null, cards) { true }
+            val interaction = ConversationInteraction(threadId, null, cards.builtInCards) { true }
             assertTrue(cards.showOverlay(permissionReview))
             assertFalse(interaction.canAct())
             assertFalse(overlay.tryAcquire(ConversationAuthorizationOwner.ConnectorCard, "gmail"))
@@ -369,7 +369,7 @@ class ConversationActionCardsTest {
             val overlays = ConversationCardOverlaySlot()
             val cards = harness.cards(ConversationActionCardStores(), overlays = overlays)
 
-            val interaction = ConversationInteraction(threadId, null, cards) { true }
+            val interaction = ConversationInteraction(threadId, null, cards.builtInCards) { true }
             assertTrue(overlays.show(Overlay.GmailAuthorization))
             assertTrue(interaction.canAct())
             assertTrue(overlays.close(Overlay.GmailAuthorization))

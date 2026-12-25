@@ -1471,33 +1471,32 @@ private fun GmailChoice.reviewLabel(
 ): String {
     if (action == null) return label
     return when (value to label) {
-        "ALLOW_ONCE" to "Allow once" -> stringResource(MailR.string.mail_review_allow_once)
-        "DENY_ONCE" to "Don't allow" -> stringResource(MailR.string.mail_review_deny_send)
+        "ALLOW_ONCE" to "Allow once" -> stringResource(UiR.string.mail_review_allow_once)
+        "DENY_ONCE" to "Don't allow" -> stringResource(UiR.string.mail_review_deny_send)
         "ALLOW_AUDIENCE_ALWAYS" to "Always allow for this recipient" ->
             if (action == GmailReviewAction.Send)
-                stringResource(MailR.string.mail_review_allow_recipient)
+                stringResource(UiR.string.mail_review_allow_recipient)
             else label
         "ALLOW_AUDIENCE_ALWAYS" to "Always allow for these recipients" ->
             if (action == GmailReviewAction.Send)
-                stringResource(MailR.string.mail_review_allow_recipients)
+                stringResource(UiR.string.mail_review_allow_recipients)
             else label
         "ALLOW_OWNER_ALWAYS" to "Always allow for this owner" ->
             if (action == GmailReviewAction.ReadDraft)
-                stringResource(MailR.string.mail_review_allow_owner)
+                stringResource(UiR.string.mail_review_allow_owner)
             else label
         "ALLOW_OWNER_ALWAYS" to "Always allow for these owners" ->
             if (action == GmailReviewAction.ReadDraft)
-                stringResource(MailR.string.mail_review_allow_owners)
+                stringResource(UiR.string.mail_review_allow_owners)
             else label
         "ALLOW_TOOL_ALWAYS" to "Always allow this tool" ->
             when (action) {
                 GmailReviewAction.ReadDraft ->
                     stringResource(
                         if (approval.persistent.size == 1) MailR.string.mail_review_always_allow
-                        else MailR.string.mail_review_allow_draft,
+                        else UiR.string.mail_review_allow_draft,
                     )
-                GmailReviewAction.Send ->
-                    stringResource(MailR.string.mail_review_allow_any_recipient)
+                GmailReviewAction.Send -> stringResource(UiR.string.mail_review_allow_any_recipient)
             }
         else -> label
     }
@@ -1535,7 +1534,7 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                     Text(
                         when (action) {
                             GmailReviewAction.ReadDraft ->
-                                stringResource(MailR.string.mail_review_read_draft)
+                                stringResource(UiR.string.mail_review_read_draft)
                             GmailReviewAction.Send ->
                                 stringResource(MailR.string.mail_review_send_email)
                             null -> it
@@ -1716,7 +1715,7 @@ private fun MailDraftDetails(
     }
     val provider =
         when (draft.provider) {
-            MailDraftProvider.GMAIL -> MailR.string.mail_review_gmail
+            MailDraftProvider.GMAIL -> UiR.string.mail_review_gmail
             MailDraftProvider.OUTLOOK -> MailR.string.mail_review_outlook
         }
     val from =

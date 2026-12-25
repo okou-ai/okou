@@ -8,7 +8,6 @@ import ai.okou.android.chat.*
 import ai.okou.android.chat.listOnlyModel
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.foryou.*
 import ai.okou.android.state.*
@@ -184,7 +183,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 SettingsModalSnackbar(feedback, 320.dp, above = false)
             }
         }
-        text(compose.activity.getString(BrowserR.string.browser_input_choose_date)).performClick()
+        text(compose.activity.getString(UiR.string.browser_input_choose_date)).performClick()
         updateAndSettle { scope.launch { snackbar.showSnackbar("Saved") } }
         assertWindows(present = true)
         pushAndPopDetail {
@@ -337,7 +336,18 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             withConversationHistory(historyService) { history, list ->
                 val (cards, mailModel) = viewModels.testMailCards(mailService)
                 try {
-                    renderNav(LocalConversationActionCards provides cards) {
+                    renderNav(*conversationActionCardLocals(cards)) {
+                        val externalActions =
+                            rememberWorkspaceExternalActions(
+                                remoteAccessVerified = true,
+                                allowTriggers = true,
+                            )
+                        val externalLinks =
+                            rememberConversationLinkHost(
+                                CHAT_PERSONAL,
+                                historyAvailable = true,
+                                overlayDismissEpoch = 0,
+                            )
                         ConversationRoute(
                             history,
                             CHAT_PERSONAL,
@@ -346,6 +356,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             readVisit = readVisit,
                             findTarget = findTarget,
                             onFollowup = {},
+                            externalActions = externalActions,
+                            externalLinks = externalLinks,
                         )
                     }
                     waitIdle(5_000) { history.uiState.value.phase == HistoryPhase.Ready }
@@ -699,7 +711,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             )
         withViewModels { viewModels ->
             val (cards, mailModel) = viewModels.testMailCards(service)
-            renderNav(LocalConversationActionCards provides cards) {
+            renderNav(*conversationActionCardLocals(cards)) {
                 MailReviewCard(
                     review = MailReviewLink.Batch(batchId),
                     model = mailModel,

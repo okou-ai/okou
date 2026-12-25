@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.chat.ConnectorConversationAction as CardAction
 import ai.okou.android.chat.ConversationActionBlock as ActionBlock
+import ai.okou.android.chat.ExternalConversationActionBlock as ExternalBlock
 import ai.okou.android.connectors.PermissionDuration
 import java.util.Locale
 import org.commonmark.node.*
@@ -37,7 +38,7 @@ internal abstract class ConversationLinkFixture {
     protected fun action(url: String) = classifyConversationActionUrl(url, actionContext)
 
     protected fun assertRemoteRequest(url: String, request: RemoteDeviceRequest) =
-        assertEquals(url, ActionBlock.RemoteDevice(url, request), action(url))
+        assertEquals(url, ExternalBlock.RemoteDevice(url, request), action(url))
 
     protected fun assertUnavailable(url: String) =
         assertEquals(url, ActionBlock.Unavailable(url), action(url))
@@ -332,7 +333,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
             """
                 .trimIndent()
         fun classify(url: String) =
-            (action(url) as ActionBlock.Connector)
+            (action(url) as ExternalBlock.Connector)
                 .also {
                     assertEquals(url, it.originalUrl)
                     assertEquals(threadId, it.request.threadId)
@@ -387,7 +388,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
         val validToken = "vm0_browser_user_action_${"A".repeat(43)}"
         val url = "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue+task"
         val request = BrowserUserActionRequest(validToken, threadId, "Continue task")
-        assertEquals(ActionBlock.BrowserUserAction(url, request), action(url))
+        assertEquals(ExternalBlock.BrowserUserAction(url, request), action(url))
         assertUnavailable(
             listOf(
                 url.replace(threadId, otherThreadId),
@@ -416,10 +417,10 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
 
         for ((url, prompt) in listOf(authorization to null, callback to "Check A + B")) {
             val target = BrowserAuthorizationTarget(token, threadId, prompt)
-            assertEquals(url, ActionBlock.BrowserAuthorization(url, target), action(url))
+            assertEquals(url, ExternalBlock.BrowserAuthorization(url, target), action(url))
         }
         val expected =
-            ActionBlock.WorkspaceAction(
+            ExternalBlock.WorkspaceAction(
                 reset,
                 ConversationWorkspaceRequest.Reset(accountId, requestId),
             )
@@ -526,7 +527,7 @@ internal class ConversationUrlScannerTest : ConversationLinkFixture() {
                 "/chats/${threadId.uppercase()}#gmail-attachment",
                 "https://app.okou.ai$relative",
                 "https://pr-42-app.vm7.ai$relative",
-            )) assertEquals(ActionBlock.GmailAttachment(valid), action(valid))
+            )) assertEquals(ExternalBlock.GmailAttachment(valid), action(valid))
 
         for (ignored in
             listOf(

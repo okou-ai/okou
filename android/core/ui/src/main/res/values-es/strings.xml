@@ -160,4 +160,18 @@
     <string name="updates_open_settings">Abrir Ajustes</string>
     <string name="voice_clip">Clip %1$d de %2$d</string>
     <string name="voice_message">Mensaje de voz</string>
+    <string name="approval_service">Servicio</string>
+    <string name="browser_input_clear">Borrar</string>
+    <string name="browser_input_choose_date">Elegir fecha</string>
+    <string name="browser_input_choose_time">Elegir hora</string>
+    <string name="browser_input_picker_confirm">Seleccionar</string>
+    <string name="mail_review_deny_send">No permitir</string>
+    <string name="mail_review_allow_any_recipient">Permitir siempre para cualquier destinatario</string>
+    <string name="mail_review_allow_once">Permitir una vez</string>
+    <string name="mail_review_allow_recipient">Permitir siempre solo para este destinatario</string>
+    <string name="mail_review_allow_recipients">Permitir siempre solo para estos destinatarios</string>
+    <string name="mail_review_read_draft">Leer un borrador de correo</string>
+    <string name="mail_review_allow_draft">Permitir siempre que Okou lea borradores de correo</string>
+    <string name="mail_review_allow_owner">Permitir siempre el acceso a elementos que pertenecen a esta persona</string>
+    <string name="mail_review_allow_owners">Permitir siempre el acceso a elementos que pertenecen a estas personas</string>
 </resources>

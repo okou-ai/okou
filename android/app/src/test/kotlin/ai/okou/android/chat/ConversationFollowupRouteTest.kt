@@ -140,7 +140,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             }
             OkouTheme {
                 CompositionLocalProvider(
-                    LocalConversationActionCards provides cards,
+                    *conversationActionCardLocals(cards),
                     LocalConversationComposerLink provides composerLink,
                 ) {
                     ConversationRoute(
@@ -484,7 +484,11 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
             CompositionLocalProvider(LocalConversationAttachmentPicker provides {}) {
                 Column {
                     val actionContext = ConversationActionContext(CHAT_PERSONAL)
-                    ConversationMessageRow(userEntry, actionContext = actionContext)
+                    ConversationMessageRow(
+                        userEntry,
+                        actionContext = actionContext,
+                        externalActions = WorkspaceExternalActions(),
+                    )
                     val links = testLinkActions { link, _ -> opened += link }
                     RenderMarkdown(markdown, "assistant-non-matches", links = links)
                 }
@@ -565,6 +569,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                     list,
                     shareVisit = shareVisit.value,
                     onPickAttachment = { clicks++ },
+                    externalActions = WorkspaceExternalActions(),
                 )
             }
         }

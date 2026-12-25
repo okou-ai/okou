@@ -32,8 +32,6 @@
     <string name="artifact_filter_sites">Situs web</string>
     <string name="artifact_filter_images">Gambar</string>
     <string name="artifact_filter_presentations">Presentasi</string>
-    <string name="artifact_site">Situs web</string>
-    <string name="artifact_image">Gambar</string>
     <string name="artifact_shared_chat">Percakapan bersama</string>
     <string name="artifact_empty">Belum ada artefak</string>
     <string name="artifact_empty_type">Tidak ada artefak jenis ini</string>

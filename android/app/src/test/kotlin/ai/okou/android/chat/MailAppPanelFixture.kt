@@ -55,7 +55,7 @@ internal abstract class MailAppPanelFixture : ActivityComposeFixture() {
         extraProviders: List<ProvidedValue<*>> = emptyList(),
     ) = compose.setOkouContent {
         val providers = buildList {
-            add(LocalConversationActionCards provides fixture.cards)
+            addAll(conversationActionCardLocals(fixture.cards))
             if (keyboard) add(LocalInputModeManager provides WorkspaceKeyboardInputModeManager)
             addAll(extraProviders)
         }

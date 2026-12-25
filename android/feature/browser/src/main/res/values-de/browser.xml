@@ -35,14 +35,10 @@
     <string name="browser_input_no_selection">Keine Auswahl</string>
     <string name="browser_input_color_choice">Farbe auf %1$s setzen</string>
     <string name="browser_input_confirm_current">Aktuellen Wert bestätigen</string>
-    <string name="browser_input_clear">Löschen</string>
     <string name="browser_input_file_limits">Maximale Dateianzahl: %1$d · insgesamt 10 MiB</string>
     <string name="browser_input_no_files">Keine Dateien ausgewählt</string>
     <string name="browser_input_choose_files">Dateien auswählen</string>
     <string name="browser_input_keep_files">Dateien der Website behalten</string>
-    <string name="browser_input_choose_date">Datum auswählen</string>
-    <string name="browser_input_choose_time">Uhrzeit auswählen</string>
-    <string name="browser_input_picker_confirm">Auswählen</string>
     <string name="browser_input_website">Website</string>
     <string name="browser_input_private_note">Die Werte werden direkt in das Browserformular eingetragen und nie an den Chat gesendet.</string>
     <string name="browser_input_requested">Angeforderte Eingaben</string>

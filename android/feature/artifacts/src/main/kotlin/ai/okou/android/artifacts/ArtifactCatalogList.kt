@@ -622,8 +622,8 @@ fun ArtifactKind.label(): Int =
         ArtifactKind.Pdf -> MediaR.string.artifact_pdf
         ArtifactKind.Zip -> MediaR.string.artifact_zip
         ArtifactKind.Database -> MediaR.string.artifact_database
-        ArtifactKind.Website -> R.string.artifact_site
-        ArtifactKind.Image -> R.string.artifact_image
+        ArtifactKind.Website -> MediaR.string.artifact_site
+        ArtifactKind.Image -> MediaR.string.artifact_image
         ArtifactKind.Presentation,
         ArtifactKind.PresentationFile -> MediaR.string.artifact_presentation
         ArtifactKind.Video -> MediaR.string.artifact_video

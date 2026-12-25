@@ -136,13 +136,14 @@ internal class SentAttachmentTest : ActivityFileFixture() {
 
     private fun actions(model: CatalogModel, open: (ArtifactPreviewVisit) -> Unit) =
         ChatArtifactActions(
-            open = { _, _ -> error("Expected a message gallery") },
-            restoreKey = null,
-            restored = {},
-            images = model.inlineImages,
-            threadId = CHAT_PERSONAL,
-            openPreview = { visit, _ -> open(visit) },
-        )
+                open = { _, _ -> error("Expected a message gallery") },
+                restoreKey = null,
+                restored = {},
+                images = model.inlineImages,
+                threadId = CHAT_PERSONAL,
+                openPreview = { visit, _ -> open(visit) },
+            )
+            .toConversationPresentation()
 
     @Test
     fun originalInMemoryAndOnDiskIsNeverReusedOnReplacementFailureRetryOrReopen() {
@@ -241,12 +242,13 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 compose.setOkouContent {
                     val chatArtifactActions =
                         ChatArtifactActions(
-                            open = { _, key -> openedKey = key },
-                            restoreKey = restoreKey,
-                            restored = { restoreKey = null },
-                            images = model.inlineImages,
-                            threadId = CHAT_PERSONAL,
-                        )
+                                open = { _, key -> openedKey = key },
+                                restoreKey = restoreKey,
+                                restored = { restoreKey = null },
+                                images = model.inlineImages,
+                                threadId = CHAT_PERSONAL,
+                            )
+                            .toConversationPresentation()
                     ConversationMessageRow(row, chatArtifactActions)
                 }
                 waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
