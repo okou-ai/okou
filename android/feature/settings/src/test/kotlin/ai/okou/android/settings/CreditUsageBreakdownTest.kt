@@ -343,6 +343,107 @@ internal class CreditUsageBreakdownTest : SettingsLayoutFixture() {
         }
     }
 
+    @Test
+    fun refreshUpdatingSelectedThreadRefreshesOpenSheetWithoutRebuildingUnchangedSiblings() {
+        class CountedRow(
+            val row: CreditUsageRecordRow,
+            val breakdown: CountingUsageList<CreditUsageKindBreakdown>,
+            val providers: CountingUsageList<CreditUsageProviderBreakdown>,
+        )
+
+        fun countedRow(
+            threadId: String,
+            title: String,
+            kind: Kind,
+            usage: String,
+            provider: String,
+            credits: Double,
+            displayName: String? = null,
+            extra: CreditUsageKindBreakdown? = null,
+        ): CountedRow {
+            val providers =
+                CountingUsageList(
+                    listOf(
+                        CreditUsageProviderBreakdown(
+                            provider = provider,
+                            displayName = displayName,
+                            credits = credits,
+                            usageKinds = listOf(CreditUsageKindCount(usage, credits)),
+                        ),
+                    ),
+                )
+            val items = listOfNotNull(CreditUsageKindBreakdown(kind, credits, providers), extra)
+            val countedBreakdown = CountingUsageList(items)
+            val row =
+                CreditUsageRecordRow(
+                    threadId = threadId,
+                    title = title,
+                    credits = items.sumOf { it.credits },
+                    tokens = 1_000.0,
+                    breakdown = countedBreakdown,
+                    lastActivityAt = "2026-12-13T10:00:00Z",
+                )
+            return CountedRow(row, countedBreakdown, providers)
+        }
+
+        val rowA =
+            countedRow(
+                "thread-a",
+                "Quarterly forecast",
+                Kind.MODEL,
+                "model",
+                "claude-sonnet-4",
+                10.0,
+                displayName = "Claude Sonnet 4",
+            )
+        val rowC = countedRow("thread-c", "Launch notes", Kind.IMAGE, "image", "gpt-image-2", 5.0)
+        val rowAUpdated =
+            countedRow(
+                "thread-a",
+                "Quarterly forecast v2",
+                Kind.MODEL,
+                "model",
+                "claude-sonnet-4",
+                15.0,
+                displayName = "Claude Sonnet 4",
+                extra = searchBreakdown(10.0),
+            )
+        val rowCRefreshed =
+            countedRow("thread-c", "Launch notes", Kind.IMAGE, "image", "gpt-image-2", 5.0)
+
+        withBreakdownPage(initialRecords = listOf(rowA.row, rowC.row)) { harness ->
+            compose.runOnIdle {
+                assertEquals(1, rowA.breakdown.iterations)
+                assertEquals(1, rowC.breakdown.iterations)
+                assertEquals(0, rowA.providers.iterations)
+                assertEquals(0, rowC.providers.iterations)
+            }
+
+            openBreakdown("Quarterly forecast")
+            assertCredits("Total credits" to "10", "Models" to "10", "Claude Sonnet 4" to "10")
+            compose.runOnIdle {
+                assertEquals(1, rowA.providers.iterations)
+                assertEquals(0, rowC.providers.iterations)
+            }
+
+            harness.refresh { recordPage = pageOf(listOf(rowAUpdated.row, rowCRefreshed.row)) }
+            sheetNode("Quarterly forecast v2").assertIsDisplayed()
+            assertCredits(
+                "Total credits" to "25",
+                "Models" to "15",
+                "Connectors" to "10",
+                "Data Search" to "10",
+            )
+            compose.runOnIdle {
+                assertEquals(1, rowAUpdated.providers.iterations)
+                assertEquals(0, rowCRefreshed.breakdown.iterations)
+                assertEquals(0, rowCRefreshed.providers.iterations)
+                assertEquals(1, rowC.breakdown.iterations)
+                assertEquals(0, rowC.providers.iterations)
+            }
+        }
+    }
+
     private fun assertCredits(vararg rows: Pair<String, String>) {
         for ((label, amount) in rows) sheetNode(label).assertTextEquals(label, amount)
     }
