@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.11](https://github.com/okou-ai/okou/compare/api-v3.115.10...api-v3.115.11) (2026-12-25)
+
+
+### Bug Fixes
+
+* **browser:** honor explicit computer use for foreground chrome on mac ([#59747](https://github.com/okou-ai/okou/issues/59747)) ([6d13e66](https://github.com/okou-ai/okou/commit/6d13e66f66d951e65c907505e3684f6c674bd867))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1036.0
+    * @okouai/db bumped to 3.53.8
+    * @okouai/pi-agent-runtime bumped to 1.59.64
+
 ## [3.115.10](https://github.com/okou-ai/okou/compare/api-v3.115.9...api-v3.115.10) (2026-12-25)
 
 

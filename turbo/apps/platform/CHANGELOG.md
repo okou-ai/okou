@@ -14,6 +14,21 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1363.0](https://github.com/okou-ai/okou/compare/app-v0.1362.0...app-v0.1363.0) (2026-12-25)
+
+
+### Features
+
+* **app:** support quoting chat images and website cards ([#59732](https://github.com/okou-ai/okou/issues/59732)) ([cffc115](https://github.com/okou-ai/okou/commit/cffc115d48235501eb455918fc7c3e800e50ba3f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1036.0
+    * @okouai/ui bumped to 1.37.1
+
 ## [0.1362.0](https://github.com/okou-ai/okou/compare/app-v0.1361.1...app-v0.1362.0) (2026-12-25)
 
 

@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1036.0](https://github.com/okou-ai/okou/compare/core-v8.1035.0...core-v8.1036.0) (2026-12-25)
+
+
+### Features
+
+* **app:** support quoting chat images and website cards ([#59732](https://github.com/okou-ai/okou/issues/59732)) ([cffc115](https://github.com/okou-ai/okou/commit/cffc115d48235501eb455918fc7c3e800e50ba3f))
+
 ## [8.1035.0](https://github.com/okou-ai/okou/compare/core-v8.1034.0...core-v8.1035.0) (2026-12-25)
 
 
