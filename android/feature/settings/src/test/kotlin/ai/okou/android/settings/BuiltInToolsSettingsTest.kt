@@ -294,6 +294,139 @@ class BuiltInToolsSettingsTest {
     }
 
     @Test
+    fun planChangeDuringPendingImageWritePreservesLatestEligibleChoice() {
+        verifyPlanChange(FirstImageWrite.Success, chooseFallback = true)
+        verifyPlanChange(FirstImageWrite.Rejected, chooseFallback = true)
+        verifyPlanChange(FirstImageWrite.Unresolved, chooseFallback = true)
+        verifyPlanChange(FirstImageWrite.Success, chooseFallback = false)
+        verifyPlanChange(FirstImageWrite.Rejected, chooseFallback = false)
+        verifyPlanChange(FirstImageWrite.Unresolved, chooseFallback = false)
+    }
+
+    private fun verifyPlanChange(firstWrite: FirstImageWrite, chooseFallback: Boolean) {
+        toolsTest(open = false) {
+            fixture.image = seedreamImage
+            fixture.paidModels = true
+            showAndRun()
+            assertEquals(true, ui.enabled(imageGenerationTool))
+            assertEquals(true, ui.paidImageModelsAvailable)
+            assertEquals(seedreamImage, ui.confirmedImage)
+            assertEquals(seedreamImage, ui.displayedImage)
+
+            val gate = CompletableDeferred<Unit>()
+            fixture.selectImageOverride = { id ->
+                if (id == initialImage) {
+                    if (firstWrite == FirstImageWrite.Unresolved) {
+                        val _ = fixture.applyImageModel(id)
+                    }
+                    gate.await()
+                    when (firstWrite) {
+                        FirstImageWrite.Success -> fixture.applyImageModel(id)
+                        FirstImageWrite.Rejected -> throw httpError(400)
+                        FirstImageWrite.Unresolved -> throw httpError(503)
+                    }
+                } else {
+                    fixture.applyImageModel(id)
+                }
+            }
+
+            chooseAndRun(initialImage)
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+            assertEquals(initialImage, ui.displayedImage)
+            assertEquals(initialImage, ui.pendingImage?.id)
+            assertEquals(seedreamImage, ui.confirmedImage)
+
+            fixture.paidModels = false
+            settings.invalidateBilling()
+            runCurrent()
+            assertEquals(false, ui.paidImageModelsAvailable)
+            assertEquals(initialImage, ui.displayedImage)
+            assertEquals(initialImage, ui.pendingImage?.id)
+            assertEquals(seedreamImage, ui.confirmedImage)
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+
+            // Eligibility change still blocks new paid selections while a write is pending.
+            chooseAndRun(otherImage)
+            assertEquals(initialImage, ui.displayedImage)
+            assertEquals(initialImage, ui.pendingImage?.id)
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+
+            if (chooseFallback) {
+                chooseAndRun(nanoBananaImage)
+                assertEquals(nanoBananaImage, ui.displayedImage)
+                assertEquals(nanoBananaImage, ui.pendingImage?.id)
+                assertEquals(listOf(initialImage), fixture.imageWrites)
+            }
+
+            release(gate)
+
+            if (chooseFallback) {
+                assertEquals(listOf(initialImage, nanoBananaImage), fixture.imageWrites)
+                assertEquals(nanoBananaImage, ui.confirmedImage)
+                assertEquals(nanoBananaImage, ui.displayedImage)
+                assertEquals(nanoBananaImage, fixture.defaultImageModel())
+                assertNull(ui.pendingImage)
+                assertTrue(notices.isEmpty())
+
+                fixture.paidModels = true
+                settings.invalidateBilling()
+                runCurrent()
+                assertEquals(true, ui.paidImageModelsAvailable)
+                assertEquals(nanoBananaImage, ui.confirmedImage)
+                assertEquals(nanoBananaImage, ui.displayedImage)
+                assertEquals(listOf(initialImage, nanoBananaImage), fixture.imageWrites)
+                return@toolsTest
+            }
+
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+            assertNull(ui.pendingImage)
+            when (firstWrite) {
+                FirstImageWrite.Success -> {
+                    assertEquals(initialImage, ui.confirmedImage)
+                    assertEquals(nanoBananaImage, ui.displayedImage)
+                    assertTrue(notices.isEmpty())
+                }
+                FirstImageWrite.Rejected,
+                FirstImageWrite.Unresolved -> {
+                    assertEquals(seedreamImage, ui.confirmedImage)
+                    assertEquals(seedreamImage, ui.displayedImage)
+                    assertEquals(listOf(Notice.ImageModelSaveFailed), notices)
+                }
+            }
+
+            fixture.paidModels = true
+            settings.invalidateBilling()
+            runCurrent()
+            assertEquals(true, ui.paidImageModelsAvailable)
+            assertEquals(listOf(initialImage), fixture.imageWrites)
+            val expectedAfterPaidReturn =
+                if (firstWrite == FirstImageWrite.Success) initialImage else seedreamImage
+            assertEquals(expectedAfterPaidReturn, ui.confirmedImage)
+            assertEquals(expectedAfterPaidReturn, ui.displayedImage)
+
+            if (firstWrite == FirstImageWrite.Unresolved) {
+                refreshAndRun()
+                assertEquals(initialImage, ui.confirmedImage)
+                assertEquals(initialImage, ui.displayedImage)
+                assertEquals(listOf(initialImage), fixture.imageWrites)
+
+                fixture.paidModels = false
+                settings.invalidateBilling()
+                runCurrent()
+                assertEquals(initialImage, ui.confirmedImage)
+                assertEquals(nanoBananaImage, ui.displayedImage)
+                assertEquals(listOf(initialImage), fixture.imageWrites)
+            }
+        }
+    }
+
+    private enum class FirstImageWrite {
+        Success,
+        Rejected,
+        Unresolved,
+    }
+
+    @Test
     fun pendingToolChangeOnlySendsTheLatestChoiceAfterConfirmation() = toolsTest {
         val pending = CompletableDeferred<Unit>()
         fixture.setEnabledOverride = { id, enabled ->
@@ -609,7 +742,7 @@ class BuiltInToolsSettingsTest {
         var paidModelsOverride: (suspend () -> Boolean)? = null
         var selectImageOverride: (suspend (String) -> String)? = null
         private var disabled = emptySet<String>()
-        private var image = initialImage
+        var image = initialImage
 
         fun defaultDisabledTools() = disabled
 
@@ -658,5 +791,7 @@ class BuiltInToolsSettingsTest {
         val disabledSerializer = SetSerializer(String.serializer())
         const val initialImage = "openai/gpt-image-2.6-sunburst"
         const val otherImage = "recraft/recraft-v4.1-vector"
+        const val nanoBananaImage = "google/gemini-nano-banana-3"
+        const val seedreamImage = "bytedance-seed/seedream-5-5"
     }
 }
