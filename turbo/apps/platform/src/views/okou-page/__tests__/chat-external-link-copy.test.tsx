@@ -6,8 +6,14 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { assistantRow } from "./attachment-preview-boundaries.ts";
-import { ATTACHMENT_THREAD_ID, mockAttachmentChat } from "./chat-attachment-test-helpers.ts";
-import { findAction, queryAction } from "./connector-integrations-test-helpers.ts";
+import {
+  ATTACHMENT_THREAD_ID,
+  mockAttachmentChat,
+} from "./chat-attachment-test-helpers.ts";
+import {
+  findAction,
+  queryAction,
+} from "./connector-integrations-test-helpers.ts";
 
 const context = testContext();
 const href = "https://example.org/ride?day=sat&group=2#join";

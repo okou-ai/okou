@@ -95,7 +95,10 @@ export function CopyLinkHoverCard({
         }
         const activeInPopup =
           popup.current?.contains(document.activeElement) ?? false;
-        if (details.reason === "trigger-hover" && (manual || (activeInPopup && keyboardFocused.current))) {
+        if (
+          details.reason === "trigger-hover" &&
+          (manual || (activeInPopup && keyboardFocused.current))
+        ) {
           details.cancel();
           return;
         }
@@ -114,7 +117,8 @@ export function CopyLinkHoverCard({
           if (event.key !== "Tab" || event.shiftKey) {
             return;
           }
-          const target = popup.current?.querySelector<HTMLElement>("button, input");
+          const target =
+            popup.current?.querySelector<HTMLElement>("button, input");
           if (target) {
             event.preventDefault();
             keyboardFocused.current = true;
