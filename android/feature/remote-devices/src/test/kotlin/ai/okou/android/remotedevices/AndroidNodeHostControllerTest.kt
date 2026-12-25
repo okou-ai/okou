@@ -1177,7 +1177,15 @@ class AndroidNodeHostControllerTest {
             val device =
                 RemoteDeviceItem("host-1", "Pixel", accessAllowed = false, isAndroidHost = true)
             service.listDevicesHandler = { listOf(device) }
-            val model = RemoteDeviceDirectoryModel(service, { true }, phone = phone) { throw it }
+            val model =
+                RemoteDeviceDirectoryModel(
+                    service,
+                    { true },
+                    snapshotClock = testScheduler.timeSource,
+                    phone = phone,
+                ) {
+                    throw it
+                }
             try {
                 runStep {
                     model.setOpen(true, catalogOpen = false)
