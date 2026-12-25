@@ -61,9 +61,11 @@ gets local controls. The active workspace is implicit.
   30 minutes and four hours as alternatives. If a refreshed directory confirms
   another client removed this phone, ask again before using a new slot. Keep
   the open detail on this phone when its ID changes. Once removal is confirmed,
-  dismiss any open unlink confirmation and hide both **Unlink** actions and
-  the slot note. A failed or superseded directory read preserves the last
-  confirmed link state. The connection group shows the
+  stop any session or pending start for the removed device, dismiss any open
+  unlink confirmation and hide both **Unlink** actions and the slot note.
+  Later refreshes without the old device must let a newly confirmed start
+  proceed. A failed or superseded directory read preserves the last confirmed
+  link state. The connection group shows the
   local cutoff time and live connection count. Choosing another duration
   resets the cutoff from now. Going online grants no access. Keep revocation
   available while identifying this phone and afterwards. Offer new access

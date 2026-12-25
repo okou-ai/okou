@@ -1171,8 +1171,8 @@ class AndroidNodeHostControllerTest {
     }
 
     @Test
-    fun confirmedRemoteRemovalRetiresPendingStartsAndUnlinkRetries() = runTest {
-        withPhone { phone, api, _ ->
+    fun confirmedRemoteRemovalRetiresTheSessionPendingStartsAndUnlinkRetries() = runTest {
+        withPhone { phone, api, engine ->
             val service = RemoteDeviceDirectoryFixture.FakeService()
             val device =
                 RemoteDeviceItem("host-1", "Pixel", accessAllowed = false, isAndroidHost = true)
@@ -1187,13 +1187,23 @@ class AndroidNodeHostControllerTest {
                     throw it
                 }
             try {
+                val running = TestNotification()
                 runStep {
                     model.setOpen(true, catalogOpen = false)
-                    phone.start(null)
+                    phone.start(running)
                 }
-                runStep { phone.stop() }
+                runStep { engine.sendEvent(EmbeddedHostEvent.Ready) }
                 val original = phone.link.value
                 assertEquals(device.id, original.linkedId)
+                service.listDevicesHandler = { emptyList() }
+                runStep { model.onExternalChange() }
+                assertTrue(running.closed)
+                assertEquals(AndroidNodeHostStatus.Idle, phone.state.value.status)
+                assertEquals(1, engine.closedHandles.size)
+                assertNull(phone.deadline)
+
+                service.listDevicesHandler = { listOf(device) }
+                runStep { model.onExternalChange() }
                 val promotion = TestNotification(ready = CompletableDeferred())
                 runStep { model.startPhone(original, promotion) }
                 service.listDevicesHandler = { emptyList() }
@@ -1202,6 +1212,27 @@ class AndroidNodeHostControllerTest {
                 assertTrue(promotion.closed)
                 assertNull(phone.deadline)
                 assertEquals(1, api.registerCalls.size)
+
+                // After promotion, the host can still be waiting for keys before registration.
+                service.listDevicesHandler = { listOf(device) }
+                runStep { model.onExternalChange() }
+                val keys = CompletableDeferred<List<AndroidHostTicketKey>>()
+                api.fetchKeysHandler = { keys.await() }
+                runStep { model.startPhone(original, TestNotification()) }
+                assertEquals(AndroidNodeHostStatus.Starting, phone.state.value.status)
+                service.listDevicesHandler = { emptyList() }
+                runStep { model.onExternalChange() }
+                runStep { keys.complete(listOf(AndroidHostTicketKey("k1", "A".repeat(43)))) }
+                assertEquals(1, api.registerCalls.size)
+                assertEquals(AndroidNodeHostStatus.Idle, phone.state.value.status)
+                assertTrue(phone.link.value.needsConfirmation(inApp = false))
+
+                // A second absence during a newly confirmed start is not another removal.
+                val replacement = TestNotification(ready = CompletableDeferred())
+                runStep { model.startPhone(phone.link.value, replacement) }
+                runStep { model.onExternalChange() }
+                assertFalse(replacement.closed)
+                runStep { phone.stop() }
 
                 service.listDevicesHandler = { listOf(device) }
                 runStep { model.onExternalChange() }

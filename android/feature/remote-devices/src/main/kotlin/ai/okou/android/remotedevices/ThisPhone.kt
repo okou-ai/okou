@@ -9,7 +9,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 internal enum class PhoneNotice {
     Expired,
@@ -37,7 +36,19 @@ class ThisPhone(
 
     // A failed or invalidated read cannot change the last confirmed association.
     internal fun confirmDirectory(devices: List<RemoteDeviceItem>) {
-        mutableLink.update { it.confirmedBy(devices) }
+        val previous = link.value
+        val confirmed = previous.confirmedBy(devices)
+        mutableLink.value = confirmed
+        // Retire only the session that used the removed slot. A later start from Removed
+        // already has consent for a new slot, even if the directory is still empty.
+        if (
+            previous is PhoneLink.Linked &&
+                confirmed is PhoneLink.Removed &&
+                deadline != null &&
+                state.value.hostId == previous.id
+        ) {
+            stop()
+        }
     }
 
     internal var minutes by mutableStateOf(60)
