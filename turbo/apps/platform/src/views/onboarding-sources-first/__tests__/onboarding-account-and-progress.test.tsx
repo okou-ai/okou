@@ -1,12 +1,13 @@
 import { expect, test } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { setupPage, click } from "../../../__tests__/page-helper.ts";
+import { setupPage, startPage, click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   findAction,
   getAction,
 } from "../../okou-page/__tests__/connector-integrations-test-helpers.ts";
+import { onboardingDraftContract } from "@okouai/api-contracts/contracts/onboarding";
 import type { OnboardingDraftPayload } from "@okouai/api-contracts/validators/onboarding";
 import { mockOnboardingDraft } from "../../../__tests__/mock-onboarding-draft.ts";
 import {
@@ -112,6 +113,47 @@ test("onboarding-progress-001 a member can revisit the work question after resum
     screen.findByRole("heading", { name: "Connect a work tool" }),
   ).resolves.toBeVisible();
 });
+test("opening a task link cancels the previous page's pending draft restore", async () => {
+  newcomer();
+  const pending = context.mocks.deferred<Request>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    onboardingDraftContract.get,
+    async ({ request, respond }) => {
+      pending.resolve(request);
+      await release.promise;
+      return respond(200, { draft: null });
+    },
+  );
+  const page = await startPage({ context, path: "/onboarding" });
+  const request = await pending.promise;
+  window.history.pushState(null, "", "/onboarding?prompt=Review+my+brief");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await page.content;
+  await screen.findByLabelText("Onboarding prompt");
+  expect(request.signal.aborted).toBeTruthy();
+  release.resolve();
+  await page.ready;
+  expect(screen.getByLabelText("Onboarding prompt")).toHaveValue(
+    "Review my brief",
+  );
+});
+
+test("the next step saves the selected industry after the first page closes", async () => {
+  newcomer();
+  const saved = mockOnboardingDraft(context);
+  await setupPage({ context, path: "/onboarding" });
+  click(await screen.findByText("Design & creative"));
+  click(getAction("button", "Continue"));
+  await screen.findByRole("heading", { name: "Connect a work tool" });
+  await waitFor(() => {
+    expect(saved()).toMatchObject({
+      step: "sources",
+      answers: { industry: "design" },
+    });
+  });
+});
+
 test("onboarding-progress-003 a clean browser restores the task saved on another device", async () => {
   newcomer();
   const text = "Restore this task from my other device";

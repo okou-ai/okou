@@ -7,6 +7,9 @@ import {
   within,
 } from "@testing-library/react";
 import { voiceIoTranscribeContract } from "@okouai/api-contracts/contracts/voice-io-transcribe";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { chatListThread } from "./chat-list-test-helpers.ts";
+import { installContinuityWorkspace } from "./chat-continuity-test-helpers.ts";
 import { HttpResponse } from "msw";
 import { test, expect, vi } from "vitest";
 import {
@@ -1114,4 +1117,164 @@ test("chat-capability-voice-quota-004 directs a free workspace member to an admi
     "Voice input limit reached. Ask a workspace admin to upgrade for higher limits.",
   );
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+const mainChat = "Launch notes";
+const sideChat = "Voice review";
+const nextChat = "New agenda";
+const nextThread = chatListThread(63, nextChat);
+
+function findVoiceChat(title: string) {
+  return waitFor(() => {
+    const chat = screen
+      .queryAllByRole("region", { name: "Chat thread" })
+      .find((region) => {
+        return within(region).queryByText(title) !== null;
+      });
+    if (!chat) {
+      throw new Error("Missing chat for " + title);
+    }
+    return chat;
+  });
+}
+
+function mockPendingVoiceLimit() {
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.browser.voiceInput({ rms: 0.12 });
+  context.mocks.api(voiceIoQuotaContract.get, ({ respond }) => {
+    const exhausted = release.settled();
+    return respond(200, {
+      count: exhausted ? 10 : 9,
+      limit: 10,
+      allowed: !exhausted,
+    });
+  });
+  context.mocks.api(voiceIoTranscribeContract.segment, async ({ respond }) => {
+    if (!started.settled()) {
+      started.resolve();
+    }
+    await release.promise;
+    return respond(429, {
+      error: {
+        code: "DAILY_RATE_LIMIT_EXCEEDED",
+        message: "Voice limit reached",
+      },
+      quota: { count: 10, limit: 10 },
+    });
+  });
+  return { started: started.promise, respond: release.resolve };
+}
+
+async function transcribeInSplitChat(title: string) {
+  const main = chatListThread(61, mainChat);
+  const side = chatListThread(62, sideChat);
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 946,
+    threads: [main, side, nextThread],
+  });
+  const limit = mockPendingVoiceLimit();
+  context.mocks.browser.matchMedia((query) => {
+    return query.includes("min-width");
+  });
+  await setupPage({
+    context,
+    ...pageOptions,
+    path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
+    featureSwitches: { [FeatureSwitchKey.KeepPanelOnNavigation]: true },
+  });
+  const chat = await findVoiceChat(title);
+  click(await findEnabledButton("Voice input", chat));
+  click(await findEnabledButton("Transcribe", chat));
+  await within(chat).findByText("Transcribing");
+  await limit.started;
+  return limit;
+}
+
+test.each([nextChat, "Workflows"])(
+  "Back dismisses the side chat's voice upgrade after navigating to %s",
+  async (destination) => {
+    const limit = await transcribeInSplitChat(sideChat);
+    click(await findFastControl("link", destination));
+    if (destination === nextChat) {
+      await findEnabledButton("Voice input", await findVoiceChat(nextChat));
+    } else {
+      await screen.findByRole("heading", { name: "Workflows" });
+    }
+    expect(location.pathname).toBe(
+      destination === nextChat ? "/chats/" + nextThread.id : "/workflows",
+    );
+    expect(
+      within(await findVoiceChat(sideChat)).getByText("Transcribing"),
+    ).toBeVisible();
+    const destinationUrl = location.href;
+    limit.respond();
+    const chooser = await screen.findByRole("dialog", {
+      name: "Choose a plan",
+    });
+    await expect(
+      within(chooser).findByRole("article", { name: "Team plan" }),
+    ).resolves.toBeInTheDocument();
+    await waitFor(() => {
+      expect(new URLSearchParams(location.search).get("settings")).toBe(
+        "billing",
+      );
+    });
+
+    window.history.back();
+    await waitFor(() => {
+      expect(location.href).toBe(destinationUrl);
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await expect(
+      findEnabledButton("Transcribe", await findVoiceChat(sideChat)),
+    ).resolves.toBeEnabled();
+  },
+);
+
+async function expectUninterruptedDraft(container: HTMLElement) {
+  const editor = await within(container).findByRole("textbox", {
+    name: "Message",
+  });
+  await fill(editor, "Keep working here");
+  expect(editor).toHaveTextContent("Keep working here");
+  await expect(findEnabledButton("Send", container)).resolves.toBeEnabled();
+  expect(screen.queryByText(/Voice input limit reached/)).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Choose a plan" })).toBeNull();
+  expect(new URLSearchParams(location.search).has("settings")).toBeFalsy();
+}
+
+test("a late voice limit from the previous main chat does not interrupt the new chat", async () => {
+  const limit = await transcribeInSplitChat(mainChat);
+  click(await findFastControl("link", nextChat));
+  const chat = await findVoiceChat(nextChat);
+  await expect(findEnabledButton("Voice input", chat)).resolves.toBeEnabled();
+  limit.respond();
+  await expectUninterruptedDraft(chat);
+});
+
+test("closing the side chat prevents its late voice limit from interrupting the main chat", async () => {
+  const limit = await transcribeInSplitChat(sideChat);
+  click(
+    await findFastControl("button", "Close", await findVoiceChat(sideChat)),
+  );
+  const remaining = await screen.findByRole("region", { name: "Chat thread" });
+  expect(within(remaining).getByText(mainChat)).toBeInTheDocument();
+  limit.respond();
+  await expectUninterruptedDraft(remaining);
+});
+
+test("a voice limit returned after the app unmounts does not prompt the next member to upgrade", async () => {
+  const limit = mockPendingVoiceLimit();
+  const original = await visitAs("previous-voice-admin");
+  click(await findEnabledButton("Voice input"));
+  click(await findEnabledButton("Transcribe"));
+  await screen.findByText("Transcribing");
+  await limit.started;
+  cleanup();
+  original.dispose();
+  await visitAs("next-voice-admin");
+  await expect(findEnabledButton("Voice input")).resolves.toBeEnabled();
+  limit.respond();
+  await expectUninterruptedDraft(document.body);
 });
