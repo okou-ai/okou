@@ -89,6 +89,16 @@ sealed interface MessageArtifact {
                 is PublishedSite,
                 is HostedSite -> false
             }
+
+    internal val coverSourceKey: String
+        get() =
+            when (this) {
+                is Reference,
+                is AuthenticatedFile,
+                is PublishedFile,
+                is PublishedSite -> identityKey
+                is HostedSite -> canonicalLink
+            }
 }
 
 private val fileExtensionPattern = Regex("^[A-Za-z0-9]{1,16}$")
@@ -204,7 +214,7 @@ fun parseMessageArtifact(
         val fileId = searchUrl.queryParameter("file_id")?.takeIf { it.isNotBlank() } ?: return null
         val filename = searchUrl.queryParameter("filename")?.takeIf { it.isNotBlank() }
         val displayName = filename ?: "File"
-        val identity = "${ApiHeaders.CHAT_UPLOADED_FILE_PATH}?file_id=${urlEncode(fileId)}"
+        val identity = authenticatedFileIdentity(fileId)
         val canonical =
             if (filename != null) "$identity&filename=${urlEncode(filename)}" else identity
         return MessageArtifact.AuthenticatedFile(
@@ -383,5 +393,8 @@ fun String.isInMemoryOnlyArtifactLink(): Boolean {
 
 private fun HttpUrl.withoutFragmentString(): String =
     if (fragment == null) toString() else newBuilder().fragment(null).build().toString()
+
+internal fun authenticatedFileIdentity(fileId: String): String =
+    "${ApiHeaders.CHAT_UPLOADED_FILE_PATH}?file_id=${urlEncode(fileId)}"
 
 private fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")

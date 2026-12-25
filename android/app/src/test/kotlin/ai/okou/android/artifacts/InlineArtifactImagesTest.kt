@@ -219,6 +219,150 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         }
 
     @Test
+    fun revokingResultCardsClearsCrossChatMetadataPreservesWrittenLabelsAndRestoresAfterReauth() =
+        withCatalogFixture { api, model ->
+            val pdfRef = "cardpdf001.pdf"
+            val csvRef = "cardcsv001.csv"
+            val pdfLink = "/artifacts/$pdfRef"
+            val csvLink = "/artifacts/$csvRef"
+            val pdfStatus = AtomicInteger(200)
+            val csvStatus = AtomicInteger(200)
+            val pdfCalls = AtomicInteger(0)
+            val csvCalls = AtomicInteger(0)
+            val beforePdf = AtomicReference<() -> Unit> {}
+            val coverUrl = api.server.url("/card-covers/pdf.png").toString()
+            val fileUrl = api.server.url("/card-downloads/file").toString()
+
+            api.interceptCommand { request ->
+                when (checkNotNull(request.requestUrl).encodedPath) {
+                    "/api/artifact-references/$pdfRef" -> {
+                        pdfCalls.incrementAndGet()
+                        beforePdf.get().invoke()
+                        val code = pdfStatus.get()
+                        if (code != 200) MockResponse().setResponseCode(code)
+                        else
+                            """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"quarterly.pdf","contentType":"application/pdf","sizeBytes":245760,"previewImageUrl":"$coverUrl","artifactId":"art-card-pdf","target":{"kind":"file","id":"66666666-6666-4666-8666-666666666601"}}"""
+                                .toJsonResponse()
+                    }
+                    "/api/artifact-references/$csvRef" -> {
+                        csvCalls.incrementAndGet()
+                        val code = csvStatus.get()
+                        if (code != 200) MockResponse().setResponseCode(code)
+                        else
+                            """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"ledger.csv","contentType":"text/csv","sizeBytes":245760,"artifactId":"art-card-csv","target":{"kind":"file","id":"66666666-6666-4666-8666-666666666602"}}"""
+                                .toJsonResponse()
+                    }
+                    "/card-covers/pdf.png" ->
+                        MockResponse()
+                            .setHeader("Content-Type", "image/png")
+                            .setBody(Buffer().write(onePixelPng))
+                    else -> null
+                }
+            }
+
+            val images = model.inlineImages
+            val covers = images.covers
+            val chatAPdf = MessageCoverRequest(CHAT_PERSONAL, pdfLink, maxWidth = 640)
+            val chatACsv =
+                MessageCoverRequest(CHAT_PERSONAL, csvLink, hasPicture = false, maxWidth = 0)
+            val documentScope = artifactDocumentImageScope("document")
+            val docPdfNarrow = MessageCoverRequest(documentScope, "$pdfLink#page=2", maxWidth = 640)
+            val docPdfWide = docPdfNarrow.copy(maxWidth = 800)
+            val docCsv =
+                MessageCoverRequest(documentScope, csvLink, hasPicture = false, maxWidth = 0)
+
+            val activeAPdf =
+                covers
+                    .observe(chatAPdf)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(chatAPdf))
+            val readyPdf = activeAPdf.first { it.status == MessageCoverStatus.Ready }
+            assertEquals("quarterly.pdf", readyPdf.filename)
+            assertEquals(245_760L, readyPdf.sizeBytes)
+            assertNotNull(readyPdf.bitmap)
+            val bareCard = ReplyArtifact(pdfLink, pdfRef)
+            val labeledCard = ReplyArtifact(pdfLink, "Quarterly Report")
+            assertEquals("quarterly.pdf", bareCard.displayTitle(readyPdf))
+            assertEquals("Quarterly Report", labeledCard.displayTitle(readyPdf))
+
+            val readyCsv =
+                covers.observe(chatACsv).first { it.status == MessageCoverStatus.Missing }
+            assertEquals("ledger.csv", readyCsv.filename)
+            assertEquals(245_760L, readyCsv.sizeBytes)
+
+            pdfStatus.set(403)
+            csvStatus.set(404)
+            model.setActive(visible = true, showCatalog = false)
+            model.select(pdfLink)
+            assertEquals(
+                ArtifactProblem.Denied,
+                model
+                    .observePreview(pdfLink)
+                    .first { it?.problem == ArtifactProblem.Denied }
+                    ?.problem,
+            )
+            val deniedPdf = activeAPdf.first { it.status == MessageCoverStatus.Denied }
+            assertNull(deniedPdf.bitmap)
+            assertNull(deniedPdf.filename)
+            assertNull(deniedPdf.sizeBytes)
+            assertEquals(pdfRef, bareCard.displayTitle(deniedPdf))
+            assertEquals("Quarterly Report", labeledCard.displayTitle(deniedPdf))
+
+            model.select(csvLink)
+            assertEquals(
+                ArtifactProblem.Missing,
+                model
+                    .observePreview(csvLink)
+                    .first { it?.problem == ArtifactProblem.Missing }
+                    ?.problem,
+            )
+            val missingCsv = covers.get(chatACsv)
+            assertEquals(MessageCoverStatus.Unavailable, missingCsv.status)
+            assertNull(missingCsv.filename)
+            assertNull(missingCsv.sizeBytes)
+
+            val pdfCallsAfterRevoke = pdfCalls.get()
+            val csvCallsAfterRevoke = csvCalls.get()
+            val docPdfState =
+                covers
+                    .observe(docPdfNarrow)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(docPdfNarrow))
+            assertEquals(
+                MessageCoverStatus.Denied,
+                docPdfState.first { it.status == MessageCoverStatus.Denied }.status,
+            )
+            assertEquals(
+                MessageCoverStatus.Unavailable,
+                covers.observe(docCsv).first { it.status == MessageCoverStatus.Unavailable }.status,
+            )
+            assertEquals(pdfCallsAfterRevoke, pdfCalls.get())
+            assertEquals(csvCallsAfterRevoke, csvCalls.get())
+
+            pdfStatus.set(200)
+            csvStatus.set(200)
+            val gate = RequestGate()
+            beforePdf.set(gate::blockOnce)
+            images.revisit(documentScope)
+            whileBlocked(gate) {
+                val wide =
+                    covers.observe(docPdfWide).first { it.status == MessageCoverStatus.Ready }
+                assertEquals("quarterly.pdf", wide.filename)
+                assertEquals(245_760L, wide.sizeBytes)
+                assertNotNull(wide.bitmap)
+                assertEquals(emptySet<String>(), images.unavailableSources(documentScope))
+            }
+            val restoredDocPdf = docPdfState.first { it.status == MessageCoverStatus.Ready }
+            assertNotNull(restoredDocPdf.bitmap)
+            val restoredChatAPdf = activeAPdf.first { it.status == MessageCoverStatus.Ready }
+            assertEquals("quarterly.pdf", restoredChatAPdf.filename)
+            assertEquals(245_760L, restoredChatAPdf.sizeBytes)
+            assertNotNull(restoredChatAPdf.bitmap)
+            val restoredDocCsv =
+                covers.observe(docCsv).first { it.status == MessageCoverStatus.Missing }
+            assertEquals("ledger.csv", restoredDocCsv.filename)
+            assertEquals(245_760L, restoredDocCsv.sizeBytes)
+        }
+
+    @Test
     fun aDocumentChangeLeavesAnInFlightChatImageReadAlone() =
         withInlineImages { _, fixture, images ->
             val source = "/artifacts/${fixture.earlierReference}"

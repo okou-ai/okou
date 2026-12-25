@@ -1,30 +1,58 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.parseHttpsUrl
+import ai.okou.android.releaseLatches
 import ai.okou.android.toJsonResponse
 import android.graphics.*
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.*
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ArtifactsTestApplication::class)
 class MessageArtifactCoversTest {
+    private class RequestGate {
+        val started = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+
+        fun blockOnce() {
+            if (started.complete(Unit)) check(release.await(10, TimeUnit.SECONDS))
+        }
+    }
+
+    private suspend fun TestScope.whileBlocked(gate: RequestGate, block: suspend () -> Unit) =
+        releaseLatches(gate.release) {
+            testScheduler.runCurrent()
+            gate.started.await()
+            block()
+        }
+
     private suspend fun MessageArtifactCovers.awaitCover(
         ref: String,
         withPicture: Boolean = true,
         maxHeight: Int? = null,
+        threadId: String = "thread-1",
     ) =
         observe(
                 MessageCoverRequest(
-                    "thread-1",
+                    threadId,
                     "/artifacts/$ref",
                     withPicture,
                     maxWidth = if (withPicture) 640 else 0,
@@ -46,6 +74,19 @@ class MessageArtifactCoversTest {
                 bitmap.recycle()
             }
             .toByteArray()
+    }
+
+    private fun fileRefJson(
+        fileUrl: String,
+        filename: String,
+        contentType: String,
+        sizeBytes: Long,
+        targetId: String,
+        artifactId: String,
+        previewImageUrl: String? = null,
+    ): String {
+        val preview = previewImageUrl?.let { ""","previewImageUrl":"$it"""" }.orEmpty()
+        return """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"$filename","contentType":"$contentType","sizeBytes":$sizeBytes,"artifactId":"$artifactId"$preview,"target":{"kind":"file","id":"$targetId"}}"""
     }
 
     @Test
@@ -159,5 +200,593 @@ class MessageArtifactCoversTest {
                     ?.toString(),
             )
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun revokingClearsActiveInactiveAndMetadataOnlyCardsAcrossChatsFragmentsAndSizes() =
+        withApi { api ->
+            val pdfRef = "revokepdf1.pdf"
+            val csvRef = "revokecsv1.csv"
+            val otherRef = "keepalive1.pdf"
+            val pdfCoverUrl = api.server.url("/covers/revoke-pdf.png").toString()
+            val otherCoverUrl = api.server.url("/covers/keep-pdf.png").toString()
+            val fileUrl = api.server.url("/downloads/file").toString()
+            val coverBytes = pngOf(640, 480, Color.BLUE)
+            val rejectStatus = AtomicInteger(0)
+            val pdfLookups = AtomicInteger(0)
+            val csvLookups = AtomicInteger(0)
+            val recheckPdfHit = AtomicReference<CompletableDeferred<Unit>?>(null)
+
+            api.commandResponse = { req ->
+                when (req.requestUrl?.encodedPath) {
+                    "/api/artifact-references/$pdfRef" -> {
+                        pdfLookups.incrementAndGet()
+                        val code = rejectStatus.get()
+                        if (code != 0) {
+                            recheckPdfHit.get()?.complete(Unit)
+                            MockResponse().setResponseCode(code)
+                        } else
+                            fileRefJson(
+                                    fileUrl,
+                                    "brief.pdf",
+                                    "application/pdf",
+                                    245_760L,
+                                    "11111111-1111-4111-8111-111111111121",
+                                    "art-pdf-revoke",
+                                    pdfCoverUrl,
+                                )
+                                .toJsonResponse()
+                    }
+                    "/api/artifact-references/$csvRef" -> {
+                        csvLookups.incrementAndGet()
+                        val code = rejectStatus.get()
+                        if (code != 0) MockResponse().setResponseCode(code)
+                        else
+                            fileRefJson(
+                                    fileUrl,
+                                    "ledger.csv",
+                                    "text/csv",
+                                    245_760L,
+                                    "11111111-1111-4111-8111-111111111122",
+                                    "art-csv-revoke",
+                                )
+                                .toJsonResponse()
+                    }
+                    "/api/artifact-references/$otherRef" ->
+                        fileRefJson(
+                                fileUrl,
+                                "unrelated.pdf",
+                                "application/pdf",
+                                128_000L,
+                                "11111111-1111-4111-8111-111111111123",
+                                "art-other-keep",
+                                otherCoverUrl,
+                            )
+                            .toJsonResponse()
+                    "/covers/revoke-pdf.png",
+                    "/covers/keep-pdf.png" -> pngResponse(coverBytes)
+                    else -> null
+                }
+            }
+
+            for ((httpCode, expectedStatus) in
+                listOf(403 to MessageCoverStatus.Denied, 404 to MessageCoverStatus.Unavailable)) {
+                rejectStatus.set(0)
+                pdfLookups.set(0)
+                csvLookups.set(0)
+                val images = InlineArtifactImages(api.artifacts, backgroundScope, ::artifactProblem)
+                val covers = images.covers
+
+                val activePdfA = MessageCoverRequest("chat-a", "/artifacts/$pdfRef", maxWidth = 640)
+                val inactivePdfA =
+                    MessageCoverRequest("chat-a", "/artifacts/$pdfRef#page=2", maxWidth = 800)
+                val csvA =
+                    MessageCoverRequest(
+                        "chat-a",
+                        "/artifacts/$csvRef",
+                        hasPicture = false,
+                        maxWidth = 0,
+                    )
+                val unrelatedA =
+                    MessageCoverRequest("chat-a", "/artifacts/$otherRef", maxWidth = 640)
+
+                val observedPdf =
+                    covers
+                        .observe(activePdfA)
+                        .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(activePdfA))
+                val pausedPdf =
+                    covers
+                        .observeCached(inactivePdfA)
+                        .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(inactivePdfA))
+
+                val readyPdf = observedPdf.first { it.status == MessageCoverStatus.Ready }
+                assertEquals("brief.pdf", readyPdf.filename)
+                assertEquals(245_760L, readyPdf.sizeBytes)
+                assertNotNull(readyPdf.bitmap)
+
+                val readyInactive =
+                    covers.observe(inactivePdfA).first { it.status == MessageCoverStatus.Ready }
+                assertNotNull(readyInactive.bitmap)
+                assertEquals(
+                    MessageCoverStatus.Ready,
+                    pausedPdf.first { it.status == MessageCoverStatus.Ready }.status,
+                )
+
+                val readyCsv =
+                    covers.observe(csvA).first { it.status == MessageCoverStatus.Missing }
+                assertEquals("ledger.csv", readyCsv.filename)
+                assertEquals(245_760L, readyCsv.sizeBytes)
+
+                val readyOther =
+                    covers.observe(unrelatedA).first { it.status == MessageCoverStatus.Ready }
+                assertNotNull(readyOther.bitmap)
+
+                val pdfBefore = pdfLookups.get()
+                val csvBefore = csvLookups.get()
+                rejectStatus.set(httpCode)
+                images.revoke("/artifacts/$pdfRef")
+                images.revoke("/artifacts/$csvRef")
+                images.invalidate(setOf(artifactDocumentImageScope("doc-1")))
+
+                val clearedActive =
+                    observedPdf.first { it.status == MessageCoverStatus.Unavailable }
+                assertNull(clearedActive.bitmap)
+                assertNull(clearedActive.filename)
+                assertNull(clearedActive.contentType)
+                assertNull(clearedActive.sizeBytes)
+
+                val clearedPaused = pausedPdf.first { it.status == MessageCoverStatus.Unavailable }
+                assertNull(clearedPaused.bitmap)
+                assertNull(clearedPaused.filename)
+                assertNull(clearedPaused.sizeBytes)
+                assertEquals(MessageCoverStatus.Unavailable, covers.get(csvA).status)
+                assertNull(covers.get(csvA).filename)
+                assertNull(covers.get(csvA).sizeBytes)
+
+                val pdfRecheck = CompletableDeferred<Unit>()
+                recheckPdfHit.set(pdfRecheck)
+                images.revisit("chat-a")
+                pdfRecheck.await()
+                val recheckedPdf = observedPdf.first { it.status == expectedStatus }
+                assertNull(recheckedPdf.bitmap)
+                assertNull(recheckedPdf.filename)
+                assertNull(recheckedPdf.sizeBytes)
+                assertTrue(pdfLookups.get() > pdfBefore)
+                recheckPdfHit.set(null)
+
+                val recheckedCsv = covers.observe(csvA).first { it.status == expectedStatus }
+                assertNull(recheckedCsv.filename)
+                assertNull(recheckedCsv.sizeBytes)
+                assertTrue(csvLookups.get() > csvBefore)
+
+                val pdfAfterRecheck = pdfLookups.get()
+                val csvAfterRecheck = csvLookups.get()
+                val chatBPdf =
+                    MessageCoverRequest(
+                        "chat-b",
+                        "https://app.okou.ai/artifacts/$pdfRef#page=3",
+                        maxWidth = 448,
+                    )
+                val chatBCsv =
+                    MessageCoverRequest(
+                        "chat-b",
+                        "/artifacts/${csvRef.substringBefore('.')}",
+                        hasPicture = false,
+                        maxWidth = 0,
+                    )
+                val deniedB = covers.observe(chatBPdf).first { it.status == expectedStatus }
+                assertNull(deniedB.bitmap)
+                assertNull(deniedB.filename)
+                assertNull(deniedB.sizeBytes)
+                val deniedCsvB = covers.observe(chatBCsv).first { it.status == expectedStatus }
+                assertNull(deniedCsvB.filename)
+                assertNull(deniedCsvB.sizeBytes)
+                assertEquals(pdfAfterRecheck, pdfLookups.get())
+                assertEquals(csvAfterRecheck, csvLookups.get())
+
+                val kept = covers.get(unrelatedA)
+                assertEquals(MessageCoverStatus.Ready, kept.status)
+                assertEquals("unrelated.pdf", kept.filename)
+                assertNotNull(kept.bitmap)
+            }
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun delayedCoverReadsCannotRestoreRevokedDataAfterOriginalOrThumbnailRevocation() =
+        withApi { api ->
+            val infoRef = "delayinfo1.pdf"
+            val thumbRef = "delaythmb1.pdf"
+            val infoCoverUrl = api.server.url("/covers/delay-info.png").toString()
+            val thumbCoverUrl = api.server.url("/covers/delay-thumb.png").toString()
+            val fileUrl = api.server.url("/downloads/delay.pdf").toString()
+            val coverBytes = pngOf(640, 480, Color.GREEN)
+
+            val infoGate = RequestGate()
+            val thumbGate = RequestGate()
+            val thumbSent = CompletableDeferred<Unit>()
+            val thumbRefCalls = AtomicInteger(0)
+
+            api.commandResponse = { req ->
+                when (req.requestUrl?.encodedPath) {
+                    "/api/artifact-references/$infoRef" -> {
+                        infoGate.blockOnce()
+                        fileRefJson(
+                                fileUrl,
+                                "stale-info.pdf",
+                                "application/pdf",
+                                245_760L,
+                                "22222222-2222-4222-8222-222222222201",
+                                "art-delay-info",
+                                infoCoverUrl,
+                            )
+                            .toJsonResponse()
+                    }
+                    "/api/artifact-references/$thumbRef" ->
+                        if (thumbRefCalls.incrementAndGet() == 1) {
+                            fileRefJson(
+                                    fileUrl,
+                                    "stale-thumb.pdf",
+                                    "application/pdf",
+                                    245_760L,
+                                    "22222222-2222-4222-8222-222222222202",
+                                    "art-delay-thumb",
+                                    thumbCoverUrl,
+                                )
+                                .toJsonResponse()
+                        } else {
+                            MockResponse().setResponseCode(404)
+                        }
+                    "/covers/delay-info.png" -> pngResponse(coverBytes)
+                    "/covers/delay-thumb.png" -> {
+                        thumbGate.blockOnce()
+                        thumbSent.complete(Unit)
+                        pngResponse(coverBytes)
+                    }
+                    else -> null
+                }
+            }
+
+            val images = InlineArtifactImages(api.artifacts, backgroundScope, ::artifactProblem)
+            val covers = images.covers
+
+            val infoReq = MessageCoverRequest("chat-a", "/artifacts/$infoRef", maxWidth = 640)
+            val infoState =
+                covers
+                    .observe(infoReq)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(infoReq))
+            whileBlocked(infoGate) {
+                images.revoke("/artifacts/$infoRef", ArtifactProblem.Denied)
+                assertEquals(
+                    MessageCoverStatus.Denied,
+                    infoState.first { it.status == MessageCoverStatus.Denied }.status,
+                )
+            }
+            api.cancelledRequests.receive()
+            testScheduler.advanceUntilIdle()
+            assertEquals(MessageCoverStatus.Denied, infoState.value.status)
+            assertNull(infoState.value.bitmap)
+            assertNull(infoState.value.filename)
+            assertNull(infoState.value.sizeBytes)
+            assertEquals(MessageCoverStatus.Denied, covers.get(infoReq).status)
+
+            val thumbReqA = MessageCoverRequest("chat-a", "/artifacts/$thumbRef", maxWidth = 640)
+            val thumbReqB =
+                MessageCoverRequest("chat-b", "/artifacts/$thumbRef#page=4", maxWidth = 800)
+            val thumbStateA =
+                covers
+                    .observe(thumbReqA)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(thumbReqA))
+            whileBlocked(thumbGate) {
+                val missingB =
+                    covers.observe(thumbReqB).first { it.status == MessageCoverStatus.Unavailable }
+                assertNull(missingB.bitmap)
+                assertEquals(
+                    MessageCoverStatus.Unavailable,
+                    thumbStateA.first { it.status == MessageCoverStatus.Unavailable }.status,
+                )
+            }
+            thumbSent.await()
+            testScheduler.advanceUntilIdle()
+            assertEquals(MessageCoverStatus.Unavailable, thumbStateA.value.status)
+            assertNull(thumbStateA.value.bitmap)
+            assertNull(thumbStateA.value.filename)
+            assertNull(thumbStateA.value.sizeBytes)
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun temporaryOriginalAndThumbnailFailuresPreserveAccessAndUnrelatedCards() = withApi { api ->
+        val thumbDenyRef = "thumbdeny1.pdf"
+        val thumbMissRef = "thumbmiss1.pdf"
+        val thumbTmpRef = "thumbtmp01.pdf"
+        val tempInfoRef = "tempinfo01.pdf"
+        val fileUrl = api.server.url("/downloads/doc.pdf").toString()
+        val coverBytes = pngOf(640, 480, Color.RED)
+        val thumbTmpStatus = AtomicInteger(500)
+        val tempInfoStatus = AtomicInteger(200)
+
+        api.commandResponse = { req ->
+            when (req.requestUrl?.encodedPath) {
+                "/api/artifact-references/$thumbDenyRef" ->
+                    fileRefJson(
+                            fileUrl,
+                            "thumb-403.pdf",
+                            "application/pdf",
+                            524_288L,
+                            "33333333-3333-4333-8333-333333333301",
+                            "art-thumb-403",
+                            api.server.url("/covers/thumb-403.png").toString(),
+                        )
+                        .toJsonResponse()
+                "/api/artifact-references/$thumbMissRef" ->
+                    fileRefJson(
+                            fileUrl,
+                            "thumb-404.pdf",
+                            "application/pdf",
+                            312_000L,
+                            "33333333-3333-4333-8333-333333333302",
+                            "art-thumb-404",
+                            api.server.url("/covers/thumb-404.png").toString(),
+                        )
+                        .toJsonResponse()
+                "/api/artifact-references/$thumbTmpRef" ->
+                    fileRefJson(
+                            fileUrl,
+                            "thumb-500.pdf",
+                            "application/pdf",
+                            400_000L,
+                            "33333333-3333-4333-8333-333333333303",
+                            "art-thumb-500",
+                            api.server.url("/covers/thumb-500.png").toString(),
+                        )
+                        .toJsonResponse()
+                "/api/artifact-references/$tempInfoRef" ->
+                    if (tempInfoStatus.get() != 200)
+                        MockResponse().setResponseCode(tempInfoStatus.get())
+                    else
+                        fileRefJson(
+                                fileUrl,
+                                "stable.pdf",
+                                "application/pdf",
+                                600_000L,
+                                "33333333-3333-4333-8333-333333333304",
+                                "art-temp-info",
+                                api.server.url("/covers/stable.png").toString(),
+                            )
+                            .toJsonResponse()
+                "/covers/thumb-403.png" -> MockResponse().setResponseCode(403)
+                "/covers/thumb-404.png" -> MockResponse().setResponseCode(404)
+                "/covers/thumb-500.png" ->
+                    if (thumbTmpStatus.get() == 200) pngResponse(coverBytes)
+                    else MockResponse().setResponseCode(thumbTmpStatus.get())
+                "/covers/stable.png" -> pngResponse(coverBytes)
+                else -> null
+            }
+        }
+
+        val images = InlineArtifactImages(api.artifacts, backgroundScope, ::artifactProblem)
+        val covers = images.covers
+
+        val deniedThumb = covers.awaitCover(thumbDenyRef, threadId = "chat-a")
+        assertEquals(MessageCoverStatus.Missing, deniedThumb.status)
+        assertEquals("thumb-403.pdf", deniedThumb.filename)
+        assertEquals(524_288L, deniedThumb.sizeBytes)
+        assertNull(deniedThumb.bitmap)
+        assertEquals(emptySet<String>(), images.unavailableSources("chat-a"))
+
+        val missingThumb = covers.awaitCover(thumbMissRef, threadId = "chat-a")
+        assertEquals(MessageCoverStatus.Missing, missingThumb.status)
+        assertEquals("thumb-404.pdf", missingThumb.filename)
+        assertEquals(312_000L, missingThumb.sizeBytes)
+        assertNull(missingThumb.bitmap)
+
+        val tmpReq = MessageCoverRequest("chat-a", "/artifacts/$thumbTmpRef", maxWidth = 640)
+        val tmpState =
+            covers
+                .observe(tmpReq)
+                .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(tmpReq))
+        val failedThumb = tmpState.first { it.status == MessageCoverStatus.Failed }
+        assertEquals("thumb-500.pdf", failedThumb.filename)
+        assertEquals(400_000L, failedThumb.sizeBytes)
+        assertNull(failedThumb.bitmap)
+
+        thumbTmpStatus.set(200)
+        covers.retry(tmpReq)
+        val recoveredThumb = tmpState.first { it.status == MessageCoverStatus.Ready }
+        assertNotNull(recoveredThumb.bitmap)
+        assertEquals("thumb-500.pdf", recoveredThumb.filename)
+
+        val stableReq = MessageCoverRequest("chat-a", "/artifacts/$tempInfoRef", maxWidth = 640)
+        val stableState =
+            covers
+                .observe(stableReq)
+                .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(stableReq))
+        val firstStable = stableState.first { it.status == MessageCoverStatus.Ready }
+        assertNotNull(firstStable.bitmap)
+
+        tempInfoStatus.set(500)
+        covers.invalidate(setOf("chat-a"), discard = false)
+        testScheduler.advanceUntilIdle()
+        assertEquals(MessageCoverStatus.Ready, stableState.value.status)
+        assertEquals("stable.pdf", stableState.value.filename)
+        assertNotNull(stableState.value.bitmap)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun reauthorizationRestoresRevokedCardsAcrossChatsAndKeepsInFlightSizeLookup() =
+        withApi { api ->
+            val ref = "reauthpdf1.pdf"
+            val coverUrl = api.server.url("/covers/reauth.png").toString()
+            val fileUrl = api.server.url("/downloads/reauth.pdf").toString()
+            val coverBytes = pngOf(800, 600, Color.MAGENTA)
+            val denied = AtomicInteger(403)
+            val lookups = AtomicInteger(0)
+            val beforeLookup = AtomicReference<() -> Unit> {}
+
+            api.commandResponse = { req ->
+                when (req.requestUrl?.encodedPath) {
+                    "/api/artifact-references/$ref" -> {
+                        lookups.incrementAndGet()
+                        beforeLookup.get().invoke()
+                        val code = denied.get()
+                        if (code != 0) MockResponse().setResponseCode(code)
+                        else
+                            fileRefJson(
+                                    fileUrl,
+                                    "restored.pdf",
+                                    "application/pdf",
+                                    900_000L,
+                                    "44444444-4444-4444-8444-444444444401",
+                                    "art-reauth",
+                                    coverUrl,
+                                )
+                                .toJsonResponse()
+                    }
+                    "/covers/reauth.png" -> pngResponse(coverBytes)
+                    else -> null
+                }
+            }
+
+            val images = InlineArtifactImages(api.artifacts, backgroundScope, ::artifactProblem)
+            val covers = images.covers
+            val chatA = MessageCoverRequest("chat-a", "/artifacts/$ref", maxWidth = 640)
+            val chatB = MessageCoverRequest("chat-b", "/artifacts/$ref", maxWidth = 640)
+            val chatBWide = chatB.copy(maxWidth = 800)
+
+            val activeA =
+                covers
+                    .observe(chatA)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(chatA))
+            assertEquals(
+                MessageCoverStatus.Denied,
+                activeA.first { it.status == MessageCoverStatus.Denied }.status,
+            )
+            val activeB =
+                covers
+                    .observe(chatB)
+                    .stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(chatB))
+            assertEquals(
+                MessageCoverStatus.Denied,
+                activeB.first { it.status == MessageCoverStatus.Denied }.status,
+            )
+            assertEquals(1, lookups.get())
+
+            denied.set(0)
+            val gate = RequestGate()
+            beforeLookup.set(gate::blockOnce)
+            images.revisit("chat-b")
+            whileBlocked(gate) {
+                val wide = covers.observe(chatBWide).first { it.status == MessageCoverStatus.Ready }
+                assertEquals("restored.pdf", wide.filename)
+                assertEquals(900_000L, wide.sizeBytes)
+                assertNotNull(wide.bitmap)
+            }
+            val restoredB = activeB.first { it.status == MessageCoverStatus.Ready }
+            assertEquals("restored.pdf", restoredB.filename)
+            assertNotNull(restoredB.bitmap)
+
+            val restoredA = activeA.first { it.status == MessageCoverStatus.Ready }
+            assertEquals("restored.pdf", restoredA.filename)
+            assertEquals(900_000L, restoredA.sizeBytes)
+            assertNotNull(restoredA.bitmap)
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun hostedSitePreviewRevocationClearsCardsAcrossPathsAndChats() = withArtifactCatalogModel {
+        api,
+        model,
+        _ ->
+        val root = "https://lumina.okou.app/"
+        val subpage = "https://lumina.okou.app/page-2#top"
+        val coverUrl = api.server.url("/covers/lumina.png").toString()
+        val coverBytes = pngOf(800, 450, Color.CYAN)
+        val previewDenied = AtomicInteger(0)
+
+        api.commandResponse = { req ->
+            when (req.requestUrl?.encodedPath) {
+                "/api/host/sites/lumina/preview" ->
+                    if (previewDenied.get() != 0)
+                        MockResponse().setResponseCode(previewDenied.get())
+                    else sitePreviewResponse(url = root, previewImageUrl = coverUrl)
+                "/covers/lumina.png" -> pngResponse(coverBytes)
+                else -> null
+            }
+        }
+
+        val covers = model.inlineImages.covers
+        val reqA = MessageCoverRequest("chat-a", root, maxWidth = 800)
+        val reqB = MessageCoverRequest("chat-b", subpage, maxWidth = 640)
+        val activeA =
+            covers.observe(reqA).stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(reqA))
+        assertNotNull(activeA.first { it.status == MessageCoverStatus.Ready }.bitmap)
+        assertNotNull(covers.observe(reqB).first { it.status == MessageCoverStatus.Ready }.bitmap)
+
+        previewDenied.set(403)
+        model.setActive(visible = true, showCatalog = false)
+        model.select(subpage)
+        assertEquals(
+            ArtifactProblem.Denied,
+            model.observePreview(subpage).first { it?.problem == ArtifactProblem.Denied }?.problem,
+        )
+
+        val revokedA = activeA.first { it.status == MessageCoverStatus.Denied }
+        assertNull(revokedA.bitmap)
+        assertEquals(MessageCoverStatus.Denied, covers.get(reqB).status)
+        assertNull(covers.get(reqB).bitmap)
+
+        previewDenied.set(0)
+        model.inlineImages.revisit("chat-a")
+        assertNotNull(activeA.first { it.status == MessageCoverStatus.Ready }.bitmap)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun artifactEvictionDiscardsCachedCoversForFreshAccessCheck() = withApi { api ->
+        val ref = "evictpdf01.pdf"
+        val coverUrl = api.server.url("/covers/evict.png").toString()
+        val fileUrl = api.server.url("/downloads/evict.pdf").toString()
+        val coverBytes = pngOf(640, 480, Color.YELLOW)
+        val lookups = AtomicInteger(0)
+
+        api.commandResponse = { req ->
+            when (req.requestUrl?.encodedPath) {
+                "/api/artifact-references/$ref" ->
+                    if (lookups.incrementAndGet() == 1) {
+                        fileRefJson(
+                                fileUrl,
+                                "v1.pdf",
+                                "application/pdf",
+                                100_000L,
+                                "55555555-5555-4555-8555-555555555501",
+                                "art-evict-1",
+                                coverUrl,
+                            )
+                            .toJsonResponse()
+                    } else {
+                        MockResponse().setResponseCode(404)
+                    }
+                "/covers/evict.png" -> pngResponse(coverBytes)
+                else -> null
+            }
+        }
+
+        val covers = MessageArtifactCovers(api.artifacts, backgroundScope, ::artifactProblem)
+        val req = MessageCoverRequest("chat-a", "/artifacts/$ref", maxWidth = 640)
+        val state =
+            covers.observe(req).stateIn(backgroundScope, SharingStarted.Eagerly, covers.get(req))
+        val first = state.first { it.status == MessageCoverStatus.Ready }
+        assertEquals("v1.pdf", first.filename)
+        assertNotNull(first.bitmap)
+
+        covers.evictArtifacts(setOf("art-evict-1"))
+        val afterEvict = state.first { it.status == MessageCoverStatus.Unavailable }
+        assertNull(afterEvict.bitmap)
+        assertNull(afterEvict.filename)
+        assertNull(afterEvict.sizeBytes)
+        assertEquals(2, lookups.get())
     }
 }

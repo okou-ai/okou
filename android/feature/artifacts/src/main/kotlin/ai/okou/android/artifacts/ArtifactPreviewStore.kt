@@ -353,6 +353,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             previewObservers.sync(key)
         }
         forgetEvictedMedia(removed.values)
+        val evictedLinks = removed.values.mapNotNullTo(mutableSetOf()) { it.identity.canonicalLink }
+        inlineImages.covers.evictArtifacts(artifactIds, evictedLinks)
         invalidateDocuments(ids)
         overlays.clear(ids)
     }
@@ -1114,9 +1116,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     if (isFullScreenMedia || uploadedVisual) forgetImage(this)
                     else previews.remove(id)
                     if (uploadedVisual) {
-                        inlineImages.revoke(target.inlineRevokeSource ?: id)
+                        inlineImages.revoke(target.inlineRevokeSource ?: id, errorType)
                     } else {
-                        target.inlineRevokeSource?.let(inlineImages::revoke)
+                        target.inlineRevokeSource?.let { inlineImages.revoke(it, errorType) }
                     }
                     copy(
                         info = info.takeUnless { stage == ReadStage.Unverified },
@@ -1444,7 +1446,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             if (candidate != null) forgetImage(candidate) else previews.remove(id)
             val revokeSource =
                 parsePreviewTarget(id, service::parseArtifact).inlineRevokeSource ?: id
-            inlineImages.revoke(revokeSource)
+            inlineImages.revoke(revokeSource, lostAccess)
             previewJobs.remove(id)?.cancel()
             activePreviews[id]?.let { record ->
                 activePreviews[id] =
@@ -1976,9 +1978,17 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             if (revoked) {
                 if (failClosedFile || uploadedVisual) forgetImage(this) else previews.remove(id)
                 if (uploadedVisual) {
-                    inlineImages.revoke(target.inlineRevokeSource ?: id)
+                    inlineImages.revoke(target.inlineRevokeSource ?: id, errorType)
                 } else if (stage == ReadStage.Unverified) {
-                    target.inlineRevokeSource?.let(inlineImages::revoke)
+                    val inlineSource = target.inlineRevokeSource
+                    val site =
+                        (target as? PreviewTarget.MessageLink)?.artifact as?
+                            MessageArtifact.HostedSite
+                    if (inlineSource != null) {
+                        inlineImages.revoke(inlineSource, errorType)
+                    } else if (site != null) {
+                        inlineImages.covers.revoke(site.canonicalLink, errorType)
+                    }
                 }
             } else if (discardContent) {
                 previews.remove(id)
