@@ -1,9 +1,12 @@
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
-import type {
-  NativeTunnelLink,
-  StreamChannel,
+import {
+  NodeTunnelError,
+  type NativeTunnelLink,
+  type StreamChannel,
 } from "@okouai/core/node-tunnel/session";
 import type { PureBrowserIrohDialer } from "@okouai/core/node-tunnel/v3/client";
+import { screen, waitFor } from "@testing-library/react";
+import { computed } from "ccstate";
 import { describe, expect, it, vi } from "vitest";
 import { setupPage } from "../../__tests__/page-helper.ts";
 import { now } from "../../lib/time.ts";
@@ -12,6 +15,8 @@ import {
   browseNodeDirectories$,
   setPureBrowserIrohDialer$,
 } from "../node-tunnel-transport.ts";
+import { createLocalAgentPanel } from "../projects/project-local-agent.ts";
+import { createResourceMonitor } from "../node-resources.ts";
 import { openBrowserStream$ } from "../open-browser-stream.ts";
 import { createDeferredPromise } from "../utils.ts";
 import { createTestRuntime, testContext } from "./test-helpers.ts";
@@ -30,6 +35,7 @@ function createFakeNativeLink(
     readonly onResponse?: (
       controller: ReadableStreamDefaultController<Uint8Array>,
     ) => void;
+    readonly onWrite?: (packet: Uint8Array) => void;
     readonly onOpenStream?: (header: Record<string, unknown>) => void;
   },
   signal: AbortSignal,
@@ -107,7 +113,11 @@ function createFakeNativeLink(
                 options.onResponse?.(controller);
               },
             }),
-            writable: new WritableStream<Uint8Array>(),
+            writable: new WritableStream<Uint8Array>({
+              write(packet) {
+                options.onWrite?.(packet);
+              },
+            }),
             reset() {
               streams = Math.max(0, streams - 1);
             },
@@ -204,8 +214,215 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
         body: { error: { code: "REVERIFICATION_REQUIRED" } },
       });
       expect(onOpenStream).not.toHaveBeenCalled();
+      await expect(link.closed).resolves.toBe("closed by client");
     },
   );
+
+  it("releases the Control lease when stream negotiation fails", async () => {
+    allowControl();
+    await setupPage({ context, path: "/" });
+    const link = createFakeNativeLink(
+      { nodeId: HOST_ID, endpointId: ENDPOINT_ID, streamGrants: false },
+      context.signal,
+    );
+    context.store.set(setPureBrowserIrohDialer$, () => {
+      return Promise.resolve({ link });
+    });
+    await expect(
+      context.store.set(openBrowserStream$, HOST_ID, "desktop", context.signal),
+    ).rejects.toThrow("Interactive streams require a Control grant");
+    await expect(link.closed).resolves.toBe("closed by client");
+  });
+
+  it("keeps the caller abort when opening the stream also fails", async () => {
+    allowControl();
+    context.mocks.api(nodeTunnelContract.authorizeStream, ({ respond }) => {
+      return respond(200, { id: GRANT_ID, ticket: "interactive-ticket" });
+    });
+    await setupPage({ context, path: "/" });
+    const caller = createTestRuntime(context);
+    const abort = new DOMException("Desktop unmounted", "AbortError");
+    const link = createFakeNativeLink(
+      {
+        nodeId: HOST_ID,
+        endpointId: ENDPOINT_ID,
+        streamGrants: true,
+        onOpenStream() {
+          caller.dispose(abort);
+          throw new Error("Stream closed");
+        },
+      },
+      context.signal,
+    );
+    context.store.set(setPureBrowserIrohDialer$, () => {
+      return Promise.resolve({ link });
+    });
+    await expect(
+      context.store.set(openBrowserStream$, HOST_ID, "desktop", caller.signal),
+    ).rejects.toBe(abort);
+    await expect(link.closed).resolves.toBe("closed by client");
+  });
+
+  it("disconnects and releases an idle terminal when its initial write fails", async () => {
+    allowControl();
+    context.mocks.api(nodeTunnelContract.authorizeStream, ({ respond }) => {
+      return respond(200, { id: GRANT_ID, ticket: "interactive-ticket" });
+    });
+    const write = vi.fn<(packet: Uint8Array) => void>(() => {
+      throw new Error("Terminal write failed");
+    });
+    const link = createFakeNativeLink(
+      {
+        nodeId: HOST_ID,
+        endpointId: ENDPOINT_ID,
+        streamGrants: true,
+        onWrite: write,
+      },
+      context.signal,
+    );
+    context.store.set(setPureBrowserIrohDialer$, () => {
+      return Promise.resolve({ link });
+    });
+    await setupPage({
+      context,
+      path: `/connectors?scope=remote-control&terminal=${HOST_ID}`,
+    });
+    await screen.findByText(/Disconnected. Reconnect to check the session/);
+    expect(write).toHaveBeenCalledTimes(1);
+    await expect(link.closed).resolves.toBe("closed by client");
+  });
+
+  it("distinguishes a cancelled file dial from a transport failure", async () => {
+    allowControl();
+    await setupPage({ context, path: "/" });
+    const abort = new DOMException("Dial cancelled", "AbortError");
+    const dialer = vi
+      .fn<PureBrowserIrohDialer>()
+      .mockRejectedValueOnce(abort)
+      .mockRejectedValueOnce(new Error("Relay unreachable"));
+    context.store.set(setPureBrowserIrohDialer$, dialer);
+    const browse = () => {
+      return context.store.set(
+        browseNodeDirectories$,
+        HOST_ID,
+        null,
+        context.signal,
+      );
+    };
+    await expect(browse()).rejects.toBe(abort);
+    await expect(browse()).resolves.toStrictEqual({ kind: "transport-error" });
+  });
+
+  it("preserves a cancelled file read even while its caller is active", async () => {
+    allowControl();
+    await setupPage({ context, path: "/" });
+    const abort = new DOMException("Read cancelled", "AbortError");
+    const link = createFakeNativeLink(
+      {
+        nodeId: HOST_ID,
+        endpointId: ENDPOINT_ID,
+        onResponse(controller) {
+          controller.error(abort);
+        },
+      },
+      context.signal,
+    );
+    context.store.set(setPureBrowserIrohDialer$, () => {
+      return Promise.resolve({ link });
+    });
+    await expect(
+      context.store.set(browseNodeDirectories$, HOST_ID, null, context.signal),
+    ).rejects.toBe(abort);
+    await expect(link.closed).resolves.toBe("closed by client");
+  });
+
+  it("retries a lost local-agent stream and stops on an older node's refusal", async () => {
+    allowControl();
+    await setupPage({ context, path: "/" });
+    let attempts = 0;
+    const link = createFakeNativeLink(
+      {
+        nodeId: HOST_ID,
+        endpointId: ENDPOINT_ID,
+        onResponse(controller) {
+          attempts++;
+          if (attempts === 1) {
+            controller.error(new Error("Relay lost"));
+          } else {
+            controller.error(new NodeTunnelError("refused", "Unknown service"));
+          }
+        },
+      },
+      context.signal,
+    );
+    context.store.set(setPureBrowserIrohDialer$, () => {
+      return Promise.resolve({ link });
+    });
+    const lease = await context.store.set(
+      acquireControl$,
+      HOST_ID,
+      context.signal,
+    );
+    const panel = createLocalAgentPanel(
+      "/dev",
+      computed(() => {
+        return lease;
+      }),
+    );
+    context.store.set(panel.streamOnTunnel$, lease, context.signal);
+    await waitFor(() => {
+      expect(context.store.get(panel.kind$)).toBe("unsupported");
+    });
+    expect(attempts).toBe(2);
+    lease.release();
+  });
+
+  it("reconnects after resource EOF and releases the subscription on unmount", async () => {
+    allowControl();
+    await setupPage({ context, path: "/" });
+    const opened = context.mocks.deferred<void>();
+    const first = createFakeNativeLink(
+      {
+        nodeId: HOST_ID,
+        endpointId: ENDPOINT_ID,
+        onResponse(controller) {
+          controller.enqueue(
+            new TextEncoder().encode(
+              "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+            ),
+          );
+          controller.close();
+        },
+      },
+      context.signal,
+    );
+    const second = createFakeNativeLink(
+      {
+        nodeId: HOST_ID,
+        endpointId: ENDPOINT_ID,
+        onResponse() {
+          opened.resolve();
+        },
+      },
+      context.signal,
+    );
+    const dialer = vi
+      .fn<PureBrowserIrohDialer>()
+      .mockResolvedValueOnce({ link: first })
+      .mockResolvedValueOnce({ link: second });
+    context.store.set(setPureBrowserIrohDialer$, dialer);
+    const monitor = createResourceMonitor();
+    const host = document.createElement("div");
+    host.dataset.connectionId = HOST_ID;
+    const unmount = context.store.set(monitor.mountResources$, host);
+    await opened.promise;
+    await expect(first.closed).resolves.toBe("closed by client");
+    expect(context.store.get(monitor.sample$)).toBeNull();
+    unmount?.();
+    await expect(second.closed).resolves.toBe("closed by client");
+    expect(context.store.get(monitor.sample$)).toBeUndefined();
+    expect(dialer).toHaveBeenCalledTimes(2);
+  });
 
   it("cancels a partial file response while another request completes on the same connection", async () => {
     allowControl();
