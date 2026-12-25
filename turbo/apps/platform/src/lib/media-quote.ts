@@ -1,3 +1,4 @@
+import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { r2ImageTransformUrl } from "@okouai/core/r2-image-transform";
 import { resolveArtifactImageTransformOrigin } from "./platform-host.ts";
 import { isSafeMediaUrl } from "./media-url.ts";
@@ -6,6 +7,7 @@ export interface MediaQuote {
   readonly kind: "image" | "site";
   readonly label: string;
   readonly url: string;
+  readonly thumbnail?: string;
 }
 
 const QUOTE_THUMBNAIL_SIZE = { width: 96, height: 96 } as const;
@@ -55,8 +57,9 @@ export function mediaQuoteThumbnailUrl(
   media: MediaQuote,
   knownThumbnail?: string,
 ): string | undefined {
-  if (knownThumbnail && isSafeMediaUrl(knownThumbnail)) {
-    return knownThumbnail;
+  const candidate = knownThumbnail ?? media.thumbnail;
+  if (candidate && isSafeMediaUrl(candidate)) {
+    return candidate;
   }
   if (media.kind !== "image" || !isSafeMediaUrl(media.url)) {
     return undefined;
@@ -66,4 +69,22 @@ export function mediaQuoteThumbnailUrl(
     QUOTE_THUMBNAIL_SIZE,
     resolveArtifactImageTransformOrigin(),
   );
+}
+
+export function withQuotedMediaDocument(
+  document: UserMessageInputDocument | null,
+  quotedMedia: readonly MediaQuote[],
+): UserMessageInputDocument | null {
+  if (quotedMedia.length === 0) {
+    return document;
+  }
+  const feedback = {
+    type: "feedback" as const,
+    quote: formatMediaQuotes(quotedMedia),
+    note: [],
+  };
+  if (!document) {
+    return { version: 1, parts: [feedback] };
+  }
+  return { version: 1, parts: [feedback, ...document.parts] };
 }

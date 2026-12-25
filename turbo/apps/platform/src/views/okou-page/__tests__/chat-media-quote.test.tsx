@@ -33,6 +33,10 @@ const imagePrefix = "https://cdn.okou.io/artifacts/coastal-studio/run/";
 const siteUrl = "https://seaside-inn.okou.app/";
 const siteCover = `${imagePrefix}site-cover.png`;
 
+function quotedMediaTray(): HTMLElement | null {
+  return document.querySelector<HTMLElement>("[data-composer-quoted-media]");
+}
+
 function installMediaConversation({
   markdown,
   gallery = true,
@@ -84,7 +88,7 @@ test("chat-media-quote-001 switch off keeps images and website cards without quo
   expect(queryAction("button", "Quote Seaside Inn")).toBeNull();
 });
 
-test("chat-media-quote-002 quoting an image and website card preserves draft text, removes cleanly, and sends structured media quotes", async () => {
+test("chat-media-quote-002 quoting an image and website card renders composer chips, preserves draft, removes cleanly, and sends structured media quotes", async () => {
   const sent = context.mocks.deferred<UserMessageDocument | undefined>();
   await installMediaConversation({
     markdown: [
@@ -106,41 +110,35 @@ test("chat-media-quote-002 quoting an image and website card preserves draft tex
   click(await findAction("button", "Quote Sunset Lighthouse"));
   expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   await waitFor(() => {
-    expect(feedbackItems()).toHaveLength(1);
+    expect(quotedMediaTray()).toHaveTextContent("Sunset Lighthouse");
   });
-  expect(feedbackItems()[0]).toHaveTextContent("Sunset Lighthouse");
-  expect(feedbackItems()[0]).toHaveTextContent(
-    "Where should the hero title sit?",
-  );
+  expect(editor).toHaveTextContent("Where should the hero title sit?");
 
   click(await findAction("button", "Quote Seaside Inn"));
   await waitFor(() => {
-    expect(feedbackItems()[0]).toHaveTextContent("Seaside Inn");
+    expect(quotedMediaTray()).toHaveTextContent("Seaside Inn");
   });
-  // Clicking the same image again does not duplicate the quote chip.
+  // Clicking the same image again does not duplicate the chip.
   click(await findAction("button", "Quote Sunset Lighthouse"));
-  const removeButtons = queryAllByRoleFast(
-    "button",
-    feedbackItems()[0]!,
-  ).filter((button) => {
-    return button.getAttribute("aria-label")?.startsWith("Remove feedback");
-  });
+  const removeButtons = queryAllByRoleFast("button", quotedMediaTray()!).filter(
+    (button) => {
+      return button.getAttribute("aria-label")?.startsWith("Remove ");
+    },
+  );
   expect(removeButtons).toHaveLength(2);
 
-  // Removing one chip keeps the remaining quote and draft.
-  click(await findAction("button", "Remove feedback Sunset Lighthouse"));
+  // Removing one chip keeps the remaining chip and draft.
+  click(await findAction("button", "Remove Sunset Lighthouse"));
   await waitFor(() => {
-    expect(feedbackItems()[0]).not.toHaveTextContent("Sunset Lighthouse");
+    expect(quotedMediaTray()).not.toHaveTextContent("Sunset Lighthouse");
   });
-  expect(feedbackItems()[0]).toHaveTextContent("Seaside Inn");
-  expect(feedbackItems()[0]).toHaveTextContent(
-    "Where should the hero title sit?",
-  );
+  expect(quotedMediaTray()).toHaveTextContent("Seaside Inn");
+  expect(editor).toHaveTextContent("Where should the hero title sit?");
 
-  // Removing the last chip unwraps the feedback item without losing draft text.
-  click(await findAction("button", "Remove feedback Seaside Inn"));
+  // Removing the last chip clears the tray while keeping the draft.
+  click(await findAction("button", "Remove Seaside Inn"));
   await waitFor(() => {
-    expect(feedbackItems()).toHaveLength(0);
+    expect(quotedMediaTray()).toBeNull();
   });
   expect(editor).toHaveTextContent("Where should the hero title sit?");
 
@@ -148,20 +146,23 @@ test("chat-media-quote-002 quoting an image and website card preserves draft tex
   click(await findAction("button", "Quote Sunset Lighthouse"));
   click(await findAction("button", "Quote Seaside Inn"));
   await waitFor(() => {
-    expect(feedbackItems()[0]).toHaveTextContent("Seaside Inn");
+    expect(quotedMediaTray()).toHaveTextContent("Seaside Inn");
   });
   click(await findEnabledButton("Send"));
 
   const submitted = await sent.promise;
-  expect(submitted?.parts).toContainEqual(
-    expect.objectContaining({
-      type: "feedback",
-      quote: [
-        `![Sunset Lighthouse](<${imagePrefix}lighthouse.png>)`,
-        `[Seaside Inn](<${siteUrl}>)`,
-      ].join("\n"),
-      note: [{ type: "text", text: "Where should the hero title sit?" }],
-    }),
+  expect(submitted?.parts).toStrictEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: "feedback",
+        quote: [
+          `![Sunset Lighthouse](<${imagePrefix}lighthouse.png>)`,
+          `[Seaside Inn](<${siteUrl}>)`,
+        ].join("\n"),
+        note: [],
+      }),
+      { type: "text", text: "Where should the hero title sit?" },
+    ]),
   );
 
   const mediaBlock = await waitFor(() => {
@@ -178,6 +179,7 @@ test("chat-media-quote-002 quoting an image and website card preserves draft tex
   expect(imageLink).toHaveAttribute("href", `${imagePrefix}lighthouse.png`);
   expect(siteLink).toHaveAttribute("href", siteUrl);
   expect(mediaBlock).not.toHaveTextContent("![");
+  expect(quotedMediaTray()).toBeNull();
 });
 
 test("chat-media-quote-003 standalone markdown image exposes quote when gallery is off and coexists with text quote", async () => {
@@ -198,8 +200,8 @@ test("chat-media-quote-003 standalone markdown image exposes quote when gallery 
 
   click(await findAction("button", "Quote Night Sail"));
   await waitFor(() => {
-    expect(feedbackItems()).toHaveLength(2);
+    expect(quotedMediaTray()).toHaveTextContent("Night Sail");
   });
+  expect(feedbackItems()).toHaveLength(1);
   expect(feedbackItems()[0]).toHaveTextContent(passage);
-  expect(feedbackItems()[1]).toHaveTextContent("Night Sail");
 });

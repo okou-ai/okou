@@ -44,11 +44,7 @@ import { Paragraph } from "@tiptap/extension-paragraph";
 import { Text } from "@tiptap/extension-text";
 import { Dropcursor, Gapcursor, UndoRedo } from "@tiptap/extensions";
 import { GapCursor } from "@tiptap/pm/gapcursor";
-import {
-  Fragment,
-  Slice,
-  type Node as ProseMirrorNode,
-} from "@tiptap/pm/model";
+import { Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   Plugin,
   PluginKey,
@@ -78,12 +74,6 @@ import { splitPlainTextUrls } from "../../lib/plain-text-urls.ts";
 import { createRecentWorkflowIds } from "./recent-workflows.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
 import type { DraftInputSyncTarget, DraftSignals } from "./chat-draft.ts";
-import {
-  formatMediaQuotes,
-  mediaQuotes,
-  mediaQuoteThumbnailUrl,
-  type MediaQuote,
-} from "../../lib/media-quote.ts";
 import {
   createComposerFeedbackModel,
   formatFeedbackPrompt,
@@ -366,11 +356,10 @@ function createComposerWorkflowNames(
 function connectComposerFeedback(
   feedback: ComposerFeedbackModel,
   editor: Editor,
-  runtime: WorkflowComposerRuntime,
 ): void {
   feedback.connectEditor({
-    insertItem(item, thumbnail) {
-      insertFeedbackItem(editor, item, runtime, thumbnail);
+    insertItem(item) {
+      insertFeedbackItem(editor, item);
     },
     removeItem(id) {
       removeFeedbackItem(editor, id);
@@ -717,81 +706,6 @@ function createComposerIcon(
   return icon;
 }
 
-function createMediaQuoteIcon(kind: MediaQuote["kind"]): SVGSVGElement {
-  if (kind === "site") {
-    const icon = createComposerIcon(12, 1.6, [
-      "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0 -20",
-      "M2 12h20",
-      "M12 2a15.3 15.3 0 0 1 4 10a15.3 15.3 0 0 1 -4 10a15.3 15.3 0 0 1 -4 -10a15.3 15.3 0 0 1 4 -10",
-    ]);
-    icon.setAttribute("class", "text-muted-foreground");
-    return icon;
-  }
-  const icon = createComposerIcon(12, 1.6, [
-    "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2",
-    "M9 9h.01",
-    "M21 15l-5 -5l-11 11",
-  ]);
-  icon.setAttribute("class", "text-muted-foreground");
-  return icon;
-}
-
-function buildMediaQuoteChrome(
-  items: readonly MediaQuote[],
-  thumbnails: ReadonlyMap<string, string>,
-  onRemove: (url: string) => void,
-): HTMLElement {
-  const quoteDom = document.createElement("div");
-  quoteDom.className = "flex flex-wrap items-center gap-1.5";
-  quoteDom.contentEditable = "false";
-  const removeLabel = i18n.t(($) => {
-    return $.chat.feedback.remove;
-  });
-  for (const item of items) {
-    const quoteChip = document.createElement("div");
-    quoteChip.className =
-      "inline-flex h-8 max-w-full items-center gap-2 rounded-lg border " +
-      "border-border/80 bg-background/90 pl-1.5 pr-1 text-foreground " +
-      "shadow-[0_1px_2px_rgba(15,23,42,0.05)]";
-    const previewContainer = document.createElement("span");
-    previewContainer.className =
-      "flex h-5 w-5 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted";
-    const thumb = mediaQuoteThumbnailUrl(item, thumbnails.get(item.url));
-    if (thumb) {
-      const image = document.createElement("img");
-      image.src = thumb;
-      image.alt = "";
-      image.className = "h-full w-full object-cover";
-      image.addEventListener("error", () => {
-        previewContainer.replaceChildren(createMediaQuoteIcon(item.kind));
-      });
-      previewContainer.append(image);
-    } else {
-      previewContainer.append(createMediaQuoteIcon(item.kind));
-    }
-    const quoteText = document.createElement("span");
-    quoteText.className = "min-w-0 max-w-[200px] truncate text-xs font-medium";
-    quoteText.textContent = item.label;
-    const removeButton = document.createElement("button");
-    removeButton.type = "button";
-    removeButton.className =
-      "flex h-6 w-6 shrink-0 items-center justify-center rounded-md " +
-      "text-muted-foreground/70 transition-colors hover:bg-muted " +
-      "hover:text-foreground focus-visible:outline-none focus-visible:ring-2 " +
-      "focus-visible:ring-ring";
-    removeButton.append(
-      createComposerIcon(14, 1.8, ["M18 6l-12 12", "M6 6l12 12"]),
-    );
-    removeButton.setAttribute("aria-label", `${removeLabel} ${item.label}`);
-    removeButton.addEventListener("click", () => {
-      onRemove(item.url);
-    });
-    quoteChip.append(previewContainer, quoteText, removeButton);
-    quoteDom.append(quoteChip);
-  }
-  return quoteDom;
-}
-
 function buildFeedbackItemChrome(
   quote: string,
   onRemove?: () => void,
@@ -926,22 +840,12 @@ function buildFeedbackChromeDecorations(
     if (child.type.name !== FEEDBACK_ITEM_NODE_NAME) {
       continue;
     }
-    const { feedbackId, quote, eventId, source, suggestionContext } =
+    const { feedbackId, quote, source, suggestionContext } =
       feedbackItemNodeAttributes(child);
-    const media = mediaQuotes({ quote, eventId, source, suggestionContext });
     decorations.push(
       Decoration.widget(
         childPosition + 1,
         () => {
-          if (media) {
-            return buildMediaQuoteChrome(
-              media,
-              runtime.mediaThumbnails,
-              (url) => {
-                runtime.removeMediaQuote(feedbackId, url);
-              },
-            );
-          }
           return buildFeedbackItemChrome(
             suggestionContext?.titleSnapshot ??
               (source?.type === "artifact"
@@ -964,7 +868,7 @@ function buildFeedbackChromeDecorations(
           // widget replaces a contenteditable=false element right next to the
           // caret, and WebKit loses the caret when that happens at an IME
           // composition boundary (typing or backspacing the first character).
-          key: `feedback-chrome-${feedbackId}-${media ? quote : ""}-${JSON.stringify(source ?? null)}-${suggestionContext?.contextVersion ?? ""}-${i18n.language}`,
+          key: `feedback-chrome-${feedbackId}-${JSON.stringify(source ?? null)}-${suggestionContext?.contextVersion ?? ""}-${i18n.language}`,
           side: -2,
           ignoreSelection: true,
           stopEvent: () => {
@@ -1348,31 +1252,7 @@ function feedbackItemFromNode(node: ProseMirrorNode): FeedbackItem {
   };
 }
 
-function feedbackItemNode(
-  editor: Editor,
-  item: FeedbackItem,
-  preservedContent?: Fragment,
-): ProseMirrorNode {
-  if (preservedContent) {
-    const type = editor.schema.nodes[FEEDBACK_ITEM_NODE_NAME];
-    if (!type) {
-      throw new Error("Feedback item node schema is unavailable");
-    }
-    return type.create(
-      {
-        feedbackId: item.id,
-        quote: item.quote,
-        showDivider: false,
-        fill: false,
-        eventId: item.eventId ?? null,
-        rangeStart: item.range?.start ?? null,
-        rangeEnd: item.range?.end ?? null,
-        ...feedbackSourceToNodeAttributes(item.source),
-        suggestionContext: item.suggestionContext ?? null,
-      },
-      preservedContent,
-    );
-  }
+function feedbackItemNode(editor: Editor, item: FeedbackItem): ProseMirrorNode {
   return editor.schema.nodeFromJSON({
     type: FEEDBACK_ITEM_NODE_NAME,
     attrs: {
@@ -1428,148 +1308,13 @@ function isEmptyComposerDocument(document: ProseMirrorNode): boolean {
   );
 }
 
-function isParagraphOnlyDocument(document: ProseMirrorNode): boolean {
-  if (document.childCount === 0) {
-    return false;
-  }
-  for (let index = 0; index < document.childCount; index++) {
-    if (document.child(index).type.name !== "paragraph") {
-      return false;
-    }
-  }
-  return true;
-}
-
-function findLastMediaQuoteNode(document: ProseMirrorNode): {
-  readonly node: ProseMirrorNode;
-  readonly position: number;
-  readonly items: readonly MediaQuote[];
-} | null {
-  let match: {
-    readonly node: ProseMirrorNode;
-    readonly position: number;
-    readonly items: readonly MediaQuote[];
-  } | null = null;
-  let position = 0;
-  for (let index = 0; index < document.childCount; index++) {
-    const node = document.child(index);
-    if (node.type.name === FEEDBACK_ITEM_NODE_NAME) {
-      const items = mediaQuotes(feedbackItemNodeAttributes(node));
-      if (items) {
-        match = { node, position, items };
-      }
-    }
-    position += node.nodeSize;
-  }
-  return match;
-}
-
-function insertFeedbackItem(
-  editor: Editor,
-  item: FeedbackItem,
-  runtime: WorkflowComposerRuntime,
-  thumbnail?: string,
-): void {
-  const incomingMedia = mediaQuotes(item);
-  if (incomingMedia) {
-    if (thumbnail && incomingMedia.length === 1 && incomingMedia[0]) {
-      runtime.mediaThumbnails.set(incomingMedia[0].url, thumbnail);
-    }
-    const existing = findLastMediaQuoteNode(editor.state.doc);
-    if (existing) {
-      const added = incomingMedia.filter((candidate) => {
-        return !existing.items.some((current) => {
-          return current.url === candidate.url;
-        });
-      });
-      if (added.length > 0) {
-        const transaction = editor.state.tr.setNodeMarkup(
-          existing.position,
-          undefined,
-          {
-            ...existing.node.attrs,
-            quote: formatMediaQuotes([...existing.items, ...added]),
-          },
-        );
-        editor.view.dispatch(
-          withFeedbackItemLayout(transaction).scrollIntoView(),
-        );
-      }
-      runtime.replaceFeedbackItems(feedbackItemsFromWorkflowComposer(editor));
-      editor.view.focus();
-      return;
-    }
-    if (
-      !isEmptyComposerDocument(editor.state.doc) &&
-      isParagraphOnlyDocument(editor.state.doc)
-    ) {
-      const previousSelection = editor.state.selection;
-      const wrapped = feedbackItemNode(editor, item, editor.state.doc.content);
-      const transaction = withFeedbackItemLayout(
-        editor.state.tr.replaceWith(0, editor.state.doc.content.size, wrapped),
-      );
-      if (previousSelection instanceof TextSelection) {
-        const from = Math.min(
-          previousSelection.from + 1,
-          transaction.doc.content.size,
-        );
-        const to = Math.min(
-          previousSelection.to + 1,
-          transaction.doc.content.size,
-        );
-        transaction.setSelection(
-          TextSelection.create(transaction.doc, from, to),
-        );
-      }
-      editor.view.dispatch(transaction.scrollIntoView());
-      editor.view.focus();
-      return;
-    }
-  }
+function insertFeedbackItem(editor: Editor, item: FeedbackItem): void {
   const node = feedbackItemNode(editor, item);
   const transaction = isEmptyComposerDocument(editor.state.doc)
     ? editor.state.tr.replaceWith(0, editor.state.doc.content.size, node)
     : editor.state.tr.insert(editor.state.doc.content.size, node);
   editor.view.dispatch(withFeedbackItemLayout(transaction).scrollIntoView());
   editor.commands.focus("end");
-}
-
-function removeMediaQuoteItem(
-  editor: Editor,
-  id: number,
-  url: string,
-  runtime: WorkflowComposerRuntime,
-): void {
-  let position = 0;
-  for (let index = 0; index < editor.state.doc.childCount; index++) {
-    const node = editor.state.doc.child(index);
-    if (node.type.name === FEEDBACK_ITEM_NODE_NAME) {
-      const attrs = feedbackItemNodeAttributes(node);
-      if (attrs.feedbackId === id) {
-        const items = mediaQuotes(attrs);
-        if (!items) {
-          return;
-        }
-        const remaining = items.filter((entry) => {
-          return entry.url !== url;
-        });
-        if (remaining.length === 0) {
-          runtime.removeFeedback(id);
-          return;
-        }
-        const transaction = editor.state.tr.setNodeMarkup(position, undefined, {
-          ...node.attrs,
-          quote: formatMediaQuotes(remaining),
-        });
-        editor.view.dispatch(
-          withFeedbackItemLayout(transaction).scrollIntoView(),
-        );
-        editor.view.focus();
-        return;
-      }
-    }
-    position += node.nodeSize;
-  }
 }
 
 function removeFeedbackItem(editor: Editor, id: number): void {
@@ -1585,9 +1330,9 @@ function removeFeedbackItem(editor: Editor, id: number): void {
     ) {
       itemPosition = position;
       itemSize = node.nodeSize;
-      const attrs = feedbackItemNodeAttributes(node);
-      preservedNote =
-        attrs.suggestionContext || mediaQuotes(attrs) ? node : null;
+      preservedNote = feedbackItemNodeAttributes(node).suggestionContext
+        ? node
+        : null;
       break;
     }
     position += node.nodeSize;
@@ -2003,8 +1748,6 @@ interface WorkflowComposerRuntime {
   removeTemplate(): void;
   replaceFeedbackItems(items: readonly FeedbackItem[]): void;
   removeFeedback(id: number): void;
-  removeMediaQuote(id: number, url: string): void;
-  mediaThumbnails: Map<string, string>;
   localizedUi: Set<() => void>;
   feedbackPlaceholder: (suggestionContext: SuggestionContext | null) => string;
 }
@@ -2338,7 +2081,6 @@ function resetMountedWorkflowRuntime(runtime: WorkflowComposerRuntime): void {
   runtime.removeTemplate = () => {};
   runtime.replaceFeedbackItems = () => {};
   runtime.removeFeedback = () => {};
-  runtime.removeMediaQuote = () => {};
 }
 
 function applyWorkflowNames(editor: Editor, names: readonly string[]): void {
@@ -2767,9 +2509,6 @@ function createMountNodeViews({
     };
     runtime.removeFeedback = (id) => {
       set(removeFeedback$, id);
-    };
-    runtime.removeMediaQuote = (id, url) => {
-      removeMediaQuoteItem(editor, id, url, runtime);
     };
   });
 }
@@ -3432,8 +3171,6 @@ function createWorkflowComposerRuntime(
     removeTemplate(): void {},
     replaceFeedbackItems(_items: readonly FeedbackItem[]): void {},
     removeFeedback(_id: number): void {},
-    removeMediaQuote(_id: number, _url: string): void {},
-    mediaThumbnails: new Map(),
     localizedUi: new Set(),
     feedbackPlaceholder: resolveFeedbackPlaceholder,
   };
@@ -3798,7 +3535,7 @@ export function createWorkflowComposerSignals(
       signal,
     );
   });
-  connectComposerFeedback(feedback, editor, runtime);
+  connectComposerFeedback(feedback, editor);
   const templates = createTemplateSignals(editor);
   const activeSlashRange$ = createActiveSlashRange(
     editor,

@@ -14,7 +14,6 @@ export interface FeedbackRange {
 }
 
 export interface FeedbackInput {
-  readonly thumbnail?: string;
   readonly quote: string;
   readonly eventId?: string;
   readonly range?: FeedbackRange;
@@ -43,7 +42,7 @@ export interface ComposerFeedbackSignals {
 }
 
 interface FeedbackEditorAdapter {
-  insertItem(item: FeedbackItem, thumbnail?: string): void;
+  insertItem(item: FeedbackItem): void;
   removeItem(id: number): void;
 }
 
@@ -99,7 +98,7 @@ export function createComposerFeedbackModel(): ComposerFeedbackModel {
     set(itemsState$, (items) => {
       return [...items, item];
     });
-    editor.insertItem(item, input.thumbnail);
+    editor.insertItem(item);
     return id;
   });
   const remove$ = command(({ get, set }, id: number) => {

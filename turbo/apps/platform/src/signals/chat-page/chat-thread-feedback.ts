@@ -1,6 +1,6 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { featureSwitches$ } from "../external/feature-switch.ts";
-import { formatMediaQuote, type MediaQuote } from "../../lib/media-quote.ts";
+import type { MediaQuote } from "../../lib/media-quote.ts";
 import { isSafeMediaUrl } from "../../lib/media-url.ts";
 import {
   currentLeftThread$,
@@ -1083,10 +1083,11 @@ export const quoteMedia$ = command(
           return next;
         });
       }
-      set(thread.composer.feedback.add$, {
-        quote: formatMediaQuote(media),
-        thumbnail,
+      set(thread.composer.draft.addQuotedMedia$, {
+        ...media,
+        ...(thumbnail && isSafeMediaUrl(thumbnail) ? { thumbnail } : {}),
       });
+      thread.composer.editor.editor.commands.focus();
     }
   },
 );
