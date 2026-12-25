@@ -463,7 +463,9 @@ interface SessionRefreshNodes {
   readonly captureFailed$: Command<Promise<void>, [unknown, AbortSignal]>;
   readonly scope$: Command<AbortSignal, [AbortSignal]>;
 }
-type RefreshIntent = { readonly prepare$: Command<Promise<void>, []> };
+type RefreshIntent = {
+  readonly prepare$: Command<Promise<void>, [AbortSignal]>;
+};
 
 function createSessionRestart(
   nodes: SessionRefreshNodes,
@@ -495,7 +497,7 @@ function createSessionRestart(
           throw cancelled();
         }
         await set(waitForAdmission$, signal);
-        await set(intent.prepare$);
+        await set(intent.prepare$, signal);
         signal.throwIfAborted();
         if (!get(alive$)) {
           throw cancelled();
@@ -546,7 +548,7 @@ function createSessionRefreshGraph(nodes: SessionRefreshNodes) {
   const refresh$ = command(
     async (
       { get, set },
-      prepare$: Command<Promise<void>, []>,
+      prepare$: Command<Promise<void>, [AbortSignal]>,
       signal: AbortSignal,
     ): Promise<void> => {
       const operation = set(nodes.scope$, signal);
@@ -1451,7 +1453,7 @@ function createDisplayGraph(
   const refreshCapture$ = command(
     async (
       { get, set },
-      prepare$: Command<Promise<void>, []>,
+      prepare$: Command<Promise<void>, [AbortSignal]>,
       signal: AbortSignal,
     ): Promise<void> => {
       const selected = get(get(links$).selectedSession$);

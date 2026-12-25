@@ -1,9 +1,13 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { object, string } from "zod";
 
-import { testContext } from "../../__tests__/test-helpers.ts";
+import { initSentry } from "../../../lib/sentry.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../__tests__/test-helpers.ts";
 import {
   arrangeNativePage,
   expectStreamingAt,
@@ -63,4 +67,25 @@ test("Moving a page during attachment releases its late session and leaves the o
       }),
     );
   });
+});
+
+test("Leaving during display preparation closes both sockets without reporting the late clock failure", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  vi.spyOn(
+    HTMLCanvasElement.prototype,
+    "getBoundingClientRect",
+  ).mockReturnValue(new DOMRect(0, 0, 900, 600));
+  const owner = createTestRuntime(context);
+  const { cdp, openPage } = arrangeNativePage(context);
+  const clock = cdp.holdNext("capture-clock");
+  await openPage(owner);
+  await clock.received;
+  owner.dispose(new DOMException("Viewer left", "AbortError"));
+  await waitFor(() => {
+    expect(cdp.activeConnections()).toBe(0);
+  });
+  await clock.reject("The old document has been discarded");
+  expect(screen.queryByLabelText("Remote browser input")).toBeNull();
+  expect(sentry.reports).toHaveLength(0);
 });

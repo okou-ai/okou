@@ -1,3 +1,4 @@
+import { recoverCdpFault } from "../cdp/native.ts";
 import type { CdpClient } from "../cdp/client.ts";
 import { CdpFault, isRecord } from "../cdp/errors.ts";
 import { releaseRuntimeObjects } from "../cdp/runtime-objects.ts";
@@ -25,39 +26,36 @@ export async function captureBoundary(
     return tree.frameTree.frame;
   };
   const frame = await readFrame();
-  const [attempt] = await Promise.allSettled([
+  return recoverCdpFault(
     readClock(client, sessionId, frame.id, current, signal),
-  ]);
-  if (attempt.status === "fulfilled") {
-    return attempt.value;
-  }
-  signal.throwIfAborted();
-  if (!current()) {
-    return null;
-  }
-  const error: unknown = attempt.reason;
-  if (
-    !(error instanceof CdpFault) ||
-    error.kind !== "protocol" ||
-    error.request?.method !== "Runtime.evaluate" ||
-    error.code !== -32_000
-  ) {
-    throw error;
-  }
+    async (error) => {
+      if (!current()) {
+        return null;
+      }
+      if (
+        error.kind !== "protocol" ||
+        error.request?.method !== "Runtime.evaluate" ||
+        error.code !== -32_000
+      ) {
+        throw error;
+      }
 
-  // A reload can replace the isolated world while retaining the main frame ID.
-  // Retry only the clock read, once, with proof of a different document.
-  const next = await readFrame();
-  if (!current()) {
-    return null;
-  }
-  if (
-    next.id === frame.id &&
-    (!frame.loaderId || !next.loaderId || next.loaderId === frame.loaderId)
-  ) {
-    throw error;
-  }
-  return readClock(client, sessionId, next.id, current, signal);
+      // A reload can replace the isolated world while retaining the main frame ID.
+      // Retry only the clock read, once, with proof of a different document.
+      const next = await readFrame();
+      if (!current()) {
+        return null;
+      }
+      if (
+        next.id === frame.id &&
+        (!frame.loaderId || !next.loaderId || next.loaderId === frame.loaderId)
+      ) {
+        throw error;
+      }
+      return readClock(client, sessionId, next.id, current, signal);
+    },
+    signal,
+  );
 }
 
 async function readClock(

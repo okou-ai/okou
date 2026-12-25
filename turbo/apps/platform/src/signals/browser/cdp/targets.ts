@@ -1,4 +1,5 @@
 import { command, state, type Command, type State } from "ccstate";
+import { throwIfAbort } from "../../utils.ts";
 import type { OkouBrowserClient } from "@okouai/browser-extension-client";
 import type { ViewerTarget } from "../viewer/types.ts";
 import type { CdpClient } from "./client.ts";
@@ -8,7 +9,7 @@ import {
   isRecoverableReadFailure,
   requestDetails,
 } from "./errors.ts";
-import { nativeFault, nativeReadFault } from "./native.ts";
+import { nativeFault, nativeReadFault, recoverCdpFault } from "./native.ts";
 
 export function pageTarget(info: unknown): ViewerTarget | null {
   if (!isRecord(info) || info.type !== "page" || info.subtype === "prerender") {
@@ -54,12 +55,8 @@ export interface TargetDirectory {
 
 function createWindowLookup(client: CdpClient) {
   return command(
-    async (
-      _context,
-      targetId: string,
-      signal: AbortSignal,
-    ): Promise<unknown> => {
-      const [result] = await Promise.allSettled([
+    (_context, targetId: string, signal: AbortSignal): Promise<unknown> => {
+      return recoverCdpFault(
         client.request(
           "Browser.getWindowForTarget",
           { targetId },
@@ -67,20 +64,16 @@ function createWindowLookup(client: CdpClient) {
           undefined,
           signal,
         ),
-      ]);
-      signal.throwIfAborted();
-      if (result.status === "fulfilled") {
-        return result.value;
-      }
-      const error: unknown = result.reason;
-      throw new CdpFault(
-        error instanceof CdpFault && error.code === -32_601
-          ? "unsupported-capability"
-          : "scope",
-        "Window membership could not be verified. Scoped viewing is unavailable.",
-        error instanceof CdpFault ? error.code : undefined,
-        requestDetails(error),
-        { readOnly: isRecoverableReadFailure(error) },
+        (error) => {
+          throw new CdpFault(
+            error.code === -32_601 ? "unsupported-capability" : "scope",
+            "Window membership could not be verified. Scoped viewing is unavailable.",
+            error.code,
+            requestDetails(error),
+            { readOnly: isRecoverableReadFailure(error) },
+          );
+        },
+        signal,
       );
     },
   );
@@ -95,14 +88,13 @@ function createWindowAssertion(
   return command(async ({ get, set }, signal: AbortSignal) => {
     set(assertNative$, signal);
     const revision = get(revision$);
-    const [read] = await Promise.allSettled([
+    const observation = await recoverCdpFault(
       native.call("getWindow", { windowId }, signal),
-    ]);
-    signal.throwIfAborted();
-    if (read.status === "rejected") {
-      throw nativeReadFault(read.reason);
-    }
-    const observation = read.value;
+      (fault) => {
+        throw nativeReadFault(fault.cause);
+      },
+      signal,
+    );
     set(assertNative$, signal);
     if (revision !== get(revision$)) {
       throw new CdpFault(
@@ -135,7 +127,11 @@ function createTargetResolution(
         set(assertWindow$, signal),
       ]);
       signal.throwIfAborted();
+      if (targets.status === "rejected") {
+        throwIfAbort(targets.reason);
+      }
       if (window.status === "rejected") {
+        throwIfAbort(window.reason);
         return { kind: "window-error", error: window.reason };
       }
       if (targets.status === "rejected") {

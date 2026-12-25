@@ -8,6 +8,7 @@ import {
 } from "ccstate";
 import type { Protocol } from "devtools-protocol";
 import { detach, Reason, resetSignal } from "../../utils.ts";
+import { recoverCdpFault } from "../cdp/native.ts";
 import type { CdpClient, CdpEvent } from "../cdp/client.ts";
 import { CdpFault, isRecord, requestDetails } from "../cdp/errors.ts";
 import type { NavigationAction, NavigationReceipt } from "../viewer/types.ts";
@@ -312,10 +313,19 @@ function createCaretObservation(
       const job = get(caretJob$)!;
       const version = get(caretVersion$);
       set(caretJob$, null);
-      const [result] = await Promise.allSettled([set(readCaret$, job, signal)]);
+      const observation = await recoverCdpFault(
+        set(readCaret$, job, signal),
+        (fault) => {
+          if (fault.request?.phase !== "caret") {
+            throw fault;
+          }
+          // Lost isolated-world observations invalidate both keyboard hints.
+          return null;
+        },
+        signal,
+      );
       signal.throwIfAborted();
       if (version === get(caretVersion$) && set(lifecycle.owns$, job.owner)) {
-        const observation = result.status === "fulfilled" ? result.value : null;
         set(internalCaret$, observation?.caret ?? null);
         set(internalEditing$, observation?.editing ?? null);
         set(graph.nativeHost.synchronize$);
@@ -481,19 +491,18 @@ function createSessionCleanup(graph: SessionActions) {
       reason: Exclude<InputStop, "disconnected">,
       signal: AbortSignal,
     ): Promise<void> => {
-      using _retirement = {
-        [Symbol.dispose]: () => {
+      // Even a failed drain must revoke the original owner and join its releases.
+      await using _retirement = {
+        async [Symbol.asyncDispose]() {
           set(dispose$, reason);
+          if (!signal.aborted) {
+            await set(effects.completion$, "retirement");
+            signal.throwIfAborted();
+          }
         },
       };
-      const [drained] = await Promise.allSettled([set(queue.settle$)]);
+      await set(queue.settle$);
       signal.throwIfAborted();
-      set(dispose$, reason);
-      await set(effects.completion$, "retirement");
-      signal.throwIfAborted();
-      if (drained.status === "rejected") {
-        throw drained.reason;
-      }
     },
   );
   const retire$ = command(
@@ -891,37 +900,37 @@ function createSessionComposition(graph: SessionObservations) {
       const token = value.text
         ? set(lifecycle.compose$, job.owner)
         : set(lifecycle.composition$, job.owner);
-      const [result] = await Promise.allSettled([
+      using _preedit = {
+        [Symbol.dispose]: () => {
+          // A late preedit must be cancelled only in its original document.
+          if (
+            !signal.aborted &&
+            !set(lifecycle.owns$, job.owner) &&
+            set(lifecycle.retainsDocument$, job.owner)
+          ) {
+            set(cancelComposition$);
+          }
+        },
+      };
+      await recoverCdpFault(
         set(queue.write$, job, {
           method: "Input.imeSetComposition",
           params: value,
         }),
-      ]);
+        (fault) => {
+          if (fault.code !== -32_601) {
+            throw fault;
+          }
+          set(preeditSupported$, false);
+        },
+        signal,
+      );
       signal.throwIfAborted();
-      if (result.status === "fulfilled") {
-        if (!value.text) {
-          set(lifecycle.finishComposition$, job.owner, token);
-        }
-        set(refreshCaret$, job);
-      } else if (
-        result.reason instanceof CdpFault &&
-        result.reason.code === -32_601
-      ) {
-        set(preeditSupported$, false);
+      if (!value.text || !get(preeditSupported$)) {
         set(lifecycle.finishComposition$, job.owner, token);
       }
-      // A late original-session preedit must be cancelled in its original document.
-      if (
-        !set(lifecycle.owns$, job.owner) &&
-        set(lifecycle.retainsDocument$, job.owner)
-      ) {
-        set(cancelComposition$);
-      }
-      if (
-        result.status === "rejected" &&
-        !(result.reason instanceof CdpFault && result.reason.code === -32_601)
-      ) {
-        throw result.reason;
+      if (get(preeditSupported$)) {
+        set(refreshCaret$, job);
       }
     },
   );

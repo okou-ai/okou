@@ -13,6 +13,7 @@ import {
   Reason,
   type DeferredPromise,
 } from "../../utils.ts";
+import { recoverCdpFault } from "../cdp/native.ts";
 import type { CdpClient } from "../cdp/client.ts";
 import { isRecord } from "../cdp/errors.ts";
 import { releaseRuntimeObjects } from "../cdp/runtime-objects.ts";
@@ -321,14 +322,19 @@ function createQueueReceipts(graph: QueueGraph) {
           set(wake$);
         },
       };
-      const [result] = await Promise.allSettled([set(write$, job, operation)]);
+      await recoverCdpFault(
+        set(write$, job, operation),
+        (fault) => {
+          if (set(owns$, job.owner)) {
+            set(failed$, fault);
+          }
+        },
+        signal,
+      );
       signal.throwIfAborted();
-      if (result.status === "fulfilled") {
-        if (receipt) {
-          set(acknowledge$, job, receipt);
-        }
-      } else if (set(owns$, job.owner)) {
-        set(failed$, result.reason);
+      // A failure revokes the original input owner before acknowledgement.
+      if (receipt && set(owns$, job.owner)) {
+        set(acknowledge$, job, receipt);
       }
     },
   );
@@ -457,24 +463,18 @@ function createQueueLane(
   runner: ReturnType<typeof createQueueRunner>,
 ) {
   const lane$ = state<object | null>(null);
-  const {
-    jobs$,
-    active$,
-    idleWaiters$,
-    wake$,
-    pending$,
-    owns$,
-    cancel$,
-    cancelPreparation$,
-    failed$,
-  } = graph;
-  const { canRun$, runJob$ } = runner;
+  const { jobs$, active$, wake$, pending$, owns$, cancel$, failed$ } = graph;
   const drain$ = command(
     async ({ get, set }, token: object, signal: AbortSignal): Promise<void> => {
       using _lane = {
         [Symbol.dispose]: () => {
           if (get(lane$) === token) {
             set(lane$, null);
+            // An aborted document job can have a live successor on this wire.
+            // Never replay the failed job or leave that successor stranded.
+            if (!signal.aborted && get(jobs$).length) {
+              set(startLane$);
+            }
             set(wake$);
           }
         },
@@ -485,33 +485,35 @@ function createQueueLane(
           break;
         }
         set(jobs$, rest);
-        if (!set(canRun$, entry)) {
+        if (!set(runner.canRun$, entry)) {
           set(cancel$, entry);
           continue;
         }
         set(active$, { entry, started: false, cancelled: false });
         using _active = {
           [Symbol.dispose]: () => {
-            set(cancelPreparation$);
+            set(graph.cancelPreparation$);
+            set(cancel$, entry);
             set(active$, null);
           },
         };
-        const [result] = await Promise.allSettled([
-          set(runJob$, entry, signal),
-        ]);
+        await recoverCdpFault(
+          set(runner.runJob$, entry, signal),
+          (fault) => {
+            if (entry.result && !entry.result.settled()) {
+              entry.result.reject(fault);
+            } else if (!entry.result && set(owns$, entry.input.owner)) {
+              set(failed$, fault);
+            }
+          },
+          signal,
+        );
         signal.throwIfAborted();
-        if (result.status === "rejected") {
-          if (entry.result && !entry.result.settled()) {
-            entry.result.reject(result.reason);
-          } else if (!entry.result && set(owns$, entry.input.owner)) {
-            set(failed$, result.reason);
-          }
-        }
       }
     },
   );
   const add$ = command(({ get, set }, entry: QueuedJob) => {
-    if (!set(canRun$, entry)) {
+    if (!set(runner.canRun$, entry)) {
       set(cancel$, entry);
       return;
     }
@@ -532,6 +534,9 @@ function createQueueLane(
       return;
     }
     set(jobs$, [...next, entry]);
+    set(startLane$);
+  });
+  const startLane$ = command(({ get, set }): void => {
     if (!get(lane$)) {
       const token = Object.freeze({});
       set(lane$, token);
@@ -554,12 +559,12 @@ function createQueueLane(
         hasPendingReceipts(get(pending$), includeNeutralHover)
       ) {
         const waiter = createDeferredPromise<void>(signal);
-        set(idleWaiters$, new Set([...get(idleWaiters$), waiter]));
+        set(graph.idleWaiters$, new Set([...get(graph.idleWaiters$), waiter]));
         using _waiter = {
           [Symbol.dispose]: () => {
-            const remaining = new Set(get(idleWaiters$));
+            const remaining = new Set(get(graph.idleWaiters$));
             remaining.delete(waiter);
-            set(idleWaiters$, remaining);
+            set(graph.idleWaiters$, remaining);
           },
         };
         await waiter.promise;

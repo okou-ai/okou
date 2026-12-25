@@ -1,4 +1,5 @@
 import { command, type Computed } from "ccstate";
+import { logger } from "../../log.ts";
 import type {
   OkouBrowserClient,
   NativeTab,
@@ -6,6 +7,7 @@ import type {
 } from "@okouai/browser-extension-client";
 import { createDeferredPromise } from "../../utils.ts";
 import type { CdpClient, CdpEvent } from "./client.ts";
+import { recoverCdpFault } from "./native.ts";
 import { CdpFault, isRecord } from "./errors.ts";
 import type { TargetDirectory } from "./targets.ts";
 
@@ -50,7 +52,6 @@ function creationAttempt(signal: AbortSignal) {
     candidates: new Set<string>(),
     movedTabs: new Set<number>(),
     changed,
-    observed: Promise.allSettled([changed.promise]),
     receipt: undefined as NativeTab | undefined,
     attached: undefined as string | undefined,
     targetId: undefined as string | undefined,
@@ -395,11 +396,8 @@ function createNativeCreation(
           inspectMarker(attempt, info);
         }
       }
-      const [notification] = await attempt.observed;
+      await attempt.changed.promise;
       signal.throwIfAborted();
-      if (notification.status === "rejected") {
-        throw notification.reason;
-      }
       set(check$, attempt, undefined, signal);
       const [id] = attempt.candidates;
       if (attempt.candidates.size !== 1 || !id) {
@@ -481,7 +479,19 @@ export function createTabCreation(
           if (!established) {
             // Genuine cleanup belongs to the unchanged original native lifetime,
             // not this finite observer's potentially cancelled admission.
-            await Promise.allSettled([set(cleanup$, attempt, native.signal)]);
+            if (attempt.receipt && !native.signal.aborted) {
+              await recoverCdpFault(
+                set(cleanup$, attempt, native.signal),
+                (fault) => {
+                  // Preserve the primary creation fault. Retrying an unconfirmed
+                  // close could affect a tab that has since moved or navigated.
+                  logger("Browser").warn(
+                    "New tab cleanup unconfirmed",
+                    fault.request,
+                  );
+                },
+              );
+            }
           }
         },
       };

@@ -6,6 +6,7 @@ import {
   type State,
 } from "ccstate";
 import type { Protocol } from "devtools-protocol";
+import { recoverCdpFault } from "../cdp/native.ts";
 import type { CdpClient } from "../cdp/client.ts";
 import { CdpFault, isRecord } from "../cdp/errors.ts";
 import { releaseRuntimeObjects } from "../cdp/runtime-objects.ts";
@@ -346,60 +347,58 @@ function createSnapshotRecovery(
 ) {
   const { acquireSnapshot$, calibration$, current$, client, target } = context;
   const acquirePrepared$ = command(
-    async ({ set }, signal: AbortSignal): Promise<DisplaySnapshot | null> => {
-      const [result] = await Promise.allSettled([
+    ({ set }, signal: AbortSignal): Promise<DisplaySnapshot | null> => {
+      return recoverCdpFault(
         set(acquireSnapshot$, signal),
-      ]);
-      signal.throwIfAborted();
-      if (result.status === "fulfilled") {
-        return result.value;
-      }
-      const error: unknown = result.reason;
-      if (!(error instanceof WindowStateFault)) {
-        throw error;
-      }
-      if (!set(current$)) {
-        return null;
-      }
-      set(calibration$, { kind: "unbound" });
-      set(target.geometry.uncertain$);
-      await client.request(
-        "Browser.setWindowBounds",
-        { windowId: error.windowId, bounds: { windowState: "normal" } },
-        undefined,
-        undefined,
+        async (error) => {
+          if (!(error instanceof WindowStateFault)) {
+            throw error;
+          }
+          if (!set(current$)) {
+            return null;
+          }
+          set(calibration$, { kind: "unbound" });
+          set(target.geometry.uncertain$);
+          await client.request(
+            "Browser.setWindowBounds",
+            { windowId: error.windowId, bounds: { windowState: "normal" } },
+            undefined,
+            undefined,
+            signal,
+          );
+          signal.throwIfAborted();
+          if (!set(current$)) {
+            return null;
+          }
+          const window = await client.request(
+            "Browser.getWindowForTarget",
+            { targetId: target.targetId },
+            undefined,
+            undefined,
+            signal,
+          );
+          signal.throwIfAborted();
+          if (!set(current$)) {
+            return null;
+          }
+          const observed = observeWindow(window, error.windowId);
+          await client.request(
+            "Emulation.clearDeviceMetricsOverride",
+            undefined,
+            target.sessionId,
+            undefined,
+            signal,
+          );
+          signal.throwIfAborted();
+          if (!set(current$)) {
+            return null;
+          }
+          set(calibration$, { kind: "observed", window: observed });
+          // Reuse the fresh native capture fence; never reuse pre-restoration geometry.
+          return set(acquireSnapshot$, signal);
+        },
         signal,
       );
-      signal.throwIfAborted();
-      if (!set(current$)) {
-        return null;
-      }
-      const window = await client.request(
-        "Browser.getWindowForTarget",
-        { targetId: target.targetId },
-        undefined,
-        undefined,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!set(current$)) {
-        return null;
-      }
-      const observed = observeWindow(window, error.windowId);
-      await client.request(
-        "Emulation.clearDeviceMetricsOverride",
-        undefined,
-        target.sessionId,
-        undefined,
-        signal,
-      );
-      signal.throwIfAborted();
-      if (!set(current$)) {
-        return null;
-      }
-      set(calibration$, { kind: "observed", window: observed });
-      // Reuse the fresh native capture fence; never reuse pre-restoration geometry.
-      return set(acquireSnapshot$, signal);
     },
   );
   return { acquirePrepared$ };
@@ -415,24 +414,21 @@ function createPreparationCommands(
       { get, set },
       signal: AbortSignal,
     ): Promise<DisplaySnapshot | null> => {
-      const [result] = await Promise.allSettled([
-        set(acquirePrepared$, signal),
-      ]);
-      if (signal.aborted) {
-        const calibration = get(calibration$);
-        if (set(current$) && calibration.kind === "captured") {
-          set(calibration$, { kind: "observed", window: calibration.window });
-        }
-        signal.throwIfAborted();
-      }
-      if (result.status === "fulfilled") {
-        return result.value;
-      }
-      const calibration = get(calibration$);
-      if (set(current$) && calibration.kind === "captured") {
-        set(calibration$, { kind: "observed", window: calibration.window });
-      }
-      throw result.reason;
+      // A capture that never reached its proof must not be reused by the
+      // next transaction. Verified geometry outlives this acquisition.
+      let acquired = false;
+      using _capture = {
+        [Symbol.dispose]: () => {
+          const calibration = get(calibration$);
+          if (!acquired && set(current$) && calibration.kind === "captured") {
+            set(calibration$, { kind: "observed", window: calibration.window });
+          }
+        },
+      };
+      const snapshot = await set(acquirePrepared$, signal);
+      signal.throwIfAborted();
+      acquired = true;
+      return snapshot;
     },
   );
 

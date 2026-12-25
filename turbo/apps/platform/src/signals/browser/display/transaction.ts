@@ -7,7 +7,9 @@ import {
   type State,
 } from "ccstate";
 import type { Protocol } from "devtools-protocol";
-import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
+import { captureSentryLogError } from "../../../lib/sentry.ts";
+import { ownsBrowserFailure } from "../reporting.ts";
+import { recoverCdpFault } from "../cdp/native.ts";
 import type { CdpClient } from "../cdp/client.ts";
 import { CdpFault, requestDetails } from "../cdp/errors.ts";
 import {
@@ -40,7 +42,7 @@ export interface DisplayEffects {
   readonly capturePending$: Computed<boolean>;
   readonly refresh$: Command<
     Promise<void>,
-    [Command<Promise<void>, []>, AbortSignal]
+    [Command<Promise<void>, [AbortSignal]>, AbortSignal]
   >;
 }
 
@@ -97,12 +99,6 @@ function projection(
   return { size, projected: projectDisplay(windowId, size, layout) };
 }
 
-/** Native stop/prepare/start rendezvous; never a cached UI operation. */
-interface CaptureHandoff {
-  readonly begun: DeferredPromise<void>;
-  readonly prepared: DeferredPromise<void>;
-}
-
 interface AppliedReceipt {
   readonly windowId: number;
   readonly prepared: ReturnType<typeof projection>;
@@ -119,13 +115,12 @@ interface TransactionContext {
   readonly completion$: State<DisplayCompletion | null>;
   readonly mutation$: State<Mutation>;
   readonly executing$: State<boolean>;
-  readonly captureHandoff$: State<CaptureHandoff | null>;
   readonly nativeCapture$: State<NativeCapture | null>;
   readonly current$: Command<boolean, [AbortSignal]>;
 }
 
 function createCapturePreparation(context: TransactionContext) {
-  const { current$, client, target, nativeCapture$, captureHandoff$ } = context;
+  const { current$, client, target, nativeCapture$ } = context;
   const prepareFence$ = command(
     async (
       { set },
@@ -135,10 +130,19 @@ function createCapturePreparation(context: TransactionContext) {
       if (!set(current$, signal)) {
         return;
       }
-      const boundary = await captureBoundary(
-        client,
-        target.sessionId,
-        target.current,
+      const boundary = await recoverCdpFault(
+        captureBoundary(client, target.sessionId, target.current, signal),
+        (fault) => {
+          // Report the bounded protocol evidence before display recovery
+          // replaces it with a user-facing diagnostic.
+          if (!ownsBrowserFailure(fault)) {
+            captureSentryLogError("Browser", [
+              "Capture boundary failed",
+              fault,
+            ]);
+          }
+          throw fault;
+        },
         signal,
       );
       signal.throwIfAborted();
@@ -152,55 +156,15 @@ function createCapturePreparation(context: TransactionContext) {
       }
     },
   );
-  // The host's fixed zero-argument callback announces its native preparation
-  // boundary. The awaited command chain, not this callback, owns the signal.
-  const prepareCapture$ = command(({ get }): Promise<void> => {
-    const handoff = get(captureHandoff$);
-    if (!handoff) {
-      return Promise.reject(
-        new CdpFault("display", "The capture preparation is no longer active."),
-      );
-    }
-    if (!handoff.begun.settled()) {
-      handoff.begun.resolve();
-    }
-    return handoff.prepared.promise;
+  // The original capture lane invokes exactly one preparation between stop
+  // and start. Its signal covers the clock read as well as both native calls.
+  const prepareNative$ = command(({ set }, signal: AbortSignal) => {
+    return set(prepareFence$, "native", signal);
   });
-  const prepareBoundary$ = command(
-    async (
-      { set },
-      handoff: CaptureHandoff,
-      kind: "native" | "presentation",
-      signal: AbortSignal,
-    ): Promise<void> => {
-      const [admission] = await Promise.allSettled([handoff.begun.promise]);
-      if (signal.aborted) {
-        signal.throwIfAborted();
-      }
-      if (admission.status === "rejected") {
-        if (!handoff.prepared.settled()) {
-          handoff.prepared.reject(admission.reason);
-        }
-        throw admission.reason;
-      }
-      const [result] = await Promise.allSettled([
-        set(prepareFence$, kind, signal),
-      ]);
-      if (signal.aborted) {
-        signal.throwIfAborted();
-      }
-      if (result.status === "rejected") {
-        if (!handoff.prepared.settled()) {
-          handoff.prepared.reject(result.reason);
-        }
-        throw result.reason;
-      }
-      if (!handoff.prepared.settled()) {
-        handoff.prepared.resolve();
-      }
-    },
-  );
-  return { prepareCapture$, prepareBoundary$ };
+  const preparePresentation$ = command(({ set }, signal: AbortSignal) => {
+    return set(prepareFence$, "presentation", signal);
+  });
+  return { prepareNative$, preparePresentation$ };
 }
 
 function createCaptureRefresh(
@@ -208,44 +172,12 @@ function createCaptureRefresh(
 ) {
   const {
     host,
-    prepareCapture$,
+    prepareNative$,
+    preparePresentation$,
     current$,
     nativeCapture$,
     target,
-    captureHandoff$,
-    prepareBoundary$,
   } = context;
-  const invokeRefresh$ = command(
-    async ({ set }, signal: AbortSignal): Promise<void> => {
-      await set(host.refresh$, prepareCapture$, signal);
-    },
-  );
-  const refreshCapture$ = command(
-    async (
-      { set },
-      handoff: CaptureHandoff,
-      signal: AbortSignal,
-    ): Promise<void> => {
-      const [result] = await Promise.allSettled([set(invokeRefresh$, signal)]);
-      if (signal.aborted) {
-        signal.throwIfAborted();
-      }
-      if (!handoff.begun.settled()) {
-        const error =
-          result.status === "rejected"
-            ? result.reason
-            : new CdpFault(
-                "display",
-                "The capture stream did not prepare its display boundary.",
-              );
-        handoff.begun.reject(error);
-        throw error;
-      }
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-    },
-  );
   const fenceCapture$ = command(
     async (
       { get, set },
@@ -259,29 +191,12 @@ function createCaptureRefresh(
         set(nativeCapture$, null);
         set(target.geometry.fenceNative$, Infinity);
       }
-      const handoff: CaptureHandoff = {
-        begun: createDeferredPromise<void>(signal),
-        prepared: createDeferredPromise<void>(signal),
-      };
-      set(captureHandoff$, handoff);
-      const results = await Promise.allSettled([
-        set(refreshCapture$, handoff, signal),
-        set(prepareBoundary$, handoff, kind, signal),
-      ]);
-      if (signal.aborted) {
-        if (get(captureHandoff$) === handoff) {
-          set(captureHandoff$, null);
-        }
-        signal.throwIfAborted();
-      }
-      if (get(captureHandoff$) === handoff) {
-        set(captureHandoff$, null);
-      }
-      for (const result of results) {
-        if (result.status === "rejected") {
-          throw result.reason;
-        }
-      }
+      await set(
+        host.refresh$,
+        kind === "native" ? prepareNative$ : preparePresentation$,
+        signal,
+      );
+      signal.throwIfAborted();
       return set(current$, signal) ? get(nativeCapture$) : null;
     },
   );
@@ -607,15 +522,13 @@ function createTransactionRestore(context: CaptureContext) {
       if (!set(current$, signal)) {
         return false;
       }
-      const [cleared] = await Promise.allSettled([
-        client.request(
-          "Emulation.clearDeviceMetricsOverride",
-          undefined,
-          target.sessionId,
-        ),
-      ]);
+      await client.request(
+        "Emulation.clearDeviceMetricsOverride",
+        undefined,
+        target.sessionId,
+      );
       signal.throwIfAborted();
-      if (cleared.status === "rejected" || !set(current$, signal)) {
+      if (!set(current$, signal)) {
         return false;
       }
       const layout = await client.request(
@@ -671,12 +584,18 @@ function createTransactionRecovery(
         set(applied$, null);
         set(completion$, null);
         set(policy.stage$, "recovering");
-        const [recovery] = await Promise.allSettled([set(restore$, signal)]);
+        restored = await recoverCdpFault(
+          set(restore$, signal),
+          () => {
+            // A second protocol failure cannot prove the native geometry.
+            return false;
+          },
+          signal,
+        );
         signal.throwIfAborted();
         if (!set(current$, signal)) {
           return { kind: "retired" };
         }
-        restored = recovery.status === "fulfilled" && recovery.value;
         if (!restored) {
           set(target.geometry.uncertain$);
         }
@@ -737,39 +656,32 @@ function createTransactionExecution(
       }
       set(executing$, true);
       set(mutation$, { kind: "none" });
-      const [operation] = await Promise.allSettled([
+      using _transaction = {
+        [Symbol.dispose]: () => {
+          // Never issue unowned recovery on cancellation. Invalidate only
+          // outstanding native writes that still belong to this selection.
+          if (
+            signal.aborted &&
+            get(ownsTarget$) &&
+            target.current() &&
+            get(mutation$).kind !== "none"
+          ) {
+            set(target.geometry.uncertain$);
+            set(applied$, null);
+            set(completion$, null);
+          }
+          set(executing$, false);
+        },
+      };
+      const outcome = await recoverCdpFault(
         set(perform$, policy, signal),
-      ]);
-      if (signal.aborted) {
-        // Cancellation never starts unowned recovery. Invalidate uncertain
-        // native writes only while this exact selection still owns geometry.
-        if (
-          get(ownsTarget$) &&
-          target.current() &&
-          get(mutation$).kind !== "none"
-        ) {
-          set(target.geometry.uncertain$);
-          set(applied$, null);
-          set(completion$, null);
-        }
-        set(executing$, false);
-        signal.throwIfAborted();
-      }
-      const [result] = await Promise.allSettled([
-        operation.status === "fulfilled"
-          ? Promise.resolve(operation.value)
-          : set(recover$, policy, operation.reason, signal),
-      ]);
-      if (signal.aborted) {
-        set(executing$, false);
-        signal.throwIfAborted();
-      }
-      // This executor is serialized; no old execution can clear a successor.
-      set(executing$, false);
-      if (result.status === "rejected") {
-        throw result.reason;
-      }
-      return result.value;
+        (fault) => {
+          return set(recover$, policy, fault, signal);
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      return outcome;
     },
   );
   return { execute$ };
@@ -801,7 +713,6 @@ export function createDisplayTransaction(
     completion$,
     mutation$: state({ kind: "none" }),
     executing$,
-    captureHandoff$: state(null),
     nativeCapture$: state(null),
     current$,
   };

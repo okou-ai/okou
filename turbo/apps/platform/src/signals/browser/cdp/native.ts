@@ -3,6 +3,7 @@ import {
   OkouBrowserClient,
   type NativeEvent,
 } from "@okouai/browser-extension-client";
+import { throwIfAbort } from "../../utils.ts";
 import type { CdpClient } from "./client.ts";
 import { CdpFault, isRecord } from "./errors.ts";
 
@@ -42,6 +43,33 @@ export function nativeReadFault(error: unknown): CdpFault {
   return nativeFault(error);
 }
 
+/**
+ * A native operation may have a CDP-specific recovery (e.g. renewing an
+ * isolated world). Only faults from the two browser transports enter it.
+ * Cancellation, programming errors and failures of recovery itself escape.
+ * Recovery must honor the original return contract, never fabricate a receipt.
+ */
+export async function recoverCdpFault<T>(
+  operation: Promise<T>,
+  recover: (fault: CdpFault) => NoInfer<T> | Promise<NoInfer<T>>,
+  signal?: AbortSignal,
+): Promise<T> {
+  // eslint-disable-next-line no-restricted-syntax -- Dispatch only typed CDP and extension faults to the owning native protocol.
+  try {
+    return await operation;
+  } catch (error) {
+    throwIfAbort(error);
+    signal?.throwIfAborted();
+    if (error instanceof BrowserBridgeError) {
+      return recover(nativeFault(error));
+    }
+    if (error instanceof CdpFault) {
+      return recover(error);
+    }
+    throw error;
+  }
+}
+
 /** Native membership invalidations have no authority over CDP page identities. */
 export function changesMembership(
   event: NativeEvent,
@@ -68,7 +96,7 @@ export async function connectNative(
   signal: AbortSignal,
 ): Promise<OkouBrowserClient> {
   signal.throwIfAborted();
-  const [result] = await Promise.allSettled([
+  const native = await recoverCdpFault(
     OkouBrowserClient.connect({
       runtimeId,
       signal,
@@ -107,14 +135,14 @@ export async function connectNative(
         },
       },
     }),
-  ]);
-  if (result.status === "rejected") {
-    signal.throwIfAborted();
-    throw nativeFault(result.reason);
-  }
+    (fault) => {
+      throw fault.kind === "extension" ? fault : nativeFault(fault);
+    },
+    signal,
+  );
   if (signal.aborted) {
-    await result.value.close();
+    await native.close();
     signal.throwIfAborted();
   }
-  return result.value;
+  return native;
 }
