@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.2](https://github.com/okou-ai/okou/compare/api-v3.115.1...api-v3.115.2) (2026-12-25)
+
+
+### Refactoring
+
+* **api:** remove expired onboarding checkpoint compatibility ([#59540](https://github.com/okou-ai/okou/issues/59540)) ([cf59579](https://github.com/okou-ai/okou/commit/cf595790c20d7e923a8409f36138df61840d04c5))
+
 ## [3.115.1](https://github.com/okou-ai/okou/compare/api-v3.115.0...api-v3.115.1) (2026-12-24)
 
 
