@@ -43,22 +43,6 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     private fun waitOne(matcher: SemanticsMatcher) = waitExists(matcher, 5_000)
 
-    private fun withMediaPlayers(
-        players: FakeMediaPlayerRegistry = FakeMediaPlayerRegistry(),
-        manualClock: Boolean = false,
-        block: (FakeMediaPlayerRegistry) -> Unit,
-    ) {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        app.mediaPlayerFactory = players.factory()
-        if (manualClock) compose.mainClock.autoAdvance = false
-        try {
-            block(players)
-        } finally {
-            if (manualClock) compose.mainClock.autoAdvance = true
-            app.mediaPlayerFactory = null
-        }
-    }
-
     private fun withArtifactCatalog(
         customize: (ChatListApiFixture) -> Unit = {},
         block: (ArtifactApiFixture, CatalogModel) -> Unit,
@@ -161,7 +145,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
     @Test
     fun audioBufferingKeepsControlsMountedPreservesFocusAndShowsBufferingRingAfter250ms() =
         compose.withKeyboardInput {
-            withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
+            withFakeMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
                 players ->
                 val url = "https://cdn.example.test/briefing.mp3"
                 val source = mediaArtifactSource("aud-1", "Briefing", url, video = false)
@@ -207,7 +191,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     @Test
     fun videoEdgeOverlayRendersAboveControlsBarWithoutOverlapAt200PercentFontScale() =
-        withMediaPlayers(FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)) { _ ->
+        withFakeMediaPlayers(FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)) { _ ->
             val url = "https://cdn.example.test/clip.mp4"
             val source = mediaArtifactSource("vid-edge", "Long clip", url, video = true)
             renderVideoPage(
@@ -401,7 +385,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     @Test
     fun videoViewerRecoversOnReplacementLocalFileAndUsesVideoUnavailableForUnavailableProblem() =
-        withMediaPlayers { players ->
+        withFakeMediaPlayers { players ->
             val firstFile = tempFile("first.mp4", 1, 2)
             val secondFile = tempFile("second.mp4", 3, 4)
             val firstSource = ViewerMediaSource.Local(LocalFileState.Ready(firstFile))
@@ -420,8 +404,8 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     @Test
     fun videoBufferingShowsPoliteBufferingRingOnControlsDuringInitialAndMidPlaybackRebuffering() =
-        withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) { players
-            ->
+        withFakeMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
+            players ->
             val url = "https://cdn.example.test/stream.mp4"
             val source = mediaArtifactSource("vid-buf", "Stream clip", url, video = true)
             val pauseLabel = string(MediaR.string.artifact_pause)
@@ -449,7 +433,7 @@ internal class PreviewDesignAlignmentTest : ActivityFileFixture() {
 
     @Test
     fun hybridArtifactAudioResetsFailureOnReplacementLocalFileAndShowsLoadingSkeletonDuringLocalCheck() =
-        withMediaPlayers { players ->
+        withFakeMediaPlayers { players ->
             val firstFile = tempFile("first.m4a", 1, 2)
             val secondFile = tempFile("second.m4a", 3, 4)
             val checkStarted = CountDownLatch(1)

@@ -1055,12 +1055,12 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
 
             model.open(thread("first"))
             assertNull(model.state.transcript)
-            assertNotNull(model.uiState.first { it.transcript != null }.transcript)
+            model.uiState.first { it.transcript != null }
             model.awaitPhase(HistoryPhase.Ready)
 
             model.open(thread("oversized"))
             assertNull(model.state.transcript)
-            assertNotNull(model.uiState.first { it.transcript != null }.transcript)
+            model.uiState.first { it.transcript != null }
         }
     }
 

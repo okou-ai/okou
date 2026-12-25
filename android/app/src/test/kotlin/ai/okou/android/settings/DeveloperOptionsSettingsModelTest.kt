@@ -46,34 +46,11 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
     @Test
     fun overviewRefreshesOncePerVisitRestoresCacheOnReopenAndUpdatesWhenDisabled() =
-        withDeveloperSettings { api, fixture ->
-            val cache = settingsCache()
-            val first = developerSettings(api, cache = cache)
-            first.visible(SettingsDestination.Overview)
-            first.awaitDebug(true)
-            assertEquals(1, fixture.featureSwitchReads.get())
-
+        checkDebugReentry({ it.visible(SettingsDestination.Overview) }) { first ->
             runStep { first.visible(SettingsDestination.DeveloperOptions) }
             runStep { first.visible(SettingsDestination.Overview) }
             runStep { first.visible(SettingsDestination.Account) }
             runStep { first.visible(SettingsDestination.Overview) }
-            assertEquals(1, fixture.featureSwitchReads.get())
-
-            runStep { first.visible(null) }
-
-            fixture.enabledFeatureSwitches = emptyList()
-            withBlockedFeatureSwitches(api) { blockedService, read ->
-                val reopened = developerSettings(api, cache = cache, service = blockedService)
-                reopened.visible(SettingsDestination.Overview)
-                val restored = reopened.awaitDebug(true)
-                assertEquals(ConversationSwitches(debug = true), restored.conversationOptions.value)
-                assertFalse(restored.conversationOptions.initialFailure)
-
-                read.release.complete(Unit)
-                val refreshed = reopened.awaitDebug(false)
-                assertEquals(ConversationSwitches(), refreshed.conversationOptions.value)
-                assertEquals(2, fixture.featureSwitchReads.get())
-            }
         }
 
     @Test
@@ -146,32 +123,41 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
     @Test
     fun conversationRestoresCachedDebugStateRefreshesOnceAndResetsOnLeave() =
-        withDeveloperSettings { api, fixture ->
-            val cache = settingsCache()
-            val first = developerSettings(api, cache = cache)
-            first.showConversation(true)
-            first.awaitDebug(true)
-            assertEquals(1, fixture.featureSwitchReads.get())
-
-            // Direct ModelAccounts entry while transitioning from a conversation adds no read.
+        checkDebugReentry({ it.showConversation(true) }) { first ->
+            // Opening Model Accounts directly from a conversation stays in the same visit.
             first.visible(SettingsDestination.ModelAccounts)
             runStep { first.showConversation(false) }
-            assertEquals(1, fixture.featureSwitchReads.get())
-
-            // Leaving both Settings and conversation resets the per-visit refresh latch.
-            runStep { first.visible(null) }
-
-            fixture.enabledFeatureSwitches = emptyList()
-            withBlockedFeatureSwitches(api) { blockedService, read ->
-                val reopened = developerSettings(api, cache = cache, service = blockedService)
-                reopened.showConversation(true)
-                assertFalse(reopened.awaitDebug(true).conversationOptions.initialFailure)
-
-                read.release.complete(Unit)
-                reopened.awaitDebug(false)
-                assertEquals(2, fixture.featureSwitchReads.get())
-            }
         }
+
+    private fun checkDebugReentry(
+        open: (WorkspaceSettingsModel) -> Unit,
+        navigate: suspend TestScope.(WorkspaceSettingsModel) -> Unit,
+    ) = withDeveloperSettings { api, fixture ->
+        val cache = settingsCache()
+        val first = developerSettings(api, cache = cache)
+        open(first)
+        first.awaitDebug(true)
+        assertEquals(1, fixture.featureSwitchReads.get())
+
+        navigate(first)
+        assertEquals(1, fixture.featureSwitchReads.get())
+
+        runStep { first.visible(null) }
+
+        fixture.enabledFeatureSwitches = emptyList()
+        withBlockedFeatureSwitches(api) { blockedService, read ->
+            val reopened = developerSettings(api, cache = cache, service = blockedService)
+            open(reopened)
+            val restored = reopened.awaitDebug(true)
+            assertEquals(ConversationSwitches(debug = true), restored.conversationOptions.value)
+            assertFalse(restored.conversationOptions.initialFailure)
+
+            read.release.complete(Unit)
+            val refreshed = reopened.awaitDebug(false)
+            assertEquals(ConversationSwitches(), refreshed.conversationOptions.value)
+            assertEquals(2, fixture.featureSwitchReads.get())
+        }
+    }
 
     @Test
     fun directConversationToSettingsOverviewTransitionRefreshesDebugState() =
@@ -180,7 +166,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
             model.showConversation(true)
             model.awaitDebug(false)
-            assertFalse(model.conversationSwitches.first { !it.debug }.debug)
+            model.conversationSwitches.first { !it.debug }
             assertEquals(1, fixture.featureSwitchReads.get())
 
             // OkouApp updates Settings visibility before conversation visibility on direct
@@ -189,7 +175,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             model.visible(SettingsDestination.Overview)
             model.showConversation(false)
             model.awaitDebug(true)
-            assertTrue(model.conversationSwitches.first { it.debug }.debug)
+            model.conversationSwitches.first { it.debug }
             assertEquals(2, fixture.featureSwitchReads.get())
 
             runStep { model.visible(SettingsDestination.DeveloperOptions) }
@@ -232,7 +218,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 releaseRead.complete(Unit)
                 model.visible(SettingsDestination.Overview)
                 model.awaitDebug(true)
-                assertTrue(model.conversationSwitches.first { it.debug }.debug)
+                model.conversationSwitches.first { it.debug }
                 assertEquals(1, fixture.featureSwitchReads.get())
             } finally {
                 releaseRead.complete(Unit)
@@ -618,10 +604,9 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     private fun FeatureSwitchState.hasSwitch(key: String, enabled: Boolean): Boolean =
         catalog.value?.items?.any { it.key == key && it.enabled == enabled } == true
 
-    private suspend fun WorkspaceSettingsModel.awaitDebug(expected: Boolean) =
-        uiState
-            .first { it.conversationOptions.value?.debug == expected }
-            .also { assertEquals(expected, it.conversationOptions.value?.debug) }
+    private suspend fun WorkspaceSettingsModel.awaitDebug(expected: Boolean) = uiState.first {
+        it.conversationOptions.value?.debug == expected
+    }
 
     private fun ChatApi.withFeatureSwitches(
         read: suspend () -> EnabledFeatureSwitches,

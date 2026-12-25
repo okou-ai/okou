@@ -163,33 +163,6 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         }
     }
 
-    private fun dispatchViewport(
-        pdfView: PdfView,
-        firstVisiblePage: Int,
-        visiblePagesCount: Int,
-        pageCount: Int,
-    ) {
-        compose.runOnIdle {
-            val listeners =
-                checkNotNull(
-                        readField(pdfView) { it.name == "onViewportChangedListeners" } as? List<*>,
-                    )
-                    .filterIsInstance<PdfView.OnViewportChangedListener>()
-            assertTrue("Expected PdfViewerState viewport observer", listeners.isNotEmpty())
-            val locations = SparseArray<RectF>(visiblePagesCount.coerceAtLeast(1))
-            var top = 0f
-            val endExclusive = (firstVisiblePage + visiblePagesCount).coerceAtMost(pageCount)
-            for (page in firstVisiblePage until endExclusive) {
-                locations.put(page, RectF(0f, top, 600f, top + 800f))
-                top += 816f
-            }
-            listeners.forEach { listener ->
-                listener.onViewportChanged(firstVisiblePage, visiblePagesCount, locations, 1.0f)
-            }
-        }
-        compose.waitForIdle()
-    }
-
     private fun prepareMenu(pdfView: PdfView): List<ContextMenuComponent> = compose.runOnIdle {
         val preparers =
             checkNotNull(readField(pdfView) { it.name == "selectionMenuItemPreparers" } as? List<*>)
@@ -440,6 +413,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
     @Test
     fun densePdfSearchScopesHighlightsAcrossViewportScrollNextPreviousThemeAndClose() {
         val pageCount = 36
+        val pageWidths = List(pageCount) { 600 }
         val hitsPerPage = 4
         val totalHits = pageCount * hitsPerPage
         val darkMode = mutableStateOf(false)
@@ -496,7 +470,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         }
 
         // Scroll away to middle page 20 (neighborhood 19..22) while active hit stays on page 0.
-        dispatchViewport(pdfView, firstVisiblePage = 20, visiblePagesCount = 1, pageCount)
+        dispatchViewport(pdfView, 20, 1, pageWidths, zoom = 1f, pageHeight = 800)
         compose.waitUntil(5_000) {
             readAppliedHighlights().map { it.area.pageNum }.toSet() == setOf(0, 19, 20, 21, 22)
         }
@@ -533,7 +507,7 @@ internal class ArtifactPdfFindAndSelectionQuoteTest : ArtifactPreviewFixture() {
         }
 
         // Re-center viewport at page 20 and confirm only 19..22 + offscreen active page 35 remain.
-        dispatchViewport(pdfView, firstVisiblePage = 20, visiblePagesCount = 1, pageCount)
+        dispatchViewport(pdfView, 20, 1, pageWidths, zoom = 1f, pageHeight = 800)
         compose.waitUntil(5_000) {
             readAppliedHighlights().map { it.area.pageNum }.toSet() == setOf(19, 20, 21, 22, 35)
         }

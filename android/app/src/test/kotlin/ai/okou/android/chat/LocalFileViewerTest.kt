@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.pdf.PdfPasswordException
-import androidx.test.core.app.ApplicationProvider
 import java.io.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -839,17 +838,6 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         setViewerContent(*extraProviders) {
             LocalFileViewer(items = items, wide = false, onBack = {}, canAccess = canAccess)
         }
-
-    private fun withFakeMediaPlayers(block: (FakeMediaPlayerRegistry) -> Unit) {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
-        try {
-            block(players)
-        } finally {
-            app.mediaPlayerFactory = null
-        }
-    }
 
     private fun clickOverflowAction(actionRes: Int, menuRes: Int = UiR.string.chat_more_actions) {
         desc(str(menuRes)).performClick()

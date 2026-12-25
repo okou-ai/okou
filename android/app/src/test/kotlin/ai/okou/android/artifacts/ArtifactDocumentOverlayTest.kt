@@ -58,20 +58,6 @@ internal fun CatalogModel.pauseAndResume() {
     resume()
 }
 
-internal inline fun withFakeMediaPlayers(
-    app: TestOkouApplication,
-    block: (FakeMediaPlayerRegistry) -> Unit,
-) {
-    val previousFactory = app.mediaPlayerFactory
-    val players = FakeMediaPlayerRegistry()
-    app.mediaPlayerFactory = players.factory()
-    try {
-        block(players)
-    } finally {
-        app.mediaPlayerFactory = previousFactory
-    }
-}
-
 private fun documentVisit(id: String, threadId: String? = null): ArtifactPreviewVisit =
     ArtifactPreviewVisit(
         threadId,
@@ -545,7 +531,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
         val failSession: (Exception) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
         }
-        withFakeMediaPlayers(compose.activity.application as TestOkouApplication) { players ->
+        withFakeMediaPlayers { players ->
             withOverlayFixture(
                 includeVideo = true,
                 sessionFailure = failSession,

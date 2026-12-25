@@ -4,6 +4,8 @@ import ai.okou.android.*
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.chat.*
 import android.graphics.Bitmap
+import android.graphics.RectF
+import android.util.SparseArray
 import android.view.*
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
@@ -27,6 +29,7 @@ import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
+import org.junit.Assert.assertTrue
 import org.junit.rules.TemporaryFolder
 import retrofit2.Response
 import retrofit2.http.GET
@@ -451,6 +454,40 @@ internal fun samplePng(size: Int = 16, color: Int? = null): ByteArray {
             bitmap.recycle()
         }
         .toByteArray()
+}
+
+// Keep a single page taller than the 1920px viewport so initial layout mounts only page 0.
+internal const val PagingPageHeightPt = 2_400
+
+internal fun ArtifactPreviewFixture.dispatchViewport(
+    pdfView: PdfView,
+    firstVisiblePage: Int,
+    visiblePagesCount: Int,
+    widths: List<Int>,
+    zoom: Float = 1.6f,
+    pageHeight: Int = PagingPageHeightPt,
+) {
+    compose.runOnIdle {
+        val listeners =
+            checkNotNull(
+                    readField(pdfView) { it.name == "onViewportChangedListeners" } as? List<*>,
+                )
+                .filterIsInstance<PdfView.OnViewportChangedListener>()
+        assertTrue("Expected PdfViewerState viewport observer", listeners.isNotEmpty())
+        val locations = SparseArray<RectF>(visiblePagesCount.coerceAtLeast(1))
+        var top = 0f
+        val endExclusive = (firstVisiblePage + visiblePagesCount).coerceAtMost(widths.size)
+        for (page in firstVisiblePage until endExclusive) {
+            val pageWidthPx = widths[page] * zoom
+            val pageHeightPx = pageHeight * zoom
+            locations.put(page, RectF(0f, top, pageWidthPx, top + pageHeightPx))
+            top += pageHeightPx + 16f
+        }
+        listeners.forEach { listener ->
+            listener.onViewportChanged(firstVisiblePage, visiblePagesCount, locations, zoom)
+        }
+    }
+    compose.waitForIdle()
 }
 
 internal fun findPdfView(view: View): PdfView? {

@@ -69,7 +69,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         val media = ArtifactContent.Media("https://cdn.example.test/avatar.mp4".toHttpUrl(), true)
         val preview = ArtifactPreviewState(avatar.id, avatar, content = media)
         assertTrue(preview.isVideo)
-        withFakeMediaPlayers(compose.activity.application as TestOkouApplication) {
+        withFakeMediaPlayers {
             compose.setOkouContent {
                 val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
                 CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
@@ -664,7 +664,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     fun sequenceWideExpandPreservesVideoAndPresentationAndSystemBackCollapsesFirst() {
         val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
         var onBackCount = 0
-        withFakeMediaPlayers(compose.activity.application as TestOkouApplication) { players ->
+        withFakeMediaPlayers { players ->
             withTwoPaneSequence(
                 includeVideo = true,
                 locals = arrayOf(LocalLifecycleOwner provides lifecycle),

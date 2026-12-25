@@ -29,6 +29,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "en-rUS-w800dp-h800dp")
 internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
+    private val players = FakeMediaPlayerRegistry()
     private val app: TestOkouApplication
         get() = ApplicationProvider.getApplicationContext()
 
@@ -39,23 +40,9 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     @Test
     fun prePlaySpeedAndMuteSelectionsApplyImmediatelyOnFirstPlay() {
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
         val mediaState = ArtifactPreviewMediaState()
         val item = ArtifactItem("vid-pre", "Demo", ArtifactKind.Video, null)
-        val source =
-            ViewerMediaSource.Artifact(
-                ArtifactPreviewState(
-                    item.id,
-                    item,
-                    content =
-                        ArtifactContent.Media(
-                            "https://cdn.example.test/demo.mp4".toHttpUrl(),
-                            true,
-                        ),
-                ),
-                model = null,
-            )
+        val source = artifactSource(item, "https://cdn.example.test/demo.mp4", video = true)
 
         setMediaContent {
             VideoViewerPage(
@@ -85,7 +72,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         desc(string(MediaR.string.artifact_unmute)).assertIsDisplayed()
         assertNull(players.current)
 
-        val mounted = playAndAwaitPlayer(players)
+        val mounted = playAndAwaitPlayer()
         compose.runOnIdle {
             assertEquals(1.5f, mounted.playbackParameters.speed, 0f)
             assertEquals(1f, mounted.playbackParameters.pitch, 0f)
@@ -104,8 +91,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     @Test
     fun audioPreviewSupportsSpeedMenuAndPlayerMute() {
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
         val mediaState = ArtifactPreviewMediaState()
         val audioSource = audioSource("https://cdn.example.test/briefing.mp3", "audio:briefing")
 
@@ -123,7 +108,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             }
         }
 
-        val player = playAndAwaitPlayer(players)
+        val player = playAndAwaitPlayer()
 
         clickThrough(tag("artifact_media_speed"), text("0.75x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
@@ -139,8 +124,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     @Test
     fun audioBarStopsWithThePlayerAndRestoresItsPositionWithoutReplaying() {
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
         val media = ArtifactPreviewMediaState()
         val interactive = mutableStateOf(true)
         val source = audioSource("https://cdn.example.test/first.mp3", "first")
@@ -155,7 +138,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                 )
             }
         }
-        val player = playAndAwaitPlayer(players)
+        val player = playAndAwaitPlayer()
         compose.runOnIdle { player.seekTo(3_750L) }
         assertDisplayed("00:03 / 00:12")
         compose.runOnIdle { interactive.value = false }
@@ -175,8 +158,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     @Test
     fun pagingBlocksSeekingAndMuteWithoutDimmingControls() {
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
         val media = ArtifactPreviewMediaState()
         val paging = mutableStateOf(false)
         val source = audioSource("https://cdn.example.test/first.mp3", "first")
@@ -190,7 +171,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                 onPlaybackFailure = {},
             )
         }
-        val player = playAndAwaitPlayer(players)
+        val player = playAndAwaitPlayer()
         compose.runOnIdle { player.seekTo(3_750L) }
         val sliderLabel = string(MediaR.string.artifact_play_media)
         desc(sliderLabel).assertIsEnabled()
@@ -210,17 +191,16 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     @Test
     fun silentVideoWithoutAudioTrackDisablesMuteControlOnceReady() {
-        val players =
-            mountVideo(
-                url = "https://cdn.example.test/silent-loop.mp4",
-                cacheKey = "video:silent",
-                description = "Silent loop",
-                players = FakeMediaPlayerRegistry(hasAudioTrack = false),
-            )
+        players.hasAudioTrack = false
+        mountVideo(
+            url = "https://cdn.example.test/silent-loop.mp4",
+            cacheKey = "video:silent",
+            description = "Silent loop",
+        )
 
         // Before tracks resolve, mute is enabled; after Play resolves no audio track, it disables.
         tag("artifact_media_mute").assertIsEnabled()
-        val player = playAndAwaitPlayer(players)
+        val player = playAndAwaitPlayer()
 
         val noAudio = desc(string(MediaR.string.artifact_no_audio_track))
         noAudio.assertIsDisplayed().assertIsNotEnabled()
@@ -236,8 +216,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     @Test
     fun muteReflectsNewTrackInformationDuringPaging() {
-        val players = FakeMediaPlayerRegistry(autoReady = false, hasAudioTrack = false)
-        app.mediaPlayerFactory = players.factory()
+        players.autoReady = false
+        players.hasAudioTrack = false
         val paging = mutableStateOf(false)
         val source =
             mutableStateOf(videoSource("https://cdn.example.test/silent-loop.mp4", "video:silent"))
@@ -252,7 +232,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                 autoPlay = false,
             )
         }
-        val player = playAndAwaitPlayer(players)
+        val player = playAndAwaitPlayer()
         val mute = desc(string(MediaR.string.artifact_mute))
         mute.assertIsEnabled()
         compose.runOnIdle { paging.value = true }
@@ -274,8 +254,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
     @Test
     fun mixedPagerPreservesSpeedAndMutePerItemAcrossPlayerRecreationWithoutCrossItemLeak() {
-        val players = FakeMediaPlayerRegistry()
-        app.mediaPlayerFactory = players.factory()
         val videoState = ArtifactPreviewMediaState()
         val audioState = ArtifactPreviewMediaState()
         val videoSource = videoSource("https://cdn.example.test/clip.mp4", "video:clip")
@@ -315,7 +293,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         }
 
         // Play video, set 1.25x and muted, then swipe to audio page.
-        val firstVideoPlayer = playAndAwaitPlayer(players)
+        val firstVideoPlayer = playAndAwaitPlayer()
         clickThrough(tag("artifact_media_speed"), text("1.25x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle { firstVideoPlayer.seekTo(4_000L) }
@@ -342,18 +320,17 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
     fun presignedUrlRenewalPreservesActiveSpeedAndMuteState() {
         val renewals = AtomicInteger(0)
         val renewedUrl = "https://cdn.example.test/clip.mp4?sig=2".toHttpUrl()
-        val players =
-            mountVideo(
-                url = "https://cdn.example.test/clip.mp4?sig=1",
-                cacheKey = "video:renew",
-                description = "Renew clip",
-                onRenewMediaAccess = {
-                    renewals.incrementAndGet()
-                    renewedUrl
-                },
-            )
+        mountVideo(
+            url = "https://cdn.example.test/clip.mp4?sig=1",
+            cacheKey = "video:renew",
+            description = "Renew clip",
+            onRenewMediaAccess = {
+                renewals.incrementAndGet()
+                renewedUrl
+            },
+        )
 
-        val player = playAndAwaitPlayer(players)
+        val player = playAndAwaitPlayer()
 
         clickThrough(tag("artifact_media_speed"), text("1.5x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
@@ -379,23 +356,12 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val showAudio = mutableStateOf(false)
         val audioItem = ArtifactItem("aud-narrow", "Long briefing", ArtifactKind.Video, null)
         val audioSource =
-            ViewerMediaSource.Artifact(
-                ArtifactPreviewState(
-                    audioItem.id,
-                    audioItem,
-                    content =
-                        ArtifactContent.Media(
-                            "https://cdn.example.test/briefing.mp3".toHttpUrl(),
-                            video = false,
-                        ),
-                ),
-                model = null,
-            )
+            artifactSource(audioItem, "https://cdn.example.test/briefing.mp3", video = false)
+        players.defaultDurationMs = 3_723_000L
         mountVideo(
             url = "https://cdn.example.test/long.mp4",
             cacheKey = "video:adaptive",
             description = "Adaptive clip",
-            players = FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L),
             viewportWidth = viewportWidth,
             viewportHeight = viewportHeight,
             fontScale = fontScale,
@@ -485,11 +451,21 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             assertEquals(widthAt1x, speedButton.bounds().width)
         }
 
-    private fun playAndAwaitPlayer(players: FakeMediaPlayerRegistry): FakeMediaPlayer {
+    private fun playAndAwaitPlayer(): FakeMediaPlayer {
         desc(string(MediaR.string.artifact_play)).performClick()
         compose.waitUntil(5_000) { players.current != null }
         return checkNotNull(players.current)
     }
+
+    private fun artifactSource(item: ArtifactItem, url: String, video: Boolean) =
+        ViewerMediaSource.Artifact(
+            ArtifactPreviewState(
+                item.id,
+                item,
+                content = ArtifactContent.Media(url.toHttpUrl(), video),
+            ),
+            model = null,
+        )
 
     private fun audioSource(url: String, cacheKey: String) =
         MediaAudioSource(MediaStream(url = url.toHttpUrl(), video = false, cacheKey = cacheKey))
@@ -508,7 +484,6 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         url: String,
         cacheKey: String,
         description: String,
-        players: FakeMediaPlayerRegistry = FakeMediaPlayerRegistry(),
         onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
         viewportWidth: State<Dp>? = null,
         viewportHeight: State<Dp>? = null,
@@ -516,10 +491,49 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         inputMode: InputModeManager? = null,
         showAudio: State<Boolean>? = null,
         audioSource: ViewerMediaSource? = null,
-    ): FakeMediaPlayerRegistry {
-        app.mediaPlayerFactory = players.factory()
+    ) {
         val mediaState = ArtifactPreviewMediaState()
         val source = videoSource(url, cacheKey, onRenewMediaAccess)
+        setMediaContent(fontScale, inputMode) {
+            val container =
+                Modifier.size(
+                    viewportWidth?.value ?: 360.dp,
+                    viewportHeight?.value ?: 640.dp,
+                )
+            Box(container) {
+                if (showAudio?.value == true && audioSource != null)
+                    Column(container.padding(horizontal = 20.dp)) {
+                        AudioArtifactPreview(
+                            source = audioSource,
+                            active = true,
+                            playerOpened = remember { mutableStateOf(false) },
+                            playbackPosition = remember { mutableLongStateOf(0L) },
+                            onPlaybackFailure = {},
+                        )
+                    }
+                else
+                    VideoViewerPage(
+                        source = source,
+                        description = description,
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                        paging = false,
+                        autoPlay = false,
+                        playerOpened = mediaState.opened,
+                        playbackPosition = mediaState.position,
+                        playbackSpeed = mediaState.speed,
+                        muted = mediaState.muted,
+                    )
+            }
+        }
+    }
+
+    private fun setMediaContent(
+        fontScale: State<Float>? = null,
+        inputMode: InputModeManager? = null,
+        content: @Composable () -> Unit,
+    ) {
+        app.mediaPlayerFactory = players.factory()
         compose.setContent {
             val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
             val baseDensity = LocalDensity.current
@@ -533,47 +547,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
                 if (inputMode != null) add(LocalInputModeManager provides inputMode)
             }
             CompositionLocalProvider(*providers.toTypedArray()) {
-                MaterialTheme {
-                    val container =
-                        Modifier.size(
-                            viewportWidth?.value ?: 360.dp,
-                            viewportHeight?.value ?: 640.dp,
-                        )
-                    Box(container) {
-                        if (showAudio?.value == true && audioSource != null)
-                            Column(container.padding(horizontal = 20.dp)) {
-                                AudioArtifactPreview(
-                                    source = audioSource,
-                                    active = true,
-                                    playerOpened = remember { mutableStateOf(false) },
-                                    playbackPosition = remember { mutableLongStateOf(0L) },
-                                    onPlaybackFailure = {},
-                                )
-                            }
-                        else
-                            VideoViewerPage(
-                                source = source,
-                                description = description,
-                                modifier = Modifier.fillMaxSize(),
-                                active = true,
-                                paging = false,
-                                autoPlay = false,
-                                playerOpened = mediaState.opened,
-                                playbackPosition = mediaState.position,
-                                playbackSpeed = mediaState.speed,
-                                muted = mediaState.muted,
-                            )
-                    }
-                }
+                MaterialTheme { content() }
             }
-        }
-        return players
-    }
-
-    private fun setMediaContent(content: @Composable () -> Unit) = compose.setContent {
-        val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-        CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-            MaterialTheme { content() }
         }
     }
 

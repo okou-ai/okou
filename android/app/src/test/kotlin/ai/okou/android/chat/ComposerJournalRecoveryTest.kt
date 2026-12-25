@@ -1790,13 +1790,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
             assertEquals(listOf(0L), recentAttempts)
 
             catalog.accepted(wireMessage(listOf(textDraftPart("/release-check"))))
-            assertEquals(
-                listOf(releaseWorkflow.id),
-                catalog.state
-                    .first { it.snapshot?.recent == listOf(releaseWorkflow.id) }
-                    .snapshot
-                    ?.recent,
-            )
+            catalog.state.first { it.snapshot?.recent == listOf(releaseWorkflow.id) }
             assertEquals(listOf(listOf(releaseWorkflow.id)), writes)
 
             advanceAndRun(6_000L)

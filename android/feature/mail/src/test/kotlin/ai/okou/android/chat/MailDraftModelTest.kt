@@ -1271,6 +1271,24 @@ internal class MailTestScope(
         scope.advanceUntilIdle()
     }
 
+    suspend fun withHeldRead(
+        start: suspend () -> Unit,
+        settle: Boolean = true,
+        whileHeld: suspend () -> Unit,
+    ) {
+        val (started, release) = fixture.holdReadGate()
+        try {
+            step(start)
+            started.await()
+            whileHeld()
+            fixture.beforeRead = {}
+            if (settle) idle { release.complete(Unit) }
+        } finally {
+            fixture.beforeRead = {}
+            release.complete(Unit)
+        }
+    }
+
     suspend fun activate(vararg ids: String) = step { model.activate(ids.toList()) }
 
     suspend fun activateReviewing(vararg ids: String) = idle {
@@ -1381,6 +1399,7 @@ internal class MailTestScope(
         val entry = entryOf(id)
         assertTrue(entry.draft?.needsReconnect == true)
         if (noError) assertNull(entry.error)
+        assertFalse(entry.canSend)
     }
 }
 

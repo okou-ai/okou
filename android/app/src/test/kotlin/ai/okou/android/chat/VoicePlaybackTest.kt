@@ -19,7 +19,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.*
@@ -73,7 +72,6 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
         interactive: () -> Boolean = { true },
         test: (VoicePlayback) -> Unit,
     ) {
-        val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         ChatListApiFixture().use { api ->
             api.commandResponse = { request ->
                 val url = checkNotNull(request.requestUrl)
@@ -96,8 +94,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                     onSessionFailure = onSessionFailure,
                     sentVoiceSeconds = { if (it == first) localSeconds else null },
                 )
-            app.mediaPlayerFactory = players.factory()
-            try {
+            withFakeMediaPlayers(players) {
                 compose.setContent {
                     CompositionLocalProvider(
                         LocalVoicePlayback provides playback,
@@ -113,8 +110,6 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
                 play().assertIsEnabled()
                 assertTrue(resolved.isEmpty())
                 test(playback)
-            } finally {
-                app.mediaPlayerFactory = null
             }
         }
     }
