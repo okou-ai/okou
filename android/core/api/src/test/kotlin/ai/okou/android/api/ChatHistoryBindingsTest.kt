@@ -73,22 +73,19 @@ class ChatHistoryBindingsTest {
         assertEquals("input", revoked.revokesEventId)
         assertNull(revoked.payload)
         assertEquals(eventId, usage.id)
-        assertEquals(
-            rows[4].jsonObject.getValue("payload").jsonObject.getValue("usage"),
-            (usage.payload!!.usage as CanonicalOptionalJson.Present).value,
-        )
+        val expectedValue = rows[4].jsonObject.getValue("payload").jsonObject.getValue("usage")
+        assertEquals(expectedValue, (usage.payload!!.usage as CanonicalOptionalJson.Present).value)
         for (row in rows) assertEquals(
             row,
             json.encodeToJsonElement<RawHistoryRow>(json.decodeFromJsonElement<RawHistoryRow>(row)),
         )
         val explicitNullUsage =
             JsonObject(rows[4].jsonObject + ("payload" to JsonObject(mapOf("usage" to JsonNull))))
-        assertEquals(
-            explicitNullUsage,
+        val actual =
             json.encodeToJsonElement<RawHistoryRow>(
                 json.decodeFromJsonElement<RawHistoryRow>(explicitNullUsage),
-            ),
-        )
+            )
+        assertEquals(explicitNullUsage, actual)
     }
 
     @Test
@@ -122,12 +119,11 @@ class ChatHistoryBindingsTest {
         assertEquals(mapOf("sinceSeqId" to "0", "limit" to "50.0"), cold.toQueryParameters())
         val expected = mapOf("sinceSeqId" to "37", "sinceEventId" to eventId, "limit" to "12.5")
         assertEquals(expected, warm.toQueryParameters())
-        assertEquals(
-            cold,
+        val actual =
             json.decodeFromJsonElement<HistoryRowsQuery>(
                 json.encodeToJsonElement<HistoryRowsQuery>(cold),
-            ),
-        )
+            )
+        assertEquals(cold, actual)
         assertEquals(fixture.wire("queryWarm"), json.encodeToJsonElement<HistoryRowsQuery>(warm))
         for (invalid in
             listOf(
@@ -164,8 +160,7 @@ class ChatHistoryBindingsTest {
             assertEquals(expectedText, cold.path)
             assertEquals("Bearer fixture", cold.getHeader("Authorization"))
             server.enqueueBody(fixture.wire("page").toString())
-            assertEquals(
-                5,
+            val actualValue =
                 api.historyRows(
                         "Bearer fixture",
                         threadId,
@@ -173,12 +168,11 @@ class ChatHistoryBindingsTest {
                     )
                     .body()!!
                     .rows
-                    .size,
-            )
-            assertEquals(
-                "/api/chat-threads/$threadId/event-rows?sinceSeqId=37&sinceEventId=$eventId&limit=12.5",
-                server.requireRequest().path,
-            )
+                    .size
+            assertEquals(5, actualValue)
+            val expected =
+                "/api/chat-threads/$threadId/event-rows?sinceSeqId=37&sinceEventId=$eventId&limit=12.5"
+            assertEquals(expected, server.requireRequest().path)
 
             server.enqueueBody(fixture.wire("detail").toString())
             assertNull(api.threadDetail("Bearer fixture", threadId).body()!!.lastReadAt)

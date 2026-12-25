@@ -99,9 +99,7 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
 
     protected fun openFeed(expectedTitle: String = FIRST_SUGGESTION_TITLE) {
         application.releaseSummary.countDown()
-        compose.waitUntil(10_000) {
-            tag("for_you_entry").fetchSemanticsNodeOrNull() != null
-        }
+        compose.waitUntil(10_000) { tag("for_you_entry").fetchSemanticsNodeOrNull() != null }
         tag("for_you_entry").performClick()
         awaitCardTitle(expectedTitle)
     }
@@ -181,11 +179,10 @@ internal abstract class ForYouRootFixture : MainActivityFixture() {
         }
 
     protected fun assertNoSnackbar() {
-        unmergedNode(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
-                    SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion),
-            )
-            .assertDoesNotExist()
+        val matcher =
+            SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        unmergedNode(matcher).assertDoesNotExist()
     }
 
     protected fun SemanticsNodeInteraction.awaitStateDescription(description: String) =
@@ -267,17 +264,16 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         selectFilter(ChatListR.string.chat_unread)
         assertEquals(forYou, awaitForYouEntry())
         assertEquals(inboxProject.top, awaitProjectBounds().top)
-        assertEquals(
-            1,
-            unmergedText(label(ChatListR.string.chat_show_all)).textLayoutResult().lineCount,
-        )
+        val actual =
+            unmergedText(label(ChatListR.string.chat_show_all)).textLayoutResult().lineCount
+        assertEquals(1, actual)
     }
 
     @Test
     fun savingSystemUpdatesRefreshesUnreadAndKeepsTheDeliveredCard() {
         val proactive = application.proactive
         feed.composer.chats.interceptCommandPath("/api/feed/summary") {
-            if (!proactive.systemUpdates) jsonResponse("""{"unreadCount":2,"hasUnread":true}""")
+            if (!proactive.systemUpdates) """{"unreadCount":2,"hasUnread":true}""".toJsonResponse()
             else null
         }
         application.releaseSummary.countDown()
@@ -350,9 +346,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
             later.focus(assertSuccess = false)
             later.assertIsFocused().press(Key.Enter)
             awaitText(NEXT_SUGGESTION_TITLE)
-            compose.waitUntil(10_000) {
-                feed.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION)
-            }
+            compose.waitUntil(10_000) { feed.reads == listOf(FIRST_SUGGESTION, NEXT_SUGGESTION) }
             text(NEXT_SUGGESTION_TITLE).assertIsFocused()
             firstTitle.assertDoesNotExist()
         }
@@ -362,7 +356,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         startDirectionDraft()
         val restore = overrideChatResponse { req ->
             if (req.path == "/api/chat-threads/$CHAT_PERSONAL/metadata") {
-                jsonResponse("{}").setResponseCode(503)
+                "{}".toJsonResponse(503)
             } else null
         }
         sendAndFail()
@@ -544,11 +538,10 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
                 "/api/web/file-url" -> {
                     assertEquals(CHAT_EVENT, req.requestUrl?.queryParameter("file_id"))
                     assertEquals("Bearer fixture-token", req.getHeader("Authorization"))
-                    jsonResponse(
-                        """{"url":"$remote","downloadUrl":"$remote","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                    )
+                    """{"url":"$remote","downloadUrl":"$remote","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                        .toJsonResponse()
                 }
-                "/direction-notes" -> jsonResponse("Interview notes")
+                "/direction-notes" -> "Interview notes".toJsonResponse()
                 else -> null
             }
         }
@@ -608,8 +601,7 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         val accepted = feed.composer.inputs.values.single()
         assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
         assertEquals(SUGGESTION_NOTE, accepted.note())
-        val actual = accepted.parts().single { it.str("type") == "file" }.str("fileId")
-        assertEquals(CHAT_EVENT, actual)
+        assertEquals(CHAT_EVENT, accepted.parts().single { it.str("type") == "file" }.str("fileId"))
     }
 
     private fun awaitForYouEntry(): DpRect {
@@ -720,9 +712,9 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         val _ = overrideChatResponse { req ->
             when (req.path) {
                 "/api/uploads/prepare" ->
-                    jsonResponse("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""")
-                "/put/notes" -> jsonResponse("")
-                "/api/uploads/complete" -> jsonResponse("{$meta}")
+                    """{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""".toJsonResponse()
+                "/put/notes" -> "".toJsonResponse()
+                "/api/uploads/complete" -> "{$meta}".toJsonResponse()
                 else -> null
             }
         }
@@ -857,9 +849,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         assertTrue(feed.consumes.isEmpty())
         assertEquals(
             listOf(FIRST_SUGGESTION to "later"),
-            feed.feedback.map { request ->
-                request.getValue("snapshot").jsonObject.str("id") to request.str("kind")
-            },
+            feed.feedback.map { it.getValue("snapshot").jsonObject.str("id") to it.str("kind") },
         )
         assertTrue(feed.composer.inputs.isEmpty())
     }
@@ -879,18 +869,14 @@ internal class ForYouRootTest : ForYouRootFixture() {
         application.releaseSummary.countDown()
         val fixture = feed
         val requestGate = LatchGate()
-        fixture.beforeCards = {
-            requestGate.hold()
-        }
+        fixture.beforeCards = { requestGate.hold() }
         val entry = tag("for_you_entry")
         val skeleton = desc(str(R.string.for_you_loading))
         releaseLatches(requestGate.release) {
             waitTag("for_you_entry")
             entry.performClick()
             compose.waitUntil(10_000) { requestGate.started.count == 0L }
-            val startedAt = onIdle {
-                checkNotNull(forYouModel().state.value.initialReadStartedAt)
-            }
+            val startedAt = onIdle { checkNotNull(forYouModel().state.value.initialReadStartedAt) }
             back.performClick()
             assertDisplayedWithout(entry, skeleton)
             // The read's monotonic clock advances independently of the test clocks.
@@ -933,9 +919,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         assertNoSnackbar()
         assertEquals(
             listOf(FIRST_SUGGESTION to "later", NEXT_SUGGESTION to "already_done"),
-            feed.feedback.map { request ->
-                request.getValue("snapshot").jsonObject.str("id") to request.str("kind")
-            },
+            feed.feedback.map { it.getValue("snapshot").jsonObject.str("id") to it.str("kind") },
         )
     }
 
@@ -947,10 +931,9 @@ internal class ForYouRootTest : ForYouRootFixture() {
             awaitText(next)
         }
         val chats = feed.composer.chats
-        val automation =
-            WorkflowApiFixture(chats = chats).schedule(PAUSED_AUTOMATION, enabled = true)
+        val automation = WorkflowApiFixture(chats).schedule(PAUSED_AUTOMATION, enabled = true)
         chats.interceptCommandPath("/api/workflow-automations/$PAUSED_AUTOMATION") {
-            jsonResponse(automation)
+            automation.toJsonResponse()
         }
         text(str(R.string.for_you_enable)).scrollAndClick()
         val confirmation = str(R.string.for_you_automation_enabled)
@@ -987,9 +970,7 @@ internal class ForYouRootTest : ForYouRootFixture() {
         awaitText(refreshedTitle)
         text(refreshFailure).assertDoesNotExist()
         val refreshGate = LatchGate()
-        fixture.beforeCards = {
-            refreshGate.hold()
-        }
+        fixture.beforeCards = { refreshGate.hold() }
         releaseLatches(refreshGate.release) {
             compose.runOnIdle { forYouModel().load() }
             compose.waitUntil(10_000) { refreshGate.started.count == 0L }
@@ -1006,9 +987,8 @@ internal class ForYouRootTest : ForYouRootFixture() {
         val earlierLookup = CompletableDeferred<Job>()
         val releaseEarlierLookup = CompletableDeferred<Unit>()
         application.afterSourceResponse = { source ->
-            if (source != null && earlierLookup.complete(currentCoroutineContext().job)) {
+            if (source != null && earlierLookup.complete(currentCoroutineContext().job))
                 releaseEarlierLookup.await()
-            }
         }
         val source = sourceChip
         completeOnExit(releaseEarlierLookup) {
@@ -1228,9 +1208,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         val attachment = addUnreadableDirectionAttachment().assertIsEnabled()
         val submissionGate = LatchGate()
         feed.composer.rejectSend = true
-        feed.composer.beforeSendReturn = {
-            submissionGate.hold()
-        }
+        feed.composer.beforeSendReturn = { submissionGate.hold() }
         releaseLatches(submissionGate.release) {
             desc(label(UiR.string.composer_send)).performClick()
             awaitText(label(R.string.composer_skip_attachments_title))
@@ -1259,9 +1237,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
     fun retryingAPreparedDraftUsesItsOriginalChatAfterThePresetChanges() {
         val fixture = feed
         val draftWriteGate = LatchGate()
-        fixture.composer.beforeDraftWrite = {
-            draftWriteGate.hold()
-        }
+        fixture.composer.beforeDraftWrite = { draftWriteGate.hold() }
         fixture.failConsume = true
         releaseLatches(draftWriteGate.release) {
             openFeed()
@@ -1276,9 +1252,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             reloadFeed()
             awaitText("Updated interview follow-up")
             option.scrollAndClick()
-            waitUntilMainIdle {
-                fixture.consumes.size >= 2 || fixture.composer.inputs.isNotEmpty()
-            }
+            waitUntilMainIdle { fixture.consumes.size >= 2 || fixture.composer.inputs.isNotEmpty() }
             assertTrue(fixture.composer.inputs.isEmpty())
             assertTrue(fixture.composer.created.isEmpty())
             awaitConversation("Personal chat")
@@ -1503,9 +1477,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         compose.waitUntil(10_000) { option.fetchSemanticsNodeOrNull() != null }
         assertTrue(fixture.consumes.isEmpty())
         option.scrollAndClick()
-        waitUntilMainIdle {
-            fixture.consumes.isNotEmpty() || fixture.composer.inputs.isNotEmpty()
-        }
+        waitUntilMainIdle { fixture.consumes.isNotEmpty() || fixture.composer.inputs.isNotEmpty() }
         assertTrue(fixture.composer.inputs.isEmpty())
         assertTrue(fixture.composer.created.isEmpty())
         awaitConversation("Personal chat")
@@ -1544,11 +1516,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
         }
         fun assertReferencedText(parts: JsonArray) {
             val suggestionContext =
-                parts
-                    .map { it.jsonObject }
-                    .single {
-                        it.str("type") == "additional_info"
-                    }
+                parts.map { it.jsonObject }.single { it.str("type") == "additional_info" }
             val expectedText = "Suggested action source context: $presetSource"
             assertEquals(expectedText, suggestionContext.str("text"))
             assertTrue(parts.none { it.jsonObject.str("type") == "source" })
@@ -1556,8 +1524,7 @@ internal class ForYouDirectionRootTest : ForYouRootFixture() {
             assertEquals("My revised next step", tail[0].str("text"))
             assertEquals(CHAT_IN_PROJECT, tail[1].str("threadId"))
             assertEquals(HISTORY_RUN, tail[1].str("runId"))
-            val actualContent = tail[2].str("text")
-            assertEquals(" after the call this week", actualContent)
+            assertEquals(" after the call this week", tail[2].str("text"))
             assertEquals(CHAT_EVENT, tail[3].str("fileId"))
         }
         val merged = checkNotNull(fixture.composer.drafts[path])

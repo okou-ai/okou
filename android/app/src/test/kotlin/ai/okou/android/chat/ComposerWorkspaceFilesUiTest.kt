@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.*
@@ -116,9 +117,7 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             desc("Folder, ${folder.path}").assertIsDisplayed()
             assertMissing("Searching…", "No references available")
 
-            onIdle {
-                assertTrue(checkNotNull(ime.connection).setComposingText("src", 1))
-            }
+            onIdle { assertTrue(checkNotNull(ime.connection).setComposingText("src", 1)) }
             advance(300)
             input.assertIsFocused().assertTextContains("@src")
             desc("Folder, ${folder.path}").assertDoesNotExist()
@@ -263,10 +262,8 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
                 val state = model.uiState.value
                 assertTrue(state.canSend(target))
                 assertTrue(state.attachments(target).isEmpty())
-                assertEquals(
-                    ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory"),
-                    state.mentions(target).single().target,
-                )
+                val expected = MentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory")
+                assertEquals(expected, state.mentions(target).single().target)
                 assertEquals(1, checkNotNull(state.draft(target)).sendMessageParts().size)
             }
         }
@@ -355,12 +352,10 @@ internal class ComposerWorkspaceFilesUiTest : ActivityFileFixture() {
             val draft = checkNotNull(model.uiState.value.draft(target))
             assertEquals("Read @${file.path} later", draft.textGaps.first().text)
             assertEquals("See @${folder.path} ", draft.feedbackBlocks.single().noteText)
-            val expected = ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, file.path, "file")
+            val expected = MentionTarget.WorkspaceFile(CHAT_PROJECT, file.path, "file")
             assertEquals(expected, draft.textGaps.first().mentions.single().target)
-            assertEquals(
-                ComposerMentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory"),
-                draft.feedbackBlocks.single().noteMentions.single().target,
-            )
+            val expectedValue = MentionTarget.WorkspaceFile(CHAT_PROJECT, folder.path, "directory")
+            assertEquals(expectedValue, draft.feedbackBlocks.single().noteMentions.single().target)
         }
     }
 }

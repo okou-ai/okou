@@ -88,9 +88,9 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         chats.commandResponse = { request ->
             when (request.path) {
                 "/api/uploads/prepare" ->
-                    jsonResponse("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""")
-                "/put/voice" -> jsonResponse("")
-                "/api/uploads/complete" -> jsonResponse("{$meta}")
+                    """{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""".toJsonResponse()
+                "/put/voice" -> "".toJsonResponse()
+                "/api/uploads/complete" -> "{$meta}".toJsonResponse()
                 else -> respond(request)
             }
         }
@@ -143,11 +143,10 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         val picker = hasTestTag("model-picker")
         awaitMatch(hasTestTag("chat-model-list") and isEnabled()).performClick()
         awaitMatch(hasText("Claude Sonnet 5") and hasAnyAncestor(picker)).performClick()
-        node(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
-                    hasAnyAncestor(hasAnyDescendant(picker)),
-            )
-            .performSemanticsAction(SemanticsActions.Dismiss)
+        val matcher =
+            SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
+                hasAnyAncestor(hasAnyDescendant(picker))
+        node(matcher).performSemanticsAction(SemanticsActions.Dismiss)
         waitGone(picker)
         recreate()
         waitExists(editor and sheet and hasText("Try another approach"))

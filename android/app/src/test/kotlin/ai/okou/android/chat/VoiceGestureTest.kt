@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
 import org.junit.*
@@ -68,30 +69,26 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         if (expectedHides != null) assertEquals(expectedHides, hides)
     }
 
-    private fun SemanticsNodeInteraction.touchDown() = performTouchInput { down(center) }
+    private fun Node.touchDown() = performTouchInput { down(center) }
 
-    private fun SemanticsNodeInteraction.touchUp() = performTouchInput { up() }
+    private fun Node.touchUp() = performTouchInput { up() }
 
-    private fun SemanticsNodeInteraction.slide(delta: Offset, release: Boolean = false) {
+    private fun Node.slide(delta: Offset, release: Boolean = false) {
         performTouchInput {
             moveTo(center + delta)
             if (release) up()
         }
     }
 
-    private fun SemanticsNodeInteraction.dragBy(dxDp: Int, dyDp: Int, release: Boolean = false) =
-        performTouchInput {
-            moveTo(center + Offset(dxDp.dp.toPx(), dyDp.dp.toPx()))
-            if (release) up()
-        }
+    private fun Node.dragBy(dxDp: Int, dyDp: Int, release: Boolean = false) = performTouchInput {
+        moveTo(center + Offset(dxDp.dp.toPx(), dyDp.dp.toPx()))
+        if (release) up()
+    }
 
-    private fun assertCenterNear(node: SemanticsNodeInteraction, expected: Offset) =
+    private fun assertCenterNear(node: Node, expected: Offset) =
         assertTrue((node.screenCenter() - expected).getDistance() <= 1f)
 
-    private fun mountMic(
-        accepted: Boolean = true,
-        mode: VoiceMode = VoiceMode.Message,
-    ): SemanticsNodeInteraction {
+    private fun mountMic(accepted: Boolean = true, mode: VoiceMode = VoiceMode.Message): Node {
         val request: (Boolean) -> Unit = { hold ->
             requests += hold
             if (accepted) recording = VoiceCapture(hold, mode)
@@ -109,10 +106,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         return descRes(R.string.voice_record)
     }
 
-    private fun holdMic(
-        accepted: Boolean = true,
-        mode: VoiceMode = VoiceMode.Message,
-    ): SemanticsNodeInteraction {
+    private fun holdMic(accepted: Boolean = true, mode: VoiceMode = VoiceMode.Message): Node {
         val mic = mountMic(accepted, mode)
         mic.touchDown()
         advance(1000)
@@ -120,7 +114,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         return mic
     }
 
-    private fun SemanticsNodeInteraction.screenCenter(): Offset {
+    private fun Node.screenCenter(): Offset {
         val node = fetchSemanticsNode()
         return onIdle {
             node.layoutInfo.coordinates.localToScreen(
@@ -141,15 +135,14 @@ internal class VoiceGestureTest : ComposeRuleFixture {
             )
         compose.setContent {
             val center = with(LocalDensity.current) { 160.dp.toPx() }
-            Box(
+            val modifier =
                 Modifier.size(200.dp).testTag("surface").background(Color.Red).voiceReveal(
                     Offset(center, center),
                     colors,
                 ) {
                     progress
-                },
-                Alignment.Center,
-            ) {
+                }
+            Box(modifier, Alignment.Center) {
                 Box(Modifier.fillMaxWidth().height(16.dp).background(Color.Blue))
             }
         }
@@ -180,9 +173,7 @@ internal class VoiceGestureTest : ComposeRuleFixture {
         compose.runWithManualClock {
             mic.touchDown()
             val hint = str(R.string.voice_release_draft)
-            compose.mainClock.advanceTimeUntil(1000) {
-                hasAny(hasText(hint))
-            }
+            compose.mainClock.advanceTimeUntil(1000) { hasAny(hasText(hint)) }
             advance(128)
             assertHoldState(expectedHides = 0)
             // Leave the recording in place to simulate the audio worker still finalizing it.

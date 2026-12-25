@@ -2,24 +2,19 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.api.*
 import ai.okou.android.artifacts.AnimatedImageTestFixtures as Images
-import android.graphics.Bitmap
-import android.graphics.Color
+import android.graphics.*
 import android.util.Base64
-import coil3.decode.DataSource
-import coil3.decode.ImageSource
+import coil3.decode.*
 import coil3.fetch.SourceFetchResult
-import coil3.gif.AnimatedImageDecoder
-import coil3.gif.repeatCount
+import coil3.gif.*
 import coil3.imageLoader
-import coil3.request.ImageRequest
-import coil3.request.Options
+import coil3.request.*
 import java.io.*
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.*
-import okio.Buffer
-import okio.FileSystem
+import okio.*
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -142,15 +137,14 @@ class ArtifactImageFilesTest {
             assertTrue(local.delete())
             assertNotNull(files.cachedBitmap(files.uploadedPreviewKey(uploadedKey)))
 
-            val thumb =
-                checkNotNull(
-                    files.bitmap(
-                        resizedUrl,
-                        "$version/thumb/240",
-                        240,
-                        fallbackCacheKey = uploadedKey,
-                    ),
+            val thumbOrNull =
+                files.bitmap(
+                    resizedUrl,
+                    "$version/thumb/240",
+                    240,
+                    fallbackCacheKey = uploadedKey,
                 )
+            val thumb = checkNotNull(thumbOrNull)
             assertTrue(thumb.width in 1..240)
             assertTrue(thumb.height in 1..240)
             assertTrue(thumb.width > thumb.height)
@@ -209,9 +203,7 @@ class ArtifactImageFilesTest {
         withImageFiles { files ->
             val invalidVideo = tempFile("invalid.mp4", "not a video")
             val cacheKey = uploadedAttachmentVideoPosterKey("video-invalid-1")
-            assertFalse(
-                files.retainLocalVideoPoster(cacheKey, invalidVideo),
-            )
+            assertFalse(files.retainLocalVideoPoster(cacheKey, invalidVideo))
         }
 
     @Test

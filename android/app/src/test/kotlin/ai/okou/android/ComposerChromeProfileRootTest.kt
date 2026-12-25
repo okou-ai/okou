@@ -160,10 +160,9 @@ internal class ComposerChromeProfileRootTest : ChatComposerRootTestFixture() {
             val model = checkNotNull(editor)
             compose.runOnIdle {
                 val content = model.uiState.value.inlineContent(target)
-                model.edit(
-                    target,
-                    content.copy(mentions = listOf(content.mentions.single().copy(target = next))),
-                )
+                val updatedContent =
+                    content.copy(mentions = listOf(content.mentions.single().copy(target = next)))
+                model.edit(target, updatedContent)
             }
             pending.complete(Unit)
             waitExists(hasText(str(R.string.composer_chrome_changed)))

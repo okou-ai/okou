@@ -15,12 +15,10 @@ import ai.okou.android.chat.RemoteWireService as WireService
 import ai.okou.android.remotedevices.*
 import java.io.IOException
 import java.util.Locale
-import kotlin.time.Clock
-import kotlin.time.Duration
+import kotlin.time.*
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
@@ -499,15 +497,14 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             assertEquals(2, directory.devices.size)
             val desktop = directory.devices[0]
             assertEquals(deviceId, desktop.id)
-            assertEquals(
+            val expected =
                 listOf(
                     servicePolicy(WireService.EXEC, RemoteWireAction.ALLOW, expiry),
                     servicePolicy(WireService.FS, RemoteWireAction.ASK),
                     servicePolicy(WireService.FORWARD, RemoteWireAction.DENY),
                     servicePolicy(WireService.DESKTOP, RemoteWireAction.ASK),
-                ),
-                desktop.services,
-            )
+                )
+            assertEquals(expected, desktop.services)
             assertEquals(true, desktop.unifiedAccess)
             assertEquals(resourcePolicy(RemoteWireAction.ASK), desktop.resourcePolicy)
             assertEquals(listOf(hostId), desktop.ownedDesktopHostIds)
@@ -1275,7 +1272,7 @@ internal abstract class RemoteDeviceActionFixture {
             serviceGrants += Triple(deviceId, target, threadId)
             beforeServiceGrant(target)
             val expiresAt = (clock.now() + 1.hours).toString()
-            if (target != Target.RESOURCES) {
+            if (target != Target.RESOURCES)
                 servicePolicies = servicePolicies?.map { policy ->
                     val matched =
                         when (target) {
@@ -1291,11 +1288,9 @@ internal abstract class RemoteDeviceActionFixture {
                         policy.copy(action = RemoteWireAction.ALLOW, expiresAt = expiresAt)
                     } else policy
                 }
-            }
-            if (target == Target.MAC || target == Target.CONTROL || target == Target.RESOURCES) {
+            if (target == Target.MAC || target == Target.CONTROL || target == Target.RESOURCES)
                 resourcePolicy =
                     resourcePolicy?.copy(action = RemoteWireAction.ALLOW, expiresAt = expiresAt)
-            }
         }
 
         override fun close() {

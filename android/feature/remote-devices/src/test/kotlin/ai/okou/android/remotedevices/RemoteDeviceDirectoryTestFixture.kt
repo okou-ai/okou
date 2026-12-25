@@ -140,8 +140,7 @@ internal open class RemoteDeviceDirectoryFixture {
     protected fun TestScope.openComputerSetup(h: Harness) = runStep { h.model.openComputerSetup() }
 
     protected fun runHarness(block: suspend TestScope.(Harness) -> Unit) = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val harness =
                 Harness(

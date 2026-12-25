@@ -76,19 +76,16 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             assertEquals(Status.Allowed, fixture.status(fsRequest))
 
             fixture.approveAndReconcileDirectory(execRequest, RemoteDeviceAccessTarget.EXEC) {
-                fixture.directory(
-                    "Build Mac",
-                    granted = true,
-                    services =
-                        listOf(
-                            servicePolicy(RemoteWireService.FS, WireAction.ALLOW),
-                            servicePolicy(
-                                RemoteWireService.EXEC,
-                                WireAction.ALLOW,
-                                authoritativeExpiry.toString(),
-                            ),
+                val remoteWireServices =
+                    listOf(
+                        servicePolicy(RemoteWireService.FS, WireAction.ALLOW),
+                        servicePolicy(
+                            RemoteWireService.EXEC,
+                            WireAction.ALLOW,
+                            authoritativeExpiry.toString(),
                         ),
-                )
+                    )
+                fixture.directory("Build Mac", granted = true, services = remoteWireServices)
             }
             assertEquals(2, fixture.directoryReads)
 

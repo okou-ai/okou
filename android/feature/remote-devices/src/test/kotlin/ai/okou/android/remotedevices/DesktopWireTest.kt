@@ -308,14 +308,13 @@ internal class DesktopWireTest {
         input.acknowledge()
         input.scroll(-2, 3)
         repeat(5) { input.writeNext(wire) }
-        assertArrayEquals(
+        val expected =
             byteArrayOf(3, 0, 2, 88, 0, -56) +
                 byteArrayOf(3, 1, 2, 88, 0, -56, 3, 0, 2, 88, 0, -56) +
                 byteArrayOf(5, 2, 88, 0, -56, 0, -56, -1, 56) +
                 byteArrayOf(0) +
-                byteArrayOf(5, 2, 88, 0, -56, -1, -2, 0, 3),
-            wire.sent,
-        )
+                byteArrayOf(5, 2, 88, 0, -56, -1, -2, 0, 3)
+        assertArrayEquals(expected, wire.sent)
     }
 
     @Test
@@ -330,13 +329,12 @@ internal class DesktopWireTest {
         input.key(65)
         input.scroll(0, 2)
         repeat(5) { input.writeNext(wire) }
-        assertArrayEquals(
+        val expected =
             byteArrayOf(5, 0, 50, 0, 50, 127, -1, 0, 0) +
                 byteArrayOf(5, 0, 50, 0, 50, 0, 1, -1, -1) +
                 byteArrayOf(2, 1, 0, 0, 0, 65, 2, 0, 0, 0, 0, 65) +
-                byteArrayOf(5, 0, 50, 0, 50, 0, 0, 0, 2),
-            wire.sent,
-        )
+                byteArrayOf(5, 0, 50, 0, 50, 0, 0, 0, 2)
+        assertArrayEquals(expected, wire.sent)
     }
 
     @Test
@@ -347,10 +345,9 @@ internal class DesktopWireTest {
         input.tap(400, -2, true)
         input.scroll(-2, 3)
         repeat(2) { input.writeNext(wire) }
-        assertArrayEquals(
-            byteArrayOf(3, 4, 1, 43, 0, 0, 3, 0, 1, 43, 0, 0, 5, 1, 43, 0, 0, -1, -2, 0, 3),
-            wire.sent,
-        )
+        val expected =
+            byteArrayOf(3, 4, 1, 43, 0, 0, 3, 0, 1, 43, 0, 0, 5, 1, 43, 0, 0, -1, -2, 0, 3)
+        assertArrayEquals(expected, wire.sent)
         val linux = DesktopInput(display, false)
         val wheel = WireFixture()
         repeat(2) { linux.scroll(0, -3) }

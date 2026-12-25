@@ -8,6 +8,8 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind as ProjectEventKind
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.chat.ChatListUiState as ListState
+import ai.okou.android.chat.ProjectCheckpoint as Checkpoint
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import java.net.ConnectException
@@ -217,34 +219,33 @@ fun ChatListModel.assertPhases(
     if (projects != null) assertEquals(projects, state.projectsPhase)
 }
 
-fun ChatListUiState.thread(id: String) = threads.single { it.id == id }
+fun ListState.thread(id: String) = threads.single { it.id == id }
 
-fun ChatListUiState.confirmedThread(id: String) = confirmedThreads.single { it.id == id }
+fun ListState.confirmedThread(id: String) = confirmedThreads.single { it.id == id }
 
-fun ChatListUiState.threadIds() = threads.map { it.id }
+fun ListState.threadIds() = threads.map { it.id }
 
-val ChatListUiState.projectIds
+val ListState.projectIds
     get() = projects.map { it.id }
 
-fun ChatListUiState.indicatorOf(threadId: String = CHAT_PERSONAL) =
-    indicators?.threads?.get(threadId)
+fun ListState.indicatorOf(threadId: String = CHAT_PERSONAL) = indicators?.threads?.get(threadId)
 
-fun ChatListUiState.group(projectId: String? = null) =
+fun ListState.group(projectId: String? = null) =
     chatListGroups(this).single { it.projectId == projectId }
 
-fun ChatListUiState.groupThreadIds(filter: ChatListFilter = this.filter) =
+fun ListState.groupThreadIds(filter: ChatListFilter = this.filter) =
     chatListGroups(this, filter).flatMap { it.threads }.map { it.id }
 
-fun ChatListUiState.singleGroupIds(filter: ChatListFilter? = null) =
+fun ListState.singleGroupIds(filter: ChatListFilter? = null) =
     (if (filter == null) chatListGroups(this) else chatListGroups(this, filter))
         .single()
         .threads
         .map { it.id }
 
-fun ChatListUiState.archivedProjectIds() =
+fun ListState.archivedProjectIds() =
     chatListGroups(this, ChatListFilter.Archived).mapNotNull { it.project?.id }
 
-fun ChatListUiState.assertRowIdle(checkUndo: Boolean = false, checkFailed: Boolean = true) {
+fun ListState.assertRowIdle(checkUndo: Boolean = false, checkFailed: Boolean = true) {
     assertTrue(pendingRowActions.isEmpty())
     if (checkFailed) assertFalse(hasRowActionFailures)
     if (checkUndo) assertNull(rowUndo)
@@ -256,13 +257,13 @@ suspend fun ChatListCache.savedChatTitle() =
 suspend fun ProjectListCache.savedProjectName() =
     replayProjects(checkNotNull(loadProjects()).checkpoint).single().name
 
-fun ChatListUiState.actionsFor(threadId: String, projectId: String? = null) =
+fun ListState.actionsFor(threadId: String, projectId: String? = null) =
     group(projectId).let { g ->
         val row = g.threads.single { it.id == threadId }
         rowActions(row, g, g.threads.indexOf(row))
     }
 
-fun ChatListUiState.withUpdates(
+fun ListState.withUpdates(
     threads: List<ConfirmedChat> = this.threads,
     listPhase: ChatReadPhase = this.listPhase,
     listReadFailure: ChatListReadFailure? = this.listReadFailure,
@@ -280,8 +281,8 @@ fun ChatListUiState.withUpdates(
     confirmedThreads: List<ConfirmedChat> = this.confirmedThreads,
     threadsByRecency: List<ConfirmedChat> = this.threadsByRecency,
     acceptedNewChats: List<ProvisionalChat> = this.acceptedNewChats,
-): ChatListUiState =
-    ChatListUiState(
+): ListState =
+    ListState(
         threads = threads,
         listPhase = listPhase,
         listReadFailure = listReadFailure,
@@ -385,9 +386,8 @@ class InMemoryChatListCache : ChatListCache, ProjectListCache {
         require(confirmedAt > 0)
         if (failChatSaves) return null
         val existing = chats
-        if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId) {
+        if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId)
             return null
-        }
         chats = CachedChats(checkpoint, confirmedAt, epoch)
         return epoch
     }
@@ -397,9 +397,8 @@ class InMemoryChatListCache : ChatListCache, ProjectListCache {
         if (
             existing.checkpoint.snapshotCursor == saved.checkpoint.snapshotCursor &&
                 existing.checkpoint.cursor.seqId == saved.checkpoint.cursor.seqId
-        ) {
+        )
             chats = existing.copy(confirmedAt = saved.confirmedAt)
-        }
     }
 
     override suspend fun loadUnread(): CachedUnread? = unread
@@ -412,20 +411,16 @@ class InMemoryChatListCache : ChatListCache, ProjectListCache {
 
     override suspend fun loadProjects(): CachedProjects? = projects
 
-    suspend fun saveProjects(checkpoint: ProjectCheckpoint, confirmedAt: Long): Boolean =
+    suspend fun saveProjects(checkpoint: Checkpoint, confirmedAt: Long): Boolean =
         saveProjectsWithEpoch(checkpoint, confirmedAt) != null
 
-    override suspend fun saveProjectsWithEpoch(
-        checkpoint: ProjectCheckpoint,
-        confirmedAt: Long,
-    ): Long? {
+    override suspend fun saveProjectsWithEpoch(checkpoint: Checkpoint, confirmedAt: Long): Long? {
         checkpoint.validate()
         require(confirmedAt > 0)
         if (failProjectSaves) return null
         val existing = projects
-        if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId) {
+        if (existing != null && existing.checkpoint.cursor.seqId > checkpoint.cursor.seqId)
             return null
-        }
         projects =
             CachedProjects(
                 checkpoint = checkpoint,
@@ -443,10 +438,8 @@ class InMemoryChatListCache : ChatListCache, ProjectListCache {
         eventId: String? = null,
         seqId: Long = 0,
     ) {
-        val checkpoint = ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId))
-        assertTrue(
-            saveProjects(checkpoint, confirmedAt),
-        )
+        val checkpoint = Checkpoint(ProjectArchive(listOf(project), eventId, seqId))
+        assertTrue(saveProjects(checkpoint, confirmedAt))
     }
 }
 

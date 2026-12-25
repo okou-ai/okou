@@ -5,30 +5,23 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.settings.R as SettingsR
-import android.app.Instrumentation
-import android.app.LocaleManager
-import android.app.UiModeManager
-import android.content.Context
-import android.content.Intent
+import android.app.*
+import android.content.*
 import android.content.res.Configuration
-import android.graphics.Point
-import android.graphics.Rect
+import android.graphics.*
 import android.os.Build
 import android.util.Log
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentActivity
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.*
 import androidx.lifecycle.*
 import androidx.test.core.app.*
 import androidx.test.core.graphics.writeToTestStorage
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
+import androidx.test.runner.lifecycle.*
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.*
 import java.io.File
@@ -452,8 +445,7 @@ internal class NativeCaseScope(
     }
 
     fun createJournal(prefix: String): ComposerJournalStore {
-        val directory = tempCacheDir(prefix)
-        val journal = ComposerJournalStore(app, directory)
+        val journal = ComposerJournalStore(app, tempCacheDir(prefix))
         onCleanup { runBlocking { journal.close() } }
         return journal
     }
@@ -689,9 +681,8 @@ internal class NativeCaseScope(
         try {
             if (size != null) device.executeShellCommand("wm size $size")
             if (density != null) device.executeShellCommand("wm density $density")
-            if (fontScale != null) {
+            if (fontScale != null)
                 device.executeShellCommand("settings put system font_scale $fontScale")
-            }
             block()
         } catch (error: Throwable) {
             primaryError = error
@@ -705,22 +696,16 @@ internal class NativeCaseScope(
                     restoreFailures += error
                 }
             }
-            if (originalFontScale != null) {
+            if (originalFontScale != null)
                 restore(
-                    if (originalFontScale.toFloatOrNull() == null) {
+                    if (originalFontScale.toFloatOrNull() == null)
                         "settings delete system font_scale"
-                    } else {
-                        "settings put system font_scale $originalFontScale"
-                    },
+                    else "settings put system font_scale $originalFontScale",
                 )
-            }
             if (size != null) restore("wm size ${originalSize ?: "reset"}")
             if (density != null) restore("wm density ${originalDensity ?: "reset"}")
-            if (primaryError != null) {
-                restoreFailures.forEach(primaryError::addSuppressed)
-            } else {
-                MultipleFailureException.assertEmpty(restoreFailures)
-            }
+            if (primaryError != null) restoreFailures.forEach(primaryError::addSuppressed)
+            else MultipleFailureException.assertEmpty(restoreFailures)
         }
     }
 
@@ -739,9 +724,8 @@ internal class NativeCaseScope(
         visible: Boolean,
         failureMessage: () -> String = { "Expected IME visible=$visible" },
     ) {
-        if (!device.waitCondition { scenario.isImeVisible() == visible }) {
+        if (!device.waitCondition { scenario.isImeVisible() == visible })
             throw AssertionError(failureMessage())
-        }
     }
 
     internal fun captureFailure(error: Throwable, screenshotName: String, hierarchyName: String?) {
@@ -754,13 +738,10 @@ internal class NativeCaseScope(
         }
         failureDiagnostic?.let { action -> runDiagnostic { action(error) } }
         runDiagnostic { takeScreenshot().writeToTestStorage(screenshotName) }
-        if (hierarchyName != null) {
+        if (hierarchyName != null)
             runDiagnostic {
-                TestStorage().openOutputFile(hierarchyName).use {
-                    device.dumpWindowHierarchy(it)
-                }
+                TestStorage().openOutputFile(hierarchyName).use { device.dumpWindowHierarchy(it) }
             }
-        }
     }
 
     internal fun runCleanups() {
@@ -785,9 +766,8 @@ internal fun runNativeCase(
     val failures = mutableListOf<Throwable>()
     val scope = NativeCaseScope(instrumentation, resolvedDevice, failures)
     try {
-        if (InstrumentationRegistry.getArguments().containsKey("okouCaptureRunId")) {
+        if (InstrumentationRegistry.getArguments().containsKey("okouCaptureRunId"))
             resolvedDevice.dismissSystemUiAnrForCapture()
-        }
         scope.block()
     } catch (error: Throwable) {
         failures += error
@@ -826,11 +806,10 @@ internal fun Context.pkgDesc(id: Int): BySelector = pkgDesc(getString(id))
 
 private fun UiDevice.findCurrent(target: BySelector): UiObject2? {
     // API 35 can retain offscreen Compose descendants after a scroll without events.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
         check(InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()) {
             "Native accessibility cache could not be cleared"
         }
-    }
     return findObject(target)
 }
 
@@ -860,9 +839,8 @@ internal fun UiDevice.revealSetting(
                 }
                 if (container == null) return@waitFor null
                 // The overview can retain a scroll. Search back to the top first.
-                if (direction == Direction.UP && !container.canScroll(Direction.UP)) {
+                if (direction == Direction.UP && !container.canScroll(Direction.UP))
                     direction = Direction.DOWN
-                }
                 if (container.canScroll(direction)) scroll.swipe(container, direction, 0.8f)
             } catch (_: StaleObjectException) {
                 // Re-read the current window within the same deadline.

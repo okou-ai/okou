@@ -7,8 +7,7 @@ import ai.okou.android.chat.HistoryRole as Role
 import ai.okou.android.chat.ReplyPhase as Phase
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.*
-import android.content.Context
-import android.content.Intent
+import android.content.*
 import android.content.res.Configuration
 import android.os.LocaleList
 import android.provider.Settings
@@ -21,8 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextStyle
@@ -47,8 +45,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
 
     @Composable
     private fun MessageRows(messages: List<Message>) = Column {
-        for (entry in conversationTurns(messages, emptySet()).messages) {
-            key(entry.key) { ConversationMessageRow(entry) }
+        for (entry in conversationTurns(messages, emptySet()).messages) key(entry.key) {
+            ConversationMessageRow(entry)
         }
     }
 
@@ -98,18 +96,16 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 ?.let { conversationTurns(it.messages, emptySet()).messages }
                 .orEmpty()
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            for (entry in turns) {
-                key(entry.key) {
-                    ConversationMessageRow(entry) { failure ->
-                        AssistantRecoveryPanel(
-                            harness.recovery,
-                            harness.composer.uiState.collectAsStateWithLifecycle(),
-                            harness.composerLink,
-                            harness.target,
-                            failure = failure,
-                            onOpenModelAccounts = onOpenModelAccounts,
-                        )
-                    }
+            for (entry in turns) key(entry.key) {
+                ConversationMessageRow(entry) { failure ->
+                    AssistantRecoveryPanel(
+                        harness.recovery,
+                        harness.composer.uiState.collectAsStateWithLifecycle(),
+                        harness.composerLink,
+                        harness.target,
+                        failure = failure,
+                        onOpenModelAccounts = onOpenModelAccounts,
+                    )
                 }
             }
         }
@@ -122,9 +118,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
         fun failure(reason: String) = history(RecoveryApi.failure(reason))
         val legacy = history(outputErrorWire("legacy", 1, "Legacy error"))
         val displayed = mutableStateOf(listOf(legacy))
-        fun show(vararg messages: Message): Unit = onIdle {
-            displayed.value = messages.toList()
-        }
+        fun show(vararg messages: Message): Unit = onIdle { displayed.value = messages.toList() }
         compose.setOkouContent { MessageRows(displayed.value) }
         val header = tag("conversation_reply_header")
         val avatar = tag("conversation_reply_avatar")
@@ -405,15 +399,14 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
             val surface = checkNotNull(surfaceBounds)
             val sideGap = with(compose.density) { FeedbackSideInset.roundToPx().toFloat() }
             val bottomGap = with(compose.density) { 4.dp.roundToPx().toFloat() }
-            assertEquals(
+            val expected =
                 Rect(
                     outer.left + sideGap,
                     outer.top,
                     outer.right - sideGap,
                     outer.bottom - bottomGap,
-                ),
-                surface,
-            )
+                )
+            assertEquals(expected, surface)
         }
     }
 
@@ -503,11 +496,8 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                     harness.open()
                     activeHarness.value = harness
                 }
-                harness.awaitReady(
-                    "Subscription recovery ready for $providerName",
-                    outputFailureId,
-                    requireComposerLoaded = true,
-                )
+                val description = "Subscription recovery ready for $providerName"
+                harness.awaitReady(description, outputFailureId, requireComposerLoaded = true)
                 compose.runOnIdle { harness.composer.edit(harness.target, "Preserve draft") }
                 assertScrolledTextDisplayed(errorText)
                 val continueButton = assertScrolledTextDisplayed("Try again").assertIsEnabled()
@@ -560,12 +550,7 @@ internal class ConversationTurnFeedbackTest : ActivityComposeFixture() {
                 arrayOf(
                     *builtInEvents,
                     RecoveryApi.input(3, run = secondRunId),
-                    RecoveryApi.failure(
-                        "provider_request_timeout",
-                        seq = 4,
-                        id = runFailedId,
-                        run = secondRunId,
-                    ),
+                    RecoveryApi.failure("provider_request_timeout", 4, runFailedId, secondRunId),
                 )
             harness.invalidateAndAwait("Newer run.failed settled", runFailedId, *secondRunEvents)
             assertScrolledTextDisplayed("Built-in legacy error")

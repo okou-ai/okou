@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.chat.ComputerChromeProfile as ChromeProfile
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,12 +26,11 @@ class ComputerReferenceTest {
 
     @Test
     fun profiledComputerReferencePreservesIdsDuplicateNamesOrderAndFormatting() {
-        val profile = ComputerChromeProfile(secondProfileId, "Work")
-        val profiles = listOf(profile, ComputerChromeProfile(firstProfileId, "Work"))
-        val wire =
-            parse(
-                """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Studio","chromeProfiles":${Json.encodeToJsonElement(profiles)}}""",
-            )
+        val profile = ChromeProfile(secondProfileId, "Work")
+        val profiles = listOf(profile, ChromeProfile(firstProfileId, "Work"))
+        val jsonText =
+            """{"type":"remote_device","deviceId":"$deviceId","nameSnapshot":"Studio","chromeProfiles":${Json.encodeToJsonElement(profiles)}}"""
+        val wire = parse(jsonText)
         val decoded = checkNotNull(wire.decodeComputerReference())
 
         assertEquals(ComputerReference(deviceId, "Studio", profiles), decoded)
@@ -56,7 +56,7 @@ class ComputerReferenceTest {
                         1 -> emojiProfile
                         else -> "x".repeat(MaxComputerChromeProfileNameCodePoints)
                     }
-                ComputerChromeProfile(id, name)
+                ChromeProfile(id, name)
             }
         val boundary = ComputerReference(deviceId, emojiName, maxProfiles)
         assertTrue(boundary.isValid)
@@ -70,10 +70,10 @@ class ComputerReferenceTest {
         val overLimitMixed = "a".repeat(MaxComputerChromeProfileNameCodePoints) + rocket
         val overLimitEmoji = emojiProfile + "a"
         val loneSurrogate = "a".repeat(MaxComputerChromeProfileNameCodePoints - 1) + "\uD800"
-        assertFalse(ComputerChromeProfile(firstProfileId, overLimitAscii).isValid)
-        assertFalse(ComputerChromeProfile(firstProfileId, overLimitMixed).isValid)
-        assertFalse(ComputerChromeProfile(firstProfileId, overLimitEmoji).isValid)
-        assertFalse(ComputerChromeProfile(firstProfileId, loneSurrogate).isValid)
+        assertFalse(ChromeProfile(firstProfileId, overLimitAscii).isValid)
+        assertFalse(ChromeProfile(firstProfileId, overLimitMixed).isValid)
+        assertFalse(ChromeProfile(firstProfileId, overLimitEmoji).isValid)
+        assertFalse(ChromeProfile(firstProfileId, loneSurrogate).isValid)
     }
 
     @Test
@@ -81,9 +81,7 @@ class ComputerReferenceTest {
         val validProfile = """{"profileId":"$firstProfileId","name":"Work"}"""
         val oversized =
             Json.encodeToJsonElement(
-                    List(MaxComputerChromeProfiles + 1) {
-                        ComputerChromeProfile(firstProfileId, "Work")
-                    },
+                    List(MaxComputerChromeProfiles + 1) { ChromeProfile(firstProfileId, "Work") },
                 )
                 .toString()
         val malformed =
@@ -112,6 +110,6 @@ class ComputerReferenceTest {
         }
         assertFalse("bad\uD800label".isValidComputerLabel())
         assertFalse(ComputerReference(deviceId, "bad\uD800label").isValid)
-        assertFalse(ComputerChromeProfile(firstProfileId, "bad\uD800label").isValid)
+        assertFalse(ChromeProfile(firstProfileId, "bad\uD800label").isValid)
     }
 }

@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.httpError
 import ai.okou.android.chat.ComposerInlineContent as InlineContent
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -320,10 +319,9 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val send = service.firstInputs.single()
         assertTrue(send.hasTextContent == true)
         assertEquals("[Research](/projects/$CHAT_PROJECT)", send.prompt)
-        assertEquals(
-            wireMessage(composerMessageParts(mentionProject.displayToken(), listOf(projectSpan))),
-            send.userMessage,
-        )
+        val expected =
+            wireMessage(composerMessageParts(mentionProject.displayToken(), listOf(projectSpan)))
+        assertEquals(expected, send.userMessage)
         assertTrue(model.uiState.value.mentions(target).isEmpty())
     }
 

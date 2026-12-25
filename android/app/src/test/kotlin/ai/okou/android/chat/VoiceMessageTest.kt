@@ -104,10 +104,8 @@ class VoiceMessageTest {
             assertEquals(VoiceAction.Draft, voiceActionAtStop(action, 59_999, MaxVoiceCaptureBytes))
         }
         assertEquals(VoiceAction.Text, voiceActionAtStop(null, 60_000, 8192, dictationOnly = true))
-        assertEquals(
-            VoiceAction.Draft,
-            voiceActionAtStop(VoiceAction.Draft, 60_000, 8192, dictationOnly = true),
-        )
+        val actualValue = voiceActionAtStop(VoiceAction.Draft, 60_000, 8192, dictationOnly = true)
+        assertEquals(VoiceAction.Draft, actualValue)
     }
 
     @Test
@@ -203,7 +201,7 @@ class VoiceMessageTest {
                 "First",
                 httpStatusResponse(204),
                 speech("Last"),
-                jsonResponse("""{"text":"First and last."}"""),
+                """{"text":"First and last."}""".toJsonResponse(),
             )
             val audio = service.readClip(null, first)
             assertArrayEquals(wav, audio)
@@ -228,10 +226,8 @@ class VoiceMessageTest {
                         Json.parseToJsonElement(options),
                         Json.parseToJsonElement(checkNotNull(reader.nextPart()).body.readUtf8()),
                     )
-                    assertEquals(
-                        """{"before":"a","selected":"b","after":"c"}""",
-                        checkNotNull(reader.nextPart()).body.readUtf8(),
-                    )
+                    val expected = """{"before":"a","selected":"b","after":"c"}"""
+                    assertEquals(expected, checkNotNull(reader.nextPart()).body.readUtf8())
                     assertNull(reader.nextPart())
                 }
             }
@@ -358,18 +354,17 @@ class VoiceMessageTest {
         }
     }
 
-    private fun quota() = jsonResponse("""{"allowed":true,"count":0,"limit":null}""")
+    private fun quota() = """{"allowed":true,"count":0,"limit":null}""".toJsonResponse()
 
-    private fun speech(text: String) = jsonResponse("""{"transcript":"$text","language":"en"}""")
+    private fun speech(text: String) = """{"transcript":"$text","language":"en"}""".toJsonResponse()
 
     private fun oneSecondWav() = encodeVoiceWav(ShortArray(VoiceSampleRate), VoiceSampleRate)
 
     private fun MockWebServer.enqueueFileUrl(signed: HttpUrl = url("/audio")): HttpUrl =
         signed.also {
             enqueue(
-                jsonResponse(
-                    """{"url":"$it","downloadUrl":"$it","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                ),
+                """{"url":"$it","downloadUrl":"$it","expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                    .toJsonResponse(),
             )
         }
 

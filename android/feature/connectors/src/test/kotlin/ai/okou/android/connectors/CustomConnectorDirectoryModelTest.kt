@@ -8,10 +8,9 @@ import ai.okou.android.connectors.CustomConnectorSaveProblem as SaveProblem
 import ai.okou.android.state.ConnectorDirectoryScope
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.util.concurrent.CountDownLatch
+import kotlin.time.*
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
@@ -177,7 +176,6 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                     clientId = clientId,
                     authorizationUrl = "https://auth.example.com/authorize",
                     tokenUrl = "https://auth.example.com/token",
-                    scopes = listOf("read"),
                 ),
         )
 
@@ -442,14 +440,10 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
                     // customAuthorization session stays intact and no stale Authorized action
                     // leaks.
                     model.await { it.visibleConnected?.containsKey(firstTarget) == true }
-                    assertEquals(
-                        CUSTOM_MCP_ID,
-                        model.customAuthorization.state.value?.connector?.id,
-                    )
-                    assertEquals(
-                        emptyList<ConnectorSavedAccount>(),
-                        model.uiState.value.accounts.data,
-                    )
+                    val actualValue = model.customAuthorization.state.value?.connector?.id
+                    assertEquals(CUSTOM_MCP_ID, actualValue)
+                    val expected = emptyList<ConnectorSavedAccount>()
+                    assertEquals(expected, model.uiState.value.accounts.data)
                     assertNull(model.uiState.value.action)
                 } finally {
                     fixture.onAccountListReply = null
@@ -662,10 +656,8 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
 
             val wireCreate = fixture.customCreateWrites.last()
             assertEquals(1, wireCreate["storageVersion"]?.jsonPrimitive?.content?.toInt())
-            assertEquals(
-                VALID_CUSTOM_CONNECTOR_PNG_DATA_URL,
-                wireCreate["iconDataUrl"]?.jsonPrimitive?.content,
-            )
+            val expected = VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
+            assertEquals(expected, wireCreate["iconDataUrl"]?.jsonPrimitive?.content)
             val actual = wireCreate.firstArrayField("headerInjections", "valueTemplate")
             assertEquals("Bearer {{secrets.secret}}", actual)
             assertEquals("env", wireCreate.firstArrayField("queryInjections", "name"))
@@ -690,7 +682,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     fun updateCustomConnectorHandlesIconOptionalityEditorPermissionsAndOAuthDisconnectConfirmation() =
         withCustomModel(
             oauthHttpConnector(
-                slug = "_oauth_billing",
+                "_oauth_billing",
                 displayName = "OAuth Billing",
                 prefix = "https://billing.example.com/v1",
                 clientId = "client-1",
@@ -751,7 +743,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     fun updateCustomConnectorReconciles403And404Failures() =
         withCustomModel(
             httpConnector(
-                prefixTemplates = listOf("https://billing.example.com/v1"),
+                listOf("https://billing.example.com/v1"),
                 authMode = "none",
                 accessMode = "editor",
                 accessOwner = false,
@@ -810,12 +802,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
     @Test
     fun updateAutomaticMcpEndpointRefreshesConnectedOverviewAndAccounts() =
         withCustomModel(
-            mcpConnector(
-                slug = "_auto_mcp",
-                displayName = "Auto MCP",
-                endpoint = "https://old-mcp.example.com/mcp",
-                authMode = "automatic",
-            ),
+            mcpConnector("_auto_mcp", "Auto MCP", "https://old-mcp.example.com/mcp", "automatic"),
             configure = {
                 it.addCustomAccount(
                     connectionId = CUSTOM_HTTP_ACCOUNT,
@@ -942,12 +929,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
         assertNull(automaticOAuthProblem(httpError(502)))
 
         withCustomModel(
-            mcpConnector(
-                slug = "_mcp_auto",
-                displayName = "Auto MCP",
-                endpoint = "https://mcp.example.com/mcp",
-                authMode = "automatic",
-            ),
+            mcpConnector("_mcp_auto", "Auto MCP", "https://mcp.example.com/mcp", "automatic"),
         ) { fixture, model ->
             model.selectCustom(CUSTOM_MCP_ID, requireAccounts = true)
             model.openCustomAuthorization(connectionId = null)

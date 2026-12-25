@@ -11,17 +11,13 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Insets
-import android.os.Build
-import android.os.Bundle
-import android.os.Looper
+import android.os.*
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
+import android.view.inputmethod.*
 import android.view.inspector.WindowInspector
-import androidx.activity.ComponentActivity
-import androidx.activity.ComponentDialog
+import androidx.activity.*
 import androidx.annotation.StringRes
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.lazy.*
@@ -33,9 +29,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
+import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -98,12 +93,10 @@ internal fun prepareTestApplicationPermissions(app: Application) {
 internal interface ComposeRuleFixture {
     val compose: ComposeTestRule
 
-    fun node(
-        matcher: SemanticsMatcher,
-        useUnmergedTree: Boolean = false,
-    ) = compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
+    fun node(matcher: Matcher, useUnmergedTree: Boolean = false) =
+        compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
 
-    fun unmergedNode(matcher: SemanticsMatcher) = node(matcher, useUnmergedTree = true)
+    fun unmergedNode(matcher: Matcher) = node(matcher, useUnmergedTree = true)
 
     fun tag(tag: String, useUnmergedTree: Boolean = false) =
         compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
@@ -145,11 +138,9 @@ internal interface ComposeRuleFixture {
     }
 
     fun dismissByDragHandle() {
-        node(
-                hasContentDescription("Drag handle") and
-                    SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
-            )
-            .performSemanticsAction(SemanticsActions.Dismiss)
+        val matcher =
+            hasContentDescription("Drag handle") and Matcher.keyIsDefined(SemanticsActions.Dismiss)
+        node(matcher).performSemanticsAction(SemanticsActions.Dismiss)
     }
 
     fun assertSearchCategoriesDisplayed() {
@@ -161,9 +152,7 @@ internal interface ComposeRuleFixture {
                 "search_type_Artifacts",
                 "search_type_Workflows",
                 "search_type_Connectors",
-            )) {
-            tag(chipTag).scrollAndAssertDisplayed()
-        }
+            )) tag(chipTag).scrollAndAssertDisplayed()
     }
 
     fun SemanticsNodeInteraction.assertRawDraft(expected: String) =
@@ -225,20 +214,20 @@ internal interface ComposeRuleFixture {
 
     fun advanceFrame() = compose.mainClock.advanceTimeByFrame()
 
-    fun nodeCount(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false) =
+    fun nodeCount(matcher: Matcher, useUnmergedTree: Boolean = false) =
         compose.onAllNodes(matcher, useUnmergedTree = useUnmergedTree).fetchSemanticsNodes().size
 
-    fun hasAny(matcher: SemanticsMatcher, useUnmergedTree: Boolean = false) =
+    fun hasAny(matcher: Matcher, useUnmergedTree: Boolean = false) =
         nodeCount(matcher, useUnmergedTree) != 0
 
     fun waitExists(
-        matcher: SemanticsMatcher,
+        matcher: Matcher,
         timeoutMillis: Long = 10_000,
         useUnmergedTree: Boolean = false,
     ) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis, useUnmergedTree = useUnmergedTree)
 
     fun awaitMatch(
-        matcher: SemanticsMatcher,
+        matcher: Matcher,
         timeoutMillis: Long = 10_000,
         useUnmergedTree: Boolean = false,
     ): SemanticsNodeInteraction {
@@ -252,25 +241,18 @@ internal interface ComposeRuleFixture {
     fun waitDesc(label: String, timeoutMillis: Long = 10_000) =
         waitExists(hasContentDescription(label), timeoutMillis)
 
-    fun waitGone(
-        matcher: SemanticsMatcher,
-        timeoutMillis: Long = 10_000,
-    ) = compose.waitUntilDoesNotExist(matcher, timeoutMillis)
+    fun waitGone(matcher: Matcher, timeoutMillis: Long = 10_000) =
+        compose.waitUntilDoesNotExist(matcher, timeoutMillis)
 
-    fun waitAny(
-        matcher: SemanticsMatcher,
-        timeoutMillis: Long = 10_000,
-    ) = compose.waitUntil(timeoutMillis) { hasAny(matcher) }
+    fun waitAny(matcher: Matcher, timeoutMillis: Long = 10_000) =
+        compose.waitUntil(timeoutMillis) { hasAny(matcher) }
 
-    fun awaitAnyMatch(
-        matcher: SemanticsMatcher,
-        timeoutMillis: Long = 10_000,
-    ): SemanticsNodeInteraction {
+    fun awaitAnyMatch(matcher: Matcher, timeoutMillis: Long = 10_000): SemanticsNodeInteraction {
         waitAny(matcher, timeoutMillis)
         return node(matcher)
     }
 
-    fun awaitMainMatch(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+    fun awaitMainMatch(matcher: Matcher): SemanticsNodeInteraction {
         waitMainNode(matcher)
         return node(matcher)
     }
@@ -372,15 +354,15 @@ internal fun TestOkouApplication.submitTestNotification(
     runId: String = HISTORY_RUN,
     workspaceId: String = "org-a",
 ) {
-    notificationTaps.submit(
+    val notificationDestination =
         NotificationDestination(
             userId = "user-a",
             workspaceId = workspaceId,
             threadId = threadId,
             runId = runId,
             notificationId = notificationId,
-        ),
-    )
+        )
+    notificationTaps.submit(notificationDestination)
 }
 
 internal fun MainActivityComposeFixture.tapUnavailableWorkspaceNotification() {
@@ -411,17 +393,17 @@ internal fun testInputModeManager(
 internal fun inTag(tag: String) = hasAnyAncestor(hasTestTag(tag))
 
 internal fun stateDesc(value: String) =
-    SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, value)
+    Matcher.expectValue(SemanticsProperties.StateDescription, value)
 
 internal val politeLiveRegion =
-    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+    Matcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 internal val indeterminateProgress =
-    SemanticsMatcher.expectValue(
+    Matcher.expectValue(
         SemanticsProperties.ProgressBarRangeInfo,
         ProgressBarRangeInfo.Indeterminate,
     )
 
-internal fun hasFindMatchCount(count: Int): SemanticsMatcher =
+internal fun hasFindMatchCount(count: Int): Matcher =
     stateDesc(if (count == 1) "1 matching message" else "$count matching messages")
 
 internal val WorkspaceKeyboardInputModeManager = keyboardInputModeManager()
@@ -487,13 +469,12 @@ internal fun historyRowsResponse(
     lastEventId: String = HISTORY_LAST_EVENT,
     lastSeqId: Long = 37,
 ): MockResponse =
-    jsonResponse(
-        """{"rows":[$rows],"cursor":{"lastEventId":"$lastEventId","lastSeqId":$lastSeqId},"hasMore":false}""",
-    )
+    """{"rows":[$rows],"cursor":{"lastEventId":"$lastEventId","lastSeqId":$lastSeqId},"hasMore":false}"""
+        .toJsonResponse()
 
-internal fun emptyCatchUpResponse() = jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+internal fun emptyCatchUpResponse() = """{"events":{},"notFoundThreads":[]}""".toJsonResponse()
 
-internal fun emptyIndicatorsResponse() = jsonResponse("""{"threads":{},"unreadAt":{}}""")
+internal fun emptyIndicatorsResponse() = """{"threads":{},"unreadAt":{}}""".toJsonResponse()
 
 internal fun httpStatusResponse(code: Int, retryAfter: String? = null): MockResponse =
     MockResponse().setResponseCode(code).apply {
@@ -573,17 +554,16 @@ internal fun PixelMap.countColor(expected: Color, tolerance: Float = 0.02f): Int
                     abs(pixel.green - expected.green) <= tolerance &&
                     abs(pixel.blue - expected.blue) <= tolerance &&
                     abs(pixel.alpha - expected.alpha) <= tolerance
-            ) {
+            )
                 matches++
-            }
         }
     }
     return matches
 }
 
 /** A table's copy is an accessibility action on the table itself, not a button of its own. */
-internal val hasTableCopy: SemanticsMatcher =
-    SemanticsMatcher("has the Copy table action") { node ->
+internal val hasTableCopy: Matcher =
+    Matcher("has the Copy table action") { node ->
         node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any {
             it.label == "Copy table"
         }
@@ -623,11 +603,8 @@ internal fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoo
 internal fun SemanticsNodeInteraction.focus(
     assertSuccess: Boolean = true,
 ): SemanticsNodeInteraction =
-    if (assertSuccess) {
-        performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-    } else {
-        performSemanticsAction(SemanticsActions.RequestFocus)
-    }
+    if (assertSuccess) performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+    else performSemanticsAction(SemanticsActions.RequestFocus)
 
 internal fun SemanticsNodeInteraction.press(key: Key): SemanticsNodeInteraction = performKeyInput {
     pressKey(key)
@@ -680,11 +657,8 @@ internal fun runWithCleanups(vararg cleanups: () -> Unit, block: () -> Unit) {
             }
         }
         val primary = testError
-        if (primary != null) {
-            cleanupError?.let(primary::addSuppressed)
-        } else {
-            cleanupError?.let { throw it }
-        }
+        if (primary != null) cleanupError?.let(primary::addSuppressed)
+        else cleanupError?.let { throw it }
     }
 }
 
@@ -830,11 +804,9 @@ internal fun dispatchImeInsets(
 ) {
     val ime = WindowInsets.Type.ime()
     val builder =
-        if (preserveExisting) {
+        if (preserveExisting)
             WindowInsets.Builder(decorView.rootWindowInsets ?: WindowInsets.CONSUMED)
-        } else {
-            WindowInsets.Builder()
-        }
+        else WindowInsets.Builder()
     val insets =
         builder.setInsets(ime, Insets.of(0, 0, 0, imeHeightPx)).setVisible(ime, visible).build()
     decorView.dispatchApplyWindowInsets(insets)

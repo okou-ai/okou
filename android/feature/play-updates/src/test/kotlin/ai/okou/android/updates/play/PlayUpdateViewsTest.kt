@@ -6,15 +6,13 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
-import androidx.compose.runtime.retain.LocalRetainedValuesStoreProvider
-import androidx.compose.runtime.retain.retainManagedRetainedValuesStore
+import androidx.compose.runtime.retain.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
-import com.google.android.gms.tasks.Task
-import com.google.android.gms.tasks.TaskCompletionSource
+import com.google.android.gms.tasks.*
 import com.google.android.play.core.appupdate.AppUpdateManager
 import com.google.android.play.core.appupdate.testing.FakeAppUpdateManager
 import com.google.android.play.core.install.InstallException
@@ -103,15 +101,14 @@ class PlayUpdateViewsTest {
         compose.onNodeWithText("Retry download").assertIsEnabled().performClick()
         compose.runOnIdle { status.value = PlayUpdateStatus(delivery = PlayDelivery.Downloaded) }
         compose.onNodeWithText("Install and restart").assertIsEnabled().performClick()
-        assertEquals(
+        val expected =
             listOf(
                 PlayRequest.Check,
                 PlayRequest.Download,
                 PlayRequest.Download,
                 PlayRequest.Install,
-            ),
-            requests,
-        )
+            )
+        assertEquals(expected, requests)
         assertTrue(launches.isEmpty())
     }
 
@@ -121,7 +118,7 @@ class PlayUpdateViewsTest {
         play.setUpdateAvailable(42)
         compose.setContent {
             val window = retainManagedRetainedValuesStore()
-            if (attached.value) {
+            if (attached.value)
                 LocalRetainedValuesStoreProvider(window) {
                     PlayUpdateSession(false, { manager }) { current, request ->
                         PlayUpdateContent("ai.okou.android", "1.0.0", false, current, request) {
@@ -132,7 +129,6 @@ class PlayUpdateViewsTest {
                         }
                     }
                 }
-            }
         }
         compose.onNodeWithText("App updates").performClick()
         compose.onNodeWithText("Update").performClick()

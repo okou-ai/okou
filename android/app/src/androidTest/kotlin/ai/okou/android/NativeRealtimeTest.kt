@@ -3,9 +3,9 @@ package ai.okou.android
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.*
+import ai.okou.android.chat.RealtimePhase as Phase
 import ai.okou.android.core.ui.R as UiR
-import android.graphics.Point
-import android.graphics.Rect
+import android.graphics.*
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.*
@@ -13,10 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.*
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.*
 import java.util.regex.Pattern
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
@@ -38,12 +35,11 @@ class NativeRealtimeTest {
             fixture.followup = { request ->
                 val key = parseJsonObject(request.body.clone().readUtf8()).getValue("userEventId")
 
-                jsonResponse(
-                    """{"userEventId":$key,"followup":{"prompt":"$followupPrompt","kind":"talk"},"status":"available"}""",
-                )
+                """{"userEventId":$key,"followup":{"prompt":"$followupPrompt","kind":"talk"},"status":"available"}"""
+                    .toJsonResponse()
             }
             val external = TestRealtimeService()
-            external.snapshot.value = RealtimeSnapshot(RealtimePhase.Connecting)
+            external.snapshot.value = RealtimeSnapshot(Phase.Connecting)
             replace(app::chatService, fixture.service)
             replace(app::realtimeService, external)
             replace(app::journalStore, journal)
@@ -177,10 +173,9 @@ class NativeRealtimeTest {
             device.pressBackKey()
             ime(false)
             val replyBounds = checkNotNull(device.findObject(reply)).visibleBounds
-            external.snapshot.value =
-                external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
+            external.snapshot.value = external.snapshot.value.copy(phase = Phase.Unavailable)
             condition("Disconnect keeps the conversation visible without a retry action") {
-                updates?.phase?.value == RealtimePhase.Unavailable &&
+                updates?.phase?.value == Phase.Unavailable &&
                     device.findObject(reply)?.visibleBounds == replyBounds &&
                     listOf(UiR.string.okou_retry, UiR.string.recovery_retry).none {
                         device.hasObject(label(app.getString(it)))
@@ -193,9 +188,8 @@ class NativeRealtimeTest {
                 val seq = sequence.get()
                 val fresh =
                     (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) < seq
-                jsonResponse(
-                    """{"events":[${if (fresh) chatEventWire(seq = seq, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa${if (seq == 41L) "41" else "52"}", kind = "renamed", title = title.get()) else ""}],"hasMore":false}""",
-                )
+                """{"events":[${if (fresh) chatEventWire(seq = seq, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa${if (seq == 41L) "41" else "52"}", kind = "renamed", title = title.get()) else ""}],"hasMore":false}"""
+                    .toJsonResponse()
             }
             val extraId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
             fixture.historyRows = { request ->
@@ -217,12 +211,11 @@ class NativeRealtimeTest {
                             ),
                     )
                 val rows = original.filter { it.first > cursor }.joinToString(",") { it.second }
-                jsonResponse(
-                    """{"rows":[$rows],"cursor":{"lastEventId":"$extraId","lastSeqId":41},"hasMore":false}""",
-                )
+                """{"rows":[$rows],"cursor":{"lastEventId":"$extraId","lastSeqId":41},"hasMore":false}"""
+                    .toJsonResponse()
             }
             external.snapshot.value =
-                RealtimeSnapshot(RealtimePhase.Connected, 1, changes = ChatChanges(resync = true))
+                RealtimeSnapshot(Phase.Connected, 1, changes = ChatChanges(resync = true))
             text("Changed on another client")
             val queueTitle = app.getString(R.string.conversation_queue_count, 1)
             step = "Open the externally updated queue"
@@ -266,9 +259,8 @@ class NativeRealtimeTest {
                     .joinToString(",")
                 val lastId = if (saved) streamedEvent else activeInput
                 val lastSeq = if (saved) 54 else 53
-                jsonResponse(
-                    """{"rows":[$rows],"cursor":{"lastEventId":"$lastId","lastSeqId":$lastSeq},"hasMore":false}""",
-                )
+                """{"rows":[$rows],"cursor":{"lastEventId":"$lastId","lastSeqId":$lastSeq},"hasMore":false}"""
+                    .toJsonResponse()
             }
             external.invalidate()
             condition { external.target.value?.runId == activeRun }
@@ -284,35 +276,18 @@ class NativeRealtimeTest {
                         value,
                     ),
                 )
+            fun awaitOutput(expected: String) = condition {
+                val messages = historyModel?.output?.state?.value?.messages
+                messages?.singleOrNull()?.blocks?.singleOrNull()?.text == expected
+            }
             external.output(chunk(0, "Live native "))
             external.output(chunk(0, "duplicate"))
             external.output(chunk(1, "answer"))
-            condition {
-                historyModel
-                    ?.output
-                    ?.state
-                    ?.value
-                    ?.messages
-                    ?.singleOrNull()
-                    ?.blocks
-                    ?.singleOrNull()
-                    ?.text == "Live native answer"
-            }
+            awaitOutput("Live native answer")
             reveal("Live native answer")
             external.output(chunk(3, " after a gap"))
-            condition {
-                historyModel
-                    ?.output
-                    ?.state
-                    ?.value
-                    ?.messages
-                    ?.singleOrNull()
-                    ?.blocks
-                    ?.singleOrNull()
-                    ?.text == "Live native answer after a gap"
-            }
-            external.snapshot.value =
-                external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
+            awaitOutput("Live native answer after a gap")
+            external.snapshot.value = external.snapshot.value.copy(phase = Phase.Unavailable)
             condition {
                 historyModel?.output?.state?.value?.phase ==
                     ai.okou.android.chat.RunOutputPhase.CatchingUp
@@ -320,7 +295,7 @@ class NativeRealtimeTest {
             text("Live native answer after a gap")
             external.snapshot.value =
                 external.snapshot.value.copy(
-                    phase = RealtimePhase.Connected,
+                    phase = Phase.Connected,
                     revision = external.snapshot.value.revision + 1,
                 )
             external.output(chunk(4, " after reconnect"))
@@ -347,14 +322,13 @@ class NativeRealtimeTest {
                             errorResponse("CONTROL_UNCERTAIN", "Result unavailable", 503)
                         } else {
                             followup.set(wire.str("clientEventId"))
-                            jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
+                            """{"threadId":"$CHAT_PERSONAL"}""".toJsonResponse(201)
                         }
                     }
                     path.contains("/inputs/") -> {
                         val id = checkNotNull(followup.get())
-                        jsonResponse(
-                            """{"threadId":"$CHAT_PERSONAL","eventId":"$id","input":{"eventId":"$id","seqId":55,"createdAt":"$CHAT_DATE"},"replacement":null,"status":"queued","runId":null,"terminal":null}""",
-                        )
+                        """{"threadId":"$CHAT_PERSONAL","eventId":"$id","input":{"eventId":"$id","seqId":55,"createdAt":"$CHAT_DATE"},"replacement":null,"status":"queued","runId":null,"terminal":null}"""
+                            .toJsonResponse()
                     }
                     else -> null
                 }
@@ -382,9 +356,8 @@ class NativeRealtimeTest {
                 }
                     .map { ai.okou.android.chat.HistoryEvent.decode(it) }
                 val last = rows.last()
-                jsonResponse(
-                    """{"rows":[${rows.filter { it.seqId > since }.joinToString(",") { it.archiveJson() }}],"cursor":{"lastEventId":"${last.id}","lastSeqId":${last.seqId}},"hasMore":false}""",
-                )
+                """{"rows":[${rows.filter { it.seqId > since }.joinToString(",") { it.archiveJson() }}],"cursor":{"lastEventId":"${last.id}","lastSeqId":${last.seqId}},"hasMore":false}"""
+                    .toJsonResponse()
             }
             checkNotNull(device.findObject(editText())).setText("Native follow-up")
             val selector = app.pkgDesc(UiR.string.composer_send).clickable(true).enabled(true)
@@ -440,20 +413,16 @@ class NativeRealtimeTest {
             assertFalse(
                 device.hasObject(label(app.getString(R.string.conversation_stop_unconfirmed))),
             )
-            val actual = interrupted.get()!!.str("interruptsRunId")
-            assertEquals(activeRun, actual)
-            scenario.onActivity {
-                assertEquals(1, controls?.uiState?.value?.pending?.size)
-            }
+            assertEquals(activeRun, interrupted.get()!!.str("interruptsRunId"))
+            scenario.onActivity { assertEquals(1, controls?.uiState?.value?.pending?.size) }
             assertEquals(1, controlPosts.get())
-            external.snapshot.value =
-                external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
-            condition { updates?.phase?.value == RealtimePhase.Unavailable }
+            external.snapshot.value = external.snapshot.value.copy(phase = Phase.Unavailable)
+            condition { updates?.phase?.value == Phase.Unavailable }
             publishControl.set(true)
             controlResponse.countDown()
             external.snapshot.value =
                 external.snapshot.value.copy(
-                    phase = RealtimePhase.Connected,
+                    phase = Phase.Connected,
                     revision = external.snapshot.value.revision + 1,
                     changes = ChatChanges(resync = true),
                 )
@@ -489,8 +458,7 @@ class NativeRealtimeTest {
                             ),
                         ),
                 )
-                jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
-                    .setResponseCode(201)
+                """{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""".toJsonResponse(201)
             }
             external.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
             condition("The failure is confirmed before scrolling to the recovery action") {
@@ -597,11 +565,10 @@ private fun NativeCaseScope.revealText(
 
 private fun NativeCaseScope.refreshAccessibilityCache() {
     // API 35 can retain stale Compose nodes or bounds after updates or scrolls without events.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
         check(instrumentation.uiAutomation.clearCache()) {
             "Native accessibility cache could not be cleared"
         }
-    }
 }
 
 private fun NativeCaseScope.findVisibleText(selector: BySelector): UiObject2? {
@@ -618,11 +585,9 @@ private fun NativeCaseScope.largestScrollable(selector: BySelector): UiObject2? 
 
 private fun UiObject2.canScrollVertically(direction: Direction): Boolean {
     val action =
-        if (direction == Direction.DOWN) {
+        if (direction == Direction.DOWN)
             AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN
-        } else {
-            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP
-        }
+        else AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP
     return accessibilityNodeInfo.actionList.any { it.id == action.id }
 }
 

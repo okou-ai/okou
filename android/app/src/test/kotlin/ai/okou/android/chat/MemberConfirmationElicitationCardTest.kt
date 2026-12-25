@@ -129,9 +129,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
     protected fun withHeldSend(block: () -> Unit) {
         val release = CompletableDeferred<Unit>()
         api.send = { release.await() }
-        completeOnExit(release) {
-            block()
-        }
+        completeOnExit(release) { block() }
     }
 
     protected fun resync(cards: ConversationActionCards, before: () -> Unit = {}): Unit =
@@ -157,17 +155,12 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             form
         }
         render { ElicitationActionCard(target) }
-        completeOnExit(gate) {
-            block()
-        }
+        completeOnExit(gate) { block() }
     }
 
     private fun setupFailingReasonSheet(callbackMessage: String) {
-        val formPayload =
-            memberPayload(
-                fields = """"reason":{"type":"string","title":"Reason"}""",
-                required = """"reason"""",
-            )
+        val fields = """"reason":{"type":"string","title":"Reason"}"""
+        val formPayload = memberPayload(fields = fields, required = """"reason"""")
         backend.onRead = { _, _ -> pendingMemberForm(formPayload) }
         backend.onAnswer = { _, _, _, _ ->
             MemberConfirmationCallback(callbackMessage, refused = false)
@@ -299,10 +292,9 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             assertEquals(JsonPrimitive("DENY_ONCE"), response.content["approval_choice"])
             val sent = api.writes.single()
             assertEquals("Refused by the member.", sent.prompt)
-            assertEquals(
-                questionAnswerDocument("Refused by the member.", "I declined this request."),
-                sent.userMessage,
-            )
+            val expected =
+                questionAnswerDocument("Refused by the member.", "I declined this request.")
+            assertEquals(expected, sent.userMessage)
             assertEquals(request.requestId, sent.clientEventId)
         }
     }
@@ -564,12 +556,9 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
                 links = links,
                 code =
                     if (withCode) {
-                        ConversationCodeBody(
-                            ConversationCodeActions({ _, _ -> }, null, {}, {}),
-                            "msg-options",
-                            0,
-                            {},
-                        )
+                        val conversationCodeActions =
+                            ConversationCodeActions({ _, _ -> }, null, {}, {})
+                        ConversationCodeBody(conversationCodeActions, "msg-options", 0, {})
                     } else {
                         null
                     },

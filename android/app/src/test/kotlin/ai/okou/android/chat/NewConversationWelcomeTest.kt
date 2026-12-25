@@ -85,10 +85,8 @@ internal class NewConversationWelcomeTest {
 
         val diagnostic = "Expected visible entrance progress during greeting stagger"
         assertFalse(diagnostic, start.buffer.contentEquals(mid.buffer))
-        assertFalse(
-            "Expected greeting to continue settling after mid-entrance frame",
-            mid.buffer.contentEquals(settled.buffer),
-        )
+        val message = "Expected greeting to continue settling after mid-entrance frame"
+        assertFalse(message, mid.buffer.contentEquals(settled.buffer))
         val failureMessage = "Expected settled greeting to render avatar and words"
         assertTrue(failureMessage, nonWhitePixelCount(settled) > nonWhitePixelCount(start) + 200)
         val actual = compose.onAllNodesWithText("Hello brave new world").fetchSemanticsNodes().size
@@ -107,13 +105,12 @@ internal class NewConversationWelcomeTest {
             compose.mainClock.advanceTimeBy(1_100L)
             compose.waitForIdle()
 
-            assertEquals(
-                1,
+            val actual =
                 compose
                     .onAllNodesWithText("What are we working on, Mia?")
                     .fetchSemanticsNodes()
-                    .size,
-            )
+                    .size
+            assertEquals(1, actual)
             val diagnostic = "Expected extended tagline to finish settling cleanly"
             assertTrue(diagnostic, nonWhitePixelCount(capturePixels("greeting-host")) > 200)
         }
@@ -287,11 +284,9 @@ internal class NewConversationWelcomeTest {
 
     private fun nonWhitePixelCount(pixels: PixelMap): Int {
         var count = 0
-        for (y in 0 until pixels.height) {
-            for (x in 0 until pixels.width) {
-                val p = pixels[x, y]
-                if (p.red < 0.95f || p.green < 0.95f || p.blue < 0.95f) count++
-            }
+        for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+            val p = pixels[x, y]
+            if (p.red < 0.95f || p.green < 0.95f || p.blue < 0.95f) count++
         }
         return count
     }

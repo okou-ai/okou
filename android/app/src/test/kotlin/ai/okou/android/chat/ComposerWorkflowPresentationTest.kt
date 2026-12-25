@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.chat.ComposerWorkflowCatalogSnapshot as CatalogSnapshot
 import ai.okou.android.workflows.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -66,8 +67,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         assertDisplayed("/check-1")
         val bounds = text("/check-1").bounds()
         compose.runOnIdle {
-            val snapshot = ComposerWorkflowCatalogSnapshot(listOf(alpha, beta), listOf(beta.id))
-            state = ComposerWorkflowState(snapshot)
+            state = ComposerWorkflowState(CatalogSnapshot(listOf(alpha, beta), listOf(beta.id)))
         }
         assertEquals(bounds, text("/check-1").bounds())
         compose.runOnIdle {
@@ -75,9 +75,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             position.requestScrollToItem(1)
         }
         assertDisplayed("/check-2")
-        onIdle {
-            skills = ComposerSkills.Loaded(rows.drop(1))
-        }
+        onIdle { skills = ComposerSkills.Loaded(rows.drop(1)) }
         assertDisplayed("/check-2")
         compose.runOnIdle { assertEquals(0, position.firstVisibleItemIndex) }
         compose.runOnIdle { position.requestScrollToItem(4) }
@@ -211,15 +209,13 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         withComposer(
             prepare = { fixture, workflows, file ->
                 val _ = file.parentFile?.mkdirs()
-                val cached =
-                    ComposerWorkflowSnapshot(
-                        listOf(ComposerWorkflow(alpha.id, alpha.name, alpha.displayName, null)),
-                        emptyList(),
-                    )
+                val composerWorkflows =
+                    listOf(ComposerWorkflow(alpha.id, alpha.name, alpha.displayName, null))
+                val cached = ComposerWorkflowSnapshot(composerWorkflows, emptyList())
                 file.writeText(Json.encodeToString(cached))
                 fixture.chats.searchWorkflows = {
                     runBlocking { response.await() }
-                    jsonResponse("[]")
+                    "[]".toJsonResponse()
                 }
                 compose.runOnUiThread {
                     workflows.foregroundChanged(true)
@@ -248,9 +244,8 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                     """{"workflows":[{"id":"$id","name":"review-changes","displayName":"Before","description":null}],"recent":["$id"]}""",
                 )
                 fixture.chats.searchWorkflows = {
-                    jsonResponse(
-                        """[{"id":"$id","name":"review-changes","displayName":"After","description":null,"visibility":"private","ownerUserId":"user-a","createdAt":"2026-04-01T12:00:00.000Z","canManage":true,"canPublish":true,"official":null,"shadowedBy":null,"importSource":null}]""",
-                    )
+                    """[{"id":"$id","name":"review-changes","displayName":"After","description":null,"visibility":"private","ownerUserId":"user-a","createdAt":"2026-04-01T12:00:00.000Z","canManage":true,"canPublish":true,"official":null,"shadowedBy":null,"importSource":null}]"""
+                        .toJsonResponse()
                 }
                 compose.runOnUiThread {
                     workflows.foregroundChanged(true)
@@ -322,9 +317,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         compose.runOnIdle { model.open(target) }
         waitMainIdle(5_000) { model.uiState.value.entry(target).text == text }
         val input = tag("message_input")
-        input.performSemanticsAction(SemanticsActions.SetSelection) {
-            assertTrue(it(3, 3, false))
-        }
+        input.performSemanticsAction(SemanticsActions.SetSelection) { assertTrue(it(3, 3, false)) }
         input.focus(assertSuccess = false)
         waitTag(suggestionTag, 5_000)
         fun selection() = input.selectionRange()
@@ -424,10 +417,9 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             assertDisplayed("Recently used")
             text("/weekly-plan").assertIsNotDisplayed()
             input.press(Key.Enter)
-            assertEquals(
-                "/",
-                input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.trimEnd(),
-            )
+            val actual =
+                input.fetchSemanticsNode().config[SemanticsProperties.EditableText].text.trimEnd()
+            assertEquals("/", actual)
         }
 
     private fun showNotice(model: ChatComposerModel, feedback: SnackbarHostState) {
@@ -517,9 +509,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     private class FakeCatalog(initial: List<ComposerWorkflowChoice>?) : ComposerWorkflowCatalog {
         private val state =
             MutableStateFlow(
-                ComposerWorkflowState(
-                    snapshot = initial?.let { ComposerWorkflowCatalogSnapshot(it, emptyList()) },
-                ),
+                ComposerWorkflowState(initial?.let { CatalogSnapshot(it, emptyList()) }),
             )
         override val updates = state
 
@@ -529,10 +519,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
 
         fun publish(workflows: List<ComposerWorkflowChoice>, recent: List<String> = emptyList()) {
             state.value =
-                state.value.copy(
-                    snapshot = ComposerWorkflowCatalogSnapshot(workflows, recent),
-                    failed = false,
-                )
+                state.value.copy(snapshot = CatalogSnapshot(workflows, recent), failed = false)
         }
 
         fun deny() {
@@ -552,7 +539,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
 
         fun mount() = compose.setOkouContent {
             val state = rememberComposerSuggestionPickerState()
-            if (visible) {
+            if (visible)
                 SettingsSheet(
                     "Workflows",
                     onDismiss = { visible = false },
@@ -562,7 +549,6 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                         selected = (it as WorkflowMatch).workflow
                     }
                 }
-            }
         }
 
         fun publish(updated: List<ComposerWorkflowChoice>, recentIds: List<String> = emptyList()) {

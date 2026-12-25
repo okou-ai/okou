@@ -13,8 +13,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.*
 import androidx.navigationevent.NavigationEvent
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
@@ -88,12 +87,8 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         val actions = mutableListOf<String>()
         renderUnderlay(Modifier.clickable { actions += "detail" }) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Button(
-                    onClick = { actions += "home" },
-                    modifier = Modifier.testTag("home-action"),
-                ) {
-                    Text("Home action")
-                }
+                val modifier = Modifier.testTag("home-action")
+                Button(onClick = { actions += "home" }, modifier = modifier) { Text("Home action") }
             }
         }
         tag("detail").performTouchInput { click() }
@@ -128,8 +123,8 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     transition = { from, to, _ ->
                         WorkspacePageTransition(if (to > from) Direction.Push else Direction.Pop)
                     },
-                ) { current ->
-                    Box(Modifier.fillMaxSize().testTag("page-$current"))
+                ) {
+                    Box(Modifier.fillMaxSize().testTag("page-$it"))
                 }
             }
         }
@@ -430,15 +425,14 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                         threadId = CHAT_PERSONAL,
                         listState = list,
                         visible = routeVisible,
-                        recovery = {
-                            LifecycleResumeEffect(Unit) {
-                                resumedCount++
-                                active = true
-                                onPauseOrDispose { active = false }
-                            }
-                            Text("Recovery")
-                        },
-                    )
+                    ) {
+                        LifecycleResumeEffect(Unit) {
+                            resumedCount++
+                            active = true
+                            onPauseOrDispose { active = false }
+                        }
+                        Text("Recovery")
+                    }
                 }
             }
             waitIdle(5_000) { history.uiState.value.phase == HistoryPhase.Ready }
@@ -479,13 +473,9 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     BankingCardKey.forCard(bankingRequest, "message", bankingBlock.originalUrl)
                 var interactive by mutableStateOf(false)
                 compose.runOnUiThread { model.activate(cardKey) }
-                waitMainIdle(5_000) {
-                    model.state.value.status != null
-                }
+                waitMainIdle(5_000) { model.state.value.status != null }
                 compose.runOnUiThread { model.startConnect(cardKey) }
-                waitMainIdle(5_000) {
-                    model.state.value.connectLaunch != null
-                }
+                waitMainIdle(5_000) { model.state.value.connectLaunch != null }
                 compose.setOkouContent {
                     CompositionLocalProvider(
                         LocalDestinationInteractive provides interactive,

@@ -52,13 +52,12 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             assertFalse(model.canSend())
             val actual = model.uiState.value.visualization(ComposerTarget(projectId = CHAT_PROJECT))
             assertEquals(report, actual)
-            assertEquals(
+            val expected =
                 mapOf(
                     existing.key to DraftVisualization(charts),
                     home.key to DraftVisualization(report),
-                ),
-                store.journal().visualizations,
-            )
+                )
+            assertEquals(expected, store.journal().visualizations)
             assertTrue(service.drafts.isEmpty())
             assertTrue(service.requests.isEmpty())
 
@@ -96,15 +95,14 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             assertEquals(listOf(file), draft.attachments)
             model.send(existing)
             runCurrent()
-            assertEquals(
+            val expected =
                 wireMessage(
                     listOf(context(webReport)) +
                         body.take(2) +
                         draft.feedbackBlocks.single().toDraftPart(trimForSend = true) +
                         file.draftPart(),
-                ),
-                service.requests.single().userMessage,
-            )
+                )
+            assertEquals(expected, service.requests.single().userMessage)
             assertNull(model.uiState.value.visualization(existing))
         }
 

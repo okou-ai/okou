@@ -190,9 +190,8 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
     fun corruptEmptyAndMissingPayloadsDegradeSafelyToOctetStream() {
         val corrupt = File(temporary.root, "corrupt").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
         val empty = File(temporary.root, "empty").apply { writeBytes(ByteArray(0)) }
-        val missing = File(temporary.root, "does-not-exist")
 
-        for (file in listOf(corrupt, empty, missing)) {
+        for (file in listOf(corrupt, empty, File(temporary.root, "does-not-exist"))) {
             assertNull(sniffStagedImageMimeType(file))
             val initial = DraftChatAttachment("k", "payload", "application/octet-stream")
             val finalized = finalizeStagedAttachment(initial, file, 4L)
@@ -225,8 +224,7 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
         unchanged("application/octet-stream", "raw")
         assertEquals("notes.txt", normalizeAttachmentFilename("notes", "text/plain"))
         assertEquals("data.json.xml", normalizeAttachmentFilename("data.json", "text/xml"))
-        val longBase = "a".repeat(260)
-        val normalizedLong = normalizeAttachmentFilename(longBase, "image/png")
+        val normalizedLong = normalizeAttachmentFilename("a".repeat(260), "image/png")
         assertEquals(255, normalizedLong.length)
         assertTrue(normalizedLong.endsWith(".png"))
     }
@@ -271,15 +269,13 @@ internal class ChatAttachmentMetadataTest : ChatComposerModelTestFixture() {
             val blockedUploads = MutableStateFlow(0)
             val releaseUploads = CompletableDeferred<Unit>()
             val delegate = checkNotNull(service.attachmentService)
-            service.setAttachmentService(
-                upload = { file, attachment ->
-                    if (attachment.filename != "third.txt") {
-                        blockedUploads.update { it + 1 }
-                        releaseUploads.await()
-                    }
-                    delegate.uploadChatAttachment(file, attachment) {}
-                },
-            )
+            service.setAttachmentService({ file, attachment ->
+                if (attachment.filename != "third.txt") {
+                    blockedUploads.update { it + 1 }
+                    releaseUploads.await()
+                }
+                delegate.uploadChatAttachment(file, attachment) {}
+            })
 
             val first = Uri.parse("content://com.external.slots/first.txt")
             val second = Uri.parse("content://com.external.slots/second.txt")

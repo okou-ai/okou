@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.settings.CreditUsageKind as Kind
+import ai.okou.android.settings.CreditUsagePagination as Pagination
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -95,19 +96,14 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
         val state =
             sampleMineState(loadMoreFailed = false).let { current ->
                 val page = current.myData.value!!
-                current.copy(
-                    myData =
-                        SettingsRead(
-                            page.copy(
-                                rows =
-                                    page.rows.map { row ->
-                                        if (row.threadId == null) {
-                                            row.copy(title = "Unavailable thread")
-                                        } else row
-                                    },
-                            ),
-                        ),
-                )
+                val newRows =
+                    page.rows.map { row ->
+                        if (row.threadId == null) {
+                            row.copy(title = "Unavailable thread")
+                        } else row
+                    }
+                val settingsRead = SettingsRead(page.copy(rows = newRows))
+                current.copy(myData = settingsRead)
             }
         renderUsage(state = state, showTeamTab = false)
 
@@ -149,10 +145,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     fun exitingCreditUsagePageRetainsLoadedRowsOnHideAndRecoversAfterMidExitRewind() {
         val samplePage =
             checkNotNull(sampleMineState(loadMoreFailed = false).myData.value)
-                .copy(
-                    pagination = CreditUsagePagination(page = 1, pageSize = 20, total = 2),
-                    hasMore = false,
-                )
+                .copy(pagination = Pagination(page = 1, pageSize = 20, total = 2), hasMore = false)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         var usageReads = 0
         val service =
@@ -332,7 +325,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                 ),
                             ),
                         totalCredits = 150.5,
-                        pagination = CreditUsagePagination(page = 1, pageSize = 20, total = 25),
+                        pagination = Pagination(page = 1, pageSize = 20, total = 25),
                         hasMore = true,
                     ),
                 ),

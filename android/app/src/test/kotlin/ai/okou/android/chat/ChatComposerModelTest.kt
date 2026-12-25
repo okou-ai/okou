@@ -13,11 +13,9 @@ import ai.okou.android.chat.ComposerEntry as Entry
 import ai.okou.android.chat.ComposerInlineMention as Mention
 import ai.okou.android.chat.ComposerPrefillResult as PrefillResult
 import ai.okou.android.chat.TextDisposition as Disposition
-import android.content.ContentProvider
-import android.content.ContentValues
+import android.content.*
 import android.content.pm.ProviderInfo
-import android.database.Cursor
-import android.database.MatrixCursor
+import android.database.*
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.*
@@ -61,16 +59,7 @@ private fun draftAttachment(
     staged: Boolean = false,
     reference: ChatAttachmentReference? = null,
     failure: AttachmentFailure? = null,
-) =
-    DraftChatAttachment(
-        key,
-        filename,
-        "text/plain",
-        size,
-        staged = staged,
-        reference = reference,
-        failure = failure,
-    )
+) = DraftChatAttachment(key, filename, "text/plain", size, staged, reference, failure)
 
 private fun textAttachmentRef(
     filename: String = "ready.txt",
@@ -315,7 +304,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
                     is NewProjectDest -> destination.projectId
                     else -> null
                 }
-            createThread(
+            val createThreadRequest =
                 CreateThreadRequest(
                     clientThreadId = request.clientThreadId,
                     eventId = request.chatThreadEventId,
@@ -333,17 +322,17 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
                         request.runOptions?.reasoningEffort?.let {
                             ReasoningEffort.valueOf(it.name)
                         },
-                ),
-            )
-            sendInput(
+                )
+            createThread(createThreadRequest)
+            val sendRequestVariant1 =
                 SendRequestVariant1(
                     prompt = request.prompt,
                     threadId = request.clientThreadId,
                     clientEventId = request.clientEventId,
                     userMessage = request.userMessage,
                     hasTextContent = request.hasTextContent,
-                ),
-            )
+                )
+            sendInput(sendRequestVariant1)
         }
 
         override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
@@ -364,18 +353,16 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
         }
 
         fun enableAttachments(beforeUpload: (DraftChatAttachment) -> Unit = {}): Unit =
-            setAttachmentService(
-                upload = { file, attachment ->
-                    beforeUpload(attachment)
-                    ChatAttachmentReference(
-                        attachment.key,
-                        attachment.filename,
-                        attachment.contentType,
-                        file.length(),
-                        "/artifacts/${attachment.key.replace("-", "")}.txt",
-                    )
-                },
-            )
+            setAttachmentService({ file, attachment ->
+                beforeUpload(attachment)
+                ChatAttachmentReference(
+                    attachment.key,
+                    attachment.filename,
+                    attachment.contentType,
+                    file.length(),
+                    "/artifacts/${attachment.key.replace("-", "")}.txt",
+                )
+            })
 
         fun setAttachmentService(
             upload: suspend (File, DraftChatAttachment) -> ChatAttachmentReference,
@@ -447,9 +434,7 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
                     .testModel {
                         ChatComposerModel(service, store, scope, authorized, onFailure, {})
                     }
-                    .also {
-                        it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add)
-                    }
+                    .also { it.viewModelScope.coroutineContext[Job]?.let(scopeJobs::add) }
             }
             try {
                 action(service, store, ::model)
@@ -592,22 +577,16 @@ internal abstract class ChatComposerModelTestFixture : AppFilesFixture() {
         attachments: List<DraftChatAttachment> = emptyList(),
         format: Int = 3,
     ) {
-        persist(
-                identity,
-                ComposerJournal(
-                    format = format,
-                    drafts =
-                        mapOf(
-                            target.key to
-                                EditableComposerDraft(
-                                    text = text,
-                                    dirty = true,
-                                    attachments = attachments,
-                                ),
-                        ),
-                ),
+        val composerJournal =
+            ComposerJournal(
+                format,
+                drafts =
+                    mapOf(
+                        target.key to
+                            EditableComposerDraft(text, dirty = true, attachments = attachments),
+                    ),
             )
-            .await()
+        persist(identity, composerJournal).await()
     }
 
     protected suspend fun ComposerJournalStore.journal(scope: WorkspaceIdentity = identity) =
@@ -648,10 +627,8 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         val expected = listOf(refreshed.last())
         assertEquals(expected, model.attachments())
         assertEquals(expected, store.journal().drafts.getValue(existingRemote.key).attachments)
-        assertEquals(
-            plainDraftDocument("Compare copies", listOf(file)),
-            service.drafts[existingRemote],
-        )
+        val expectedValue = plainDraftDocument("Compare copies", listOf(file))
+        assertEquals(expectedValue, service.drafts[existingRemote])
     }
 
     @Test
@@ -699,10 +676,8 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertEquals("@Mac Review @Notes", content.text)
             assertEquals(listOf(Mention(0, 4, target), Mention(12, 18, other)), content.mentions)
             assertEquals(listOf(file), content.attachments)
-            assertEquals(
-                content.mentions,
-                store.journal().drafts.getValue(workspaceDraft.key).mentions,
-            )
+            val expected = content.mentions
+            assertEquals(expected, store.journal().drafts.getValue(workspaceDraft.key).mentions)
             assertTrue(service.firstInputs.isEmpty())
             val actualPrefillComputer = model.prefillComputer(CHAT_PERSONAL, "Mac", CHAT_PROJECT)
             assertEquals(PrefillResult.Ready, actualPrefillComputer)
@@ -710,12 +685,11 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             settleAfter { model.send(projectTarget) }
             val sent = service.firstInputs.single()
             assertEquals(CHAT_PROJECT, (sent.destination as ProjectDest).projectId)
-            assertEquals(
+            val expectedValue =
                 wireMessage(
                     composerMessageParts(content.text, content.mentions, content.attachments),
-                ),
-                sent.userMessage,
-            )
+                )
+            assertEquals(expectedValue, sent.userMessage)
         }
 
     @Test
@@ -747,8 +721,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertNull(model.entry(homeTarget).pending)
             assertEquals("@Mac @Mac is a label", model.entry(homeTarget).text)
             val bound = ComposerMentionTarget.Computer(CHAT_PERSONAL, "Mac")
-            val expectedList = listOf(Mention(0, 4, bound))
-            assertEquals(expectedList, model.uiState.value.mentions(homeTarget))
+            assertEquals(listOf(Mention(0, 4, bound)), model.uiState.value.mentions(homeTarget))
         }
 
     @Test
@@ -859,8 +832,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             val a = ComposerTarget(projectId = "a")
             val b = ComposerTarget(projectId = "b")
             val entries = mapOf(a.key to Entry(text = "A"), b.key to Entry(text = "B"))
-            val legacy = ComposerJournal(entries = entries)
-            store.persist(identity, legacy).await()
+            store.persist(identity, ComposerJournal(entries = entries)).await()
             val model = openModel(create, a, settle = true)
             assertEquals("A", model.entry(b).text)
             assertEquals(listOf("B"), store.journal().legacyDrafts.values.toList())
@@ -1139,9 +1111,7 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
                         "new:$CHAT_PROJECT" to Entry("项目 draft"),
                     ),
             )
-        withJournalStore { store ->
-            runStep { store.persist(identity, journal) }
-        }
+        withJournalStore { store -> runStep { store.persist(identity, journal) } }
         withJournalStore { store ->
             assertEquals(journal, store.journal(identity.copy(sessionId = "another")))
             for (other in
@@ -1189,11 +1159,11 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
             assertEquals(listOf(failed), skip.attachments)
 
             assertNull(model.sendCustom { error("Must not build payload when skip is missing") })
-            assertNull(
+            val actual =
                 model.sendCustom(skip = skip.copy(targetKey = "suggestion:other")) {
                     error("Must not build payload when skip is stale")
-                },
-            )
+                }
+            assertNull(actual)
             assertNull(
                 model.sendSuggestion(cardTarget, null, "Recommendation", "preset", skip = skip) {
                     error("Preset suggestions must not accept attachment skip confirmations")
@@ -1855,9 +1825,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
         editAndSend(model, initial, "First")
         val threadId = service.firstInputs.single().clientThreadId
         model.edit(initial, followUp)
-        if (openNext != null) {
-            runStep { model.open(openNext) }
-        }
+        if (openNext != null) runStep { model.open(openNext) }
         return HeldFirstInput(model, receipt, threadId, ComposerTarget(threadId))
     }
 
@@ -1973,9 +1941,7 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             assertTrue(service.requests.isEmpty())
 
             val unavailable =
-                model.uiState.first { state ->
-                    state.attachments(existing).singleOrNull()?.failure != null
-                }
+                model.uiState.first { it.attachments(existing).singleOrNull()?.failure != null }
             val file = unavailable.attachments(existing).single()
             assertEquals(AttachmentFailure.SourceUnavailable, file.failure)
             model.send(existing)
@@ -2003,18 +1969,16 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             store.persistDraft(existing, attachments = listOf(ready, queued))
             val started = service.gate()
             val release = service.gate()
-            service.setAttachmentService(
-                upload = { file, attachment ->
-                    assertEquals("ok", file.readText())
-                    started.complete(Unit)
-                    withContext(NonCancellable) { release.await() }
-                    checkNotNull(ready.reference)
-                        .copy(
-                            id = "fe1f9326-c401-4866-a34f-b065a5fcddef",
-                            filename = attachment.filename,
-                        )
-                },
-            )
+            service.setAttachmentService({ file, attachment ->
+                assertEquals("ok", file.readText())
+                started.complete(Unit)
+                withContext(NonCancellable) { release.await() }
+                checkNotNull(ready.reference)
+                    .copy(
+                        id = "fe1f9326-c401-4866-a34f-b065a5fcddef",
+                        filename = attachment.filename,
+                    )
+            })
             val model = create(false, identity)
             model.open(existing)
             started.await()
@@ -2405,10 +2369,9 @@ internal class ChatComposerFirstInputModelTest : ChatComposerModelTestFixture() 
                 TextReceipt(request.clientThreadId, request.clientEventId, Disposition.Queued),
                 model.entry(ComposerTarget(threadId = request.clientThreadId)).receipt,
             )
-            assertEquals(
-                mapOf(project.projectId to NewProjectChild(request.clientThreadId, project.name)),
-                store.journal().awaitingProjectChildren,
-            )
+            val expected =
+                mapOf(project.projectId to NewProjectChild(request.clientThreadId, project.name))
+            assertEquals(expected, store.journal().awaitingProjectChildren)
         }
 
     @Test

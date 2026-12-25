@@ -153,10 +153,9 @@ internal class MacTouchpadTest {
         drag.pan(8f, 0f, 1)
         drag.finish()
         gesture().finish()
-        assertArrayEquals(
-            pointer(1) + pointer(1, 106) + pointer(0, 106) + pointer(1, 106) + pointer(0, 106),
-            input.touchpadBytes(wire),
-        )
+        val expected =
+            pointer(1) + pointer(1, 106) + pointer(0, 106) + pointer(1, 106) + pointer(0, 106)
+        assertArrayEquals(expected, input.touchpadBytes(wire))
     }
 
     @Test

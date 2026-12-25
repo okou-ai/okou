@@ -39,21 +39,17 @@ class UpdateRecoveryApplication : TestOkouApplication() {
     }
     override val updates by lazy {
         fixture.downloaded = cachedFile
-        AppUpdates(
-            fixture,
-            MemoryUpdateStore(
-                UpdateRecord(
-                    installedVersion.name,
-                    UpdateInfo(null, latest),
-                    blocked = true,
-                    minimum = selected.version,
-                    checkedAt = System.currentTimeMillis(),
-                    target = selected,
-                ),
-            ),
-            installedVersion.name,
-            Build.VERSION.SDK_INT,
-        )
+        val updateRecord =
+            UpdateRecord(
+                installedVersion.name,
+                UpdateInfo(null, latest),
+                blocked = true,
+                minimum = selected.version,
+                checkedAt = System.currentTimeMillis(),
+                target = selected,
+            )
+        val memoryUpdateStore = MemoryUpdateStore(updateRecord)
+        AppUpdates(fixture, memoryUpdateStore, installedVersion.name, Build.VERSION.SDK_INT)
     }
 
     override fun createAuthentication(): Authentication = TestAuthentication(AuthenticationState())

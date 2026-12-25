@@ -4,8 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.chat.*
 import android.graphics.Bitmap
-import android.view.View
-import android.view.ViewGroup
+import android.view.*
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.*
@@ -26,8 +25,7 @@ import kotlinx.coroutines.test.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import okhttp3.mockwebserver.*
-import okio.Buffer
-import okio.ByteString
+import okio.*
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.rules.TemporaryFolder
 import retrofit2.Response
@@ -130,17 +128,15 @@ internal fun siteUrlResponse(
     publicSlug: String = "fixture",
     effectiveUrl: String = "https://launch.example.com/",
 ) =
-    jsonResponse(
-        """{"siteId":"$siteId","publicSlug":"$publicSlug","url":"https://$publicSlug.okou.app/","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
-    )
+    """{"siteId":"$siteId","publicSlug":"$publicSlug","url":"https://$publicSlug.okou.app/","isActive":true,"effectiveUrl":"$effectiveUrl"}"""
+        .toJsonResponse()
 
 internal fun pngResponse(bytes: ByteArray): MockResponse =
     MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(bytes))
 
 internal fun fileUrlResponse(url: String, downloadUrl: String = url): MockResponse =
-    jsonResponse(
-        """{"url":"$url","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$downloadUrl","publicUrl":null,"previewImageUrl":null}""",
-    )
+    """{"url":"$url","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$downloadUrl","publicUrl":null,"previewImageUrl":null}"""
+        .toJsonResponse()
 
 internal fun sitePreviewResponse(
     url: String,
@@ -149,7 +145,7 @@ internal fun sitePreviewResponse(
 ): MockResponse {
     val exp = expiresAt?.let { """"$it"""" } ?: "null"
     val preview = previewImageUrl?.let { """"$it"""" } ?: "null"
-    return jsonResponse("""{"url":"$url","expiresAt":$exp,"previewImageUrl":$preview}""")
+    return """{"url":"$url","expiresAt":$exp,"previewImageUrl":$preview}""".toJsonResponse()
 }
 
 internal fun websiteDetail(
@@ -163,9 +159,8 @@ internal fun websiteDetail(
 ): MockResponse {
     val source = sourceChatId?.let { """"$it"""" } ?: "null"
     val thumb = thumbnailUrl?.let { """{"url":"$it"}""" } ?: "null"
-    return jsonResponse(
-        """{"id":"$id","title":"$title","kind":"$kind","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":$thumb,"sourceChatThreadId":$source,"site":{"id":"$id","slug":"$slug","publicSlug":"$slug","url":"$siteUrl","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
-    )
+    return """{"id":"$id","title":"$title","kind":"$kind","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":$thumb,"sourceChatThreadId":$source,"site":{"id":"$id","slug":"$slug","publicSlug":"$slug","url":"$siteUrl","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}"""
+        .toJsonResponse()
 }
 
 internal fun filePolicy(
@@ -196,9 +191,8 @@ private fun visibilityPolicy(
 ): MockResponse {
     val share = if (audience == "private") "null" else "\"$shareAddress\""
     val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
-    return jsonResponse(
-        """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$share,"shortUrl":$share,"organization":{"id":"$organizationId","name":"Launch team"}}""",
-    )
+    return """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$share,"shortUrl":$share,"organization":{"id":"$organizationId","name":"Launch team"}}"""
+        .toJsonResponse()
 }
 
 internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable {
@@ -220,12 +214,12 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
                     val path = request.requestUrl?.encodedPath.orEmpty()
                     return when {
                         path == "/api/artifacts/catalog" ->
-                            jsonResponse("""{"artifacts":[],"nextCursor":null}""")
+                            """{"artifacts":[],"nextCursor":null}""".toJsonResponse()
                         path.startsWith("/api/chat-threads/") &&
                             (path.endsWith("/relations/children") ||
                                 path.endsWith("/relations/communications")) ->
-                            jsonResponse("""{"items":[]}""")
-                        path == "/api/workflows" -> jsonResponse("[]")
+                            """{"items":[]}""".toJsonResponse()
+                        path == "/api/workflows" -> "[]".toJsonResponse()
                         else -> MockResponse().setResponseCode(404)
                     }
                 }
@@ -248,7 +242,7 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
                 threadId: String,
                 communicating: Boolean,
             ): List<RelatedChatResource> =
-                if (communicating) {
+                if (communicating)
                     transport
                         .read(crossDomain) { relatedCommunicatingChats(it, threadId) }
                         .items
@@ -260,7 +254,7 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
                                 it.status != "unavailable",
                             )
                         }
-                } else {
+                else
                     transport
                         .read(crossDomain) { relatedCreatedChats(it, threadId) }
                         .items
@@ -272,7 +266,6 @@ internal class ArtifactsTestApi(webOrigin: String = TEST_WEB_ORIGIN) : Closeable
                                 it.status != "unavailable",
                             )
                         }
-                }
 
             override suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
                 transport

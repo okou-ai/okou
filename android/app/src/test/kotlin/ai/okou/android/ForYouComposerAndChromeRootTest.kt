@@ -4,8 +4,7 @@ import ai.okou.android.api.generated.ForYouFeedbackRequestKind
 import ai.okou.android.chat.OkouComposerSurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouControl
-import ai.okou.android.foryou.ForYouAction
-import ai.okou.android.foryou.ForYouCard
+import ai.okou.android.foryou.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -205,9 +204,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
     @Test
     fun choosingAnAnswerClosesTheMenuAndHoldsTheCardUntilItIsSaved() {
         val requestGate = LatchGate()
-        feed.beforeFeedback = {
-            requestGate.hold()
-        }
+        feed.beforeFeedback = { requestGate.hold() }
         openFeed()
         dockDismiss.performClick()
         val menu = tag("workspace_popup")
@@ -289,9 +286,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         feed.creditReminderDays = 7
         feed.failDismiss = true
         val dismissGate = LatchGate()
-        feed.beforeDismiss = {
-            dismissGate.hold()
-        }
+        feed.beforeDismiss = { dismissGate.hold() }
         application.releaseSummary.countDown()
         val inbox = hasTestTag("for_you_entry")
         val unread = SemanticsProperties.StateDescription
@@ -320,9 +315,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val snackbar =
             SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
-        compose.waitUntil(10_000) {
-            hasAny(snackbar, useUnmergedTree = true)
-        }
+        compose.waitUntil(10_000) { hasAny(snackbar, useUnmergedTree = true) }
         assertDisplayed(str(R.string.for_you_credit_expiry_acknowledge_failed), title)
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
         acknowledge.assertDisplayedAndEnabled()
@@ -436,9 +429,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         ComposerWorkflowApiFixture(feed.composer)
         val submissionGate = LatchGate()
         feed.composer.rejectSend = true
-        feed.composer.beforeSendReturn = {
-            submissionGate.hold()
-        }
+        feed.composer.beforeSendReturn = { submissionGate.hold() }
         releaseLatches(submissionGate.release) {
             openDirection()
             tag("message_input").performTextInput("/rel")
@@ -449,13 +440,12 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
                 val model = forYouModel()
                 val session = compose.activity.sessionModel()
                 val composer = checkNotNull(session.uiState.value.ready).composer
-                model.act(
-                    FIRST_SUGGESTION,
+                val sendDirection =
                     ForYouAction.SendDirection(
                         checkNotNull(model.state.value.direction),
                         composer.directionSubmission(null),
-                    ),
-                )
+                    )
+                model.act(FIRST_SUGGESTION, sendDirection)
                 assertTrue(model.state.value.busy)
             }
             waitUntilMainIdle { submissionGate.started.count == 0L }

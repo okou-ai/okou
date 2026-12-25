@@ -4,8 +4,7 @@ import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.api.httpError
 import ai.okou.android.state.WorkflowTab
 import androidx.compose.ui.text.TextRange
-import java.time.LocalDate
-import java.time.ZoneOffset
+import java.time.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -374,10 +373,8 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         assertEquals(TextRange(1, 3), input.selection)
         val exclusion = MailCondition(MailField.Body, MailOperator.Excludes)
         assertEquals("internal", editing.conditions.getValue(exclusion).single().text.toString())
-        val expected =
-            service.mailRule(
-                """{"from":{"contains":"beta"},"body":{"doesNotContain":"internal"}}""",
-            )
+        val jsonText = """{"from":{"contains":"beta"},"body":{"doesNotContain":"internal"}}"""
+        val expected = service.mailRule(jsonText)
         service.updateRule = { _, request ->
             val expectedJson = Json.encodeToJsonElement(expected.eventConfig)
             assertEquals(expectedJson, Json.encodeToJsonElement(request).jsonObject["eventConfig"])
@@ -389,10 +386,9 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
 
     @Test
     fun refreshMergesEditsAndRemovalsPerConditionUntilTheServerCatchesUp() = workflowTest {
-        val editing =
-            editMail(
-                """{"subject":{"contains":"old"},"from":{"contains":"remove"},"body":{"containsAny":["a","b"]},"cc":{"contains":"team"}}""",
-            )
+        val jsonText =
+            """{"subject":{"contains":"old"},"from":{"contains":"remove"},"body":{"containsAny":["a","b"]},"cc":{"contains":"team"}}"""
+        val editing = editMail(jsonText)
         val from = MailCondition(MailField.From, MailOperator.Contains)
         val body = MailCondition(MailField.Body, MailOperator.AnyOf)
         editing.changeTerms(from, emptyList())
@@ -446,8 +442,7 @@ internal class WorkflowZoneRefreshTest : WorkflowModelTestFixture() {
                     "2099-11-01T05:30:25.123Z",
                     "America/New_York",
                 )
-            val rule = openRule(service.weeklyRule().copy(schedule = initial))
-            val editing = editRule(rule)
+            val editing = editRule(openRule(service.weeklyRule().copy(schedule = initial)))
 
             fun chooseOccurrence(hours: Int, expected: String) {
                 editing.editSchedule { it.copy(offset = ZoneOffset.ofHours(hours)) }

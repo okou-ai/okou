@@ -5,10 +5,8 @@ import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSpec
-import androidx.media3.datasource.HttpDataSource
-import com.google.common.util.concurrent.Futures
-import com.google.common.util.concurrent.ListenableFuture
+import androidx.media3.datasource.*
+import com.google.common.util.concurrent.*
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,8 +32,7 @@ internal class FakeMediaPlayerRegistry(
         get() = created.lastOrNull { !it.released }
 
     fun factory(): (Context, Boolean) -> Player = { _, video ->
-        val count = active.incrementAndGet()
-        peakActive.accumulateAndGet(count, ::maxOf)
+        peakActive.accumulateAndGet(active.incrementAndGet(), ::maxOf)
         FakeMediaPlayer(
                 video = video,
                 autoReady = autoReady,
@@ -112,11 +109,9 @@ internal class FakeMediaPlayer(
             if (
                 (playbackStateValue == Player.STATE_READY ||
                     playbackStateValue == Player.STATE_ENDED) && hasAudioTrackValue
-            ) {
+            )
                 defaultAudioTracks
-            } else {
-                Tracks.EMPTY
-            }
+            else Tracks.EMPTY
         val playlist = mediaItems.mapIndexed { index, item ->
             MediaItemData.Builder("item-$index-${item.localConfiguration?.uri}")
                 .setMediaItem(item)

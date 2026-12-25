@@ -102,9 +102,8 @@ internal class ChatListViewportTest : ComposeRuleFixture {
         renderViewport(
             height = { height },
             feedback = {
-                if (feedbackHeight.value > 0.dp) {
+                if (feedbackHeight.value > 0.dp)
                     Box(Modifier.fillMaxWidth().height(feedbackHeight.value).testTag("feedback"))
-                }
             },
         ) { listState, bottomSpace, inline ->
             LazyColumn(

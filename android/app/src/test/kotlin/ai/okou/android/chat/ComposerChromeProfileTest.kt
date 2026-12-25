@@ -127,8 +127,7 @@ internal class ComposerChromeProfileTest : ChatComposerModelTestFixture() {
             listOf(computer, computer.copy(chromeProfiles = emptyList())),
             draft.mentions.map { it.target },
         )
-        val expected = Json.parseToJsonElement(persisted)
-        assertEquals(expected, Json.encodeToJsonElement(decoded))
+        assertEquals(Json.parseToJsonElement(persisted), Json.encodeToJsonElement(decoded))
     }
 
     @Test

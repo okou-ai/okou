@@ -264,17 +264,12 @@ class WorkflowHostUiTest {
     private fun withModel(test: (WorkflowModel) -> Unit) {
         val store = ViewModelStore()
         try {
-            val model =
-                ViewModelProvider(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            val service = WorkflowService(WorkflowModelTestFixture.Service())
-                            WorkflowModel(service, { true }, {})
-                        }
-                    },
-                )[WorkflowModel::class.java]
-            test(model)
+            val factory = viewModelFactory {
+                initializer {
+                    WorkflowModel(WorkflowService(WorkflowModelTestFixture.Service()), { true }, {})
+                }
+            }
+            test(ViewModelProvider(store, factory)[WorkflowModel::class.java])
         } finally {
             store.clear()
         }
@@ -418,17 +413,14 @@ class WorkflowHostUiTest {
         var now = deadline - 2.seconds
         val fields = ScheduleFields("UTC", RuleFrequency.Once, date = LocalDate.of(2099, 4, 1))
         val editing = WorkflowEditSession.Rule(WorkflowEdit.Rule(null, RuleFields(fields)))
-        val detail = testWorkflowDetail()
-        mountEditor(detail, editing, model, now = { now }) { WorkflowState() }
+        mountEditor(testWorkflowDetail(), editing, model, now = { now }) { WorkflowState() }
         val save = compose.onNodeWithTag("workflow_save")
         save.assertIsEnabled()
         now = deadline
         compose.mainClock.advanceTimeBy(2_100L)
         save.assertIsNotEnabled()
         compose.onNodeWithText("Choose a valid future date and time.").assertExists()
-        compose.runOnIdle {
-            editing.editSchedule { it.copy(time = "09:01") }
-        }
+        compose.runOnIdle { editing.editSchedule { it.copy(time = "09:01") } }
         save.assertIsEnabled()
         compose.onNodeWithText("Choose a valid future date and time.").assertDoesNotExist()
     }

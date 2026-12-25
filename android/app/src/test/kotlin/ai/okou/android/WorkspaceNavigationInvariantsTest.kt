@@ -8,8 +8,7 @@ import ai.okou.android.WorkspaceScreen as Screen
 import ai.okou.android.chat.*
 import ai.okou.android.state.*
 import androidx.navigation3.runtime.NavEntry
-import androidx.navigation3.scene.SceneStrategyScope
-import androidx.navigation3.scene.SinglePaneSceneStrategy
+import androidx.navigation3.scene.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -48,17 +47,14 @@ internal class WorkspaceNavigationInvariantsTest {
             )
         val findRoute = detailRoute(DetailPage.Find(findVisit))
         val resourcesRoute = detailRoute(DetailPage.Resources(chatA.id))
-        val codeRoute =
-            detailRoute(
-                DetailPage.FullCode(
-                    ConversationCodeVisit(
-                        chatA.id,
-                        ConversationCodeTarget("msg-1", 0, "0"),
-                        null,
-                        0,
-                    ),
-                ),
+        val conversationCodeVisit =
+            ConversationCodeVisit(
+                chatA.id,
+                ConversationCodeTarget("msg-1", 0, "0"),
+                null,
+                0,
             )
+        val codeRoute = detailRoute(DetailPage.FullCode(conversationCodeVisit))
         val stepChat = detailStack(baseMain)
         val stepFind = detailStack(findRoute, baseMain)
         fun underMatch(route: WorkspaceDetailRoute) =
@@ -97,10 +93,9 @@ internal class WorkspaceNavigationInvariantsTest {
         assertDetailPushPopRoundTrip(stepA, stepAB)
         assertDetailPushPopRoundTrip(stepAB, stepABA)
         assertDetailPushPopRoundTrip(stepABA, stepABAB)
-        assertEquals(
-            listOf("thread:chat-a", "thread:chat-b", BackStackSlotKey("thread:chat-a", 1)),
-            stepABA.map(WorkspaceDetailRoute::key),
-        )
+        val expected =
+            listOf("thread:chat-a", "thread:chat-b", BackStackSlotKey("thread:chat-a", 1))
+        assertEquals(expected, stepABA.map(WorkspaceDetailRoute::key))
         assertEquals(stepABA.map(WorkspaceDetailRoute::key).distinct().size, stepABA.size)
     }
 
@@ -115,23 +110,16 @@ internal class WorkspaceNavigationInvariantsTest {
         val navigation = WorkspaceNavigation(target = chatA, chatResourcesId = chatA.id)
         val resourcesLinkReturn = linkReturn(chatA, source, navigation, fromPreview = true)
         val stepResourcesSource =
-            detailStackForLinks(
-                target = chatA,
-                linkReturns = listOf(resourcesLinkReturn),
-                resolveLinkPage = { DetailPage.Resources(it.threadId) },
-            )
+            detailStackForLinks(target = chatA, linkReturns = listOf(resourcesLinkReturn)) {
+                DetailPage.Resources(it.threadId)
+            }
         assertDetailPushPopRoundTrip(stepChat, stepResources)
         assertDetailPushPopRoundTrip(stepResources, stepResourcesSource)
         val expected = listOf(baseMain.key, resources.key, BackStackSlotKey(baseMain.key, 1))
         assertEquals(expected, stepResourcesSource.map(WorkspaceDetailRoute::key))
         val stepInline = detailStack(inline, baseMain)
-        val inlineLinkReturn =
-            linkReturn(
-                chatA,
-                source,
-                WorkspaceNavigation(target = chatA, chatArtifactLink = "art-1"),
-                fromPreview = true,
-            )
+        val workspaceNavigation = WorkspaceNavigation(target = chatA, chatArtifactLink = "art-1")
+        val inlineLinkReturn = linkReturn(chatA, source, workspaceNavigation, fromPreview = true)
         val stepInlineSource =
             detailStackForLinks(chatA, listOf(inlineLinkReturn), resolveLinkPage = { inline.page })
         assertDetailPushPopRoundTrip(stepChat, stepInline, WorkspacePageMotion.Preview)
@@ -232,10 +220,8 @@ internal class WorkspaceNavigationInvariantsTest {
         )
         val actual = workspaceScreenDirection(stepWorkflow.last(), stepWorkflowChat.last())
         assertEquals(Direction.Push, actual)
-        assertEquals(
-            Direction.Pop,
-            workspaceScreenDirection(stepWorkflowChat.last(), stepWorkflow.last()),
-        )
+        val actualValue = workspaceScreenDirection(stepWorkflowChat.last(), stepWorkflow.last())
+        assertEquals(Direction.Pop, actualValue)
         assertEquals(stepWorkflow.last().key, stepWorkflowChat[stepWorkflowChat.lastIndex - 1].key)
     }
 
@@ -389,15 +375,7 @@ internal class WorkspaceNavigationInvariantsTest {
         ancestors: List<WorkspaceDetailRoute> = emptyList(),
         findRoute: WorkspaceDetailRoute? = null,
         findMatchMainRoute: WorkspaceDetailRoute? = null,
-    ) =
-        buildDetailBackStack(
-            detailPage = route.page,
-            detailRoute = route,
-            mainRoute = mainRoute,
-            baseDetailAncestors = ancestors,
-            findRoute = findRoute,
-            findMatchMainRoute = findMatchMainRoute,
-        )
+    ) = buildDetailBackStack(route.page, route, mainRoute, ancestors, findRoute, findMatchMainRoute)
 
     private fun outerStack(
         screen: Screen,
@@ -424,14 +402,7 @@ internal class WorkspaceNavigationInvariantsTest {
         showDetail: Boolean = true,
         previous: Pane? = null,
         key: String = "chat-1",
-    ) =
-        buildWorkspacePaneBackStack(
-            listWidth = listWidth,
-            pane = pane,
-            showDetail = showDetail,
-            composerKey = key,
-            previousPane = previous,
-        )
+    ) = buildWorkspacePaneBackStack(listWidth, pane, showDetail, key, previous)
 
     private fun detailStackForLinks(
         target: WorkspaceTarget.Chat,

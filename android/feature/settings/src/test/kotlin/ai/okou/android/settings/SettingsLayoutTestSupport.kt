@@ -9,9 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.*
@@ -58,12 +56,11 @@ internal fun ComposeTestRule.assertNoVisualOverflow(
     for (text in texts) {
         for ((index, layout) in textLayouts(text).withIndex()) {
             if (checkExactText) assertEquals(text, layout.layoutInput.text.text)
-            assertFalse(
+            val message =
                 "Text '$text'[$index] overflowed " +
                     "(w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, " +
-                    "lines=${layout.lineCount}, size=${layout.size})",
-                layout.hasVisualOverflow,
-            )
+                    "lines=${layout.lineCount}, size=${layout.size})"
+            assertFalse(message, layout.hasVisualOverflow)
         }
     }
 }

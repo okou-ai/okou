@@ -2,16 +2,17 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.artifacts.*
+import ai.okou.android.artifacts.ArtifactCatalogModel as CatalogModel
 import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryCursor as Cursor
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.state.WorkspaceTarget
-import ai.okou.android.state.rememberWorkspaceNavigation
+import ai.okou.android.state.*
 import android.graphics.Color
 import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsMatcher as Matcher
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.*
@@ -55,10 +56,9 @@ internal class SentAttachmentSharingTest {
                 id = "restricted",
             )
         val ordinary = sentFileEvent(pdfPart("pdf"), id = "ordinary", seq = 2)
-        val history =
-            projectHistory(
-                Checkpoint(CHAT_PERSONAL, listOf(restricted, ordinary), Cursor(ordinary.id, 2)),
-            )
+        val checkpoint =
+            Checkpoint(CHAT_PERSONAL, listOf(restricted, ordinary), Cursor(ordinary.id, 2))
+        val history = projectHistory(checkpoint)
         val file = history.messages.first().blocks.first()
         assertEquals("report.pdf", file.title)
         assertTrue(file.runOnly)
@@ -91,7 +91,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         missingCover: Boolean = false,
         contentType: String = "image/png",
         bytes: ByteArray = png,
-        test: ComposeTestModels.(ChatListApiFixture, ArtifactCatalogModel) -> Unit,
+        test: ComposeTestModels.(ChatListApiFixture, CatalogModel) -> Unit,
     ) {
         ChatListApiFixture().use { api ->
             api.interceptCommand { request ->
@@ -113,9 +113,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                                 )
                                     "\"${api.server.url("/files/missing.png?X-Amz-Signature=s1")}\""
                                 else "null"
-                            jsonResponse(
-                                """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":$cover,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                            )
+                            """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":$cover,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}"""
+                                .toJsonResponse()
                         }
                     }
                     "/files/missing.png" -> MockResponse().setResponseCode(404)
@@ -129,15 +128,13 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             }
             compose.withViewModels("sent attachments") { models ->
                 val model =
-                    models.create("chat") {
-                        ArtifactCatalogModel(api.service.artifacts) { throw it }
-                    }
+                    models.create("chat") { CatalogModel(api.service.artifacts) { throw it } }
                 models.test(api, model)
             }
         }
     }
 
-    private fun actions(model: ArtifactCatalogModel, open: (ArtifactPreviewVisit) -> Unit) =
+    private fun actions(model: CatalogModel, open: (ArtifactPreviewVisit) -> Unit) =
         ChatArtifactActions(
             open = { _, _ -> error("Expected a message gallery") },
             restoreKey = null,
@@ -177,9 +174,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 compose.setOkouContent { row?.let { ConversationMessageRow(it, actions) } }
                 val content = "chat_attachment_image_content"
                 waitExists(hasTestTag(content), useUnmergedTree = true)
-                onIdle {
-                    row = ConversationMessage(message(part)).copy(preview = preview)
-                }
+                onIdle { row = ConversationMessage(message(part)).copy(preview = preview) }
                 waitIdle("marked file request after replacement", 5_000) { requests.isNotEmpty() }
                 fun assertNoImage() {
                     tag(content, useUnmergedTree = true).assertDoesNotExist()
@@ -188,12 +183,9 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 assertNoImage()
                 desc(marked.filename).assertIsDisplayed()
                 release.countDown()
-                waitExists(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.StateDescription,
-                        "Couldn’t load image",
-                    ),
-                )
+                val matcher =
+                    Matcher.expectValue(SemanticsProperties.StateDescription, "Couldn’t load image")
+                waitExists(matcher)
                 assertNoImage()
                 denied.set(false)
                 desc("Try again").performClick()
@@ -247,16 +239,15 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 var openedKey: String? = null
                 var restoreKey by mutableStateOf<String?>(null)
                 compose.setOkouContent {
-                    ConversationMessageRow(
-                        row,
+                    val chatArtifactActions =
                         ChatArtifactActions(
                             open = { _, key -> openedKey = key },
                             restoreKey = restoreKey,
                             restored = { restoreKey = null },
                             images = model.inlineImages,
                             threadId = CHAT_PERSONAL,
-                        ),
-                    )
+                        )
+                    ConversationMessageRow(row, chatArtifactActions)
                 }
                 waitExists(hasTestTag("chat_attachment_image_content"), useUnmergedTree = true)
                 val tile = desc(marked.filename)
@@ -275,7 +266,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         }
 
     private fun showGallery(
-        model: ArtifactCatalogModel,
+        model: CatalogModel,
         parts: String,
         wide: Boolean,
         preview: ComposerMessagePreview? = null,
@@ -304,11 +295,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             val neighbor =
                 """{"type":"file","fileId":"neighbor","filenameSnapshot":"first.png","contentType":"image/png"}"""
             val copy = marked.copy(filename = "invoice.png")
-            showGallery(
-                model,
-                "$neighbor,${renderedPart.replace(marked.filename, copy.filename)}",
-                wide = false,
-            )
+            val parts = "$neighbor,${renderedPart.replace(marked.filename, copy.filename)}"
+            showGallery(model, parts, wide = false)
             fun tile(name: String) =
                 hasTestTag("chat_attachment_image_content") and
                     hasAnyAncestor(hasContentDescription(name))
@@ -316,7 +304,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             // Two pictures stand in one stack, which is one control: no tile has its own retry.
             val failed =
                 hasContentDescription(copy.filename) and
-                    SemanticsMatcher.expectValue(
+                    Matcher.expectValue(
                         SemanticsProperties.StateDescription,
                         compose.activity.getString(MediaR.string.artifact_image_load_failed),
                     )
@@ -460,8 +448,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
         attachRobolectricDisplay(compose.activity)
         val row = ConversationMessage(message(renderedPart))
         val restoration = StateRestorationTester(compose)
-        val restored =
-            create("restored") { ArtifactCatalogModel(api.service.artifacts) { throw it } }
+        val restored = create("restored") { CatalogModel(api.service.artifacts) { throw it } }
         var next = first
         denied.set(false)
         restoration.setContent {

@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.chat.ComposerInlineMention as Mention
+import ai.okou.android.chat.ComposerMentionTarget as MentionTarget
+import ai.okou.android.chat.ComposerWorkflowCatalogSnapshot as CatalogSnapshot
 import ai.okou.android.chat.WorkflowToken as Token
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.geometry.Rect
@@ -10,8 +12,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerMentionMatchingTest {
-    private val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Personal chat")
-    private val project = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
+    private val chat = MentionTarget.Chat(CHAT_PERSONAL, "Personal chat")
+    private val project = MentionTarget.Project(CHAT_PROJECT, "Research")
 
     @Test
     fun queryEndsAtCaretAndTheReplacementIncludesItsSuffix() {
@@ -32,7 +34,7 @@ internal class ComposerMentionMatchingTest {
     @Test
     fun scanDoesNotCrossAnExistingMention() {
         val text = "@a @b"
-        val span = Mention(3, 5, ComposerMentionTarget.Chat(CHAT_PERSONAL, "b"))
+        val span = Mention(3, 5, MentionTarget.Chat(CHAT_PERSONAL, "b"))
         val expected = MentionToken(TextRange(0, 2), "a")
         assertEquals(expected, activeMentionToken(text, TextRange(2), listOf(span)))
         assertNull(activeMentionToken(text, TextRange(4), listOf(span)))
@@ -57,7 +59,7 @@ internal class ComposerMentionMatchingTest {
                         .map { chat.copy(titleSnapshot = it) },
             )
         val matches = source.candidates("research")
-        assertEquals(
+        val expected =
             listOf(
                 "RESEARCH notes",
                 "Research archive",
@@ -65,9 +67,8 @@ internal class ComposerMentionMatchingTest {
                 "research notes",
                 "Research follow-up",
                 "A Research",
-            ),
-            matches.map { it.target.title },
-        )
+            )
+        assertEquals(expected, matches.map { it.target.title })
         assertEquals(2..9, matches.last().match)
         assertEquals(0..7, matches.first().match)
     }
@@ -175,8 +176,7 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun onlyAnEditableSlashTokenOffersCompletion() {
-        val expected = Token(TextRange(5, 8), "发")
-        assertEquals(expected, activeWorkflowToken("请执行  /发布 后续", TextRange(7)))
+        assertEquals(Token(TextRange(5, 8), "发"), activeWorkflowToken("请执行  /发布 后续", TextRange(7)))
         for (text in
             listOf("https://", "/a/sub", "docs/path", "请执行/发布", "／发布", "/foo.md", "/foo\n")) {
             assertNull(activeWorkflowToken(text, TextRange(text.length)))
@@ -185,12 +185,7 @@ internal class ComposerMentionMatchingTest {
         val field = TextFieldState("/draft", TextRange(6))
         assertEquals(Token(TextRange(0, 6), "draft"), field.activeWorkflowToken(emptyList()))
         val skill =
-            ComposerMentionTarget.WorkspaceSkill(
-                CHAT_PROJECT,
-                "draft",
-                "draft/SKILL.md",
-                "workspace",
-            )
+            MentionTarget.WorkspaceSkill(CHAT_PROJECT, "draft", "draft/SKILL.md", "workspace")
         assertNull(field.activeWorkflowToken(listOf(Mention(0, 6, skill))))
         assertNull(activeWorkflowToken("/usr/bin", TextRange(2)))
     }
@@ -199,8 +194,7 @@ internal class ComposerMentionMatchingTest {
     fun aWorkflowQueryStopsAtTheNextReferenceEvenWhenItLooksLikePartOfTheCommandOrPath() {
         for (title in listOf("Report", "报告", ".txt", "/review")) {
             val text = "/draft$title"
-            val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, title)
-            val span = Mention(6, text.length, artifact)
+            val span = Mention(6, text.length, MentionTarget.Artifact(CHAT_PROJECT, title))
             val field = TextFieldState(text, TextRange(3))
             val token = checkNotNull(field.activeWorkflowToken(listOf(span)))
             assertEquals(Token(TextRange(0, 6), "dr"), token)
@@ -216,7 +210,7 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun completingAMentionKeepsTheCaretOutsideWhitespaceInAnArtifactTitle() {
-        val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, " Budget")
+        val artifact = MentionTarget.Artifact(CHAT_PROJECT, " Budget")
         val text = "@re Budget"
         val span = Mention(3, text.length, artifact)
         val content = ComposerInlineContent(text, listOf(span))
@@ -230,8 +224,7 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun choosingAWorkflowBeforeTheCaretSnapsKeepsTheRefreshedSkill() {
-        val skill =
-            ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, "plan", "plan/SKILL.md", "personal")
+        val skill = MentionTarget.WorkspaceSkill(CHAT_PROJECT, "plan", "plan/SKILL.md", "personal")
         val content = ComposerInlineContent("/plan", listOf(Mention(0, 5, skill)))
 
         val before = content.atSelection(TextRange(1)).insertWorkflow("run", null)
@@ -245,8 +238,8 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun choosingAWorkflowBetweenTwoReferencesAddsItsOwnSpaces() {
-        val left = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "Left ")
-        val right = ComposerMentionTarget.Artifact(CHAT_PROJECT, " Right")
+        val left = MentionTarget.Artifact(CHAT_PERSONAL, "Left ")
+        val right = MentionTarget.Artifact(CHAT_PROJECT, " Right")
         val content =
             ComposerInlineContent("Left  Right", listOf(Mention(0, 5, left), Mention(5, 11, right)))
         val edit = content.atSelection(TextRange(5)).insertWorkflow("run", null)
@@ -292,19 +285,15 @@ internal class ComposerMentionMatchingTest {
                 workflowItem("other", "Release documentation"),
             )
         val snapshot =
-            ComposerWorkflowCatalogSnapshot(
-                items,
-                listOf("gone", "v1-x23", "pre-release", "other", "release"),
-            )
+            CatalogSnapshot(items, listOf("gone", "v1-x23", "pre-release", "other", "release"))
         val unfiltered = snapshot.candidates("")
         val expected = listOf("v1-x23", "pre-release", "other")
         assertEquals(expected, unfiltered.recent.map { it.workflow.id })
         val expectedList = listOf("r-e-l-e-a-s-e", "release", "release-check", "v123")
         assertEquals(expectedList, unfiltered.all.map { it.id })
-        assertEquals(
-            listOf("release", "release-check", "pre-release", "other", "r-e-l-e-a-s-e"),
-            snapshot.candidates("RELEASE").rows.map { it.id },
-        )
+        val expectedValue =
+            listOf("release", "release-check", "pre-release", "other", "r-e-l-e-a-s-e")
+        assertEquals(expectedValue, snapshot.candidates("RELEASE").rows.map { it.id })
         assertEquals(listOf("v123"), snapshot.candidates("123").rows.map { it.id })
         assertEquals(
             listOf(0..0, 2..2, 4..4),
@@ -315,7 +304,7 @@ internal class ComposerMentionMatchingTest {
     @Test
     fun slashMatchingPreservesShortQueriesDigitRunsUnicodeAndCaseFoldBounds() {
         val snapshot =
-            ComposerWorkflowCatalogSnapshot(
+            CatalogSnapshot(
                 listOf(
                     workflowItem("release"),
                     workflowItem("pre-release"),
@@ -331,23 +320,21 @@ internal class ComposerMentionMatchingTest {
             )
 
         val shortQuery = snapshot.candidates("re").rows
-        assertEquals(
+        val expected =
             listOf(
                 Triple("release", 1, listOf(0..1)),
                 Triple("pre-release", 2, listOf(1..2)),
                 Triple("\u0130-rel", 2, emptyList<IntRange>()),
-            ),
-            shortQuery.map { Triple(it.name, it.rank, it.ranges) },
-        )
+            )
+        assertEquals(expected, shortQuery.map { Triple(it.name, it.rank, it.ranges) })
 
         val digitRuns = snapshot.candidates("v123").rows
-        assertEquals(
+        val expectedValue =
             listOf(
                 Triple("v123", 0, listOf(0..3)),
                 Triple("v-123-check", 3, listOf(0..0, 2..4)),
-            ),
-            digitRuns.map { Triple(it.name, it.rank, it.ranges) },
-        )
+            )
+        assertEquals(expectedValue, digitRuns.map { Triple(it.name, it.rank, it.ranges) })
 
         val supplementary = snapshot.candidates("a\uD83D\uDE80b").rows
         assertEquals(

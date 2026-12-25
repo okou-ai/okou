@@ -96,9 +96,8 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
 
     private fun sources(code: Int): MockResponse =
         if (code == 200)
-            jsonResponse(
-                """{"suggestions":$cardsEnabled,"whatsNew":$whatsNew,"offers":$offers,"systemUpdates":$systemUpdates}""",
-            )
+            """{"suggestions":$cardsEnabled,"whatsNew":$whatsNew,"offers":$offers,"systemUpdates":$systemUpdates}"""
+                .toJsonResponse()
         else
             errorResponse("FIXTURE", "Unavailable", code).apply {
                 if (code == 429) setHeader("Retry-After", "0")
@@ -144,8 +143,7 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
                 else -> "enabled"
             }
         val reason = if (needsTimezone) "\"missing-timezone\"" else "null"
-        return jsonResponse(
-            """{"enabled":$enabled,"status":"$status","unavailableReason":$reason}""",
-        )
+        val body = """{"enabled":$enabled,"status":"$status","unavailableReason":$reason}"""
+        return body.toJsonResponse()
     }
 }

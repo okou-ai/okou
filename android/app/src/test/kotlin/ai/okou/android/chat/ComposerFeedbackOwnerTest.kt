@@ -169,10 +169,9 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     @Test
     fun unsupportedRemoteFeedbackNoteBlocksAddFeedbackWithoutOverwritingServer() =
         check { service, _, create ->
-            val unsupported =
-                draftDoc(
-                    """{"type":"feedback","quote":"Web quote","note":[{"type":"artifact","artifactId":"art-1","titleSnapshot":"Design Doc"}]}""",
-                )
+            val jsonText =
+                """{"type":"feedback","quote":"Web quote","note":[{"type":"artifact","artifactId":"art-1","titleSnapshot":"Design Doc"}]}"""
+            val unsupported = draftDoc(jsonText)
             service.drafts[serverTarget] = unsupported
 
             val model = openIdle(create)
@@ -244,10 +243,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         repeat(2) {
             assertEquals(ComposerPrefillResult.Ready, model.prefillNew("/review "))
             advanceUntilIdle()
-            assertEquals(
-                draftDoc("""{"type":"text","text":"/review "},$skill,$quote"""),
-                service.drafts[remote],
-            )
+            val expected = draftDoc("""{"type":"text","text":"/review "},$skill,$quote""")
+            assertEquals(expected, service.drafts[remote])
         }
     }
 
@@ -270,10 +267,8 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             model.edit(project, "Next")
             settleAfter { release.complete(Unit) }
             assertEquals("Brief\n\nNext", model.entry(project).text)
-            assertEquals(
-                draftDoc("""$template,{"type":"text","text":"\n\nNext"}"""),
-                store.journal().drafts.getValue(remote.key).draftDocument(),
-            )
+            val expected = draftDoc("""$template,{"type":"text","text":"\n\nNext"}""")
+            assertEquals(expected, store.journal().drafts.getValue(remote.key).draftDocument())
         }
 
     @Test

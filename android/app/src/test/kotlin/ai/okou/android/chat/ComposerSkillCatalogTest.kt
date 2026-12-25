@@ -223,27 +223,22 @@ internal class ComposerSkillCatalogTest {
 
     @Test
     fun mixedSourceFuzzyMatchingPreservesDigitRunsRangesAndOrderAcrossRefreshes() {
-        val workflows =
-            ComposerWorkflowCatalogSnapshot(
-                listOf(
-                    ComposerWorkflowChoice("wf-exact", "v123", null, null),
-                    ComposerWorkflowChoice("wf-fuzzy", "v-123-run", null, null),
-                    ComposerWorkflowChoice("wf-split", "v1-23-run", null, null),
-                    ComposerWorkflowChoice("wf-desc", "audit", null, "Use v123 mode"),
-                ),
+        val composerWorkflowChoices =
+            listOf(
+                ComposerWorkflowChoice("wf-exact", "v123", null, null),
+                ComposerWorkflowChoice("wf-fuzzy", "v-123-run", null, null),
+                ComposerWorkflowChoice("wf-split", "v1-23-run", null, null),
+                ComposerWorkflowChoice("wf-desc", "audit", null, "Use v123 mode"),
             )
-        val skills =
-            ComposerSkills.Loaded(
-                listOf(
-                    ComposerSkill(target.copy(name = "v123-check", path = "a/SKILL.md")),
-                    ComposerSkill(target.copy(name = "v-123-skill", path = "b/SKILL.md")),
-                    ComposerSkill(target.copy(name = "v1-2-3", path = "c/SKILL.md")),
-                    ComposerSkill(
-                        target.copy(name = "helper", path = "d/SKILL.md"),
-                        description = "Supports v123",
-                    ),
-                ),
+        val workflows = ComposerWorkflowCatalogSnapshot(composerWorkflowChoices)
+        val composerSkills =
+            listOf(
+                ComposerSkill(target.copy(name = "v123-check", path = "a/SKILL.md")),
+                ComposerSkill(target.copy(name = "v-123-skill", path = "b/SKILL.md")),
+                ComposerSkill(target.copy(name = "v1-2-3", path = "c/SKILL.md")),
+                ComposerSkill(target.copy(name = "helper", path = "d/SKILL.md"), "Supports v123"),
             )
+        val skills = ComposerSkills.Loaded(composerSkills)
 
         assertEquals(
             listOf(
@@ -294,9 +289,7 @@ internal class ComposerSkillCatalogTest {
                     ComposerWorkflowChoice("wf-added", "v123-new", null, null),
             )
         val refreshed = picker.display(ComposerWorkflowState(narrowed), skills)
-        assertEquals(
-            listOf("audit", "v-123-run", "v123-check", "helper", "v-123-skill"),
-            refreshed.candidates.rows.map { it.name },
-        )
+        val expected = listOf("audit", "v-123-run", "v123-check", "helper", "v-123-skill")
+        assertEquals(expected, refreshed.candidates.rows.map { it.name })
     }
 }

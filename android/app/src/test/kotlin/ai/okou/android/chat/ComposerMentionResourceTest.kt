@@ -142,13 +142,12 @@ internal class ComposerMentionResourceTest {
             testConfirmedChat(CHAT_PERSONAL, title = "Design chat", projectId = secondProjectId)
         val projectOne = ConfirmedProject(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
         val projectTwo = ConfirmedProject(secondProjectId, "Design", CHAT_DATE, CHAT_DATE)
-        val listState =
-            MutableStateFlow(
-                ChatListUiState(
-                    projectList = ProjectListUiState(rows = listOf(projectOne, projectTwo)),
-                    confirmedThreads = listOf(hiddenMember, untitledMember, secondMember),
-                ),
+        val chatListUiState =
+            ChatListUiState(
+                projectList = ProjectListUiState(rows = listOf(projectOne, projectTwo)),
+                confirmedThreads = listOf(hiddenMember, untitledMember, secondMember),
             )
+        val listState = MutableStateFlow(chatListUiState)
         val directory = listState.composerMentionDirectory()
         val firstDest = MentionDestination(null, DraftSendDestination(CHAT_PROJECT), false)
         val secondDest = MentionDestination(null, DraftSendDestination(secondProjectId), false)
@@ -164,10 +163,8 @@ internal class ComposerMentionResourceTest {
             listOf(expectedChat),
             observation.initial.local.rankChats("", 6).map { it.target },
         )
-        assertEquals(
-            MentionProject(secondProjectId, CHAT_PERSONAL, setOf(CHAT_PERSONAL)),
-            directory.observe(secondDest).initial.project,
-        )
+        val expectedProject = MentionProject(secondProjectId, CHAT_PERSONAL, setOf(CHAT_PERSONAL))
+        assertEquals(expectedProject, directory.observe(secondDest).initial.project)
         assertNull(directory.observe(secondDest.copy(unavailable = true)).initial.project)
 
         val observed = mutableListOf<ComposerMentionCatalog>()

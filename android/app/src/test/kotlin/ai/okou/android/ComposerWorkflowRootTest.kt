@@ -57,8 +57,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
 
     private fun openChat(personal: Boolean = false): SemanticsNodeInteraction {
         if (personal) awaitClick("Personal chat") else text("New Message").performClick()
-        val input = hasTestTag("message_input") and isEnabled()
-        return awaitMatch(input, 8_000)
+        return awaitMatch(hasTestTag("message_input") and isEnabled(), 8_000)
     }
 
     private fun awaitRecentLoaded() {
@@ -322,8 +321,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         awaitConversation { app.fixture.inputs.size == 1 }
         val document = app.fixture.inputs.values.single().getValue("userMessage").jsonObject
         val parts = document.getValue("parts").jsonArray.map { it.jsonObject }
-        val expected = listOf("text", "project", "text")
-        assertEquals(expected, parts.map { it.str("type") })
+        assertEquals(listOf("text", "project", "text"), parts.map { it.str("type") })
         assertEquals(CHAT_PROJECT, parts[1].str("projectId"))
     }
 
@@ -580,7 +578,6 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val app = compose.activity.application as ComposerRootApplication
         app.contextGate.countDown()
         awaitClick(name)
-        val input = hasTestTag("message_input") and isEnabled()
-        return awaitMatch(input, 8_000)
+        return awaitMatch(hasTestTag("message_input") and isEnabled(), 8_000)
     }
 }

@@ -3,7 +3,9 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
+import ai.okou.android.chat.ConversationActionBlock as Block
 import ai.okou.android.connectors.*
+import ai.okou.android.connectors.ConnectorAccountPolicyChoice as AccountPolicyChoice
 import ai.okou.android.politeLiveRegion
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -48,13 +50,10 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
     }
 }
 
-internal fun calendarCard(
-    threadId: String,
-    connectionId: String? = null,
-): ConversationActionBlock.Connector {
+internal fun calendarCard(threadId: String, connectionId: String? = null): Block.Connector {
     val path = if (connectionId == null) "connect" else "reconnect/$connectionId"
     val action = ConnectorConversationAction.Authorize(CONNECTOR_CALENDAR, connectionId)
-    return ConversationActionBlock.Connector(
+    return Block.Connector(
         "/connectors/$CONNECTOR_CALENDAR/$path?threadId=$threadId",
         ConnectorConversationRequest(threadId, null, action),
     )
@@ -84,17 +83,16 @@ internal class ConnectorConversationFixture(
                 val overlays = ConversationCardOverlaySlot()
                 val overlay = ConversationConnectorAuthorization(auth, overlays)
                 ConversationActionCards.forTesting(invalidations, overlays) { scope ->
-                    ConversationActionCardStores(
-                        connectors =
-                            ConnectorCardStores(
-                                service,
-                                ChatActionContinuation(composer, history),
-                                overlay,
-                                {},
-                                { throw it },
-                                scope,
-                            ),
-                    )
+                    val connectorCardStores =
+                        ConnectorCardStores(
+                            service,
+                            ChatActionContinuation(composer, history),
+                            overlay,
+                            {},
+                            { throw it },
+                            scope,
+                        )
+                    ConversationActionCardStores(connectors = connectorCardStores)
                 }
             }
         rule.setContent {
@@ -111,7 +109,7 @@ internal class ConnectorConversationFixture(
     }
 
     fun renderCard(
-        block: ConversationActionBlock.Connector,
+        block: Block.Connector,
         invalidations: Flow<ChatChanges> = emptyFlow(),
         history: StateFlow<ConversationUiState>? = null,
         dark: Boolean = false,
@@ -214,8 +212,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
     fun satisfiedConnectWithoutPromptRefreshesForItsSlugResyncAndForeground() =
         compose.withConnectorApi { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            val block = calendarCard(threadId)
-            renderCard(block, invalidations = changes)
+            renderCard(calendarCard(threadId), invalidations = changes)
             waitText("Connected")
             tag("connector-conversation-card").assert(politeLiveRegion)
             compose.onNodeWithText("Continue", substring = true).assertDoesNotExist()
@@ -230,12 +227,11 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             compose.reenterForeground()
             waitText("Foreground calendar")
             compose.onNodeWithText("Continue", substring = true).assertDoesNotExist()
-            assertEquals(
-                4,
+            val actual =
                 fixture.chatConnectorReads.count {
                     it.first == "/api/connector-accounts/connections"
-                },
-            )
+                }
+            assertEquals(4, actual)
         }
 
     @Test
@@ -244,11 +240,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         val requestId = "30000000-0000-4000-8000-000000000001"
         val account = CONNECTOR_CALENDAR_PRIMARY
         runBlocking {
-            fixture.service.setAccountPolicy(
-                CONNECTOR_CALENDAR,
-                account,
-                ConnectorAccountPolicyChoice.Deny,
-            )
+            fixture.service.setAccountPolicy(CONNECTOR_CALENDAR, account, AccountPolicyChoice.Deny)
         }
         renderCard(memberApprovalBlock(requestId)) { request ->
             sent += request
@@ -262,13 +254,13 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         waitText("Follow-up sent")
         assertEquals(listOf(account), fixture.memberApprovals.toList())
         assertEquals(requestId, sent.single().clientEventId)
-        assertTrue(
+        val hasSwitch =
             sent
                 .single()
                 .prompt
                 .orEmpty()
-                .contains("switch builtin:$CONNECTOR_CALENDAR --connection-id $account"),
-        )
+                .contains("switch builtin:$CONNECTOR_CALENDAR --connection-id $account")
+        assertTrue(hasSwitch)
     }
 
     @Test
@@ -280,7 +272,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                     "/connectors/$CONNECTOR_CALENDAR/connect?threadId=$threadId&callbackPrompt=Connect",
                     context,
                 )
-                    as ConversationActionBlock.Connector
+                    as Block.Connector
             val id = connectorConversationId(connect, "first")
             val member =
                 classifyConversationActionUrl(
@@ -289,7 +281,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                         "&threadId=$threadId&callbackPrompt=Approve",
                     context,
                 )
-                    as ConversationActionBlock.Connector
+                    as Block.Connector
             assertEquals(id, connectorConversationId(member, "second"))
             val showMember = mutableStateOf(false)
             val chat = memberApprovalChat()
@@ -324,12 +316,9 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
             val chat = memberApprovalChat()
             val history = MutableStateFlow(ConversationUiState(thread = chat))
-            renderCard(
-                memberApprovalBlock(requestId),
-                invalidations = changes,
-                history = history,
-                send = { error("Refresh must not send another continuation") },
-            )
+            renderCard(memberApprovalBlock(requestId), invalidations = changes, history = history) {
+                error("Refresh must not send another continuation")
+            }
             val allow = hasText("Allow") and hasClickAction() and inApprovalSheet
             val scope = "This approval applies to the account across your chats in this workspace."
             compose.openApproval("connector-conversation-card")
@@ -345,7 +334,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                 fixture.service.setAccountPolicy(
                     CONNECTOR_CALENDAR,
                     account,
-                    ConnectorAccountPolicyChoice.Deny,
+                    AccountPolicyChoice.Deny,
                 )
             }
             emitChange(changes, ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR)))
@@ -372,9 +361,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                     )
             }
             node(allow).assertIsDisplayed()
-            onIdle {
-                history.value = ConversationUiState(thread = chat, transcript = transcript)
-            }
+            onIdle { history.value = ConversationUiState(thread = chat, transcript = transcript) }
             waitText("Follow-up sent", 5_000)
             assertMissing(node(allow), text(scope))
             assertEquals(emptyList<String>(), fixture.memberApprovals.toList())
@@ -490,9 +477,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
     fun rejectingTheFirstPermissionWriteKeepsDurationEditableAfterReopeningTheReview() {
         val apiFixture = PermissionApi(rejectFirstWrite = true)
         compose.withConnectorServer(apiFixture) {
-            renderCard(batchRequest()) {
-                AcceptedInput(checkNotNull(it.threadId))
-            }
+            renderCard(batchRequest()) { AcceptedInput(checkNotNull(it.threadId)) }
             openReview()
             text("Allow").performClick()
             waitText("Couldn’t save the request.", 5_000)
@@ -596,12 +581,10 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
             val recomposeTick = mutableStateOf(0)
             renderConversation(send = { AcceptedInput(checkNotNull(it.threadId)) }) {
                 recomposeTick.value
-                if (showSatisfied.value) {
+                if (showSatisfied.value)
                     ConnectorConversationCard(satisfiedBlock, "assistant-message", Modifier)
-                }
-                if (showPending.value) {
+                if (showPending.value)
                     ConnectorConversationCard(batch, "assistant-message-2", Modifier)
-                }
             }
             waitText("Already allowed")
             node(card).assert(politeLiveRegion)
@@ -754,7 +737,7 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
     }
 
     private fun batchRequest(prompt: String? = "Continue after the review") =
-        ConversationActionBlock.Connector(
+        Block.Connector(
             "/connectors/permissions/batch",
             ConnectorConversationRequest(
                 threadId,
@@ -770,16 +753,14 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
 
     private fun singlePermissionBlock(
         prompt: String? = "Continue after the review",
-    ): ConversationActionBlock.Connector {
+    ): Block.Connector {
         val batch = batchRequest(prompt)
         val permission = batch.request.action as ConnectorConversationAction.Permissions
-        return batch.copy(
-            request =
-                batch.request.copy(
-                    action =
-                        permission.copy(items = listOf(permission.items.first()), batch = false),
-                ),
-        )
+        val newRequest =
+            batch.request.copy(
+                action = permission.copy(items = listOf(permission.items.first()), batch = false),
+            )
+        return batch.copy(request = newRequest)
     }
 
     private fun memberApprovalTranscript(
@@ -787,16 +768,13 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
         role: HistoryRole = HistoryRole.User,
     ): HistoryTranscript =
         projectEvents(
-            if (role == HistoryRole.Assistant) {
-                testHistoryEvent(requestId, 1, threadId)
-            } else {
-                promptInputHistoryEvent(requestId, threadId, "Calendar")
-            },
+            if (role == HistoryRole.Assistant) testHistoryEvent(requestId, 1, threadId)
+            else promptInputHistoryEvent(requestId, threadId, "Calendar"),
             threadId = threadId,
         )
 
     private fun memberApprovalBlock(requestId: String) =
-        ConversationActionBlock.Connector(
+        Block.Connector(
             "/connectors/accounts/$CONNECTOR_CALENDAR_PRIMARY/member-approval",
             ConnectorConversationRequest(
                 threadId,
@@ -852,9 +830,8 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                     val slug = url.pathSegments[2]
                     val label = if (slug == "github") "GitHub" else "Slack"
                     val permission = if (slug == "github") "repo:read" else "messages:read"
-                    jsonResponse(
-                        """{"permissions":{"connectorSlug":"$slug","label":"$label","icon":{"url":"https://example.test/icon.png","invertInDarkMode":false},"permissionCount":1,"permissions":[{"name":"$permission"}],"categories":null,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}""",
-                    )
+                    """{"permissions":{"connectorSlug":"$slug","label":"$label","icon":{"url":"https://example.test/icon.png","invertInDarkMode":false},"permissionCount":1,"permissions":[{"name":"$permission"}],"categories":null,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"ask"}}}"""
+                        .toJsonResponse()
                 }
                 url.encodedPath == "/api/connector-permissions" && request.method == "GET" ->
                     rules(checkNotNull(url.queryParameter("connectorSlug")))
@@ -886,9 +863,8 @@ internal class ConnectorConversationCardTest : ActivityComposeFixture() {
                 if (permission == null) "[]"
                 else
                     """[{"permission":"$permission","action":"allow","expiresAt":"2099-01-01T00:00:00Z"}]"""
-            return jsonResponse(
-                """{"target":{"kind":"builtin","connectorSlug":"$slug"},"grants":$values}""",
-            )
+            val body = """{"target":{"kind":"builtin","connectorSlug":"$slug"},"grants":$values}"""
+            return body.toJsonResponse()
         }
     }
 

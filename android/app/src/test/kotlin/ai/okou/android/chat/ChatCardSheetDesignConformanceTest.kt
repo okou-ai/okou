@@ -44,11 +44,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 var canModify by mutableStateOf(true)
                 compose.setContent {
                     val model = viewModel {
-                        ConnectorModel(
-                            fixture.service,
-                            authorized = { true },
-                            sessionFailure = { throw it },
-                        )
+                        ConnectorModel(fixture.service, { true }, sessionFailure = { throw it })
                     }
                     OkouTheme(dark = false) {
                         ConnectorAuthorizationSheet(
@@ -181,11 +177,9 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             connectionId = "missing-account-id",
         )
         // Detail read failure renders load-failed notice inside the same connector-sheet.
-        assertUnavailableSheet(
-            key = "host-failure",
-            expectedNotice = "Couldn’t load connectors.",
-            configure = { it.denyCatalogDetail = true },
-        )
+        assertUnavailableSheet(key = "host-failure", expectedNotice = "Couldn’t load connectors.") {
+            it.denyCatalogDetail = true
+        }
     }
 
     @Test
@@ -243,14 +237,10 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
 
             compose.setContent {
                 val model = viewModel {
-                    ConnectorModel(
-                        fixture.service,
-                        authorized = { true },
-                        sessionFailure = { throw it },
-                    )
+                    ConnectorModel(fixture.service, { true }, sessionFailure = { throw it })
                 }
                 OkouTheme(dark = false) {
-                    if (visible) {
+                    if (visible)
                         ConnectorAuthorizationSheet(
                             model = model,
                             service = "Sample",
@@ -270,7 +260,6 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                             cancel = {},
                             readFeedback = remember { SnackbarHostState() },
                         )
-                    }
                 }
             }
 
@@ -317,9 +306,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         BankingApiFixture().use { api ->
             compose.setContent {
                 val scope = rememberCoroutineScope()
-                val model = remember {
-                    api.actionModel(scope)
-                }
+                val model = remember { api.actionModel(scope) }
                 OkouTheme(dark = false) {
                     BankingAccessSheet(
                         model = model,
@@ -474,9 +461,8 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         assertEquals(idleBounds, submittingButton.bounds())
         compose.onAllNodes(hasText("Submitting…") and inActions).assertCountEquals(1)
         compose.onAllNodes(anyProgress and inActions).assertCountEquals(0)
-        if (verifyNoContinueWhileBusy) {
+        if (verifyNoContinueWhileBusy)
             node(hasText("Continue to provider") and inActions).assertDoesNotExist()
-        }
 
         compose.runOnIdle(failWithNetwork)
         val restored = node(hasText("Continue to provider") and inActions)
@@ -514,15 +500,10 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
         compose.setContent {
             model =
                 viewModel(key = key) {
-                    ConnectorModel(
-                            fixture.service,
-                            authorized = { true },
-                            sessionFailure = { throw it },
-                        )
-                        .apply {
-                            setOpen(true, loadBrowse = false)
-                            select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
-                        }
+                    ConnectorModel(fixture.service, { true }, sessionFailure = { throw it }).apply {
+                        setOpen(true, loadBrowse = false)
+                        select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
+                    }
                 }
             OkouTheme(dark = false) {
                 ConnectorAccountAuthorizationHost(model, CONNECTOR_CALENDAR, connectionId, {})

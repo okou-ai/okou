@@ -1,8 +1,7 @@
 package ai.okou.android.push
 
 import ai.okou.android.auth.*
-import android.app.Activity
-import android.app.Application
+import android.app.*
 import android.content.Intent
 import java.util.UUID
 import java.util.concurrent.TimeUnit

@@ -17,10 +17,8 @@ class ConversationUserTextTest {
         assertEquals(expectedList, links("(https://example.org/wiki/Okou_(cat))"))
         val expected = listOf("https://example.org/a", "http://example.com")
         assertEquals(expected, links("看https://example.org/a，还有 http://example.com！"))
-        assertEquals(
-            listOf("www.example.org", "https://example.com"),
-            links("Visit www.example.org or <https://example.com>."),
-        )
+        val expectedValue = listOf("www.example.org", "https://example.com")
+        assertEquals(expectedValue, links("Visit www.example.org or <https://example.com>."))
     }
 
     @Test

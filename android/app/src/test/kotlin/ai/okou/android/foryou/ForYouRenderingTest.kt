@@ -57,14 +57,12 @@ class ForYouRenderingTest {
 
         val atTop = capturePixels("card")
         val centerX = atTop.width / 2
-        assertTrue(
-            "expected white card ground at bottom edge fade, got ${atTop[centerX, roomBottomY]}",
-            atTop[centerX, roomBottomY].red > 0.85f,
-        )
-        assertTrue(
-            "expected solid black content above bottom fade band, got ${atTop[centerX, 200]}",
-            atTop[centerX, 200].red < 0.05f,
-        )
+        val reason =
+            "expected white card ground at bottom edge fade, got ${atTop[centerX, roomBottomY]}"
+        assertTrue(reason, atTop[centerX, roomBottomY].red > 0.85f)
+        val failureMessage =
+            "expected solid black content above bottom fade band, got ${atTop[centerX, 200]}"
+        assertTrue(failureMessage, atTop[centerX, 200].red < 0.05f)
 
         scrollTo(scope, scroll, scroll.maxValue / 2)
         val atMiddle = capturePixels("card")
@@ -125,14 +123,12 @@ class ForYouRenderingTest {
         val centerX = pixels.width / 2
         val message = "expected top edge to fade toward dark card ground, got ${pixels[centerX, 1]}"
         assertTrue(message, pixels[centerX, 1].red < 0.25f)
-        assertTrue(
-            "expected unmasked white midpoint between clamped bands, got ${pixels[centerX, 54]}",
-            pixels[centerX, 54].red > 0.95f,
-        )
-        assertTrue(
-            "expected bottom edge to fade toward dark card ground, got ${pixels[centerX, 106]}",
-            pixels[centerX, 106].red < 0.25f,
-        )
+        val reason =
+            "expected unmasked white midpoint between clamped bands, got ${pixels[centerX, 54]}"
+        assertTrue(reason, pixels[centerX, 54].red > 0.95f)
+        val failureMessage =
+            "expected bottom edge to fade toward dark card ground, got ${pixels[centerX, 106]}"
+        assertTrue(failureMessage, pixels[centerX, 106].red < 0.25f)
         assertEquals(settledCompositions, headingCompositions)
     }
 
@@ -144,8 +140,7 @@ class ForYouRenderingTest {
         var intrinsicCalls = 0
         var cardHeightPx = 0
         compose.setOkouContent {
-            val modifier = Modifier.width(240.dp).onSizeChanged { cardHeightPx = it.height }
-            ForYouCardSurface(modifier) {
+            ForYouCardSurface(Modifier.width(240.dp).onSizeChanged { cardHeightPx = it.height }) {
                 ForYouCardLayout(
                     height = 240.dp,
                     spacing = 16.dp,
@@ -279,15 +274,12 @@ class ForYouRenderingTest {
         val centerColor = unveiled[unveiled.width / 2, centerY]
         for (x in (unveiled.width / 3)..(unveiled.width * 2 / 3)) {
             val pixel = unveiled[x, centerY]
-            assertTrue(
-                "expected center row free of corner texture at x=$x: $centerColor vs $pixel",
-                maxChannelDiff(pixel, centerColor) <= 2f / 255f,
-            )
+            val message =
+                "expected center row free of corner texture at x=$x: $centerColor vs $pixel"
+            assertTrue(message, maxChannelDiff(pixel, centerColor) <= 2f / 255f)
         }
-        assertTrue(
-            "expected textured corner pixels in top-left quadrant",
-            hasHorizontalTextureVariation(unveiled, 0 until unveiled.width / 4, 8..56),
-        )
+        val hasTexture = hasHorizontalTextureVariation(unveiled, 0 until unveiled.width / 4, 8..56)
+        assertTrue("expected textured corner pixels in top-left quadrant", hasTexture)
         assertTrue(
             "expected textured corner pixels in bottom-right quadrant",
             hasHorizontalTextureVariation(

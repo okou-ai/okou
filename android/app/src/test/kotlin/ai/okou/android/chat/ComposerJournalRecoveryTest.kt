@@ -6,6 +6,7 @@ import ai.okou.android.*
 import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
+import ai.okou.android.chat.ChatComposerModel as ComposerModel
 import ai.okou.android.workflows.*
 import ai.okou.android.workflows.ComposerWorkflowSnapshot as WorkflowSnapshot
 import androidx.lifecycle.*
@@ -36,11 +37,9 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
         fun model(
             identity: WorkspaceIdentity = api.identity,
             service: ChatComposerService? = api.service,
-        ): ChatComposerModel {
+        ): ComposerModel {
             val owner = ViewModelStore()
-            val vm = owner.testModel {
-                ChatComposerModel(service, store, identity, { true }, {}, {})
-            }
+            val vm = owner.testModel { ComposerModel(service, store, identity, { true }, {}, {}) }
             owners[owner] = vm.viewModelScope.coroutineContext.job
             return vm
         }
@@ -111,13 +110,13 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
 
     protected suspend fun Fixture.openSynced() = open().also { it.awaitSync() }
 
-    protected suspend fun ChatComposerModel.awaitPersistence(
+    protected suspend fun ComposerModel.awaitPersistence(
         p: ComposerPersistence = ComposerPersistence.Durable,
     ) = uiState.first { it.persistence == p }
 
-    protected suspend fun ChatComposerModel.awaitLoaded() = uiState.first { it.journal != null }
+    protected suspend fun ComposerModel.awaitLoaded() = uiState.first { it.journal != null }
 
-    protected suspend fun ChatComposerModel.awaitSync(
+    protected suspend fun ComposerModel.awaitSync(
         sync: ComposerSync = ComposerSync.Saved,
         durable: Boolean = false,
         vararg dests: ComposerTarget = arrayOf(target),
@@ -126,17 +125,14 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
             (!durable || s.persistence == ComposerPersistence.Durable)
     }
 
-    protected suspend fun ChatComposerModel.editDurable(
-        text: String,
-        dest: ComposerTarget = target,
-    ) {
+    protected suspend fun ComposerModel.editDurable(text: String, dest: ComposerTarget = target) {
         edit(dest, text)
         awaitPersistence()
     }
 
-    protected fun ChatComposerModel.entry(dest: ComposerTarget = target) = uiState.value.entry(dest)
+    protected fun ComposerModel.entry(dest: ComposerTarget = target) = uiState.value.entry(dest)
 
-    protected suspend fun Fixture.holdSend(model: ChatComposerModel) {
+    protected suspend fun Fixture.holdSend(model: ComposerModel) {
         val posting = CompletableDeferred<Unit>()
         api.beforeSendReturn = {
             posting.complete(Unit)
@@ -157,7 +153,7 @@ internal abstract class ComposerJournalTestFixture : AppFilesFixture() {
     ): Unit =
         api.chats.interceptCommandPath(path, "PUT") { request ->
             api.requests += request
-            jsonResponse("""{"sync":${receipt(request.jsonBody())},"refresh":false}""")
+            """{"sync":${receipt(request.jsonBody())},"refresh":false}""".toJsonResponse()
         }
 }
 
@@ -267,13 +263,12 @@ internal class ComposerJournalPersistenceTest : ComposerJournalTestFixture() {
         sender.uiState.first { it.context == ComposerContext.Ready }
         sender.edit(project, "Start the previous conversation")
         sender.send(project)
-        val previous =
-            checkNotNull(
-                sender.uiState
-                    .first { it.entry(project).createdThreadId != null }
-                    .entry(project)
-                    .createdThreadId,
-            )
+        val previousOrNull =
+            sender.uiState
+                .first { it.entry(project).createdThreadId != null }
+                .entry(project)
+                .createdThreadId
+        val previous = checkNotNull(previousOrNull)
         val prevTarget = ComposerTarget(previous)
         f.reopen()
 
@@ -455,7 +450,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
             f.api.requests += request
             f.api.drafts[path] = JsonObject(plainDraftDocument("From Web") + ("sync" to newer))
             listDuringReset.complete(ChatDraftOrder.current())
-            jsonResponse("""{"sync":$newer,"refresh":true}""")
+            """{"sync":$newer,"refresh":true}""".toJsonResponse()
         }
         val refreshing = RequestBarrier(timeoutSeconds = 15)
         f.api.beforeDraftRead = { refreshing.hold() }
@@ -504,7 +499,7 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
     }
 
     private suspend fun Fixture.refreshDuringSend(
-        model: ChatComposerModel,
+        model: ComposerModel,
         readFirst: Boolean,
         whileReading: () -> Unit = {},
     ): EditableComposerDraft {
@@ -582,10 +577,9 @@ internal class ComposerDraftReadTest : ComposerJournalTestFixture() {
         val model = f.openSynced()
         model.edit(target, "Keep locally")
         model.awaitSync(ComposerSync.Saving)
-        val rich =
-            parseJsonObject(
-                """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Web","marks":["bold"]}]},"draftAttachments":null}""",
-            )
+        val jsonText =
+            """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Web","marks":["bold"]}]},"draftAttachments":null}"""
+        val rich = parseJsonObject(jsonText)
 
         f.api.drafts[path] = rich
         val reading = CompletableDeferred<Unit>()
@@ -728,10 +722,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         f.assertPreserved(patchFirst = true)
     }
 
-    @Test
-    fun acceptedFollowUpStillClearsAfterItsLatePatchReceipt() = check { f ->
-        f.assertCleared()
-    }
+    @Test fun acceptedFollowUpStillClearsAfterItsLatePatchReceipt() = check { it.assertCleared() }
 
     @Test
     fun rejectedFollowUpSurvivesALostPatchReceipt() = check { f ->
@@ -865,10 +856,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         assertEquals("Next", writes.last().plainText())
     }
 
-    private suspend fun Fixture.acceptRetry(
-        model: ChatComposerModel,
-        eventId: String,
-    ): ComposerState {
+    private suspend fun Fixture.acceptRetry(model: ComposerModel, eventId: String): ComposerState {
         api.rejectSend = false
         model.retryRejectedSend(CHAT_PERSONAL, eventId)
         return model.uiState.first {
@@ -884,7 +872,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         assertEquals(JsonNull, reset["draftUserMessage"])
     }
 
-    private suspend fun rejectOriginal(f: Fixture): Pair<ChatComposerModel, String> {
+    private suspend fun rejectOriginal(f: Fixture): Pair<ComposerModel, String> {
         f.api.drafts[path] =
             JsonObject(plainDraftDocument("Original") + ("sync" to syncSnapshot(4)))
         f.acceptSyncedDrafts(path)
@@ -941,7 +929,7 @@ internal class ComposerDraftDeliveryTest : ComposerJournalTestFixture() {
         assertEquals("Local follow-up", write.plainText())
     }
 
-    private suspend fun rejectAndRefresh(f: Fixture): Pair<ChatComposerModel, String> {
+    private suspend fun rejectAndRefresh(f: Fixture): Pair<ComposerModel, String> {
         val (model, eventId) = rejectOriginal(f)
         val sync = syncSnapshot(7, epoch = 2)
         val artifact = ComposerMentionTarget.Artifact(CHAT_EVENT, "Plan")
@@ -1042,7 +1030,7 @@ internal class ComposerDraftSaveDuringSendTest : ComposerJournalTestFixture() {
         api.chats.interceptCommandPath(path, "PUT") { request ->
             api.requests += request
             saving.hold()
-            jsonResponse("""{"sync":$newer,"refresh":true}""")
+            """{"sync":$newer,"refresh":true}""".toJsonResponse()
         }
         val model = openSynced()
         val oldList = ChatDraftOrder.current()
@@ -1187,8 +1175,8 @@ internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
         dest: ComposerTarget = target,
         initial: String = "Original input 你好 👋",
         followUp: String = "Newer draft **kept**",
-        waitReady: suspend (ChatComposerModel) -> Unit = { it.awaitPersistence() },
-    ): ChatComposerModel {
+        waitReady: suspend (ComposerModel) -> Unit = { it.awaitPersistence() },
+    ): ComposerModel {
         val model = f.open(dest)
         waitReady(model)
         val sent = CompletableDeferred<Unit>()
@@ -1207,7 +1195,7 @@ internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
 
     private val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
 
-    private suspend fun Fixture.sendWithFailedClear(model: ChatComposerModel) {
+    private suspend fun Fixture.sendWithFailedClear(model: ComposerModel) {
         val saved = api.drafts.getValue(path)
         val previous = api.chats.commandResponse
         val signed = "sync" in saved
@@ -1350,12 +1338,10 @@ internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
         val expected = snapshot(" it!", leadingFile = false)
         val put = f.api.requests.single { it.method == "PUT" }.jsonBody()
         // The API models attachment sizes as Double, while the journal stores byte counts as Long.
-        assertEquals(
-            Json.decodeFromJsonElement<SaveThreadDraft>(
-                JsonObject(expected + mapOf("sync" to sync, "sent" to JsonPrimitive(false))),
-            ),
-            Json.decodeFromJsonElement<SaveThreadDraft>(put),
-        )
+        val jsonObject =
+            JsonObject(expected + mapOf("sync" to sync, "sent" to JsonPrimitive(false)))
+        val expectedValue = Json.decodeFromJsonElement<SaveThreadDraft>(jsonObject)
+        assertEquals(expectedValue, Json.decodeFromJsonElement<SaveThreadDraft>(put))
         f.reopen()
         assertEquals(expected, f.journal().drafts.getValue(target.key).draftDocument())
         assertEquals(0, f.posts())
@@ -1363,10 +1349,9 @@ internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
 
     @Test
     fun forwardedRunDraftStaysCompleteWhileNativeCandidateIsDurable() = check { f ->
-        val rich =
-            parseJsonObject(
-                """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Web draft "},{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Saved conversation"}]},"draftAttachments":null}""",
-            )
+        val jsonText =
+            """{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Web draft "},{"type":"chat_thread","threadId":"$CHAT_PERSONAL","runId":"$CHAT_EVENT","titleSnapshot":"Saved conversation"}]},"draftAttachments":null}"""
+        val rich = parseJsonObject(jsonText)
 
         f.api.drafts["/api/chat-threads/$CHAT_PERSONAL/draft"] = rich
         val model = f.open()
@@ -1490,7 +1475,7 @@ internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
     @Test
     fun firstSendStopsAtProcessRestartWhileTheNewerDraftSurvives() = check { f ->
         val dest = ComposerTarget()
-        suspend fun ChatComposerModel.awaitReadySaved() = uiState.first {
+        suspend fun ComposerModel.awaitReadySaved() = uiState.first {
             it.context == ComposerContext.Ready && it.sync(dest) == ComposerSync.Saved
         }
         pending(f, dest, "First message in flight", "Newer workspace draft") {
@@ -1515,8 +1500,7 @@ internal class ComposerJournalRecoveryTest : ComposerJournalTestFixture() {
         model.editDurable("An editable draft")
         model.editDurable("")
         val empty = f.file().readText()
-        val actual = parseJsonObject(empty).str("format")
-        assertEquals("3", actual)
+        assertEquals("3", parseJsonObject(empty).str("format"))
         f.reopen()
         val restored = f.open()
         assertTrue(checkNotNull(restored.awaitPersistence().journal).entries.isEmpty())
@@ -1692,9 +1676,7 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
         val confirmed = listOf(reviewWorkflow.id)
         val file = temporary.newFile()
         val failingWrite =
-            WorkflowService(recent = { confirmed }, record = { throw httpError(503) }) {
-                workflows
-            }
+            WorkflowService(recent = { confirmed }, record = { throw httpError(503) }) { workflows }
         withWorkflowCatalog(failingWrite, file) { catalog ->
             catalog.state.first { it.snapshot?.recent == confirmed }
             catalog.accepted(wireMessage(listOf(textDraftPart("/release-check"))))
@@ -1857,10 +1839,9 @@ class ComposerWorkflowCatalogTest : AppFilesFixture() {
             val visit = launch { adapter.showSuggestions(CHAT_PERSONAL) }
             try {
                 firstReadStarted.await()
-                assertEquals(
-                    listOf(ComposerWorkflowChoice("review", "review-changes", null, null)),
-                    adapter.current().snapshot?.workflows,
-                )
+                val expected =
+                    listOf(ComposerWorkflowChoice("review", "review-changes", null, null))
+                assertEquals(expected, adapter.current().snapshot?.workflows)
                 assertEquals(listOf(reviewWorkflow.id), adapter.current().snapshot?.recent)
 
                 val seen = mutableListOf<ComposerWorkflowState>()

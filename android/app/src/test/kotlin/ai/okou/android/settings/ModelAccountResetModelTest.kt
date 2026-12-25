@@ -364,15 +364,14 @@ internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() 
                 modelWindow("Sonnet", used = 30.0, resetAt = sonnetReset),
             )
 
-        assertEquals(
+        val expected =
             listOf(
                 expectedQuota(Period.Short, 80.0, shortReset, 18_000.0),
                 expectedQuota(Period.Week, 60.0, weekReset),
                 expectedQuota(Period.ModelWeek, 45.0, fableReset, modelLabel = "Fable"),
                 expectedQuota(Period.ModelWeek, 70.0, sonnetReset, modelLabel = "Sonnet"),
-            ),
-            quotas,
-        )
+            )
+        assertEquals(expected, quotas)
     }
 
     @Test

@@ -150,12 +150,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                     .single()
             Column(Modifier.padding(horizontal = 16.dp)) {
                 ConversationMessageRow(message)
-                ConversationReplyActions(
-                    actions =
-                        ResolvedTurnActions(
-                            copyReply = message.turnActions?.reply?.results.orEmpty(),
-                        ),
-                )
+                val copyReply = message.turnActions?.reply?.results.orEmpty()
+                ConversationReplyActions(actions = ResolvedTurnActions(copyReply = copyReply))
             }
         }
         val row = tag("conversation_reply_header").bounds()
@@ -257,9 +253,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val successfulRead = fixture.historyMarkRead
         fixture.historyMarkRead = { httpStatusResponse(503) }
         setVisible(true)
-        waitIdle {
-            h.readSessionFor(CHAT_IN_PROJECT)?.readState?.value == HistoryReadState.Failed
-        }
+        waitIdle { h.readSessionFor(CHAT_IN_PROJECT)?.readState?.value == HistoryReadState.Failed }
         text(str(UiR.string.okou_retry)).assertDoesNotExist()
         partialText("Native history").assertExists()
         assertEquals(5, fixture.readRequests.get())
@@ -367,9 +361,7 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val emptyHistory = str(R.string.history_empty)
         waitExists(hasText(emptyHistory))
         val art = tag("content-empty-illustration").assertIsDisplayed()
-        withStaleRefresh(model, { now += 600_001 }) {
-            assertDisplayed(text(emptyHistory), art)
-        }
+        withStaleRefresh(model, { now += 600_001 }) { assertDisplayed(text(emptyHistory), art) }
     }
 
     @Test
@@ -396,9 +388,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val queued = seqEvent(40, CHAT_IN_PROJECT, "input.prompt", payload, run = null)
         fixture.historyRows = { req -> rowsJson(if (sinceSeq(req) < 40) queued else "", 40) }
         var now = System.currentTimeMillis()
-        val model = openRoute(CHAT_IN_PROJECT, wallMillis = { now })
         verifyStaleSyncKeepsTheStatus(
-            model,
+            openRoute(CHAT_IN_PROJECT, wallMillis = { now }),
             R.string.conversation_run_queued,
             { now += 600_001 },
             true,
@@ -534,10 +525,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val bounds = anchor.bounds()
         onIdle {
             model.list.viewModelScope.launch {
-                feedback.showSnackbar(
-                    "Could not stop the task",
-                    duration = SnackbarDuration.Indefinite,
-                )
+                val duration = SnackbarDuration.Indefinite
+                feedback.showSnackbar("Could not stop the task", duration = duration)
             }
         }
         assertDisplayed("Could not stop the task")
@@ -556,11 +545,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         assertEquals(readCount, fixture.readRequests.get())
         val fade = tag("conversation_reading_fade").displayedBounds()
         assertEquals(24f, (fade.bottom - fade.top).value, 1f)
-        assertEquals(
-            8f,
-            (tag("conversation_feedback").bounds().top - jump.bounds().bottom).value,
-            1f,
-        )
+        val actual = (tag("conversation_feedback").bounds().top - jump.bounds().bottom).value
+        assertEquals(8f, actual, 1f)
         jump.performClick()
         assertDisplayed("The first reply")
         conversation.assertIsNotFocused()
@@ -603,9 +589,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 showConversation,
                 indicators = {
                     if (unread.get())
-                        jsonResponse(
-                            """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}""",
-                        )
+                        """{"threads":{"$CHAT_IN_PROJECT":"unread"},"unreadAt":{"$CHAT_IN_PROJECT":"$CHAT_DATE"}}"""
+                            .toJsonResponse()
                     else emptyIndicatorsResponse()
                 },
             )
@@ -856,9 +841,8 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
         val requestGate = LatchGate()
         if (interceptBeforeResponse) {
             fixture.beforeHistoryResponse = { request ->
-                if (request.requestUrl?.pathSegments?.lastOrNull() == "event-rows") {
+                if (request.requestUrl?.pathSegments?.lastOrNull() == "event-rows")
                     requestGate.hold()
-                }
             }
         } else {
             val previous = fixture.historyRows
@@ -1008,14 +992,12 @@ internal class ConversationRouteTest : ConversationRouteTestFixture() {
                 val replyId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}1"
                 val usageId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}2"
                 val payload = replyPayload("Reply for $threadId")
-                HistoryPage(
+                val historyEvents =
                     listOf(
                         testHistoryEvent(replyId, 1, threadId, payload = payload, run = run),
                         testHistoryEvent(usageId, 2, threadId, "run.completed", "null", run),
-                    ),
-                    HistoryCursor(usageId, 2),
-                    false,
-                )
+                    )
+                HistoryPage(historyEvents, HistoryCursor(usageId, 2), false)
             }
         }
         val confirmedChat = testConfirmedChat(CHAT_PERSONAL, "First")

@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.preferences.TimezoneOption
-import ai.okou.android.preferences.timezoneLabel
+import ai.okou.android.preferences.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material3.Text
@@ -14,12 +13,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.time.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
-import kotlin.time.TestTimeSource
-import kotlin.time.TimeMark
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -361,10 +358,8 @@ class ContentReadFreshnessTest {
 
         assertTrue(first.isFresh())
         assertEquals(first, first.forEntry())
-        assertEquals(
-            second.confirmedAt,
-            freshestMemorySnapshotMark(first.confirmedAt, second.confirmedAt),
-        )
+        val expected = second.confirmedAt
+        assertEquals(expected, freshestMemorySnapshotMark(first.confirmedAt, second.confirmedAt))
 
         clock += 5.minutes
         assertFalse(first.isFresh())

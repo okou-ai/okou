@@ -67,9 +67,7 @@ class AppUpdateRecoveryTest {
         val store =
             MemoryUpdateStore(UpdateRecord("0.12.0", UpdateInfo(null, latest), target = selected))
         val (service, verification) =
-            pendingVerification {
-                recoverFailure = UpdateProblem.Integrity
-            }
+            pendingVerification { recoverFailure = UpdateProblem.Integrity }
         createOwner(service, store).use { owner ->
             runCurrent()
             requireNow(owner, latest.version)
@@ -90,10 +88,7 @@ class AppUpdateRecoveryTest {
         for (saved in listOf(optional, optional.copy(blocked = true, minimum = selected.version))) {
             val load = CompletableDeferred<Unit>()
             val store = MemoryUpdateStore(saved).apply { heldLoad = load }
-            val (service, verification) =
-                pendingVerification {
-                    downloaded = File("verified.apk")
-                }
+            val (service, verification) = pendingVerification { downloaded = File("verified.apk") }
             createOwner(service, store).use { owner ->
                 runCurrent()
                 requireNow(owner, "0.13.0")
@@ -122,9 +117,7 @@ class AppUpdateRecoveryTest {
         val save = CompletableDeferred<Unit>()
         val store = MemoryUpdateStore(saved).apply { heldSave = save }
         val (service, verification) =
-            pendingVerification {
-                checkRejection = ApiFailure.Http(403, null, null, null)
-            }
+            pendingVerification { checkRejection = ApiFailure.Http(403, null, null, null) }
         createOwner(service, store).use { owner ->
             startWindow(owner)
             requireNow(owner, "0.14.0")
@@ -148,8 +141,7 @@ class AppUpdateRecoveryTest {
     fun failedLoadReleasesThePendingRequirementWrite() = runTest {
         val load = CompletableDeferred<Unit>()
         val store = MemoryUpdateStore().apply { heldLoad = load }
-        val service = ControlledUpdates().apply { failCheck = true }
-        createOwner(service, store).use { owner ->
+        createOwner(ControlledUpdates().apply { failCheck = true }, store).use { owner ->
             requireNow(owner, "0.13.0")
             load.completeExceptionally(IOException("disk"))
             runCurrent()

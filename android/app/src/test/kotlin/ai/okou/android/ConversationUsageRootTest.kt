@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ConfirmedWorkflowResources
-import ai.okou.android.artifacts.WorkflowResource
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.*
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
@@ -20,8 +19,7 @@ import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.*
-import org.robolectric.shadows.ShadowDialog
-import org.robolectric.shadows.ShadowSystemClock
+import org.robolectric.shadows.*
 
 private const val WORKFLOW_TITLE = "Release automation"
 private const val RELATED_TITLE = "Related conversation"
@@ -150,11 +148,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(reply.left.value, copyGlyphBounds.left.value, 1f)
         val expected = (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f
         assertEquals(expected, (copyGlyphBounds.top + copyGlyphBounds.bottom).value / 2f, 1f)
-        assertEquals(
-            (actions.top + actions.bottom).value / 2f,
-            (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f,
-            1f,
-        )
+        val expectedValue = (actions.top + actions.bottom).value / 2f
+        assertEquals(expectedValue, (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f, 1f)
         iconBounds.zipWithNext().forEach { (left, right) ->
             assertEquals(32f, (right.left - left.left).value, 1f)
         }
@@ -221,8 +216,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         val promptId = "51385000-0000-4000-8000-000000000021"
         setSingleTurnHistory("Complete without reply", promptId = promptId)
         openPersonalChat()
-        val prompt = tag("message_$promptId").bounds()
-        assertUsageAboveFinishMark(prompt.bottom.value)
+        assertUsageAboveFinishMark(tag("message_$promptId").bounds().bottom.value)
         desc("Copy reply").assertDoesNotExist()
         openUsage()
     }
@@ -230,10 +224,8 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun textlessCompletedTurnHidesActionBarWhenUsageResolvesEmpty() {
         ConversationUsageApiFixture(app.fixture, emptyRuns = true)
-        setSingleTurnHistory(
-            "Silent run with no usage",
-            promptId = "51385000-0000-4000-8000-000000000031",
-        )
+        val promptId = "51385000-0000-4000-8000-000000000031"
+        setSingleTurnHistory("Silent run with no usage", promptId = promptId)
         openPersonalChat(waitFor = "Silent run with no usage")
         assertHiddenActionBar()
     }
@@ -258,10 +250,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         assertEquals(24f, (finalHeader.top - finalPrompt.bottom).value, 1f)
         val message = "Expected Credit usage ($usageBounds) below final steer header ($finalHeader)"
         assertTrue(message, usageBounds.top >= finalHeader.bottom)
-        assertTrue(
-            "Expected earlier reply Copy ($copyBounds) above final steer prompt ($finalPrompt)",
-            copyBounds.bottom <= finalPrompt.top,
-        )
+        val reason =
+            "Expected earlier reply Copy ($copyBounds) above final steer prompt ($finalPrompt)"
+        assertTrue(reason, copyBounds.bottom <= finalPrompt.top)
     }
 
     @Test
@@ -557,13 +548,12 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {
                 "/api/chat-threads/$CHAT_PERSONAL/relations/children" ->
-                    jsonResponse("""{"items":[]}""")
+                    """{"items":[]}""".toJsonResponse()
                 "/api/chat-threads/$CHAT_PERSONAL/relations/communications" ->
-                    jsonResponse(
-                        if (hideRelated.get()) """{"items":[]}"""
+                    (if (hideRelated.get()) """{"items":[]}"""
                         else
-                            """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"$RELATED_TITLE","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
-                    )
+                            """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"$RELATED_TITLE","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""")
+                        .toJsonResponse()
                 else -> respond(request)
             }
         }

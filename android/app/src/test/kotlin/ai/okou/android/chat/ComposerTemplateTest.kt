@@ -89,13 +89,10 @@ internal class ComposerTemplateTest : ChatComposerModelTestFixture() {
         var categories = false
         val catalog =
             ComposerTemplateCatalog(
-                ComposerTemplateService(
-                    { builtins },
-                    {
-                        if (denied) throw httpError(403)
-                        visible
-                    },
-                ),
+                ComposerTemplateService({ builtins }) {
+                    if (denied) throw httpError(403)
+                    visible
+                },
                 this,
                 { current },
                 {},

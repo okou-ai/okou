@@ -28,12 +28,11 @@ class AuthenticatedWebRoutingApplication : TestOkouApplication() {
         workspaceComputerLimit = 5L
         transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         transport.interceptCommandPath("/api/remote-devices/directory") {
-            jsonResponse("""{"devices":[]}""")
+            """{"devices":[]}""".toJsonResponse()
         }
         transport.interceptCommandPath("/api/runs/queue") {
-            jsonResponse(
-                """{"concurrency":{"tier":"team","limit":5,"active":1,"available":4,"memberUsage":[{"userId":"user-a","displayName":"You","active":1}]},"runningTasks":[]}""",
-            )
+            """{"concurrency":{"tier":"team","limit":5,"active":1,"available":4,"memberUsage":[{"userId":"user-a","displayName":"You","active":1}]},"runningTasks":[]}"""
+                .toJsonResponse()
         }
         chatService = transport.service
         recoveryService = transport.service
@@ -123,9 +122,8 @@ internal class AuthenticatedWebRoutingTest : MainActivityFixture() {
     fun privateCatalogWebsiteOpensSignedPreviewUrlInCustomTabsInsteadOfAuthenticatedWeb() {
         val fixture = ArtifactApiFixture(app.transport).apply { install() }
         app.transport.interceptCommandPath("/api/host/sites/fixture/preview") {
-            jsonResponse(
-                """{"url":"https://pv-private-site.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}""",
-            )
+            """{"url":"https://pv-private-site.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}"""
+                .toJsonResponse()
         }
         awaitChatList(fixture.sourceTitle)
         desc("Search").performClick()
@@ -152,7 +150,7 @@ internal fun MainActivityComposeFixture.assertAuthenticatedWebLaunched(
     assertEquals(AuthenticatedWebActivity::class.java.name, launched.component?.className)
     val request =
         (compose.activity.application as TestOkouApplication).extractTestLaunchRequest(launched)
-    assertEquals(
+    val expected =
         AuthenticatedWebLaunchRequest(
             url = expectedUrl,
             title = expectedTitle,
@@ -165,9 +163,8 @@ internal fun MainActivityComposeFixture.assertAuthenticatedWebLaunched(
                 ),
             themeMode = OkouThemeMode.SYSTEM,
             colorPalette = OkouColorPalette.DEFAULT,
-        ),
-        request,
-    )
+        )
+    assertEquals(expected, request)
 }
 
 internal fun MainActivityComposeFixture.assertCustomTabLaunched(expectedUrl: String) {

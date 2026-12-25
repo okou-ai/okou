@@ -343,14 +343,13 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     fun controlPolicyAggregatesControlServicesAndResourcePolicy() {
         val now = Instant.parse("2026-12-18T12:00:00Z")
         val futureEarly = "2026-12-18T13:00:00Z"
-        val futureLate = "2026-12-18T15:00:00Z"
         val past = "2026-12-18T11:00:00Z"
 
         val allAllowed =
             ownedDevice(
                 services =
                     listOf(
-                        ServicePolicy(EXEC, ALLOW, futureLate),
+                        ServicePolicy(EXEC, ALLOW, "2026-12-18T15:00:00Z"),
                         ServicePolicy(FS, ALLOW, futureEarly),
                         ServicePolicy(FORWARD, DENY),
                     ),
@@ -359,12 +358,9 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val expected = RemoteDeviceControlPolicy.Allow(Instant.parse(futureEarly))
         assertEquals(expected, allAllowed.controlPolicy(now))
 
-        val partialExpired =
-            ownedDevice(
-                services =
-                    listOf(ServicePolicy(EXEC, ALLOW, past), ServicePolicy(FS, ALLOW, futureEarly)),
-                resourcePolicy = null,
-            )
+        val servicePolicies =
+            listOf(ServicePolicy(EXEC, ALLOW, past), ServicePolicy(FS, ALLOW, futureEarly))
+        val partialExpired = ownedDevice(services = servicePolicies, resourcePolicy = null)
         assertEquals(RemoteDeviceControlPolicy.Partial, partialExpired.controlPolicy(now))
 
         val denied =
@@ -386,14 +382,13 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
                 services = listOf(ServicePolicy(FORWARD, ALLOW, "2026-12-18T13:00:00Z")),
             )
         assertTrue(device.isForwardAccessAllowed(now))
-        assertEquals(
+        val expected =
             listOf(
                 RemoteDeviceDuration.HOUR_1,
                 RemoteDeviceDuration.DAYS_14,
                 RemoteDeviceDuration.ALWAYS,
-            ),
-            device.availableDurations,
-        )
+            )
+        assertEquals(expected, device.availableDurations)
         assertFalse(device.effectiveUnifiedAccess)
 
         val defaultDurations = ownedDevice(unifiedAccess = true)

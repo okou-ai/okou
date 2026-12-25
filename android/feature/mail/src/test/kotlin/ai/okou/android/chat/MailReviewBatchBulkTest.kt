@@ -403,10 +403,9 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             val footerSend = panelText("Send 2").assertIsDisplayed().assertIsEnabled()
             val panelBounds = compose.onNodeWithTag("mail-review-panel").getUnclippedBoundsInRoot()
             val sendBounds = footerSend.getUnclippedBoundsInRoot()
-            assertTrue(
-                "Expected footer action (${sendBounds.bottom}) within panel (${panelBounds.bottom})",
-                sendBounds.bottom <= panelBounds.bottom,
-            )
+            val message =
+                "Expected footer action (${sendBounds.bottom}) within panel (${panelBounds.bottom})"
+            assertTrue(message, sendBounds.bottom <= panelBounds.bottom)
         }
 
     @Test
@@ -433,21 +432,19 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             val rowCheckboxBounds = checkbox(firstMailId).getUnclippedBoundsInRoot()
             val rowCheckboxCenterX = (rowCheckboxBounds.left + rowCheckboxBounds.right) / 2f
             val selectAllCheckboxCenterX = selectAllBounds.left + 24.dp
-            assertTrue(
+            val message =
                 "Expected select-all checkbox center ($selectAllCheckboxCenterX) to align " +
-                    "with batch checkbox center ($rowCheckboxCenterX)",
-                abs((selectAllCheckboxCenterX - rowCheckboxCenterX).value) <= 1f,
-            )
+                    "with batch checkbox center ($rowCheckboxCenterX)"
+            assertTrue(message, abs((selectAllCheckboxCenterX - rowCheckboxCenterX).value) <= 1f)
             val selectAllTitleBounds = titleNode.getUnclippedBoundsInRoot()
             val batchTitleBounds =
                 compose
                     .onNode(inPanel and hasText("Release review"), useUnmergedTree = true)
                     .getUnclippedBoundsInRoot()
-            assertTrue(
+            val reason =
                 "Expected select-all label (${selectAllTitleBounds.left}) to align " +
-                    "with batch row title (${batchTitleBounds.left})",
-                abs((selectAllTitleBounds.left - batchTitleBounds.left).value) <= 1f,
-            )
+                    "with batch row title (${batchTitleBounds.left})"
+            assertTrue(reason, abs((selectAllTitleBounds.left - batchTitleBounds.left).value) <= 1f)
             checkbox(firstMailId).performClick()
             checkbox(secondMailId).performClick()
             compose
@@ -539,9 +536,8 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                     abs(pixel.red - target.red) <= 0.05f &&
                         abs(pixel.green - target.green) <= 0.05f &&
                         abs(pixel.blue - target.blue) <= 0.05f
-                ) {
+                )
                     return true
-                }
             }
         }
         return false

@@ -32,10 +32,8 @@ internal class ChromeProfilesTest {
                 .use { api ->
                     val access = ComputerSessionAccess(api, api.createService<RemoteDevicesApi>())
                     server.enqueue(
-                        jsonResponse(
-                                """{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Denied"}}""",
-                            )
-                            .setResponseCode(403),
+                        """{"error":{"code":"REMOTE_DEVICE_ACCESS_REQUIRED","message":"Denied"}}"""
+                            .toJsonResponse(403),
                     )
                     val failure = runCatching {
                         access.chromeProfiles(RuntimeEnvironment.getApplication(), id) {}
@@ -44,10 +42,9 @@ internal class ChromeProfilesTest {
                     assertTrue(failure is ApiFailure.Http && failure.status == 403)
                     val request = server.requireRequest()
                     assertEquals("/api/node-tunnel/v3/connect?service=control", request.path)
-                    assertEquals(
-                        json("""{"connectionId":"$id","services":["svc:chrome-profiles"]}"""),
-                        json(request.body.readUtf8()),
-                    )
+                    val expected =
+                        json("""{"connectionId":"$id","services":["svc:chrome-profiles"]}""")
+                    assertEquals(expected, json(request.body.readUtf8()))
                     assertEquals(1, server.requestCount)
                 }
         }
@@ -69,10 +66,9 @@ internal class ChromeProfilesTest {
 
     @Test
     fun readsOneArraySkippingIncompatibleProfilesWithoutCombiningSameNames() = runTest {
-        val stream =
-            reply(
-                """[${summary(id)},${summary(second)},${summary("33333333-3333-4333-8333-333333333333", false)}]""",
-            )
+        val jsonText =
+            """[${summary(id)},${summary(second)},${summary("33333333-3333-4333-8333-333333333333", false)}]"""
+        val stream = reply(jsonText)
         val expected = listOf(ChromeProfile(id, "工作"), ChromeProfile(second, "工作"))
         assertEquals(expected, stream.readChromeProfiles())
         val header = WireFixture()
@@ -117,7 +113,6 @@ internal class ChromeProfilesTest {
     fun chromeProfileGrantRequiresEligibleHostAndTracksEarliestControlExpiry() {
         val now = Instant.parse("2026-12-24T12:00:00Z")
         val early = "2026-12-24T12:05:00Z"
-        val late = "2026-12-24T12:30:00Z"
         val forwardEarlier = "2026-12-24T12:01:00Z"
         val desktopConnection =
             RemoteDeviceConnectionInfo(
@@ -145,7 +140,7 @@ internal class ChromeProfilesTest {
                         RemoteDeviceServicePolicy(
                             RemoteDevicePolicyService.DESKTOP,
                             RemoteDevicePolicyAction.ALLOW,
-                            late,
+                            "2026-12-24T12:30:00Z",
                         ),
                         RemoteDeviceServicePolicy(
                             RemoteDevicePolicyService.EXEC,

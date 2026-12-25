@@ -53,15 +53,14 @@ internal class SendMotionTest {
         val bounds = Rect(0f, 0f, shortWidth, shortLayout.size.height.toFloat())
         val shortDeparture = Departure(shortLayout, bounds, shortLayout.getLineLeft(0))
         assertNull(resolveFlightEndLayout(shortDeparture, 0, style, textMeasurer))
-        assertSame(
-            shortLayout,
+        val actual =
             resolveFlightEndLayout(
                 shortDeparture,
                 shortWidth.roundToInt() + 16,
                 style,
                 textMeasurer,
-            ),
-        )
+            )
+        assertSame(shortLayout, actual)
 
         val multiLayout =
             textMeasurer.measure(
@@ -78,10 +77,9 @@ internal class SendMotionTest {
         val narrowed =
             checkNotNull(resolveFlightEndLayout(multiDeparture, 140, style, textMeasurer))
         assertNotSame(multiLayout, narrowed)
-        assertTrue(
-            "expected narrower bubble to wrap: ${multiLayout.lineCount} -> ${narrowed.lineCount}",
-            narrowed.lineCount > multiLayout.lineCount,
-        )
+        val message =
+            "expected narrower bubble to wrap: ${multiLayout.lineCount} -> ${narrowed.lineCount}"
+        assertTrue(message, narrowed.lineCount > multiLayout.lineCount)
         assertEquals(140, narrowed.layoutInput.constraints.maxWidth)
     }
 
@@ -96,11 +94,11 @@ internal class SendMotionTest {
         compose.setSystemThemedContent {
             Box(Modifier.size(320.dp, 240.dp).background(Color.White).testTag("stage")) {
                 if (showBubble) {
-                    Box(
+                    val modifier =
                         Modifier.align(Alignment.TopEnd)
                             .width(160.dp)
-                            .sendDestination(motion, "msg-1"),
-                    ) {
+                            .sendDestination(motion, "msg-1")
+                    Box(modifier) {
                         Text(
                             prompt,
                             Modifier.padding(UserBubbleInset),
@@ -129,97 +127,72 @@ internal class SendMotionTest {
         compose.waitForIdle()
         assertNotNull(sourceLayout)
 
-        // Multi-line wrap-change path reflows in Layout phase without leaking semantics.
-        var sawMidFlight = false
-        compose.runWithManualClock {
-            compose.runOnIdle {
-                motion.takeOff(plainText = true, opensConversation = false)
-                assertTrue(motion.claim("msg-1"))
-                showBubble = true
-            }
-            repeat(4) {
-                if (motion.flight?.bubble == null) {
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-            }
-            val active = checkNotNull(motion.flight)
-            assertNotNull(active.bubble)
-            assertTrue("expected bubble width to be recorded", active.bubbleWidthPx > 0)
-            compose.runOnIdle { motion.begin(0f) { 0f } }
-            repeat(24) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-                if (!sawMidFlight && motion.flight != null && motion.fraction in 0.2f..0.8f) {
-                    assertEquals(
-                        "reflow overlay must not add merged text semantics",
-                        2,
-                        compose.onAllNodes(hasText(multiPrompt)).fetchSemanticsNodes().size,
-                    )
-                    assertStageHasPixels("expected reflow overlay bubble and text mid-flight")
-                    sawMidFlight = true
-                }
-            }
+        fun advanceFrame() {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
         }
-        assertTrue("expected to observe mid-flight reflow frame", sawMidFlight)
-        assertNull(motion.flight)
-        assertEquals(1f, motion.fraction, 0.001f)
 
-        // Single-line same-wrap fast path renders statically without reflowing.
+        fun assertFinished() {
+            assertNull(motion.flight)
+            assertEquals(1f, motion.fraction, 0.001f)
+        }
+
+        fun checkFlight(checkReflow: Boolean) {
+            val path = if (checkReflow) "multi-line reflow" else "same-wrap fast path"
+            var sawMidFlight = false
+            compose.runWithManualClock {
+                compose.runOnIdle {
+                    motion.takeOff(plainText = true, opensConversation = false)
+                    assertTrue(motion.claim("msg-1"))
+                    showBubble = true
+                }
+                repeat(4) { if (motion.flight?.bubble == null) advanceFrame() }
+                val active = checkNotNull(motion.flight)
+                assertNotNull(active.bubble)
+                if (checkReflow)
+                    assertTrue("expected bubble width to be recorded", active.bubbleWidthPx > 0)
+                compose.runOnIdle { motion.begin(0f) { 0f } }
+                repeat(24) {
+                    advanceFrame()
+                    if (!sawMidFlight && motion.flight != null && motion.fraction in 0.2f..0.8f) {
+                        if (checkReflow)
+                            assertEquals(
+                                "reflow overlay must not add merged text semantics",
+                                2,
+                                compose.onAllNodes(hasText(multiPrompt)).fetchSemanticsNodes().size,
+                            )
+                        assertStageHasPixels("expected $path overlay pixels mid-flight")
+                        sawMidFlight = true
+                    }
+                }
+            }
+            assertTrue("expected to observe $path mid-flight frame", sawMidFlight)
+            assertFinished()
+        }
+
+        checkFlight(checkReflow = true)
         compose.runOnIdle {
             showBubble = false
             prompt = "Hi there"
         }
         compose.waitForIdle()
-        var sawFastPath = false
-        compose.runWithManualClock {
-            compose.runOnIdle {
-                motion.takeOff(plainText = true, opensConversation = false)
-                assertTrue(motion.claim("msg-1"))
-                showBubble = true
-            }
-            repeat(4) {
-                if (motion.flight?.bubble == null) {
-                    compose.mainClock.advanceTimeByFrame()
-                    compose.waitForIdle()
-                }
-            }
-            assertNotNull(motion.flight?.bubble)
-            compose.runOnIdle { motion.begin(0f) { 0f } }
-            repeat(24) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-                if (!sawFastPath && motion.flight != null && motion.fraction in 0.2f..0.8f) {
-                    assertStageHasPixels("expected fast-path overlay pixels mid-flight")
-                    sawFastPath = true
-                }
-            }
-        }
-        assertTrue("expected to observe fast-path mid-flight frame", sawFastPath)
-        assertNull(motion.flight)
-        assertEquals(1f, motion.fraction, 0.001f)
+        checkFlight(checkReflow = false)
 
-        // Unclaimed (queued) send fades out in place with end == null and completes cleanly.
+        // Unclaimed (queued) send fades out in place without a destination.
         compose.runOnIdle { showBubble = false }
         compose.waitForIdle()
         compose.runWithManualClock {
             compose.runOnIdle { motion.takeOff(plainText = true, opensConversation = false) }
-            repeat(30) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-            }
+            repeat(30) { advanceFrame() }
         }
-        assertNull(motion.flight)
-        assertEquals(1f, motion.fraction, 0.001f)
+        assertFinished()
     }
 
     private fun assertStageHasPixels(message: String) {
         val pixels = compose.onNodeWithTag("stage").pixels()
         var nonWhite = 0
-        for (y in 0 until pixels.height step 4) {
-            for (x in 0 until pixels.width step 4) {
-                if (pixels[x, y] != Color.White) nonWhite++
-            }
+        for (y in 0 until pixels.height step 4) for (x in 0 until pixels.width step 4) {
+            if (pixels[x, y] != Color.White) nonWhite++
         }
         assertTrue(message, nonWhite > 20)
     }
@@ -239,9 +212,7 @@ internal class SendMotionTest {
                 reverseLayout = true,
                 verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
             ) {
-                items(count, key = { it }) { index ->
-                    Box(Modifier.fillMaxWidth().height(rowHeight(index)))
-                }
+                items(count, key = { it }) { Box(Modifier.fillMaxWidth().height(rowHeight(it))) }
             }
         }
 
@@ -285,14 +256,11 @@ internal class SendMotionTest {
                 glideDone = true
             }
             compose.mainClock.advanceTimeByFrame()
-            assertFalse(
-                "off-viewport row 0 must not be synchronously composed before glide starts",
-                0 in composedIndices,
-            )
-            assertFalse(
-                "off-viewport row 1 must not be synchronously composed before glide starts",
-                1 in composedIndices,
-            )
+            val message =
+                "off-viewport row 0 must not be synchronously composed before glide starts"
+            assertFalse(message, 0 in composedIndices)
+            val reason = "off-viewport row 1 must not be synchronously composed before glide starts"
+            assertFalse(reason, 1 in composedIndices)
             captureGlide(positions)
             assertTrue("expected glideTo job to finish", job.isCompleted)
         }
@@ -300,13 +268,11 @@ internal class SendMotionTest {
         assertEquals(0, state.firstVisibleItemIndex)
         assertEquals(0, state.firstVisibleItemScrollOffset)
         assertTrue("expected smooth multi-frame glide: $positions", positions.distinct().size > 5)
-        for ((before, after) in positions.zipWithNext()) {
-            assertTrue(
-                "expected monotonic scroll toward 0: $before -> $after in $positions",
-                after.first < before.first ||
-                    (after.first == before.first && after.second <= before.second),
-            )
-        }
+        for ((before, after) in positions.zipWithNext()) assertTrue(
+            "expected monotonic scroll toward 0: $before -> $after in $positions",
+            after.first < before.first ||
+                (after.first == before.first && after.second <= before.second),
+        )
     }
 
     @Test
@@ -318,10 +284,9 @@ internal class SendMotionTest {
         compose.runWithManualClock {
             val job = scope.launch { state.glideTo(0) { if (it == 0) endSpacerPx else null } }
             compose.mainClock.advanceTimeByFrame()
-            assertTrue(
-                "expected teleport close to end from row 16, got ${state.firstVisibleItemIndex}",
-                state.firstVisibleItemIndex in 1..8,
-            )
+            val message =
+                "expected teleport close to end from row 16, got ${state.firstVisibleItemIndex}"
+            assertTrue(message, state.firstVisibleItemIndex in 1..8)
             captureGlide(positions)
             assertTrue(job.isCompleted)
         }
@@ -329,20 +294,16 @@ internal class SendMotionTest {
         assertEquals(0, state.firstVisibleItemScrollOffset)
         val diagnostic = "expected multi-frame glide after teleport: $positions"
         assertTrue(diagnostic, positions.distinct().size > 5)
-        for ((before, after) in positions.zipWithNext()) {
-            assertTrue(
-                "expected monotonic scroll after teleport: $before -> $after",
-                after.first < before.first ||
-                    (after.first == before.first && after.second <= before.second),
-            )
-        }
+        for ((before, after) in positions.zipWithNext()) assertTrue(
+            "expected monotonic scroll after teleport: $before -> $after",
+            after.first < before.first ||
+                (after.first == before.first && after.second <= before.second),
+        )
     }
 
     @Test
     fun estimateScrollToAndGlideToAreNoOpsOnShortTopAlignedReverseList() {
-        showReverseList(count = 2, height = 400.dp) { index ->
-            if (index == 0) 16.dp else 40.dp
-        }
+        showReverseList(count = 2, height = 400.dp) { if (it == 0) 16.dp else 40.dp }
         compose.waitForIdle()
         val endItem = state.layoutInfo.visibleItemsInfo.first { it.index == 0 }
         val diagnostic = "short top-aligned reverse list places index 0 at positive offset"
@@ -418,9 +379,7 @@ internal class SendMotionTest {
         }
         assertFalse(motion.movesList)
         assertEquals(0f, motion.remainingScroll, 0.01f)
-        assertTrue(
-            "interrupted send must not snap list back to 0",
-            state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0,
-        )
+        val scrolled = state.firstVisibleItemIndex != 0 || state.firstVisibleItemScrollOffset != 0
+        assertTrue("interrupted send must not snap list back to 0", scrolled)
     }
 }
