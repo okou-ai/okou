@@ -319,7 +319,7 @@ class ConversationBuiltInCards(
 val LocalConversationBuiltInCards = staticCompositionLocalOf<ConversationBuiltInCards?> { null }
 
 @Composable
-internal fun ConversationOverlayContentHost(
+fun ConversationOverlayContentHost(
     overlays: ConversationOverlayCoordinator,
     onBrowserUnavailable: ((String) -> Unit)? = null,
 ) {
