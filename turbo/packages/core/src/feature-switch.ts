@@ -250,6 +250,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledUserHashes: ["4b458f22"],
   },
+  [FeatureSwitchKey.PresentationColorSwatches]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Preview a presentation template by clicking its color swatches.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.AuditPermissions]: {
     maintainer: "tongx@okou.ai",
     description:
