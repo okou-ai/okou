@@ -17,6 +17,13 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1033.2](https://github.com/okou-ai/okou/compare/core-v8.1033.1...core-v8.1033.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **api:** limit the google workspace mcp requirement to gmail ([#59543](https://github.com/okou-ai/okou/issues/59543)) ([3bbfbbd](https://github.com/okou-ai/okou/commit/3bbfbbdb9526e1a4bb336c8e454c4054c7fc4b10))
+
 ## [8.1033.1](https://github.com/okou-ai/okou/compare/core-v8.1033.0...core-v8.1033.1) (2026-12-24)
 
 

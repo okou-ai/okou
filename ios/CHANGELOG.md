@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.131.2](https://github.com/okou-ai/okou/compare/ios-v0.131.1...ios-v0.131.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **ios:** keep formatted replies and reading position stable during chat updates ([#59525](https://github.com/okou-ai/okou/issues/59525)) ([0a4e5f7](https://github.com/okou-ai/okou/commit/0a4e5f7472eb86fad1ad5bfbea6aab83fac00ae9))
+
 ## [0.131.1](https://github.com/okou-ai/okou/compare/ios-v0.131.0...ios-v0.131.1) (2026-12-24)
 
 
