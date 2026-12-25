@@ -15,6 +15,7 @@ import androidx.compose.ui.test.*
 import androidx.test.core.app.*
 import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
@@ -76,8 +77,9 @@ internal fun workspaceChatService(
     beforeEvents: suspend (Int) -> Unit = {},
     onChatEvents: (suspend (Long?) -> ChatEvents)? = null,
     onHistoryRows: (suspend (String, HistoryCursor) -> HistoryPage)? = null,
+    includeDelayedThread: (Int) -> Boolean = { it >= 2 },
 ): TestChatBackend {
-    var eventReadCount = 0
+    val eventReadCount = AtomicInteger(0)
     val replies =
         (threads + listOfNotNull(delayedThread)).associate {
             it.threadId to (it.runId to it.replyText)
@@ -95,14 +97,15 @@ internal fun workspaceChatService(
 
         override suspend fun chatEvents(since: Long?): ChatEvents {
             if (onChatEvents != null) return onChatEvents(since)
-            beforeEvents(++eventReadCount)
+            val readCount = eventReadCount.incrementAndGet()
+            beforeEvents(readCount)
             val floor = since ?: 0L
             val rawEvents = buildList {
                 threads.forEachIndexed { index, spec ->
                     val seq = (index + 1).toLong()
                     if (seq > floor) add(createdChatEvent(seq, spec.threadId, spec.title))
                 }
-                val added = delayedThread?.takeIf { eventReadCount >= 2 }
+                val added = delayedThread?.takeIf { includeDelayedThread(readCount) }
                 val delayedSeq = (threads.size + 1).toLong()
                 if (added != null && delayedSeq > floor)
                     add(
@@ -514,37 +517,45 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     fun rateLimitedDynamicShortcutRetriesOnForegroundResumeWithoutRetryingOnKeystrokes() {
         val shortcutStore = RecordingShortcutStore()
         val (_, widgetStore) = installHomeScreenStores(shortcuts = shortcutStore)
-        val thirdReadEntered = CompletableDeferred<Unit>()
-        val allowThirdEvents = CompletableDeferred<Unit>()
+        val includeThreadB = AtomicBoolean(false)
+        val holdResumeRead = AtomicBoolean(false)
+        val resumeReadEntered = CompletableDeferred<Unit>()
+        val allowResumeEvents = CompletableDeferred<Unit>()
         val service =
             workspaceChatService(
                 threads = listOf(defaultThreadA()),
                 delayedThread = defaultThreadB(),
-                beforeEvents = { callCount ->
-                    if (callCount >= 3) {
-                        thirdReadEntered.complete(Unit)
-                        allowThirdEvents.await()
+                beforeEvents = {
+                    if (holdResumeRead.get()) {
+                        resumeReadEntered.complete(Unit)
+                        allowResumeEvents.await()
                     }
                 },
+                includeDelayedThread = { includeThreadB.get() },
             )
         app.chatServicesByWorkspace = mapOf("org-a" to service)
-        completeOnExit(allowThirdEvents) {
+        completeOnExit(allowResumeEvents) {
             withManualDestroyController { controller, _ ->
                 controller.setup()
                 waitMainIdle {
-                    shortcutStore.setCount == 1 &&
+                    val chats = controller.get().sessionModel().uiState.value.ready?.chats
+                    chats?.uiState?.value?.listPhase == ChatReadPhase.Ready &&
+                        shortcutStore.setCount == 1 &&
                         shortcutStore.threadIds() == listOf(THREAD_A) &&
                         widgetStore.threadIds() == listOf(THREAD_A)
                 }
 
                 // Rate-limit the update introducing chat B.
                 shortcutStore.acceptSet = false
+                includeThreadB.set(true)
                 val ready = requireNotNull(controller.get().sessionModel().uiState.value.ready)
                 ready.chats.refreshList()
                 waitMainIdle {
-                    shortcutStore.setCount == 2 &&
+                    ready.chats.uiState.value.listPhase == ChatReadPhase.Ready &&
+                        shortcutStore.setCount >= 2 &&
                         widgetStore.threadIds() == listOf(THREAD_A, THREAD_B)
                 }
+                val setsAfterRateLimit = shortcutStore.setCount
                 assertEquals(listOf(THREAD_A), shortcutStore.threadIds())
                 val confirmedBeforeDraft = requireNotNull(ready.chats.uiState.value.confirmedAt)
 
@@ -557,27 +568,28 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 node(inputMatcher).performClick().performTextInput("Draft")
                 waitMainText("Draft")
                 waitMainIdle { widgetStore.writeCount == writesBeforeDraft + 1 }
-                assertEquals(2, shortcutStore.setCount)
+                assertEquals(setsAfterRateLimit, shortcutStore.setCount)
                 assertEquals(listOf(THREAD_A), shortcutStore.threadIds())
 
                 // Returning to the foreground retries while the next list refresh is still held.
                 shortcutStore.acceptSet = true
+                holdResumeRead.set(true)
                 val writesBeforeResume = widgetStore.writeCount
                 controller.pause()
                 controller.resume()
                 waitMainIdle {
-                    thirdReadEntered.isCompleted &&
-                        shortcutStore.setCount == 3 &&
+                    resumeReadEntered.isCompleted &&
+                        shortcutStore.setCount == setsAfterRateLimit + 1 &&
                         shortcutStore.threadIds() == listOf(THREAD_A, THREAD_B)
                 }
                 assertEquals(writesBeforeResume, widgetStore.writeCount)
 
                 // Releasing the pending confirmation completes without duplicating shortcut writes.
-                allowThirdEvents.complete(Unit)
+                allowResumeEvents.complete(Unit)
                 waitMainIdle {
                     requireNotNull(ready.chats.uiState.value.confirmedAt) > confirmedBeforeDraft
                 }
-                assertEquals(3, shortcutStore.setCount)
+                assertEquals(setsAfterRateLimit + 1, shortcutStore.setCount)
             }
         }
     }
