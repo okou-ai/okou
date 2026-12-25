@@ -531,7 +531,6 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(listOf("t1"), store.read()?.chats?.map { it.threadId })
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun failedClearClearsVisiblyDoesNotBlockSignOutAndRecoversAfterStorageRestores() = runTest {
         val file = temp.newFolder().resolve("widget-clear-recovery.preferences_pb")
@@ -567,9 +566,7 @@ class StatusChatsWidgetSnapshotTest {
                 assertEquals("private-A", snapshotStore.read()?.chats?.single()?.title)
 
                 faultStore.failWrites = true
-                val clearJob = launch { sync.clearAndAwait(owner) }
-                advanceUntilIdle()
-                assertTrue(clearJob.isCompleted)
+                sync.clearAndAwait(owner)
                 assertEquals(2, faultStore.updateCalls)
                 assertNull(refreshes.last())
                 assertNull(snapshotStore.peekCached())
@@ -603,15 +600,11 @@ class StatusChatsWidgetSnapshotTest {
             try {
                 publisher.publish(identity, privateChats)
                 faultStore.failWrites = true
-                val firstClear = launch { sync.clearAndAwait(owner) }
-                advanceUntilIdle()
-                assertTrue(firstClear.isCompleted)
+                sync.clearAndAwait(owner)
                 assertEquals(2, faultStore.updateCalls)
 
                 faultStore.failWrites = false
-                val retryClear = launch { sync.clearAndAwait(owner) }
-                advanceUntilIdle()
-                assertTrue(retryClear.isCompleted)
+                sync.clearAndAwait(owner)
                 assertEquals(3, faultStore.updateCalls)
             } finally {
                 sync.close()
