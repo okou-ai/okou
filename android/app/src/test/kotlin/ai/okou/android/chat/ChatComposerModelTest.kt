@@ -28,6 +28,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.ConnectException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
@@ -138,8 +139,12 @@ internal class AttachmentMetadataProvider(
     private val displayName: String?,
     private val size: Long?,
     private val streamTypes: Array<String>? = null,
-    private val failure: RuntimeException? = null,
+    var failure: RuntimeException? = null,
 ) : StubContentProvider() {
+    val getTypeCalls = AtomicInteger()
+    val getStreamTypesCalls = AtomicInteger()
+    val queryCalls = AtomicInteger()
+
     override fun query(
         uri: Uri,
         projection: Array<out String>?,
@@ -147,6 +152,7 @@ internal class AttachmentMetadataProvider(
         selectionArgs: Array<out String>?,
         sortOrder: String?,
     ): Cursor {
+        queryCalls.incrementAndGet()
         failure?.let { throw it }
         return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
             addRow(arrayOf<Any?>(displayName, size))
@@ -154,11 +160,15 @@ internal class AttachmentMetadataProvider(
     }
 
     override fun getType(uri: Uri): String? {
+        getTypeCalls.incrementAndGet()
         failure?.let { throw it }
         return type
     }
 
-    override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? = streamTypes
+    override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? {
+        getStreamTypesCalls.incrementAndGet()
+        return streamTypes
+    }
 }
 
 internal fun stubAttachmentService(
