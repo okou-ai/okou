@@ -61,21 +61,6 @@ and [protected retirement operation](../../.github/kms-migration-32264/source-re
 for independent recovery, rollback and authorization requirements. Source
 ownership changes and old receipts do not establish current operational
 completion. Retire a retained command only after its owner confirms there is no
-supported backup/recovery/dependency-review caller; remove its workflow and test
-adapter together while preserving policies, original backups and permanent
-evidence. Record decisions and new receipts in the owning issue or PR.
-
-## Inert verification
-
-From the repository root:
-
-```bash
-bash .github/scripts/tests/kms-production-backup-test.sh
-bash .github/scripts/tests/kms-production-exit-check-test.sh
-```
-
-The CI adapters run the owner-local Python suites and propagate their status.
-Tests use real temporary files and the actual CLI with isolated external
-`aws`/`curl`/SSH/service fixtures, including
-`tests/fixtures/kms-production-backup-tools.py`. They make no live provider calls.
-The adapters keep their existing workflow-script shard registrations.
+supported backup/recovery/dependency-review caller; remove its workflow together
+while preserving policies, original backups and permanent evidence. Record
+decisions and new receipts in the owning issue or PR.

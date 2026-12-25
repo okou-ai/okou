@@ -86,13 +86,9 @@ alone is insufficient.
 
 ## Release Workflow Contracts
 
-The `.github/scripts/tests/` Desktop tests protect native version comparisons,
-immutable SHA-addressed R2 artifacts, exact-artifact promotion, signing inputs,
-and publishing the mutable manifest only after both notarized assets and API
-deployment succeed. The API appcast route must be deployed before Electron
-clients receive the first native ZIP. Run these checks when changing Desktop
-workflow or release ownership. Release Please workspace coverage must recognize
-the standalone `desktop` component.
+The API appcast route must be deployed before Electron clients receive the first
+native ZIP. Release Please workspace coverage must recognize the standalone
+`desktop` component.
 
 The API's Desktop update-route tests protect both legacy `RELEASES.json` and
 native `appcast.xml` responses, the frozen Electron migration hop, Native

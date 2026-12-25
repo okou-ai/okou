@@ -53,16 +53,6 @@ Neither this command nor its ordinary tests establish production caller
 authorization. Task-specific observations and release decisions belong in the
 owning issue/PR, not this README.
 
-Run the ordinary receipt/lifecycle regressions without KVM or a policy compiler:
-
-```bash
-bash crates/runner/tests/behavior/tests/runner-behavior-caller-isolation-test.sh
-```
-
-These tests execute real owned subprocesses, including timeout, cancellation,
-owner SIGKILL and output bounds. Existing Security script shards run them; they
-do not substitute for actual native VM execution or full Gate F.
-
 ## Packaged runtime prototype
 
 `packaged_run.py` extends the experiment to actual Codex, Claude Code and Okou Pi

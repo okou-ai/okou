@@ -1109,8 +1109,6 @@ before contacting R2. A configuration error fails the step.
 Compare exact and compatible restores, runner minutes and gate P50/P90
 on comparable runs. Target a median restore within 10 seconds. To roll
 back, revert the cache change without modifying the shared R2 settings.
-Run `python3 android/scripts/gradle-cache.test.py`
-from the repository root with GNU tar and zstd for offline transfer tests.
 
 ### Gradle Build Cache
 

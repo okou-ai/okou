@@ -274,8 +274,7 @@ jobs:
           path: ${{ runner.temp }}/node-jni
       - name: Prepare managed emulator and restore snapshot
         # Keep staging inline to mirror android/scripts/test-instrumentation.sh without
-        # mutating its hash (which keys gmd-avd-v1) or breaking older target commits;
-        # android-release-workflow-test.sh enforces tools_version and image parity.
+        # mutating its hash (which keys gmd-avd-v1) or breaking older target commits.
         shell: bash
         env:
           OKOU_AVD_ROOT: ${{ runner.temp }}/okou-gmd
