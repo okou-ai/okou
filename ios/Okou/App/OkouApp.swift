@@ -226,7 +226,7 @@ private struct WorkspaceRootView: View {
   private var store: WorkspaceStore { lifecycle.store }
   private var sidebar: SidebarInteraction { store.sidebarInteraction }
   @State private var topContentHeight: CGFloat = 0
-  @State private var localFoldTop: CGFloat?
+  @State private var localFold: ChatFold?
   @Environment(\.workspaceDisplay) private var display
   @State private var taglineIndex = Int.random(in: 0..<64)
   @Binding private var accountError: String?
@@ -322,8 +322,10 @@ private struct WorkspaceRootView: View {
   private func chatPage(selected: ConversationStore?) -> some View {
     let edge =
       display.division != nil || selected?.sharing.isSelecting == true ? nil : display.barEdge
-    let header = edge == nil ? topContentHeight : 0
-    let readingHeight = display.readingHeight.map { localFoldTop ?? max(0, $0 - header) }
+    let screenFold = display.readingHeight == nil ? nil : display.division
+    let fold = screenFold == nil ? nil : localFold
+    let header = edge == nil && fold?.hasRoomForControls != true ? topContentHeight : 0
+    let readingHeight = display.readingHeight.map { fold?.top ?? max(0, $0 - header) }
     return Group {
       if let conversation = selected {
         WorkspaceChatDetail(
@@ -344,20 +346,24 @@ private struct WorkspaceRootView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .environment(\.chatReadingHeight, readingHeight)
-    // The local origin is below both the system safe area and the chat header.
-    .onGeometryChange(for: CGFloat?.self) { proxy in
-      guard #available(iOS 27.1, *),
-        let fold = proxy.reservedRegions(kind: .division).first?.frame,
-        fold.width > fold.height
-      else { return nil }
-      return max(0, fold.minY)
+    .environment(\.chatFold, fold)
+    .onGeometryChange(for: ChatFold?.self) { proxy in
+      if #available(iOS 27.1, *),
+        let region = proxy.reservedRegions(kind: .division).first?.frame,
+        region.width > region.height
+      {
+        return ChatFold(region: region, height: proxy.size.height)
+      }
+      // The size preview has a synthetic fold and no system reserved region.
+      return screenFold.map { ChatFold(region: $0, height: proxy.size.height) }
     } action: {
-      localFoldTop = $0
+      localFold = $0
     }
     .modifier(NewChatSubmissionCover(store: store, conversation: selected))
     .safeAreaBar(edge: .top, spacing: 0) {
-      if edge == nil {
+      if edge == nil && fold?.hasRoomForControls != true {
         ChatWorkspaceHeader(store: store, height: headerHeight, vertical: false)
+          .padding(.top, display.headerMargin)
           .onGeometryChange(for: CGFloat.self) {
             $0.size.height
           } action: {
@@ -365,10 +371,20 @@ private struct WorkspaceRootView: View {
           }
       }
     }
-    .safeAreaInset(edge: edge ?? .trailing, alignment: .top, spacing: 0) {
-      if edge != nil {
+    .overlay(alignment: .top) {
+      if let fold, fold.hasRoomForControls {
+        ChatWorkspaceHeader(store: store, height: headerHeight, vertical: false)
+          .offset(y: fold.bottom + OkouSpace.md)
+      } else if let edge {
+        // Only the controls extend into the system rail. The transcript and
+        // composer keep the safe width already provided by the hosting view.
         ChatWorkspaceHeader(store: store, height: headerHeight, vertical: true)
           .padding(.top, display.cameraClearance + OkouSpace.md)
+          .frame(
+            maxWidth: .infinity, maxHeight: .infinity,
+            alignment: edge == .leading ? .topLeading : .topTrailing
+          )
+          .ignoresSafeArea(.container, edges: .horizontal)
       }
     }
     .background { OkouColor.background.ignoresSafeArea() }

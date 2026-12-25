@@ -19,6 +19,8 @@ struct NewChatHome<Composer: View>: View {
     .contentShape(Rectangle())
     .onTapGesture(perform: dismissKeyboard)
     .modifier(ChatReadingPane())
-    .safeAreaInset(edge: .bottom, spacing: 0) { composer() }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      composer().modifier(ChatWritingPane())
+    }
   }
 }

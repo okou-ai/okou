@@ -28,7 +28,12 @@
         var display = WorkspaceDisplay(regular: self != .closed && self != .split)
         if self != .tall && self != .laptop {
           display.barEdge = self == .split ? .leading : .trailing
-          display.cameraClearance = 96
+          display.cameraClearance = self == .closed ? 174 : 124
+          if self == .split {
+            display.previewInsets.left = 84
+          } else {
+            display.previewInsets.right = 84
+          }
         }
         if self == .book {
           display.division = CGRect(x: 469, y: 0, width: 13, height: size.height)

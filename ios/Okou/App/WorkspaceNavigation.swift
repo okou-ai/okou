@@ -22,6 +22,11 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
   func updateUIViewController(_ container: WorkspaceColumnsController, context: Context) {
     let navigation = container.navigation
     container.display = context.environment.workspaceDisplay
+    #if DEBUG || STAGING
+      if container.additionalSafeAreaInsets != container.display.previewInsets {
+        container.additionalSafeAreaInsets = container.display.previewInsets
+      }
+    #endif
     let coordinator = context.coordinator
     updatePages(coordinator, environment: context.environment)
     let onDeck = sidebar.path.last == .forYou
@@ -73,7 +78,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       }
       chat = WorkspaceChatHostingController(presentation: presentation)
       forYou.view.backgroundColor = UIColor(ForYouCover.ground)
-      // The chat's keyboard must not move the sidebar's list or footer during navigation.
+      // A list pushed behind the chat must stay put during interactive navigation.
       list.safeAreaRegions = .container
     }
 
@@ -115,7 +120,11 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       sidebar.arrange(layout)
       let paired = sidebar.hasListColumn
       let movingList = paired != (list.parent === container)
-      container.placeList(list, inColumn: paired)
+      if movingList {
+        // A visible column shares the keyboard with the editor. Keep its footer reachable.
+        list.safeAreaRegions = paired ? .all : .container
+        container.placeList(list, inColumn: paired)
+      }
       let stack = paired ? pages : [container.listPage] + pages
       if navigation.viewControllers != stack {
         let animate = !movingList && navigation.topViewController !== stack.last

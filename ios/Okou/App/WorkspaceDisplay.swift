@@ -7,6 +7,15 @@ struct WorkspaceDisplay {
   var barEdge: HorizontalEdge?
   var division: CGRect?
   var cameraClearance: CGFloat = 0
+  #if DEBUG || STAGING
+    var previewInsets = UIEdgeInsets.zero
+  #endif
+
+  // The status area is on the side in this orientation. Horizontal controls still
+  // need a margin above their glass even though there is no top status bar.
+  var headerMargin: CGFloat {
+    barEdge == nil ? 0 : OkouControl.pageInset
+  }
 
   var readingHeight: CGFloat? {
     guard let division, division.width > division.height, division.minY > 0 else { return nil }

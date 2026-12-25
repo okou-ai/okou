@@ -84,7 +84,7 @@ private struct ChatWorkspaceHeaderContent: View {
       }
     }
     .buttonStyle(.plain)
-    .padding(.horizontal, OkouSpace.lg)
+    .padding(.horizontal, vertical ? OkouControl.pageInset : OkouSpace.lg)
     .frame(height: vertical ? nil : height)
   }
 }

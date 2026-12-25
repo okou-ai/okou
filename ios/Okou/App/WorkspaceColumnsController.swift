@@ -58,7 +58,6 @@ final class WorkspaceColumnsController: UIViewController {
       bounds: view.bounds, insets: view.safeAreaInsets, division: display.division,
       regular: display.regular,
       accessibility: traitCollection.preferredContentSizeCategory.isAccessibilityCategory,
-      verticalBar: display.barEdge != nil,
       rtl: view.effectiveUserInterfaceLayoutDirection == .rightToLeft,
       scale: traitCollection.displayScale)
   }
@@ -73,7 +72,7 @@ private struct WorkspaceColumns {
 
   init(
     bounds: CGRect, insets: UIEdgeInsets, division: CGRect?, regular: Bool,
-    accessibility: Bool, verticalBar: Bool, rtl: Bool, scale: CGFloat
+    accessibility: Bool, rtl: Bool, scale: CGFloat
   ) {
     if let division {
       guard division.height > division.width else { return }
@@ -88,8 +87,8 @@ private struct WorkspaceColumns {
     let listWidth: CGFloat = 320
     let minimumChatWidth: CGFloat = 420
     let safe = bounds.inset(by: insets)
-    let barWidth = verticalBar ? OkouControl.minimumTarget + 2 * OkouSpace.lg : 0
-    guard regular, !accessibility, safe.width - barWidth >= listWidth + minimumChatWidth else {
+    // The vertical controls live in the system's side inset, outside the safe width.
+    guard regular, !accessibility, safe.width >= listWidth + minimumChatWidth else {
       return
     }
     mode = .columns

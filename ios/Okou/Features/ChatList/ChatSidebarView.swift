@@ -75,6 +75,7 @@ struct ChatSidebarView: View {
   /// Rows have scrolled under the top bar, so the workspace name gives way to them.
   @State private var isScrolled = false
   @Environment(\.newChatActivation) private var newChatActivation
+  @Environment(\.workspaceDisplay) private var display
   /// The scheme the page behind the Settings sheet resolved: the chosen one, or the system's.
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -184,9 +185,9 @@ struct ChatSidebarView: View {
     // The list starts a step below the header, so the first row's selection never touches
     // the glass buttons.
     .safeAreaBar(edge: .top, spacing: OkouSpace.md) {
-      VStack(spacing: 0) {
-        header.padding(.horizontal, rowInset)
-      }
+      header
+        .padding(.horizontal, rowInset)
+        .padding(.top, display.headerMargin)
     }
     .safeAreaBar(edge: .bottom, spacing: 0) { footer.chatFeedbackAnchor() }
     // VoiceOver's escape gesture returns to the chat.

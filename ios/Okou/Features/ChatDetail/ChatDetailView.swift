@@ -280,6 +280,7 @@ struct ChatDetailView: View {
         composerHeight = $0
       }
       .chatFeedbackAnchor()
+      .modifier(ChatWritingPane())
     }
     .modifier(
       ComposerVoiceAnimation(
