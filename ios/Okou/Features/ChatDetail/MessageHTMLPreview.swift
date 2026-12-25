@@ -69,7 +69,11 @@ struct MessageHTMLPreview: View {
             .opacity(rendered?.width == width ? 1 : 0)
           }
         }
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.width
+        } action: {
+          width = $0
+        }
         .preference(
           key: MessagePreparationPending.self, value: loadsContent && rendered?.width != width)
     }
