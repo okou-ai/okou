@@ -714,15 +714,14 @@ internal constructor(
         resolution: SourceResolution,
         responses: ForYouResponses,
     ): ForYouState {
-        val nextDirection =
-            direction?.let { editor ->
-                when {
-                    editor.chat?.id != id || responses.attempt(editor.cardId).submitted -> editor
-                    resolution is SourceResolution.Accepted ->
-                        editor.copy(chat = resolution.chat, verified = true)
-                    else -> editor.copy(chat = ChatThreadMetadata(id, null), verified = false)
-                }
+        val nextDirection = direction?.let { editor ->
+            when {
+                editor.chat?.id != id || responses.attempt(editor.cardId).submitted -> editor
+                resolution is SourceResolution.Accepted ->
+                    editor.copy(chat = resolution.chat, verified = true)
+                else -> editor.copy(chat = ChatThreadMetadata(id, null), verified = false)
             }
+        }
         return when (resolution) {
             is SourceResolution.Accepted -> {
                 val result = resolution.chat
