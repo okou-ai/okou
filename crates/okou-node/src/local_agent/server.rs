@@ -52,44 +52,57 @@ pub fn listen(base: &Path, hub: Arc<Hub>) -> io::Result<tokio::task::JoinHandle<
     let listener = UnixListener::bind(&path)?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
 
-    if let Ok(home) = home_dir() {
-        drain_spool(&spool_path(&home), &hub);
+    let home = home_dir().ok();
+    if let Some(ref home_path) = home {
+        drain_spool(&spool_path(home_path), &hub);
     }
 
-    let gc_hub = hub.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(REFRESH_INTERVAL_SECS));
-        loop {
-            interval.tick().await;
-            let hub = gc_hub.clone();
-            let refreshed = tokio::task::spawn_blocking(move || {
-                hub.gc(now_ms());
-                hub.sync_codex_turns();
-                if hub.has_codex_sessions()
-                    && let Some(terminals) = codex_terminals()
-                {
-                    hub.prune_closed_codex_sessions(&terminals);
-                }
-            })
-            .await;
-            if let Err(err) = refreshed {
-                tracing::warn!(%err, "local-agent session refresh failed");
-            }
-        }
-    });
-
     Ok(tokio::spawn(async move {
+        let mut refresh_interval =
+            tokio::time::interval(Duration::from_secs(REFRESH_INTERVAL_SECS));
+        refresh_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut hooks_interval = tokio::time::interval(Duration::from_secs(15));
+        hooks_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // Consume immediate first ticks so periodic refresh and hook inspection run after their intervals.
+        refresh_interval.tick().await;
+        hooks_interval.tick().await;
         loop {
-            match listener.accept().await {
-                Ok((stream, _)) => {
-                    let hub = hub.clone();
-                    tokio::spawn(async move {
-                        let _ = handle_client(stream, hub).await;
-                    });
+            tokio::select! {
+                _ = refresh_interval.tick() => {
+                    let gc_hub = hub.clone();
+                    let refreshed = tokio::task::spawn_blocking(move || {
+                        gc_hub.gc(now_ms());
+                        gc_hub.sync_codex_turns();
+                        if gc_hub.has_codex_sessions()
+                            && let Some(terminals) = codex_terminals()
+                        {
+                            gc_hub.prune_closed_codex_sessions(&terminals);
+                        }
+                    })
+                    .await;
+                    if let Err(err) = refreshed {
+                        tracing::warn!(%err, "local-agent session refresh failed");
+                    }
                 }
-                Err(err) => {
-                    tracing::warn!(%err, "local-agent socket accept failed");
-                    tokio::time::sleep(Duration::from_millis(50)).await;
+                _ = hooks_interval.tick() => {
+                    if let Some(ref home_path) = home {
+                        let fresh = super::hooks::inspect_hooks(home_path).await;
+                        hub.set_hooks_health(fresh.health);
+                    }
+                }
+                accepted = listener.accept() => {
+                    match accepted {
+                        Ok((stream, _)) => {
+                            let hub = hub.clone();
+                            tokio::spawn(async move {
+                                let _ = handle_client(stream, hub).await;
+                            });
+                        }
+                        Err(err) => {
+                            tracing::warn!(%err, "local-agent socket accept failed");
+                            tokio::time::sleep(Duration::from_millis(50)).await;
+                        }
+                    }
                 }
             }
         }
@@ -350,8 +363,9 @@ pub(crate) fn read_complete_json_from_reader<R: Read>(mut reader: R) -> String {
         let Some(slice) = chunk.get(..n) else {
             break;
         };
+        let base = buf.len();
         buf.extend_from_slice(slice);
-        for &b in slice {
+        for (offset, &b) in slice.iter().enumerate() {
             if in_string {
                 if escaped {
                     escaped = false;
@@ -371,6 +385,7 @@ pub(crate) fn read_complete_json_from_reader<R: Read>(mut reader: R) -> String {
                 b'}' | b']' => {
                     depth = depth.saturating_sub(1);
                     if started && depth == 0 {
+                        buf.truncate(base + offset + 1);
                         return String::from_utf8_lossy(&buf).into_owned();
                     }
                 }
@@ -473,9 +488,8 @@ mod tests {
     fn stops_reading_immediately_after_complete_json_object() {
         let input = br#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}trailing-unclosed-pipe"#;
         let out = read_complete_json_from_reader(Cursor::new(input));
-        assert!(out.starts_with(r#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}"#));
-        let parsed: Value = serde_json::from_str(&out[..out.find("trailing").unwrap_or(out.len())])
-            .expect("valid json");
+        assert_eq!(out, r#"{"hookEventName":"PreToolUse","cwd":"/tmp/a"}"#);
+        let parsed: Value = serde_json::from_str(&out).expect("valid json");
         assert_eq!(parsed["hookEventName"], "PreToolUse");
     }
 }

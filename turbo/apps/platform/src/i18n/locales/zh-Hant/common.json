@@ -5240,6 +5240,7 @@
     "agentsUnsupported": "更新 Okou Node 以檢視本機 Agent",
     "agentsWaiting": "{{n}} 個待核准",
     "allow": "允許",
+    "approvalActionFailed": "無法傳送核准結果，請重試或直接在終端機中回應。",
     "cancel": "取消",
     "clean": "無變更",
     "cleanHint": "這個資料夾裡的變更會顯示在這裡。",

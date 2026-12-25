@@ -5240,6 +5240,7 @@
     "agentsUnsupported": "Perbarui Okou Node untuk melihat agen lokal",
     "agentsWaiting": "{{n}} menunggu persetujuan",
     "allow": "Izinkan",
+    "approvalActionFailed": "Gagal mengirim keputusan. Coba lagi atau tanggapi di terminal.",
     "cancel": "Batal",
     "clean": "Tidak ada perubahan",
     "cleanHint": "Perubahan di folder ini akan muncul di sini.",

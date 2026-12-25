@@ -29,6 +29,9 @@ import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { serveAblyPresence } from "./helpers/ably-publications";
 import type { ApiTestUser } from "./helpers/api-bdd";
+import { createRunsApi } from "./helpers/api-bdd-runs";
+import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
+import { publicChatActor } from "./helpers/public-chat-actor";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
@@ -1449,5 +1452,103 @@ describe("node tunnel routes", () => {
       }),
       [409],
     );
+  });
+
+  it("requires exec permission (not fs) for agent tokens requesting svc:local-agent", async () => {
+    setupOkouRelayEnv();
+    const owner = member();
+    const chat = await publicChatActor(context, {
+      actor: owner,
+      tier: "team",
+      skipPersonalModel: true,
+    });
+    await chat.requestSendEvent(
+      owner,
+      {
+        prompt: "Check local agents",
+        model: null,
+        clientEventId: randomUUID(),
+      },
+      [201],
+    );
+    const execution = await createRunsApi(context).nextReceivedExecution(
+      chat.runnerGroup,
+    );
+    chat.rememberExecution(execution.runId, execution.sandboxToken);
+    const agentHeaders = {
+      authorization: "Bearer " + okouTokenFromExecution(execution),
+    };
+    const hosts = createComputerUseBddApi(context);
+    const install = randomUUID();
+    const host = await hosts.startComputerUseHost(owner, {
+      installationId: install,
+      supportedCapabilities: serviceCapabilities("node.local-agent.v1"),
+      irohTransport: makeIrohTransport(install).transport,
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+
+    // Granting fs alone does not grant Control: svc:local-agent is denied.
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: host.hostId },
+        body: { service: "fs", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    const fsOnlyDenied = await accept(
+      nodeTunnelApi.connectV3({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
+      }),
+      [403],
+    );
+    expect(fsOnlyDenied.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
+
+    // Grant Control access: svc:local-agent is now authorized.
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: host.hostId },
+        body: { service: "control", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    const execTicket = await accept(
+      nodeTunnelApi.connectV3({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
+      }),
+      [200],
+    );
+    expect(decodeSegment(execTicket.body.ticket.split(".")[1])).toMatchObject({
+      operations: expect.arrayContaining(["local-agent"]),
+    });
+
+    // Revoking exec immediately blocks svc:local-agent even while fs remains allowed.
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      remoteDevicesApi.setServiceAccess({
+        headers,
+        params: { deviceId: host.hostId },
+        body: { service: "exec", action: "deny" },
+      }),
+      [204],
+    );
+    const execRevoked = await accept(
+      nodeTunnelApi.connectV3({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:local-agent"] },
+      }),
+      [403],
+    );
+    expect(execRevoked.body.error.code).toBe("REMOTE_DEVICE_ACCESS_REQUIRED");
   });
 });
