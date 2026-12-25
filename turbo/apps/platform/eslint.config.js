@@ -209,6 +209,7 @@ export default [
       "ccstate/no-on-rejection": "error",
       "ccstate/no-with-cleanup": "error",
       "ccstate/no-settle": "error",
+      "ccstate/no-single-all-settled": "error",
       "ccstate/no-best-effort": "error",
       "ccstate/no-computed-signal": "error",
       "ccstate/no-getter-setter-params": "error",

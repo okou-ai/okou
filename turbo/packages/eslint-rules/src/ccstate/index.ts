@@ -22,6 +22,7 @@
  * - no-on-rejection: Require review for onRejection error callbacks
  * - no-with-cleanup: Disallow new withCleanup usages
  * - no-settle: Disallow new settle usages
+ * - no-single-all-settled: Reserve Promise.allSettled for multiple operations
  * - no-best-effort: Disallow new bestEffort usages
  * - no-getter-setter-params: Functions must not accept ccstate Getter/Setter — use command()
  * - no-accessor-escape: ccstate get/set accessors must only be called directly
@@ -63,6 +64,7 @@ import noCommandInCommand from "./rules/no-command-in-command.ts";
 import noOnRejection from "./rules/no-on-rejection.ts";
 import noWithCleanup from "./rules/no-with-cleanup.ts";
 import noSettle from "./rules/no-settle.ts";
+import noSingleAllSettled from "./rules/no-single-all-settled.ts";
 import noBestEffort from "./rules/no-best-effort.ts";
 import noGetterSetterParams from "./rules/no-getter-setter-params.ts";
 import noAccessorEscape from "./rules/no-accessor-escape.ts";
@@ -118,6 +120,7 @@ const plugin = {
     "no-on-rejection": noOnRejection,
     "no-with-cleanup": noWithCleanup,
     "no-settle": noSettle,
+    "no-single-all-settled": noSingleAllSettled,
     "no-best-effort": noBestEffort,
     "no-getter-setter-params": noGetterSetterParams,
     "no-accessor-escape": noAccessorEscape,
