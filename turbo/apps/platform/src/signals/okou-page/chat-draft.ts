@@ -182,53 +182,37 @@ async function uploadPart(
   },
   signal: AbortSignal,
 ): Promise<void> {
-  const fail = (error: unknown): never => {
-    if (singleFileName !== undefined) {
-      throwStorageUploadFailure(singleFileName, error, signal);
-    }
-    // A multipart failure is reported once, after draining active workers.
-    throw error;
-  };
   let attempts = 0;
   await waitLoopUntil(
     async (attemptSignal) => {
       attempts += 1;
-      // XHR rejects on transport failures but resolves on HTTP errors. Both
-      // participate in the same bounded PUT retry policy. Cancellation and
-      // the last failed attempt must still reject the owning transfer.
-      const [result] = await Promise.allSettled([
-        uploadResource(
-          uploadUrl,
-          body,
-          headers,
-          { ...context, attempt: attempts },
-          attemptSignal,
-        ),
-      ]);
+      const observation = await uploadResource(
+        uploadUrl,
+        body,
+        headers,
+        { ...context, attempt: attempts },
+        attemptSignal,
+      );
       attemptSignal.throwIfAborted();
-      if (
-        result.status === "fulfilled" &&
-        result.value.response_status >= 200 &&
-        result.value.response_status < 300
-      ) {
+      const status = observation.response_status;
+      const received = observation.request_event === "load";
+      if (received && status >= 200 && status < 300) {
         context.onProgress?.(body.size);
         return true;
       }
       const nextIntervalMs = UPLOAD_RETRY_DELAYS_MS.at(attempts - 1);
-      if (result.status === "rejected") {
-        if (isAbortError(result.reason) || nextIntervalMs === undefined) {
-          return fail(result.reason);
-        }
+      if (
+        nextIntervalMs !== undefined &&
+        (!received || status === 408 || status === 429 || status >= 500)
+      ) {
         return { nextIntervalMs };
       }
-      const status = result.value.response_status;
-      if (
-        nextIntervalMs === undefined ||
-        !(status === 408 || status === 429 || status >= 500)
-      ) {
-        return fail(new StorageUploadError(result.value));
+      const failure = new StorageUploadError(observation);
+      if (singleFileName !== undefined) {
+        throwStorageUploadFailure(singleFileName, failure, signal);
       }
-      return { nextIntervalMs };
+      // Report a multipart failure only after draining the other workers.
+      throw failure;
     },
     0,
     signal,
