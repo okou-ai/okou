@@ -691,8 +691,9 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 },
             ) { entered, release ->
                 val observed = mutableListOf<FailureRecoveryState>()
-                val collector =
-                    backgroundScope.launch { f.recovery.uiState.collect { observed += it } }
+                val collector = backgroundScope.launch {
+                    f.recovery.uiState.collect { observed += it }
+                }
                 runCurrent()
 
                 revisitConversation(f.recovery)
