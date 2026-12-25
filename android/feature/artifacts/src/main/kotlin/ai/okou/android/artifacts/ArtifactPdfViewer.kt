@@ -288,7 +288,7 @@ private data class PdfOpenRequest(
     val passwordAttempt: Boolean,
 )
 
-private data class PdfFindState(val query: String, val matches: List<PdfSearchMatch>)
+private data class PdfFindState(val query: String, val results: PdfSearchResults)
 
 @OptIn(ExperimentalPdfApi::class)
 @Composable
@@ -507,28 +507,42 @@ fun PdfViewerPage(
     val activeFind = find?.takeIf { active && searchSupported && it.isOpen }
     val findOpen = activeFind != null
     val findQuery = activeFind?.debouncedQuery.orEmpty()
-    var pdfFindState by remember(readyDocument) { mutableStateOf(PdfFindState("", emptyList())) }
+    var pdfFindState by
+        remember(readyDocument) { mutableStateOf(PdfFindState("", PdfSearchResults.Empty)) }
     LaunchedEffect(readyDocument, activeFind, findQuery) {
         if (activeFind == null || readyDocument == null || findQuery.isBlank()) {
-            pdfFindState = PdfFindState("", emptyList())
+            pdfFindState = PdfFindState("", PdfSearchResults.Empty)
             activeFind?.updateStatus(PreviewFindStatus.Idle)
             return@LaunchedEffect
         }
-        pdfFindState = PdfFindState("", emptyList())
+        pdfFindState = PdfFindState("", PdfSearchResults.Empty)
         activeFind.updateStatus(PreviewFindStatus.Searching)
-        val accumulated = ArrayList<PdfSearchMatch>()
+        val resultsBuilder = PdfSearchResultsBuilder()
+        fun publishFinal() {
+            val finalResults = resultsBuilder.snapshot()
+            pdfFindState = PdfFindState(findQuery, finalResults)
+            val activeIdx =
+                if (finalResults.isEmpty()) 0
+                else activeFind.activeMatchIndex.coerceIn(0, finalResults.lastIndex)
+            activeFind.updateStatus(
+                PreviewFindStatus.Matches(
+                    activeIndex = activeIdx,
+                    count = finalResults.size,
+                    searching = false,
+                ),
+            )
+        }
         try {
             for (chunk in pdfSearchChunks(readyDocument.pageCount)) {
                 ensureActive()
-                val chunkResults =
+                val chunkPages =
                     withContext(Dispatchers.Default) {
-                        readyDocument.searchDocument(findQuery, chunk)
+                        val chunkResults = readyDocument.searchDocument(findQuery, chunk)
+                        collectPdfSearchChunkPages(chunk, chunkResults)
                     }
                 ensureActive()
-                val chunkMatches = collectPdfSearchChunkMatches(chunk, chunkResults)
-                if (chunkMatches.isNotEmpty()) {
-                    accumulated.addAll(chunkMatches)
-                    val snapshot = accumulated.toList()
+                if (chunkPages.isNotEmpty()) {
+                    val snapshot = resultsBuilder.appendPages(chunkPages)
                     pdfFindState = PdfFindState(findQuery, snapshot)
                     val activeIdx = activeFind.activeMatchIndex.coerceIn(0, snapshot.lastIndex)
                     activeFind.updateStatus(
@@ -540,37 +554,16 @@ fun PdfViewerPage(
                     )
                 }
             }
-            val finalMatches = accumulated.toList()
-            pdfFindState = PdfFindState(findQuery, finalMatches)
-            val activeIdx =
-                if (finalMatches.isEmpty()) 0
-                else activeFind.activeMatchIndex.coerceIn(0, finalMatches.lastIndex)
-            activeFind.updateStatus(
-                PreviewFindStatus.Matches(
-                    activeIndex = activeIdx,
-                    count = finalMatches.size,
-                    searching = false,
-                ),
-            )
+            publishFinal()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            val finalMatches = accumulated.toList()
-            pdfFindState = PdfFindState(findQuery, finalMatches)
-            val activeIdx =
-                if (finalMatches.isEmpty()) 0
-                else activeFind.activeMatchIndex.coerceIn(0, finalMatches.lastIndex)
-            activeFind.updateStatus(
-                PreviewFindStatus.Matches(
-                    activeIndex = activeIdx,
-                    count = finalMatches.size,
-                    searching = false,
-                ),
-            )
+            publishFinal()
         }
     }
-    val pdfMatches =
-        if (findOpen && pdfFindState.query == findQuery) pdfFindState.matches else emptyList()
+    val pdfResults =
+        if (findOpen && pdfFindState.query == findQuery) pdfFindState.results
+        else PdfSearchResults.Empty
     val passwordDialogState =
         (loadState as? PdfDocumentLoadState.PasswordRequired)?.takeIf { it.promptOpen }
     val modalOpen = passwordDialogState != null || pendingExternalLink != null
@@ -723,17 +716,17 @@ fun PdfViewerPage(
                     val scopedHighlights =
                         remember(
                             findOpen,
-                            pdfMatches,
+                            pdfResults,
                             activeMatchIndex,
                             pdfState.firstVisiblePage,
                             pdfState.visiblePagesCount,
                             readyDocument.pageCount,
                         ) {
-                            if (!findOpen || pdfMatches.isEmpty()) {
+                            if (!findOpen || pdfResults.isEmpty()) {
                                 emptyList()
                             } else {
                                 buildScopedPdfHighlights(
-                                    matches = pdfMatches,
+                                    results = pdfResults,
                                     activeIndex = activeMatchIndex,
                                     firstVisiblePage = pdfState.firstVisiblePage,
                                     visiblePagesCount = pdfState.visiblePagesCount,
@@ -752,8 +745,8 @@ fun PdfViewerPage(
                     var lastScrolledQuery by remember(pdfState) { mutableStateOf<String?>(null) }
                     var lastScrolledEpoch by remember(pdfState, findQuery) { mutableIntStateOf(-1) }
                     val targetMatch =
-                        if (findOpen && pdfMatches.isNotEmpty()) {
-                            pdfMatches.getOrNull(activeMatchIndex.coerceIn(0, pdfMatches.lastIndex))
+                        if (findOpen && pdfResults.isNotEmpty()) {
+                            pdfResults.matchAt(activeMatchIndex.coerceIn(0, pdfResults.lastIndex))
                         } else null
                     LaunchedEffect(pdfState, findOpen, findQuery, targetMatch, navigationEpoch) {
                         if (!findOpen || findQuery.isBlank()) {
