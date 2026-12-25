@@ -3,7 +3,8 @@ import UIKit
 /// UIKit owns tiling, sidebar gestures and the transition to a single column.
 final class WorkspaceSplitViewController: UISplitViewController {
   private let primary = UINavigationController()
-  private let detail = WorkspaceNavigationController()
+  private let secondary = WorkspaceDetailColumn()
+  private var detail: WorkspaceNavigationController { secondary.navigation }
   private let compact = WorkspaceNavigationController()
   private var usingCompact = false
   private let sidebar: SidebarInteraction
@@ -28,13 +29,26 @@ final class WorkspaceSplitViewController: UISplitViewController {
     primary.setViewControllers([list], animated: false)
     detail.setViewControllers(pages, animated: false)
     setViewController(primary, for: .primary)
-    setViewController(detail, for: .secondary)
+    // UIKit recognizes a secondary controller whose first child is its navigation stack.
+    secondary.loadViewIfNeeded()
+    setViewController(secondary, for: .secondary)
     setViewController(compact, for: .compact)
     sidebar.splitView = self
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+  func setListVisible(_ visible: Bool) {
+    let link = secondary.follow(primary.view, in: view)
+    if visible { show(.primary) } else { hide(.primary) }
+    guard let link else { return }
+    let coordinated = transitionCoordinator?.animate(alongsideTransition: nil) {
+      [weak secondary] _ in
+      secondary?.finish(link)
+    }
+    if coordinated != true { secondary.finish(link) }
+  }
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
@@ -62,5 +76,55 @@ final class WorkspaceSplitViewController: UISplitViewController {
     let nested = stack.count > 1 || navigation.viewControllers.first === stack.last
     let animate = !moving && (usingCompact || nested) && navigation.topViewController !== stack.last
     navigation.setViewControllers(stack, animated: animate)
+  }
+}
+
+/// UIKit supplies the sidebar motion. Give the transcript and the SwiftUI composer
+/// the same visible width on every frame instead of laying them out at different times.
+private final class WorkspaceDetailColumn: UIViewController {
+  let navigation = WorkspaceNavigationController()
+  private var tracking: UIUpdateLink?
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    addChild(navigation)
+    view.addSubview(navigation.view)
+    navigation.didMove(toParent: self)
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    if tracking == nil { navigation.view.frame = view.bounds }
+  }
+
+  func follow(_ sidebar: UIView, in workspace: UIView) -> UIUpdateLink? {
+    guard view.window != nil, !UIAccessibility.isReduceMotionEnabled else { return nil }
+    tracking?.isEnabled = false
+    let link = UIUpdateLink(view: view) { [weak self, weak sidebar, weak workspace] _, _ in
+      guard let self, let root = workspace?.layer.presentation(),
+        let column = sidebar?.layer.presentation(), let parent = self.view.layer.presentation()
+      else { return }
+      let visible = root.convert(column.bounds, from: column).intersection(root.bounds)
+      let rtl = self.view.effectiveUserInterfaceLayoutDirection == .rightToLeft
+      let available = root.bounds.inset(
+        by: UIEdgeInsets(
+          top: 0, left: rtl ? 0 : visible.width, bottom: 0, right: rtl ? visible.width : 0))
+      let frame = parent.convert(available, from: root)
+      UIView.performWithoutAnimation {
+        self.navigation.view.frame = CGRect(
+          x: frame.minX, y: 0, width: frame.width, height: self.view.bounds.height)
+      }
+    }
+    tracking = link
+    link.requiresContinuousUpdates = true
+    link.isEnabled = true
+    return link
+  }
+
+  func finish(_ link: UIUpdateLink) {
+    link.isEnabled = false
+    guard tracking === link else { return }
+    tracking = nil
+    view.setNeedsLayout()
   }
 }

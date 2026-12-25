@@ -14,7 +14,7 @@ final class SidebarInteraction {
 
   private(set) var layout = Layout.stack
   private var prefersDetailOnly = false
-  @ObservationIgnored weak var splitView: UISplitViewController?
+  @ObservationIgnored weak var splitView: WorkspaceSplitViewController?
 
   /// Resizing never selects a row or starts a new feedback visit.
   var hasListColumn: Bool {
@@ -48,12 +48,8 @@ final class SidebarInteraction {
       if isOpen { setOpen(false) }
       prefersDetailOnly = hide
     case .split(let showingList):
-      if showingList {
-        if isOpen { setOpen(false) }
-        splitView?.hide(.primary)
-      } else {
-        splitView?.show(.primary)
-      }
+      if showingList && isOpen { setOpen(false) }
+      splitView?.setListVisible(!showingList)
     case .book: break
     }
   }
