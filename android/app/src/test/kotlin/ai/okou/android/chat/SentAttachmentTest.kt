@@ -1,54 +1,19 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeTestModels
-import ai.okou.android.OkouTheme
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ArtifactSave
-import ai.okou.android.artifacts.ChatArtifactLinkPreview
-import ai.okou.android.artifacts.ChatArtifactSequence
-import ai.okou.android.artifacts.attachRobolectricDisplay
-import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.rememberArtifactPreviewActions
+import ai.okou.android.*
+import ai.okou.android.artifacts.*
+import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
+import ai.okou.android.chat.HistoryCursor as Cursor
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.rememberWorkspaceNavigation
-import ai.okou.android.testHistoryEvent
-import ai.okou.android.testPngBytes
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withViewModels
 import android.graphics.Color
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.swipeLeft
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -58,10 +23,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -90,11 +52,7 @@ internal class SentAttachmentSharingTest {
             val input = sentFileEvent("""{"type":"text","text":"Review"},$file""")
             val history =
                 projectHistory(
-                    HistoryCheckpoint(
-                        CHAT_PERSONAL,
-                        listOf(input),
-                        HistoryCursor(input.id, input.seqId),
-                    ),
+                    Checkpoint(CHAT_PERSONAL, listOf(input), Cursor(input.id, input.seqId)),
                 )
             assertTrue(conversationShareRows(history).isEmpty())
         }
@@ -110,11 +68,7 @@ internal class SentAttachmentSharingTest {
         val ordinary = sentFileEvent(pdfPart("pdf"), id = "ordinary", seq = 2)
         val history =
             projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(restricted, ordinary),
-                    HistoryCursor(ordinary.id, 2),
-                ),
+                Checkpoint(CHAT_PERSONAL, listOf(restricted, ordinary), Cursor(ordinary.id, 2)),
             )
         val file = history.messages.first().blocks.first()
         assertEquals("report.pdf", file.title)
@@ -140,11 +94,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
     private fun message(parts: String): HistoryMessage {
         val event = sentFileEvent(parts)
         return projectHistory(
-                HistoryCheckpoint(
-                    CHAT_PERSONAL,
-                    listOf(event),
-                    HistoryCursor(event.id, event.seqId),
-                ),
+                Checkpoint(CHAT_PERSONAL, listOf(event), Cursor(event.id, event.seqId)),
             )
             .messages
             .single()
@@ -241,7 +191,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
                 compose.setOkouContent { row?.let { ConversationMessageRow(it, actions) } }
                 val content = "chat_attachment_image_content"
                 waitExists(hasTestTag(content), useUnmergedTree = true)
-                compose.runOnIdle {
+                onIdle {
                     row = ConversationMessage(message(part)).copy(preview = preview)
                 }
                 waitIdle("marked file request after replacement", 5_000) { requests.isNotEmpty() }
@@ -474,8 +424,7 @@ internal class SentAttachmentTest : ActivityFileFixture() {
 
                 denied.set(true)
                 desc(marked.filename).performClick()
-                waitExists(hasText("Try again"))
-                text("Try again").performClick()
+                awaitLabel("Try again").performClick()
                 waitExists(hasTestTag("artifact_image_loading_skeleton"), useUnmergedTree = true)
                 tag("artifact_image_transform", useUnmergedTree = true).assertDoesNotExist()
                 assertNull(model.observePreview(marked.attachmentPreviewId()).value?.access)
@@ -604,10 +553,8 @@ internal class SentAttachmentTest : ActivityFileFixture() {
             node(hasText("private.png") and limited).assertIsDisplayed().assertHasNoClickAction()
             node(hasText("report.pdf") and hasClickAction()).performClick()
             val ordinary = ChatAttachmentReference("pdf", "report.pdf", "application/pdf")
-            assertEquals(
-                ordinary.attachmentPreviewId(),
-                checkNotNull(opened).entries.single().source,
-            )
+            val expected = ordinary.attachmentPreviewId()
+            assertEquals(expected, checkNotNull(opened).entries.single().source)
             assertTrue(requests.isEmpty())
         }
 }

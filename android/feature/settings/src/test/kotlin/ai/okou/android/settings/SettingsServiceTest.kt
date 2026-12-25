@@ -1,22 +1,15 @@
 package ai.okou.android.settings
 
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.settings.SettingsApi
 import ai.okou.android.api.generated.settings.dataRouterProtocolVersion
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.errorResponse
 import ai.okou.android.instructions.InstructionsDraft
-import ai.okou.android.jsonResponse
-import ai.okou.android.preferences.CachedMemberPreferences
-import ai.okou.android.preferences.DebugRunDuration
-import ai.okou.android.preferences.MemberColorTheme
-import ai.okou.android.preferences.MemberLocale
-import ai.okou.android.preferences.MemberPreferencesUpdate
-import ai.okou.android.preferences.MemberTheme
-import ai.okou.android.requireRequest
-import ai.okou.android.withMockApiTransport
+import ai.okou.android.preferences.*
+import ai.okou.android.settings.SubscriptionResetOutcome as ResetOutcome
 import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -26,10 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class SettingsServiceTest {
@@ -87,15 +77,11 @@ class SettingsServiceTest {
             assertEquals(EmailDeliveryStatus.AVAILABLE, email.deliveryStatus)
             assertFalse(service.updateEmailSubscription(false).subscribed)
 
-            assertEquals(
-                listOf("_debug", "usageSubscriptionTokens"),
-                service.featureSwitches().enabled,
-            )
+            val expected = listOf("_debug", "usageSubscriptionTokens")
+            assertEquals(expected, service.featureSwitches().enabled)
             val lab = service.labFeatureSwitches()
-            assertEquals(
-                FeatureSwitchRolloutStage.INTERNAL,
-                lab.items.single().rolloutStage,
-            )
+            val actualRolloutStage = lab.items.single().rolloutStage
+            assertEquals(FeatureSwitchRolloutStage.INTERNAL, actualRolloutStage)
             assertEquals(
                 mapOf("_debug" to false),
                 service.updateFeatureSwitches(mapOf("_debug" to false)).effectiveSwitches,
@@ -104,10 +90,8 @@ class SettingsServiceTest {
 
             val pack = service.usagePackCredits()
             assertEquals(500L, pack.personal.totalCredits)
-            assertEquals(
-                UsagePackGrantType.PURCHASED,
-                pack.personal.creditGrants.single().grantType,
-            )
+            val actualGrantType = pack.personal.creditGrants.single().grantType
+            assertEquals(UsagePackGrantType.PURCHASED, actualGrantType)
             assertEquals("member-1", pack.memberCredits?.single()?.memberId)
 
             val billing = service.recoveryBilling()
@@ -118,18 +102,13 @@ class SettingsServiceTest {
             assertEquals(true, billing.autoRecharge?.enabled)
             assertEquals(1000.0, billing.autoRecharge?.threshold ?: 0.0, 0.001)
             assertEquals(15L, billing.creditGrants.single().overdraftApplied)
-            assertEquals(
-                WorkspaceBillingCategory.PLAN,
-                billing.creditBreakdown.single().category,
-            )
+            val actualCategory = billing.creditBreakdown.single().category
+            assertEquals(WorkspaceBillingCategory.PLAN, actualCategory)
             assertTrue(tools.paidImageModelsAvailable())
 
             val subs = service.recoverySubscriptions()
             assertEquals("acct-1", subs.subscriptions.single().id)
-            assertEquals(
-                ModelAccountType.CODEX_OAUTH_TOKEN,
-                subs.subscriptions.single().type,
-            )
+            assertEquals(ModelAccountType.CODEX_OAUTH_TOKEN, subs.subscriptions.single().type)
 
             val personalSub = service.personalSubscription("acct-1")
             assertEquals("acct-1", personalSub.id)
@@ -142,10 +121,7 @@ class SettingsServiceTest {
             val record = service.usageRecord(ModelUsageRange.Today, "UTC", page = 1, pageSize = 20)
             assertEquals(12.5, record.totalCredits, 0.001)
             assertEquals("thread-1", record.rows.single().threadId)
-            assertEquals(
-                CreditUsageKind.MODEL,
-                record.rows.single().breakdown.single().kind,
-            )
+            assertEquals(CreditUsageKind.MODEL, record.rows.single().breakdown.single().kind)
 
             val membersUsage = service.usageMembers(ModelUsageRange.BillingPeriod, "UTC")
             assertEquals("user-1", membersUsage.members.single().userId)
@@ -156,7 +132,7 @@ class SettingsServiceTest {
             assertEquals(true, activated.isActive)
 
             val reset = service.resetSubscription("acct-1", "idem-1")
-            assertEquals(SubscriptionResetOutcome.RESET, reset.outcome)
+            assertEquals(ResetOutcome.RESET, reset.outcome)
 
             server.assertRoutes(
                 "GET /api/v2/models",
@@ -200,9 +176,7 @@ class SettingsServiceTest {
                 """{"orgId":"org-a","userId":"user-a","content":"Updated","updatedAt":"2026-12-18T00:01:00Z","version":"v2"}""",
                 """{"orgId":"org-other","userId":"user-a","content":"Foreign","updatedAt":"2026-12-18T00:02:00Z","version":"v3"}""",
             )
-            server.enqueue(
-                errorResponse("UNINITIALIZED", "Init", 409),
-            )
+            server.enqueue(errorResponse("UNINITIALIZED", "Init", 409))
             server.enqueueJson(USER_PREFERENCES_JSON, USER_PREFERENCES_DARK_JSON)
 
             val proactive = service.proactivePreferences
@@ -213,10 +187,8 @@ class SettingsServiceTest {
                     sources = proactive::readFeedSources,
                 )
             assertEquals(ProactiveStatus.Enabled, brief?.status)
-            assertEquals(
-                ProactiveStatus.Paused,
-                proactive.update(ProactiveSetting.MorningBrief, false).status,
-            )
+            val actualStatus = proactive.update(ProactiveSetting.MorningBrief, false).status
+            assertEquals(ProactiveStatus.Paused, actualStatus)
             val feedSources = proactive.readFeedSources()
             assertTrue(feedSources.suggestions)
             val suggestions =
@@ -226,14 +198,9 @@ class SettingsServiceTest {
                     sources = { feedSources },
                 )
             assertEquals(true, suggestions?.cardsEnabled)
-            assertEquals(
-                false,
-                proactive.update(ProactiveSetting.Suggestions, false).enabled,
-            )
-            assertEquals(
-                false,
-                proactive.update(ProactiveSetting.WhatsNew, false).enabled,
-            )
+            val actualEnabled = proactive.update(ProactiveSetting.Suggestions, false).enabled
+            assertEquals(false, actualEnabled)
+            assertEquals(false, proactive.update(ProactiveSetting.WhatsNew, false).enabled)
 
             val rawApi = transport.createService<SettingsApi>()
             assertEquals(
@@ -243,21 +210,15 @@ class SettingsServiceTest {
 
             val instructions = service.personalInstructions(identity)
             assertEquals("Hello", instructions.personalInstructions().content)
-            assertEquals(
-                "v2",
-                instructions.updatePersonalInstructions("Updated", "v1").version,
-            )
+            val actual = instructions.updatePersonalInstructions("Updated", "v1").version
+            assertEquals("v2", actual)
             val mismatch = runCatching {
                 instructions.personalInstructions()
             }
                 .exceptionOrNull()
             assertTrue(mismatch is ApiFailure.IncompatibleResponse)
 
-            val prefs =
-                service.memberPreferences(
-                    locale = MemberLocale.ZH_HANS,
-                    timezone = "Asia/Shanghai",
-                )
+            val prefs = service.memberPreferences(MemberLocale.ZH_HANS, timezone = "Asia/Shanghai")
             val initialized = prefs.preferences()
             assertEquals(MemberLocale.ZH_HANS, initialized.locale)
             assertEquals("Asia/Shanghai", initialized.timezone)
@@ -359,10 +320,8 @@ class SettingsServiceTest {
                 ConfirmedSetting.serializer(WorkspaceCreditSummary.serializer()),
                 """{"value":{"credits":15.5,"creditBreakdown":[{"category":"payAsYouGo","label":"Top up","credits":15.5,"tier":"pro"}]},"readAt":30}""",
             )
-        assertEquals(
-            WorkspaceBillingCategory.PAYASYOUGO,
-            credits.value.creditBreakdown.single().category,
-        )
+        val actualCategory = credits.value.creditBreakdown.single().category
+        assertEquals(WorkspaceBillingCategory.PAYASYOUGO, actualCategory)
         assertEquals("pro", credits.value.creditBreakdown.single().tier)
 
         val accounts =
@@ -378,21 +337,15 @@ class SettingsServiceTest {
         assertEquals(CanonicalOptional.Absent, accounts.value[1].subscriptionCredits)
 
         // 5. SubscriptionResetOutcome wire values
+        assertEquals(ResetOutcome.RESET, Json.decodeFromString<ResetOutcome>("\"reset\""))
         assertEquals(
-            SubscriptionResetOutcome.RESET,
-            Json.decodeFromString<SubscriptionResetOutcome>("\"reset\""),
+            ResetOutcome.NOTHINGTORESET,
+            Json.decodeFromString<ResetOutcome>("\"nothingToReset\""),
         )
+        assertEquals(ResetOutcome.NOCREDIT, Json.decodeFromString<ResetOutcome>("\"noCredit\""))
         assertEquals(
-            SubscriptionResetOutcome.NOTHINGTORESET,
-            Json.decodeFromString<SubscriptionResetOutcome>("\"nothingToReset\""),
-        )
-        assertEquals(
-            SubscriptionResetOutcome.NOCREDIT,
-            Json.decodeFromString<SubscriptionResetOutcome>("\"noCredit\""),
-        )
-        assertEquals(
-            SubscriptionResetOutcome.ALREADYREDEEMED,
-            Json.decodeFromString<SubscriptionResetOutcome>("\"alreadyRedeemed\""),
+            ResetOutcome.ALREADYREDEEMED,
+            Json.decodeFromString<ResetOutcome>("\"alreadyRedeemed\""),
         )
     }
 
@@ -494,10 +447,6 @@ class SettingsServiceTest {
     private fun MockWebServer.assertRoutes(vararg expected: String) {
         val requests = List(requestCount) { requireRequest() }
         assertEquals(expected.toList(), requests.map { "${it.method} ${it.path}" })
-    }
-
-    private fun MockWebServer.enqueueJson(vararg bodies: String) = bodies.forEach {
-        enqueue(jsonResponse(it))
     }
 
     private fun withSettingsService(

@@ -244,7 +244,9 @@ function printImageCompilation(options: ImageOptions, prompt: string): void {
   );
 }
 
-export function createImageGenerateCommand(): Command {
+export function createImageGenerateCommand(
+  startTimer?: typeof AbortSignal.timeout,
+): Command {
   return new Command()
     .name("image")
     .description(
@@ -455,8 +457,7 @@ ${formatRegistryListing(styles, "image styles")}`;
         const imagePromptStrength = parseImagePromptStrength(
           options.imagePromptStrength,
         );
-        const generate = options.wait ? generateWebImage : submitWebImage;
-        const generated = await generate({
+        const request = {
           prompt: resolvedPrompt,
           size: options.size,
           quality: options.quality,
@@ -472,7 +473,10 @@ ${formatRegistryListing(styles, "image styles")}`;
           inputFidelity,
           imagePromptStrength,
           requirePrivateArtifact: options.visibility ? true : undefined,
-        });
+        };
+        const generated = options.wait
+          ? await generateWebImage(request, startTimer)
+          : await submitWebImage(request);
         if ("generationId" in generated) {
           if (options.json) {
             console.log(

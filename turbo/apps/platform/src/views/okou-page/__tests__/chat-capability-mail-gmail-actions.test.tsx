@@ -483,6 +483,39 @@ test("a single inline Gmail approval continues without a dialog or upload", asyn
   expect(screen.getByText("Allow once and continue")).toBeDisabled();
 });
 
+test("Retrying a Gmail attachment rechecks unavailable access before submitting", async () => {
+  installCapabilityChat({ events: completedConversation(attachmentRequest) });
+  let available = false;
+  context.mocks.api(webFilesContract.gmailAttachmentAccess, ({ respond }) => {
+    return available
+      ? respond(200, { kind: "ready" })
+      : respond(409, {
+          error: { code: "CONFLICT", message: "Access unavailable" },
+        });
+  });
+  const submitted: string[] = [];
+  context.mocks.api(
+    webFilesContract.continueWithGmailAttachments,
+    ({ body, respond }) => {
+      submitted.push(body.sourceUrl);
+      return respond(201, { threadId: RUN_THREAD_ID });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  await screen.findByText(/Couldn’t retrieve these files/u);
+  expect(submitted).toStrictEqual([]);
+  available = true;
+  click(await findButton("Allow once and continue"));
+  await screen.findByText("Files submitted for one run.");
+  expect(submitted).toStrictEqual([attachmentUrl]);
+});
+
 test("a Gmail fetch failure stays inline and cancelling makes no further request", async () => {
   const events = completedConversation(attachmentRequest);
   const sourceEventId = "a0000000-0000-4000-a000-000000000711";

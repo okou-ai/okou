@@ -6,24 +6,11 @@ import android.view.ContextThemeWrapper
 import android.view.WindowInsets
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -153,7 +140,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         }
 
     private fun edgeRows(): List<Pair<String, List<Color>>> {
-        val frame = compose.onRoot().captureToImage().toPixelMap()
+        val frame = compose.onRoot().pixels()
         return listOf("first pixel row" to 0, "last pixel row" to frame.height - 1).map { (name, y)
             ->
             name to List(frame.width) { x -> frame[x, y] }
@@ -174,7 +161,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntilAtLeastOneExists(hasText("Personal chat"), 10_000)
         val (top, bottom) =
             with(compose.density) { StatusBar.roundToPx() to GestureBar.roundToPx() }
-        compose.runOnIdle {
+        updateAndSettle {
             val status = WindowInsets.Type.statusBars()
             val navigation = WindowInsets.Type.navigationBars()
             compose.activity.window.decorView.dispatchApplyWindowInsets(
@@ -186,7 +173,6 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
                     .build(),
             )
         }
-        compose.waitForIdle()
     }
 
     private companion object {
@@ -195,8 +181,6 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
         val hasAnyText = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
         val hasVerticalScroll: SemanticsMatcher =
             hasScrollAction() and
-                SemanticsMatcher.keyIsDefined(
-                    SemanticsProperties.VerticalScrollAxisRange,
-                )
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
     }
 }

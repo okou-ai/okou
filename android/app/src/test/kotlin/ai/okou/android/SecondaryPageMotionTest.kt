@@ -4,23 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -168,11 +152,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                         .onAllNodesWithTag("conversation", useUnmergedTree = true)
                         .fetchSemanticsNodes()
                         .map { with(compose.density) { it.positionInRoot.x.toDp() } }
-                assertEquals(
-                    "Expected entering and exiting conversation nodes, saw $allLefts",
-                    2,
-                    allLefts.size,
-                )
+                val diagnostic = "Expected entering and exiting conversation nodes, saw $allLefts"
+                assertEquals(diagnostic, 2, allLefts.size)
                 val exitingLeft = allLefts.first { it != activeLeft }
                 if (push) {
                     assertTrue(
@@ -250,10 +231,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             }
             // Confirm base conversation is still mounted mid-exit before interrupting into the
             // match and then immediately into Chat resources without letting transitions settle.
-            assertEquals(
-                1,
-                nodeCount(hasTestTag("conversation"), useUnmergedTree = true),
-            )
+            assertEquals(1, nodeCount(hasTestTag("conversation"), useUnmergedTree = true))
             node(match).performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                 hasAny(hasContentDescription("Chat actions"))
@@ -295,10 +273,8 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         duringExit(trigger = { desc("Back").performClick() }) {
             compose.runOnIdle { assertTrue(ready.sharing.open(CHAT_PERSONAL)) }
             nextFrameAndSettle()
-            assertEquals(
-                1,
-                nodeCount(hasTestTag("conversation_share_create"), useUnmergedTree = true),
-            )
+            val actual = nodeCount(hasTestTag("conversation_share_create"), useUnmergedTree = true)
+            assertEquals(1, actual)
         }
         tag("conversation_share_create").assertIsDisplayed()
     }
@@ -408,7 +384,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             advance(144)
             if (imeHeight != null) {
                 val height = with(compose.density) { imeHeight.roundToPx() }
-                compose.runOnIdle {
+                onIdle {
                     dispatchImeInsets(compose.activity.window.decorView, height)
                 }
                 advanceFrame()

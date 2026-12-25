@@ -218,8 +218,7 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
         compose.waitText("Gmail")
         withLatch({ fixture.detailReplyGate = it }) {
             tag(GMAIL_TAG).performClick()
-            assertDisplayed("Gmail")
-            assertMissing("Connect")
+            assertDisplayedWithout("Gmail", "Connect")
         }
         awaitNode(hasText("Connect") and isEnabled())
         // With no account yet the hero's Connect stands alone: no Accounts heading or card.
@@ -328,10 +327,8 @@ internal class ConnectorAccountFlowTest : ActivityComposeFixture() {
                 enabled("Rename", "Disconnect account")
             }
             awaitNode(hasText("Access policy") and hasText("Deny"))
-            assertEquals(
-                listOf(CONNECTOR_CALENDAR_PRIMARY to "deny"),
-                fixture.policyWriteChoices.toList(),
-            )
+            val expected = listOf(CONNECTOR_CALENDAR_PRIMARY to "deny")
+            assertEquals(expected, fixture.policyWriteChoices.toList())
         }
 
     @Test

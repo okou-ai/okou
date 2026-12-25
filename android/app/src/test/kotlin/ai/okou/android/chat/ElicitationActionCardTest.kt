@@ -1,66 +1,28 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.httpError
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.bounds
-import ai.okou.android.focus
 import ai.okou.android.politeLiveRegion
-import ai.okou.android.press
-import ai.okou.android.withKeyboardInput
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isNotFocusable
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -153,7 +115,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
                 source =
                     "| Request |\n| --- |\n| [Open request]($link) |\n| [Other chat]($otherThread) |\n\n$link",
                 messageId = "elicitation-test",
-                links = ConversationLinkActions({ clicked, _ -> opened += clicked }, null, {}),
+                links = testLinkActions { clicked, _ -> opened += clicked },
                 actionContext = ConversationActionContext(CHAT_PERSONAL),
                 requireUrlTerminator = !final.value,
             )
@@ -264,10 +226,8 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         awaitSubmitted()
         compose.runOnIdle {
             assertEquals(2, api.writes.size)
-            assertEquals(
-                listOf(form.requestId, form.requestId),
-                api.writes.map { it.clientEventId },
-            )
+            val expected = listOf(form.requestId, form.requestId)
+            assertEquals(expected, api.writes.map { it.clientEventId })
             assertTrue(api.writes.last().prompt.orEmpty().contains(""""name":"Ada""""))
         }
     }
@@ -284,7 +244,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         val activeForm = mutableStateOf(formA)
         render(history = history) { ElicitationActionCard(activeForm.value) }
         openSheet()
-        history.value = historyWithInput(formA.threadId, formA.requestId, FollowupDelivery.Sent)
+        history.value = historyWithInput(formA.threadId, formA.requestId)
         awaitSubmitted()
         tag("elicitation-action-sheet").assertDoesNotExist()
         history.value = ConversationUiState()
@@ -559,7 +519,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         )
     }
 
-    private fun singleWritePrompt(): String = compose.runOnIdle {
+    private fun singleWritePrompt(): String = onIdle {
         api.writes.single().prompt.orEmpty()
     }
 }

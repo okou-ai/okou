@@ -99,6 +99,7 @@ final class ApprovalCardRegistry {
   private let gmailIcon: Computed<Task<ChatConnectorIcon?, Error>>
   private let outlookIcon: Computed<Task<ChatConnectorIcon?, Error>>
   private let persistedEventIDs: Computed<Set<String>>?
+  private let inputReceipts: Computed<[String: ChatInputReceipt]>?
   // Every draft card of this conversation reads within one mailbox budget, matching Web.
   private let mailDraftReads = MailDraftReadLimit(maxConcurrent: 8)
   private var gmailAttachments = RetainedCards<ChatGmailAttachmentRequest, GmailAttachmentStore>()
@@ -129,6 +130,7 @@ final class ApprovalCardRegistry {
     thread: ChatThread, commands: ChatCommands, sync: ChatSync, graph: CCState.Store,
     featureSwitches: Computed<WorkspaceFeatureSwitches.Confirmed>? = nil,
     persistedEventIDs: Computed<Set<String>>? = nil,
+    inputReceipts: Computed<[String: ChatInputReceipt]>? = nil,
     remoteDevices: RemoteDeviceResources? = nil,
     didFail: @escaping @MainActor (Error) -> Void,
     didContinue: @escaping @MainActor () async -> Void
@@ -143,6 +145,7 @@ final class ApprovalCardRegistry {
     let catalog = ChatComposerAccess(client: commands.approvalClient)
     self.didContinue = didContinue
     self.persistedEventIDs = persistedEventIDs
+    self.inputReceipts = inputReceipts
     gmailReviewEnabled = Computed { get in
       guard let featureSwitches else { return false }
       return try get(featureSwitches).switches?.isEnabled("_googleOAuthRemediation") == true
@@ -387,7 +390,7 @@ final class ApprovalCardRegistry {
       make: {
         RemoteDeviceApprovalStore(
           action: action, resources: remoteDevices, graph: graph, thread: thread,
-          commands: commands, persistedEventIDs: persistedEventIDs,
+          commands: commands, inputReceipts: inputReceipts,
           didContinue: didContinue, didFail: didFail,
           didInteract: { [weak self] card in self?.deviceApprovals.retain(card, for: action) })
       },

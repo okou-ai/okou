@@ -2,12 +2,9 @@
 
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.feature.artifacts.R
-import ai.okou.android.keyboardInputModeManager
-import ai.okou.android.withTouchMode
 import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
@@ -18,32 +15,9 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasStateDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -343,11 +317,7 @@ internal class ArtifactSqlitePreviewTest : ArtifactPreviewFixture() {
         compose.text("Showing first 1 rows and 1 columns.").assertIsDisplayed()
 
         compose.runOnIdle {
-            overlay.value =
-                sampleOverlay(
-                    temporary.newFile("trunc_exp.sqlite"),
-                    exportableSchema,
-                )
+            overlay.value = sampleOverlay(temporary.newFile("trunc_exp.sqlite"), exportableSchema)
         }
         compose
             .text("Showing first 1 columns. Save or open the file for the full table.")
@@ -605,26 +575,18 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.str(
     vararg args: Any,
 ): String = activity.getString(id, *args)
 
-internal fun ComposeTestRule.tag(tag: String, useUnmergedTree: Boolean = false) =
-    onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
+internal fun ComposeTestRule.tag(tag: String) = onNodeWithTag(tag)
 
-internal fun ComposeTestRule.text(
-    label: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) = onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+internal fun ComposeTestRule.text(label: String, substring: Boolean = false) =
+    onNodeWithText(label, substring = substring)
 
-internal fun ComposeTestRule.desc(
-    label: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) = onNodeWithContentDescription(label, substring = substring, useUnmergedTree = useUnmergedTree)
+internal fun ComposeTestRule.desc(label: String) = onNodeWithContentDescription(label)
 
-internal fun ComposeTestRule.awaitTag(tag: String, timeoutMillis: Long = 5_000) =
-    waitUntilExactlyOneExists(hasTestTag(tag), timeoutMillis)
+internal fun ComposeTestRule.awaitTag(tag: String) =
+    waitUntilExactlyOneExists(hasTestTag(tag), 5_000)
 
-internal fun ComposeTestRule.awaitText(label: String, timeoutMillis: Long = 5_000) =
-    waitUntilExactlyOneExists(hasText(label), timeoutMillis)
+internal fun ComposeTestRule.awaitText(label: String) =
+    waitUntilExactlyOneExists(hasText(label), 5_000)
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.clipboardText(): String? =
     activity
@@ -640,17 +602,16 @@ internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
     return layouts.single()
 }
 
-internal fun ComposeTestRule.waitUntilAsserts(timeoutMillis: Long = 5_000, block: () -> Unit) {
-    waitUntil(timeoutMillis) {
+internal fun ComposeTestRule.waitUntilAsserts(block: () -> Unit) =
+    waitUntil(5_000) {
         runCatching {
                 block()
                 true
             }
             .getOrDefault(false)
     }
-}
 
-internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMillis: Long = 5_000) {
+internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMillis: Long = 5_000) =
     waitUntil(timeoutMillis) {
         runCatching {
                 labels
@@ -660,7 +621,6 @@ internal fun ComposeTestRule.waitUntilRowOrder(vararg labels: String, timeoutMil
             }
             .getOrDefault(false)
     }
-}
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.pressBack() = runOnUiThread {
     activity.onBackPressedDispatcher.onBackPressed()
@@ -673,10 +633,7 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.assertStableSo
     val header1 = tag("${prefix}_1")
     val initial0 = header0.getUnclippedBoundsInRoot()
     val initial1 = header1.getUnclippedBoundsInRoot()
-    assertTrue(
-        "Expected >= 48dp header height, got ${initial0.height}",
-        initial0.height >= 48.dp,
-    )
+    assertTrue("Expected >= 48dp header height, got ${initial0.height}", initial0.height >= 48.dp)
     assertEquals(initial1.height, initial0.height)
 
     header1.performClick()

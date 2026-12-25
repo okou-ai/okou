@@ -52,6 +52,23 @@
         }
       }
     },
+    "All windows": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有窗口"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有視窗"
+          }
+        }
+      }
+    },
     "Allow agent access?": {
       "extractionState": "manual",
       "localizations": {
@@ -1019,6 +1036,40 @@
         }
       }
     },
+    "Continuation rejected": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续请求被拒绝"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繼續請求遭拒絕"
+          }
+        }
+      }
+    },
+    "Continuation withdrawn": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续请求已撤回"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繼續請求已撤回"
+          }
+        }
+      }
+    },
     "Control": {
       "extractionState": "manual",
       "localizations": {
@@ -1457,6 +1508,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "下載"
+          }
+        }
+      }
+    },
+    "Dragging": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动中"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖曳中"
           }
         }
       }
@@ -2619,6 +2687,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "展開工具列"
+          }
+        }
+      }
+    },
+    "Show desktop": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示桌面"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示桌面"
           }
         }
       }

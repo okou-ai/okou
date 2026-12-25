@@ -4,6 +4,7 @@ import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { computerUseHosts } from "@okouai/db/runtime/computer-use-host";
 import { db$, writeDb$ } from "../external/db";
 import { auditDetailsSql, auditEventSql } from "../services/audit-event-sql";
+import type { ComputerUseHostKind } from "@okouai/api-contracts/contracts/computer-use";
 import type {
   ComputerService,
   RemoteService,
@@ -50,7 +51,8 @@ function isBrowserService(service: NodeTunnelService): boolean {
     service === "svc:chrome-profiles" ||
     service === "svc:resources" ||
     service === "svc:meta" ||
-    service === "svc:fs"
+    service === "svc:fs" ||
+    service === "svc:local-agent"
   );
 }
 
@@ -98,6 +100,7 @@ type NodeAccess =
   | {
       readonly status: "allowed";
       readonly hostId: string;
+      readonly hostKind: ComputerUseHostKind;
       readonly connectionGeneration: number;
       readonly ownerId: string;
       readonly managed: boolean;
@@ -106,6 +109,7 @@ type NodeAccess =
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly serviceSessions: boolean;
+      readonly supportsLocalAgent: boolean;
       readonly ownerSession?: boolean;
       /** The calling run, for agent tokens. */
       readonly runId: string | null;
@@ -186,6 +190,7 @@ const resolveNodeAccess$ = command(
     return {
       status: "allowed",
       hostId: access.hostId,
+      hostKind: access.hostKind,
       connectionGeneration: access.connectionGeneration,
       ownerId: access.ownerId,
       managed: access.managed,
@@ -196,6 +201,7 @@ const resolveNodeAccess$ = command(
       accessDeadline:
         "accessDeadline" in access ? access.accessDeadline : undefined,
       serviceSessions: access.serviceSessions,
+      supportsLocalAgent: access.supportsLocalAgent,
       ownerSession: "ownerSession" in access ? access.ownerSession : undefined,
       runId,
     };
@@ -213,6 +219,7 @@ const serviceForScope = Object.freeze({
   "svc:chrome-profiles": null,
   "svc:exec": "exec",
   "svc:fs": "fs",
+  "svc:local-agent": "fs",
   "svc:meta": "fs",
   "svc:resources": "resources",
   tcp: "forward",
@@ -236,6 +243,22 @@ function hasDisallowedBrowserServices(
       return !isBrowserService(service);
     })
   );
+}
+
+// Rollout fallback (surface: new App/API -> older installed okou-node).
+// Pre-node.local-agent.v1 nodes reject unknown operations in Control tickets,
+// so strip svc:local-agent from mixed browser requests until the node minimum
+// supported version floor requires node.local-agent.v1.
+// Follow-up: agency-deployment-compatibility-cleanup once the floor advances.
+function filterSupportedServices(
+  services: readonly NodeTunnelService[],
+  supportsLocalAgent: boolean,
+): readonly NodeTunnelService[] {
+  return supportsLocalAgent
+    ? services
+    : services.filter((target) => {
+        return target !== "svc:local-agent";
+      });
 }
 
 function matchesService(
@@ -437,7 +460,11 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (access.status === "denied") {
     return access.response;
   }
-  if (!access.serviceSessions) {
+  const grantedServices = filterSupportedServices(
+    body.data.services,
+    access.supportsLocalAgent,
+  );
+  if (!access.serviceSessions || grantedServices.length === 0) {
     return hostUnsupported;
   }
   if (!access.irohTransport?.endpointId) {
@@ -470,7 +497,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     nodeId: access.hostId,
     orgId: auth.orgId,
     userId: auth.userId,
-    scope: body.data.services,
+    scope: grantedServices,
     service,
     chromeRunId: access.runId,
     ownerSession: access.ownerSession === true,
@@ -518,7 +545,10 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   const terminal = operation === "terminal";
   const auth = get(organizationAuthContext$);
   // Audit each interactive grant at issuance.
-  const recordAccess = async (status: number) => {
+  const recordAccess = async (
+    status: number,
+    connectionKind: ComputerUseHostKind | null,
+  ) => {
     const event = auditEventSql({
       orgId: auth.orgId,
       userId: auth.userId,
@@ -532,7 +562,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
             : "failure",
       deviceId: connectionId,
       connectionId,
-      connectionKind: "desktop",
+      connectionKind,
       details: auditDetailsSql({
         operation: terminal ? "terminal" : "remote_desktop",
         status,
@@ -547,7 +577,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (denied) {
-    await recordAccess(denied.status);
+    await recordAccess(denied.status, null);
     signal.throwIfAborted();
     return denied;
   }
@@ -560,7 +590,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (access.status === "denied") {
-    await recordAccess(access.response.status);
+    await recordAccess(access.response.status, null);
     signal.throwIfAborted();
     return access.response;
   }
@@ -571,7 +601,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     !access.irohTransport ||
     !access.accessVersion
   ) {
-    await recordAccess(409);
+    await recordAccess(409, access.hostKind);
     signal.throwIfAborted();
     return hostUnsupported;
   }
@@ -584,7 +614,7 @@ const authorizeStream$ = command(async ({ get, set }, signal: AbortSignal) => {
     sessionId,
     operation,
   });
-  await recordAccess(200);
+  await recordAccess(200, access.hostKind);
   signal.throwIfAborted();
   return { status: 200 as const, body: grant };
 });

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">Für dich</string>
     <string name="for_you_write">Eigene Richtung vorgeben</string>
     <string name="for_you_feedback_title">Sag Okou, warum. Das prägt die nächsten Vorschläge.</string>
     <string name="for_you_feedback_done">Fertig</string>
@@ -24,7 +23,6 @@
     <string name="for_you_loading">Vorschläge werden geladen</string>
     <string name="for_you_draft_option">Entwurf im bestehenden Chat vorbereiten</string>
     <string name="for_you_new_option">In einem neuen Chat senden</string>
-    <plurals name="for_you_unread"><item quantity="one">%s ungelesene Karte</item><item quantity="other">%s ungelesene Karten</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="one">Wir haben diese Automatisierung pausiert, nachdem %d Ausführung in Folge nicht erfolgreich war. So kannst du in Ruhe prüfen, was passiert ist, bevor sie wieder läuft.</item><item quantity="other">Wir haben diese Automatisierung pausiert, nachdem %d Ausführungen in Folge nicht erfolgreich waren. So kannst du in Ruhe prüfen, was passiert ist, bevor sie wieder läuft.</item></plurals>
     <string name="for_you_credit_expiry_week">Gekaufte Credits verfallen innerhalb von 7 Tagen</string>
     <string name="for_you_credit_expiry_last_day">Gekaufte Credits verfallen innerhalb von 24 Stunden</string>

@@ -5,6 +5,8 @@ import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
 import ai.okou.android.chat.RemoteDeviceActionModel.CardState
 import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
+import ai.okou.android.chat.RemoteDeviceService as DeviceService
+import ai.okou.android.chat.RemoteWireAction as WireAction
 import ai.okou.android.remotedevices.runStep
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -15,22 +17,20 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() {
     @Test
     fun controlDoesNotApproveForwarding() = runFixture { fixture ->
-        val control = noFollowupService(RemoteDeviceService.CONTROL)
+        val control = noFollowupService(DeviceService.CONTROL)
         val network =
-            noFollowupService(RemoteDeviceService.NETWORK, "ffffffff-ffff-4fff-8fff-ffffffffffff")
+            noFollowupService(DeviceService.NETWORK, "ffffffff-ffff-4fff-8fff-ffffffffffff")
         fixture.setServicePolicies(
-            RemoteWireService.EXEC to RemoteWireAction.ASK,
-            RemoteWireService.FS to RemoteWireAction.ASK,
-            RemoteWireService.FORWARD to RemoteWireAction.ASK,
+            RemoteWireService.EXEC to WireAction.ASK,
+            RemoteWireService.FS to WireAction.ASK,
+            RemoteWireService.FORWARD to WireAction.ASK,
         )
         fixture.activate(control, network)
         fixture.allow(control)
@@ -68,10 +68,10 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         runFixture { fixture ->
             val execRequest = noFollowupService()
             val fsRequest =
-                noFollowupService(RemoteDeviceService.FS, "ffffffff-ffff-4fff-8fff-ffffffffffff")
+                noFollowupService(DeviceService.FS, "ffffffff-ffff-4fff-8fff-ffffffffffff")
             fixture.setServicePolicies(
-                RemoteWireService.FS to RemoteWireAction.ALLOW,
-                RemoteWireService.EXEC to RemoteWireAction.ASK,
+                RemoteWireService.FS to WireAction.ALLOW,
+                RemoteWireService.EXEC to WireAction.ASK,
             )
             val authoritativeExpiry = fixture.clock.now() + 20.seconds
             fixture.activate(execRequest, fsRequest)
@@ -84,10 +84,10 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                     granted = true,
                     services =
                         listOf(
-                            servicePolicy(RemoteWireService.FS, RemoteWireAction.ALLOW),
+                            servicePolicy(RemoteWireService.FS, WireAction.ALLOW),
                             servicePolicy(
                                 RemoteWireService.EXEC,
-                                RemoteWireAction.ALLOW,
+                                WireAction.ALLOW,
                                 authoritativeExpiry.toString(),
                             ),
                         ),
@@ -105,14 +105,11 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     fun deniedMissingAndMismatchedCapabilitiesAreUnavailableWithoutWriting() = runTest {
         withFixture { fixture ->
             val execReq =
-                noFollowupService(RemoteDeviceService.EXEC, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+                noFollowupService(DeviceService.EXEC, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
             val desktopReq =
-                noFollowupService(
-                    RemoteDeviceService.DESKTOP,
-                    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                )
+                noFollowupService(DeviceService.DESKTOP, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
             val legacyReq = noFollowupRequest("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
-            fixture.setExecPolicy(RemoteWireAction.DENY)
+            fixture.setExecPolicy(WireAction.DENY)
             fixture.activate(execReq, desktopReq, legacyReq)
             assertEquals(Status.Unavailable, fixture.status(execReq))
             assertEquals(Status.Unavailable, fixture.status(desktopReq))
@@ -136,7 +133,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     @Test
     fun deniedServiceRecoversOnRealtimePolicyChangeToAskAndAllow() = runFixture { fixture ->
         val execReq = noFollowupService()
-        fixture.setExecPolicy(RemoteWireAction.DENY)
+        fixture.setExecPolicy(WireAction.DENY)
         fixture.activate(execReq)
         assertEquals(Status.Unavailable, fixture.status(execReq))
 
@@ -144,7 +141,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         fixture.emitDirectoryChange()
         assertEquals(Status.Ready, fixture.status(execReq))
 
-        fixture.setExecPolicy(RemoteWireAction.ALLOW)
+        fixture.setExecPolicy(WireAction.ALLOW)
         fixture.emitDirectoryChange()
         assertEquals(Status.Allowed, fixture.status(execReq))
     }
@@ -164,8 +161,8 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         withFixture { fixture ->
             val execReq = serviceRequest()
             fixture.setServicePolicies(
-                RemoteWireService.FS to RemoteWireAction.ASK,
-                RemoteWireService.EXEC to RemoteWireAction.ASK,
+                RemoteWireService.FS to WireAction.ASK,
+                RemoteWireService.EXEC to WireAction.ASK,
             )
             fixture.beforeServiceGrant = { throw networkError("service grant lost") }
             fixture.activate(execReq)
@@ -175,8 +172,8 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
 
             // Target EXEC becoming ALLOW externally resolves to Allowed without auto-sending.
             fixture.setServicePolicies(
-                RemoteWireService.FS to RemoteWireAction.ALLOW,
-                RemoteWireService.EXEC to RemoteWireAction.ALLOW,
+                RemoteWireService.FS to WireAction.ALLOW,
+                RemoteWireService.EXEC to WireAction.ALLOW,
             )
             fixture.emitDirectoryChange()
             assertEquals(Status.Allowed, fixture.status(execReq))
@@ -189,8 +186,8 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         runFixture { fixture ->
             val execReq = serviceRequest()
             fixture.setServicePolicies(
-                RemoteWireService.FS to RemoteWireAction.ALLOW,
-                RemoteWireService.EXEC to RemoteWireAction.ASK,
+                RemoteWireService.FS to WireAction.ALLOW,
+                RemoteWireService.EXEC to WireAction.ASK,
             )
             val policies = fixture.servicePolicies
             fixture.beforeSend = { throw networkError() }
@@ -211,27 +208,24 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     @Test
     fun resourcePolicyApprovesReconcilesAuthoritativeExpiryAndExpiresIndependently() =
         runFixture { fixture ->
-            val resourcesReq = noFollowupService(RemoteDeviceService.RESOURCES)
+            val resourcesReq = noFollowupService(DeviceService.RESOURCES)
             val execReq =
-                noFollowupService(RemoteDeviceService.EXEC, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
-            fixture.setExecPolicy(RemoteWireAction.ALLOW)
+                noFollowupService(DeviceService.EXEC, "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+            fixture.setExecPolicy(WireAction.ALLOW)
             val execAllow = fixture.servicePolicies
-            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
+            fixture.resourcePolicy = resourcePolicy(WireAction.ASK)
             val authoritativeExpiry = fixture.clock.now() + 15.seconds
             fixture.activate(resourcesReq, execReq)
             assertEquals(Status.Ready, fixture.status(resourcesReq))
             assertEquals(Status.Allowed, fixture.status(execReq))
 
-            fixture.approveAndReconcileDirectory(
-                resourcesReq,
-                RemoteDeviceAccessTarget.RESOURCES,
-            ) {
+            fixture.approveAndReconcileDirectory(resourcesReq, RemoteDeviceAccessTarget.RESOURCES) {
                 fixture.directory(
                     "Build Mac",
                     granted = true,
                     services = execAllow,
                     resourcePolicy =
-                        resourcePolicy(RemoteWireAction.ALLOW, authoritativeExpiry.toString()),
+                        resourcePolicy(WireAction.ALLOW, authoritativeExpiry.toString()),
                 )
             }
 
@@ -244,20 +238,20 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     fun resourcePolicyRespectsDenyMissingEmptyServicesAndLegacyDevices() = runTest {
         // Empty services list with resourcePolicy = DENY is unavailable, and recovers on ASK/ALLOW.
         withFixture { fixture ->
-            val resourcesReq = noFollowupService(RemoteDeviceService.RESOURCES)
+            val resourcesReq = noFollowupService(DeviceService.RESOURCES)
             fixture.servicePolicies = emptyList()
-            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.DENY)
+            fixture.resourcePolicy = resourcePolicy(WireAction.DENY)
             fixture.activate(resourcesReq)
             assertEquals(Status.Unavailable, fixture.status(resourcesReq))
 
-            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
+            fixture.resourcePolicy = resourcePolicy(WireAction.ASK)
             fixture.emitDirectoryChange()
             assertEquals(Status.Ready, fixture.status(resourcesReq))
         }
 
         // Missing resourcePolicy on service-scoped device is unavailable.
         withFixture { fixture ->
-            val resourcesReq = noFollowupService(RemoteDeviceService.RESOURCES)
+            val resourcesReq = noFollowupService(DeviceService.RESOURCES)
             fixture.servicePolicies = emptyList()
             fixture.resourcePolicy = null
             fixture.activate(resourcesReq)
@@ -267,9 +261,9 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         // Legacy device without services list ignores resourcePolicy (matches Web
         // readDirectoryItem).
         withFixture { fixture ->
-            val resourcesReq = noFollowupService(RemoteDeviceService.RESOURCES)
+            val resourcesReq = noFollowupService(DeviceService.RESOURCES)
             fixture.servicePolicies = null
-            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
+            fixture.resourcePolicy = resourcePolicy(WireAction.ASK)
             fixture.activate(resourcesReq)
             assertEquals(Status.Unavailable, fixture.status(resourcesReq))
             fixture.allow(resourcesReq)
@@ -328,10 +322,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     private fun Fixture.failPost204DirectoryRead() {
         beforeServiceGrant = {
             servicePolicies =
-                unifiedPolicies(
-                    RemoteWireAction.ALLOW,
-                    (clock.now() + 10.minutes).toString(),
-                )
+                unifiedPolicies(WireAction.ALLOW, (clock.now() + 10.minutes).toString())
             readDirectory = { throw networkError() }
         }
     }
@@ -340,7 +331,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     fun unifiedMacApprovesWithMacTargetReconcilesAuthoritativeExpiryAndExpiresLive() =
         runFixture { fixture ->
             val macReq = noFollowupRequest()
-            fixture.enableUnified(resource = resourcePolicy(RemoteWireAction.ASK))
+            fixture.enableUnified(resource = resourcePolicy(WireAction.ASK))
             val serviceExpiry = fixture.clock.now() + 30.seconds
             val resourceExpiry = fixture.clock.now() + 15.seconds
             fixture.activate(macReq)
@@ -351,9 +342,8 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.approveAndReconcileDirectory(macReq, RemoteDeviceAccessTarget.MAC) {
                 fixture.unifiedDirectory(
                     granted = true,
-                    services = unifiedPolicies(RemoteWireAction.ALLOW, serviceExpiry.toString()),
-                    resourcePolicy =
-                        resourcePolicy(RemoteWireAction.ALLOW, resourceExpiry.toString()),
+                    services = unifiedPolicies(WireAction.ALLOW, serviceExpiry.toString()),
+                    resourcePolicy = resourcePolicy(WireAction.ALLOW, resourceExpiry.toString()),
                 )
             }
 
@@ -367,14 +357,11 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
     @Test
     fun unifiedMacRejectsServiceScopedRequestsAndEmptyServicesWithoutWriting() = runTest {
         withFixture { fixture ->
-            fixture.enableUnified(resource = resourcePolicy(RemoteWireAction.ASK))
+            fixture.enableUnified(resource = resourcePolicy(WireAction.ASK))
             val execReq =
-                noFollowupService(RemoteDeviceService.EXEC, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+                noFollowupService(DeviceService.EXEC, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
             val resourcesReq =
-                noFollowupService(
-                    RemoteDeviceService.RESOURCES,
-                    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                )
+                noFollowupService(DeviceService.RESOURCES, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
             fixture.activate(execReq, resourcesReq)
             assertEquals(Status.Unavailable, fixture.status(execReq))
             assertEquals(Status.Unavailable, fixture.status(resourcesReq))
@@ -385,10 +372,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
 
         withFixture { fixture ->
             val macReq = noFollowupRequest()
-            fixture.enableUnified(
-                services = emptyList(),
-                resource = resourcePolicy(RemoteWireAction.ASK),
-            )
+            fixture.enableUnified(emptyList(), resourcePolicy(WireAction.ASK))
             fixture.activate(macReq)
             val emptyState = fixture.state(macReq)
             assertEquals(Status.Unavailable, emptyState.status)
@@ -405,26 +389,26 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.enableUnified(
                 services =
                     listOf(
-                        servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW),
-                        servicePolicy(RemoteWireService.FS, RemoteWireAction.DENY),
+                        servicePolicy(RemoteWireService.EXEC, WireAction.ALLOW),
+                        servicePolicy(RemoteWireService.FS, WireAction.DENY),
                     ),
-                resource = resourcePolicy(RemoteWireAction.ALLOW),
+                resource = resourcePolicy(WireAction.ALLOW),
             )
             fixture.activate(macReq)
             assertEquals(Status.Unavailable, fixture.status(macReq))
 
             // Resource policy DENY also blocks unified access even if services are ALLOW.
-            fixture.servicePolicies = unifiedPolicies(RemoteWireAction.ALLOW)
-            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.DENY)
+            fixture.servicePolicies = unifiedPolicies(WireAction.ALLOW)
+            fixture.resourcePolicy = resourcePolicy(WireAction.DENY)
             fixture.emitDirectoryChange()
             assertEquals(Status.Unavailable, fixture.status(macReq))
 
             // Changing back to ASK recovers live, and all ALLOW becomes Allowed.
-            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
+            fixture.resourcePolicy = resourcePolicy(WireAction.ASK)
             fixture.emitDirectoryChange()
             assertEquals(Status.Ready, fixture.status(macReq))
 
-            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ALLOW)
+            fixture.resourcePolicy = resourcePolicy(WireAction.ALLOW)
             fixture.emitDirectoryChange()
             assertEquals(Status.Allowed, fixture.status(macReq))
         }
@@ -476,10 +460,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             fixture.beforeServiceGrant = {
                 writeGate.await()
                 fixture.servicePolicies =
-                    unifiedPolicies(
-                        RemoteWireAction.ALLOW,
-                        (fixture.clock.now() + 10.minutes).toString(),
-                    )
+                    unifiedPolicies(WireAction.ALLOW, (fixture.clock.now() + 10.minutes).toString())
             }
             fixture.allow(macReq)
 
@@ -550,10 +531,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         val macReq = noFollowupRequest()
         fixture.enableUnified(
             services =
-                unifiedPolicies(
-                    RemoteWireAction.ALLOW,
-                    (fixture.clock.now() + 10.seconds).toString(),
-                ),
+                unifiedPolicies(WireAction.ALLOW, (fixture.clock.now() + 10.seconds).toString()),
         )
         fixture.activate(macReq)
         assertEquals(Status.Allowed, fixture.status(macReq))

@@ -8,21 +8,9 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -125,12 +113,7 @@ class AndroidPushRegistrarTest {
         val auth = defaultAuth()
         val service = RecordingPushService()
         var channelCalls = 0
-        val (_, registrar) =
-            createRegistrar(
-                auth = auth,
-                service = service,
-                ensureChannel = { channelCalls++ },
-            )
+        val (_, registrar) = createRegistrar(auth, service, ensureChannel = { channelCalls++ })
 
         registrar.syncNow()
         assertEquals(1L, service.registered.single().second.revision)
@@ -285,7 +268,7 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun authorizationErrorsReportFailureOnlyForTheActiveRegistrationSession() = runTest {
-        val active = testPushAuthState("user-a", "sess-a", "org-a")
+        val active = testPushAuthState("user-a", "sess-a")
         val auth = FakePushAuthentication(active)
         val service = RecordingPushService()
         val diagnostics = PushDiagnostics(auth, backgroundScope)
@@ -303,10 +286,8 @@ class AndroidPushRegistrarTest {
             service.registerAction = { _, _ -> throw failure }
             registrar.syncNow()
             assertEquals(PushRegistrationState.TransientFailure, registrar.state.value)
-            assertEquals(
-                PushRegistrationOutcome.Failed,
-                diagnostics.snapshots.first().registration?.outcome,
-            )
+            val actualOutcome = diagnostics.snapshots.first().registration?.outcome
+            assertEquals(PushRegistrationOutcome.Failed, actualOutcome)
 
             val (started, release) = service.holdRegister { throw failure }
             val registration = launch { registrar.syncNow() }
@@ -365,10 +346,8 @@ class AndroidPushRegistrarTest {
         runCurrent()
 
         assertEquals(1L, service.registered.single().second.revision)
-        assertEquals(
-            PushRegistrationState.Registered("install-coalesce", 1L),
-            registrar.state.value,
-        )
+        val expected = PushRegistrationState.Registered("install-coalesce", 1L)
+        assertEquals(expected, registrar.state.value)
 
         // If OS notifications were revoked while a rotated-token POST was in flight, the coalesced
         // foreground pass reconciles to DELETE once the in-flight POST completes.
@@ -431,8 +410,7 @@ class AndroidPushRegistrarTest {
             }
 
             withChildScope { scope ->
-                val reopened = AndroidPushStore.create(scope) { storeFile }
-                assertTrue(reopened.hasPromptedPermission())
+                assertTrue(AndroidPushStore.create(scope) { storeFile }.hasPromptedPermission())
             }
         }
 
@@ -510,8 +488,7 @@ class AndroidPushRegistrarTest {
         }
     }
 
-    private fun defaultAuth() =
-        FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
+    private fun defaultAuth() = FakePushAuthentication(testPushAuthState("user-a", "sess-a"))
 
     private suspend fun TestScope.withChildScope(block: suspend (CoroutineScope) -> Unit) {
         val job = SupervisorJob(backgroundScope.coroutineContext[Job])

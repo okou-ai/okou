@@ -1,37 +1,14 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.InlineImageFixture
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ArtifactProblem
-import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.artifacts.ViewerCountMode
-import ai.okou.android.withKeyboardInput
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import ai.okou.android.artifacts.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isNotSelected
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.*
 import java.util.Locale
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -45,7 +22,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     private var linkRestoreKey by mutableStateOf<String?>(null)
 
     @Test
-    fun galleryOpensLinkedMediaAtTheTappedPageWithItsOriginalDestination() {
+    fun inlineReferencesOpenTheTappedPageWithItsOriginalDestination(): Unit =
         ChatListApiFixture().use { api ->
             val fixture = InlineImageFixture(api).apply { install(earlier = false) }
             val image = "/artifacts/${fixture.readyReference}#detail"
@@ -56,6 +33,25 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
                 "| Earlier |\n| --- |\n| [Original]($clip) |\n\n[Chart]($image) · [Replay]($clip)",
                 mediaGalleryEnabled = true,
             )
+            text("Chart · Replay").performFirstLinkClick()
+            val pages = listOf(clip, image)
+            assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 1).first.countMode)
+            text("Original").performFirstLinkClick()
+            assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 0).first.countMode)
+        }
+
+    @Test
+    fun galleryRestoresTheSelectedExplicitPreviewAfterTheViewerCloses(): Unit =
+        ChatListApiFixture().use { api ->
+            val fixture = InlineImageFixture(api).apply { install(earlier = false) }
+            val image = "/artifacts/${fixture.readyReference}"
+            val clip = "https://a.okou.io/abc1234567.mp4"
+            showReply(
+                api,
+                "Preparing",
+                "| Earlier |\n| --- |\n| [Original]($clip) |\n\n![Chart]($image)\n\n![Replay]($clip)",
+                mediaGalleryEnabled = true,
+            )
             val preview =
                 SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected) and hasClickAction()
             awaitMatch(hasContentDescription("Chart") and preview).performClick()
@@ -64,7 +60,8 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
 
             node(hasContentDescription("Replay") and isNotSelected()).performClick()
             awaitMatch(hasContentDescription("Replay") and preview).performClick()
-            val (visit, key) = awaitVisit(pages, 0)
+            // The explicit preview uses the external media ID. The table link retains its URL.
+            val (visit, key) = awaitVisit(listOf(externalMediaPreviewId(clip), image), 0)
             assertEquals(ViewerCountMode.AccessibilityOnly, visit.countMode)
             assertEquals("Replay", visit.entries.first().description)
             assertTrue(visit.consumeInitialAutoPlay(0))
@@ -75,7 +72,6 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
             text("Original").performFirstLinkClick()
             assertEquals(ViewerCountMode.Visible, awaitVisit(pages, 0).first.countMode)
         }
-    }
 
     @Test
     fun tableVideosBodyAndRepeatedFooterCardsOpenTheSameEightPagesAtTheTappedItem() {
@@ -162,10 +158,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
         val clip = "/artifacts/recording1.mp4"
         compose.withKeyboardInput(recreate = true) {
-            withReply(
-                "Preparing",
-                "[Info](https://example.org) [Clip]($clip) [Replay]($clip)",
-            ) {
+            withReply("Preparing", "[Info](https://example.org) [Clip]($clip) [Replay]($clip)") {
                 partialText("Replay").performFirstLinkClick()
                 val (visit, key) = awaitVisit(listOf(clip), 0)
                 assertEquals("Replay", visit.entries.single().description)
@@ -286,10 +279,7 @@ internal class ReplyPreviewTest : ActivityComposeFixture() {
     fun escapedDestinationsKeepDistinctLinkLabelsAcrossCards() {
         val clip = "&#47;artifacts/recording1.mp4"
         val chart = "&#47;artifacts/frames0001.png"
-        withReply(
-            "Preparing",
-            "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)",
-        ) {
+        withReply("Preparing", "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)") {
             partialText("Again").performFirstLinkClick()
             val (visit, _) =
                 awaitVisit(listOf("/artifacts/recording1.mp4", "/artifacts/frames0001.png"), 0)

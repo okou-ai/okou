@@ -1,54 +1,20 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewMediaState
-import ai.okou.android.artifacts.ArtifactPreviewState
-import ai.okou.android.artifacts.AudioArtifactPreview
-import ai.okou.android.artifacts.MediaAudioSource
-import ai.okou.android.artifacts.MediaStream
-import ai.okou.android.artifacts.MediaVideoSource
-import ai.okou.android.artifacts.VideoViewerPage
-import ai.okou.android.artifacts.ViewerMediaSource
+import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -59,10 +25,7 @@ import kotlin.math.abs
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -134,8 +97,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Live toggle unmutes and updates playback speed on the mounted ExoPlayer.
         desc(string(MediaR.string.artifact_unmute)).performClick()
-        speed.performClick()
-        text("2x").performClick()
+        clickThrough(speed, text("2x"))
         compose.runOnIdle {
             assertEquals(1f, mounted.volume, 0f)
             assertEquals(2f, mounted.playbackParameters.speed, 0f)
@@ -166,8 +128,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         val player = playAndAwaitPlayer(players)
 
-        tag("artifact_media_speed").performClick()
-        text("0.75x").performClick()
+        clickThrough(tag("artifact_media_speed"), text("0.75x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
 
         compose.runOnIdle {
@@ -363,8 +324,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         // Play video, set 1.25x and muted, then swipe to audio page.
         val firstVideoPlayer = playAndAwaitPlayer(players)
-        tag("artifact_media_speed").performClick()
-        text("1.25x").performClick()
+        clickThrough(tag("artifact_media_speed"), text("1.25x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle { firstVideoPlayer.seekTo(4_000L) }
 
@@ -405,8 +365,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
 
         val player = playAndAwaitPlayer(players)
 
-        tag("artifact_media_speed").performClick()
-        text("1.5x").performClick()
+        clickThrough(tag("artifact_media_speed"), text("1.5x"))
         desc(string(MediaR.string.artifact_mute)).performClick()
         compose.runOnIdle {
             player.seekTo(3_000L)
@@ -471,10 +430,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             "Expected play and slider on same horizontal row ($playLandscape vs $sliderLandscape)",
             abs((playLandscape.top - sliderLandscape.top).value) <= 12f,
         )
-        assertTrue(
-            "Expected mute on same horizontal row ($muteLandscape vs $sliderLandscape)",
-            abs((muteLandscape.top - sliderLandscape.top).value) <= 12f,
-        )
+        val diagnostic = "Expected mute on same horizontal row ($muteLandscape vs $sliderLandscape)"
+        assertTrue(diagnostic, abs((muteLandscape.top - sliderLandscape.top).value) <= 12f)
 
         // Narrow phone at 200% font scale (320x640dp): reflowed with >= 48dp touch targets and
         // unclipped time inside the control bar.
@@ -508,10 +465,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val audioBounds = tag("artifact_audio_player").bounds()
         val audioSlider = desc(sliderLabel).bounds()
         val audioDuration = partialText("1:02:03").bounds()
-        assertTrue(
-            "Expected scrubbable audio slider, got $audioSlider",
-            audioSlider.width >= 96.dp,
-        )
+        assertTrue("Expected scrubbable audio slider, got $audioSlider", audioSlider.width >= 96.dp)
         assertTrue(
             "Expected audio time inside player ($audioDuration vs $audioBounds)",
             audioDuration.bottom <= audioBounds.bottom + 1.dp &&
@@ -540,8 +494,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
             speedButton.assertIsFocused()
 
             // Selecting a wider rate (1.25x) restores focus without shifting button width.
-            speedButton.performClick()
-            text("1.25x").performClick()
+            clickThrough(speedButton, text("1.25x"))
             waitGone(hasText("1x · Normal"), 5_000)
             speedButton.assertIsFocused()
             assertEquals(widthAt1x, speedButton.bounds().width)
@@ -554,9 +507,7 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
     }
 
     private fun audioSource(url: String, cacheKey: String) =
-        MediaAudioSource(
-            stream = MediaStream(url = url.toHttpUrl(), video = false, cacheKey = cacheKey),
-        )
+        MediaAudioSource(MediaStream(url = url.toHttpUrl(), video = false, cacheKey = cacheKey))
 
     private fun videoSource(
         url: String,
@@ -647,10 +598,8 @@ internal class ArtifactMediaControlsRootTest : ContentComposeFixture() {
         val touch = node.fetchSemanticsNode().touchBoundsInRoot
         val minWidth = with(compose.density) { touch.width.toDp() }
         val minHeight = with(compose.density) { touch.height.toDp() }
-        assertTrue(
-            "Expected touch target >= 48dp, got ${minWidth}x$minHeight",
-            minWidth >= 48.dp && minHeight >= 48.dp,
-        )
+        val diagnostic = "Expected touch target >= 48dp, got ${minWidth}x$minHeight"
+        assertTrue(diagnostic, minWidth >= 48.dp && minHeight >= 48.dp)
     }
 
     private fun string(resId: Int, vararg args: Any): String = app.getString(resId, *args)

@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.artifacts.LocalFilePreviewKind as PreviewKind
 import ai.okou.android.assertDisplayed
 import ai.okou.android.assertMissing
 import ai.okou.android.core.media.R as MediaR
@@ -12,28 +13,14 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.*
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
@@ -342,7 +329,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     fun switchingLocalArchivesWhilePickingADestinationDiscardsOnlyTheOldSave() {
         fun archive(name: String): LocalFilePreviewItem {
             val file = writeFile("$name.zip", textZip("$name.txt" to name))
-            return localItem(name, LocalFilePreviewKind.Zip, file, "application/zip")
+            return localItem(name, PreviewKind.Zip, file, "application/zip")
         }
         mountLocalViewer(listOf(archive("first"), archive("second")), interactive = false)
         waitText("first.txt")
@@ -391,13 +378,8 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             temporary.newFile("broken-local.zip").apply { writeText("corrupt bytes") }
         mountLocalViewer(
             listOf(
-                localItem("local-zip-1", LocalFilePreviewKind.Zip, outerZipFile, "application/zip"),
-                localItem(
-                    "local-zip-2",
-                    LocalFilePreviewKind.Zip,
-                    corruptZipFile,
-                    "application/zip",
-                ),
+                localItem("local-zip-1", PreviewKind.Zip, outerZipFile, "application/zip"),
+                localItem("local-zip-2", PreviewKind.Zip, corruptZipFile, "application/zip"),
             ),
         )
         waitTag("artifact_zip_dir_sub", 5_000)
@@ -536,12 +518,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
     fun localFileViewerDemotesNonSqliteDbToUnsupportedFallback() {
         val fakeDb = File(temporary.newFolder(), "legacy.db").apply { writeText("plain text file") }
         mountLocalViewer(
-            localItem(
-                "local-sql-2",
-                LocalFilePreviewKind.Database,
-                fakeDb,
-                "application/octet-stream",
-            ),
+            localItem("local-sql-2", PreviewKind.Database, fakeDb, "application/octet-stream"),
         )
         waitText(str(MediaR.string.artifact_preview_unsupported))
         tag("artifact_open_with_button").assertIsDisplayed().performClick()
@@ -560,9 +537,7 @@ internal class ArtifactZipPreviewUiTest : ArtifactPreviewUiFixture() {
             File(temporary.newFolder(), "bundle.zip").apply {
                 writeBytes(buildZipBytes("db/inside.sqlite" to db.readBytes()))
             }
-        mountLocalViewer(
-            localItem("local-zip-sql-1", LocalFilePreviewKind.Zip, zip, "application/zip"),
-        )
+        mountLocalViewer(localItem("local-zip-sql-1", PreviewKind.Zip, zip, "application/zip"))
         openEntry("inside.sqlite")
         awaitTagNode("artifact_sqlite_object_notes", 5_000).performClick()
         waitTag("artifact_sqlite_table_header", 5_000)

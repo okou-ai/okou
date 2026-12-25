@@ -160,7 +160,7 @@ struct MessageRenderPlan: Sendable {
     var units: [Unit] = []
     MessageArtifactBody.forEachReplyPart(
       in: content, resolve: origin.resource,
-      inlineMedia: context.action?.mediaGalleryEnabled == true,
+      galleryEnabled: context.action?.mediaGalleryEnabled == true,
       markdown: { units.append(visualUnits($0, source: source, action: context.action)) },
       card: { units.append(.result($0)) })
     return .group(units, spacing: 8)

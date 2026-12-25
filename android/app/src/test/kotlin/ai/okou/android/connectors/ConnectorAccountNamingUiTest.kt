@@ -1,55 +1,15 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.FixtureCustomConnector
-import ai.okou.android.FixtureCustomField
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.bounds
-import ai.okou.android.focus
-import ai.okou.android.inTag
-import ai.okou.android.press
-import ai.okou.android.releaseLatches
-import ai.okou.android.setOkouContent
-import ai.okou.android.withKeyboardInput
+import ai.okou.android.*
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
@@ -329,12 +289,7 @@ internal class ConnectorAccountNamingUiTest : ActivityComposeFixture() {
                 expiresAt = Clock.System.now() + 1.hours,
             )
         compose.setOkouContent {
-            ConnectorAccountPolicyRow(
-                title = "Access policy",
-                policy = policy,
-                enabled = true,
-                update = {},
-            )
+            ConnectorAccountPolicyRow("Access policy", policy, enabled = true, update = {})
         }
         policyNode("Access expired").assertIsDisplayed().assertIsEnabled().performClick()
         val choices =

@@ -1,11 +1,8 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.artifacts.ArtifactTextTruncation as Truncation
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class ArtifactStructuredTextTest {
@@ -252,10 +249,8 @@ class ArtifactStructuredTextTest {
             ),
             table.rows,
         )
-        assertEquals(
-            "name\tnote\tscore\nAda, Lovelace\tShe said \"hi\" line 2\t100\nBob\t\t",
-            table.toClipboardTsv(),
-        )
+        val expectedText = "name\tnote\tscore\nAda, Lovelace\tShe said \"hi\" line 2\t100\nBob\t\t"
+        assertEquals(expectedText, table.toClipboardTsv())
 
         val tsvInput = "col1\tcol2\n\"a\tb\"\t\"line1\rline2\""
         val tsvTable =
@@ -263,10 +258,7 @@ class ArtifactStructuredTextTest {
                 parseArtifactStructuredText(tsv, tsvInput) as? ArtifactStructuredText.Table,
             )
         assertEquals("TSV", tsvTable.formatLabel)
-        assertEquals(
-            listOf(listOf("col1", "col2"), listOf("a\tb", "line1\nline2")),
-            tsvTable.rows,
-        )
+        assertEquals(listOf(listOf("col1", "col2"), listOf("a\tb", "line1\nline2")), tsvTable.rows)
         assertEquals("col1\tcol2\na b\tline1 line2", tsvTable.toClipboardTsv())
 
         // Single-row header-only and single-column tables are valid.
@@ -283,45 +275,40 @@ class ArtifactStructuredTextTest {
 
     @Test
     fun parseDelimitedTableReturnsNullForEmptyMalformedRaggedOrOverBudgetInputs() {
-        assertNull(parseDelimitedTable("", ',', "CSV"))
-        assertNull(parseDelimitedTable("   \r\n\n  ", ',', "CSV"))
-        assertNull(parseDelimitedTable("\"unclosed", ',', "CSV"))
-        assertNull(parseDelimitedTable("\"quoted\"extra,b\n1,2", ',', "CSV"))
-        assertNull(parseDelimitedTable("mid\"quote,b\n1,2", ',', "CSV"))
-        assertNull(parseDelimitedTable("a,b\n1", ',', "CSV"))
-        assertNull(parseDelimitedTable("a,b\n1,2,3", ',', "CSV"))
-        assertNull(parseDelimitedTable("a,b\n\n1,2", ',', "CSV"))
+        fun csv(source: String) = parseDelimitedTable(source, ',', "CSV")
+        fun checkRows(source: String, rows: Int, truncated: Boolean) {
+            val table = checkNotNull(csv(source))
+            assertEquals(rows, table.rows.size)
+            assertEquals(truncated, table.truncated)
+        }
+        assertNull(csv(""))
+        assertNull(csv("   \r\n\n  "))
+        assertNull(csv("\"unclosed"))
+        assertNull(csv("\"quoted\"extra,b\n1,2"))
+        assertNull(csv("mid\"quote,b\n1,2"))
+        assertNull(csv("a,b\n1"))
+        assertNull(csv("a,b\n1,2,3"))
+        assertNull(csv("a,b\n\n1,2"))
 
         // Column limit: 64 passes, 65 returns null.
         val cols64 = (1..MAX_STRUCTURED_TABLE_COLUMNS).joinToString(",") { "c$it" }
         val cols65 = (1..(MAX_STRUCTURED_TABLE_COLUMNS + 1)).joinToString(",") { "c$it" }
-        assertNotNull(parseDelimitedTable(cols64, ',', "CSV"))
-        assertNull(parseDelimitedTable(cols65, ',', "CSV"))
+        assertNotNull(csv(cols64))
+        assertNull(csv(cols65))
 
         // Row limit: 500 is complete, 501 returns bounded 500-row truncated prefix table.
         val rows500 = (1..MAX_STRUCTURED_TABLE_ROWS).joinToString("\n") { "r$it,v$it" }
-        val rows500TrailingBlank = rows500 + "\n\n"
         val rows501 = (1..(MAX_STRUCTURED_TABLE_ROWS + 1)).joinToString("\n") { "r$it,v$it" }
-        val exact500 = checkNotNull(parseDelimitedTable(rows500, ',', "CSV"))
-        assertEquals(MAX_STRUCTURED_TABLE_ROWS, exact500.rows.size)
-        assertFalse(exact500.truncated)
-        val exact500Trailing = checkNotNull(parseDelimitedTable(rows500TrailingBlank, ',', "CSV"))
-        assertEquals(MAX_STRUCTURED_TABLE_ROWS, exact500Trailing.rows.size)
-        assertFalse(exact500Trailing.truncated)
-        val truncated500 = checkNotNull(parseDelimitedTable(rows501, ',', "CSV"))
-        assertEquals(MAX_STRUCTURED_TABLE_ROWS, truncated500.rows.size)
-        assertTrue(truncated500.truncated)
+        checkRows(rows500, MAX_STRUCTURED_TABLE_ROWS, truncated = false)
+        checkRows(rows500 + "\n\n", MAX_STRUCTURED_TABLE_ROWS, truncated = false)
+        checkRows(rows501, MAX_STRUCTURED_TABLE_ROWS, truncated = true)
 
         // Cell limit: 4000 (200x20) is complete, 4020 (201x20) returns 200-row truncated table.
         val row20 = (1..20).joinToString(",") { "v$it" }
         val cells4000 = (1..200).joinToString("\n") { row20 }
         val cells4020 = (1..201).joinToString("\n") { row20 }
-        val exactCells = checkNotNull(parseDelimitedTable(cells4000, ',', "CSV"))
-        assertEquals(200, exactCells.rows.size)
-        assertFalse(exactCells.truncated)
-        val truncatedCells = checkNotNull(parseDelimitedTable(cells4020, ',', "CSV"))
-        assertEquals(200, truncatedCells.rows.size)
-        assertTrue(truncatedCells.truncated)
+        checkRows(cells4000, 200, truncated = false)
+        checkRows(cells4020, 200, truncated = true)
     }
 
     @Test
@@ -407,15 +394,10 @@ class ArtifactStructuredTextTest {
         }
 
         // Exact depth boundary: 64 nested arrays pass, 65 returns null.
-        val depth64 = "[".repeat(MAX_JSON_PREVIEW_DEPTH) + "]".repeat(MAX_JSON_PREVIEW_DEPTH)
-        val depth65 =
-            "[".repeat(MAX_JSON_PREVIEW_DEPTH + 1) + "]".repeat(MAX_JSON_PREVIEW_DEPTH + 1)
-        assertNotNull(formatJsonForPreview(depth64))
-        assertNull(formatJsonForPreview(depth65))
-
-        // Deeply nested input (10,000 levels) must bail iteratively with zero StackOverflowError.
-        val depth10000 = "[".repeat(10_000) + "]".repeat(10_000)
-        assertNull(formatJsonForPreview(depth10000))
+        fun nested(depth: Int) = formatJsonForPreview("[".repeat(depth) + "]".repeat(depth))
+        assertNotNull(nested(MAX_JSON_PREVIEW_DEPTH))
+        assertNull(nested(MAX_JSON_PREVIEW_DEPTH + 1))
+        assertNull(nested(10_000))
 
         // Line budget overflow (> 10,000 lines) returns null.
         val manyElements = "[" + (1..MAX_JSON_PREVIEW_LINES).joinToString(",") + "]"
@@ -435,19 +417,14 @@ class ArtifactStructuredTextTest {
         val cutMidCell = "id,name,amount\n1,Alice,1000\n2,Bob,10"
         val parsed = checkNotNull(parseDelimitedTable(cutMidCell, ',', "CSV", byteTruncated = true))
         assertTrue(parsed.truncated)
-        assertEquals(
-            listOf(listOf("id", "name", "amount"), listOf("1", "Alice", "1000")),
-            parsed.rows,
-        )
+        val expectedList = listOf(listOf("id", "name", "amount"), listOf("1", "Alice", "1000"))
+        assertEquals(expectedList, parsed.rows)
 
         val cutMidQuote = "id,note\n1,\"hello\nworld\"\n2,\"unclosed\npartial"
         val parsedQuote =
             checkNotNull(parseDelimitedTable(cutMidQuote, ',', "CSV", byteTruncated = true))
         assertTrue(parsedQuote.truncated)
-        assertEquals(
-            listOf(listOf("id", "note"), listOf("1", "hello\nworld")),
-            parsedQuote.rows,
-        )
+        assertEquals(listOf(listOf("id", "note"), listOf("1", "hello\nworld")), parsedQuote.rows)
 
         assertNull(
             parseDelimitedTable(
@@ -504,7 +481,7 @@ class ArtifactStructuredTextTest {
         val logPrepared = prepare(plain, "line1\nline2\npartial", 19L, 10_000L)
         assertEquals("line1\nline2", logPrepared.text)
         assertNull(logPrepared.structured)
-        assertEquals(ArtifactTextTruncation(19L, 10_000L), logPrepared.truncation)
+        assertEquals(Truncation(19L, 10_000L), logPrepared.truncation)
 
         val singleLinePrepared = prepare(plain, "single-line-without-breaks", 26L, 10_000L)
         assertEquals("single-line-without-breaks", singleLinePrepared.text)
@@ -514,19 +491,16 @@ class ArtifactStructuredTextTest {
         val rowOnlyCsv = prepare(csv, rows505, rows505Len, rows505Len, byteTruncated = false)
         val table = checkNotNull(rowOnlyCsv.structured as? ArtifactStructuredText.Table)
         assertEquals(MAX_STRUCTURED_TABLE_ROWS, table.rows.size)
-        assertEquals(
-            ArtifactTextTruncation(null, null, MAX_STRUCTURED_TABLE_ROWS),
-            rowOnlyCsv.truncation,
-        )
+        assertEquals(Truncation(null, null, MAX_STRUCTURED_TABLE_ROWS), rowOnlyCsv.truncation)
 
         val cutCsv = prepare(csv, "a,b\n1,2\n3,4\n5,partial", 21L, 500_000L)
-        assertEquals(ArtifactTextTruncation(21L, 500_000L, 3), cutCsv.truncation)
+        assertEquals(Truncation(21L, 500_000L, 3), cutCsv.truncation)
 
         // Stale metadata reporting totalBytes <= previewBytes is dropped on byte-truncated files.
         val staleTotalCsv = prepare(csv, "a,b\n1,2\n3,4\n5,partial", 21L, 21L)
-        assertEquals(ArtifactTextTruncation(21L, null, 3), staleTotalCsv.truncation)
+        assertEquals(Truncation(21L, null, 3), staleTotalCsv.truncation)
         val staleTotalText = prepare(plain, "line1\nline2", 21L, 10L)
-        assertEquals(ArtifactTextTruncation(21L, null), staleTotalText.truncation)
+        assertEquals(Truncation(21L), staleTotalText.truncation)
     }
 
     @Test
@@ -551,7 +525,7 @@ class ArtifactStructuredTextTest {
         assertEquals("# Title", md.text)
         assertEquals("# Title", checkNotNull(md.markdown).text)
         assertNull(md.structured)
-        assertEquals(ArtifactTextTruncation(previewBytes = 15L, totalBytes = 100L), md.truncation)
+        assertEquals(Truncation(previewBytes = 15L, totalBytes = 100L), md.truncation)
 
         val code =
             prepareArtifactDocumentPreview(
@@ -565,8 +539,7 @@ class ArtifactStructuredTextTest {
             }
         assertEquals(1, parsedMarkdownCalls)
         assertNull(code.markdown)
-        val structured = checkNotNull(code.structured as? ArtifactStructuredText.Code)
-        assertEquals("html", structured.language)
+        assertEquals("html", checkNotNull(code.structured as? ArtifactStructuredText.Code).language)
         assertNull(code.truncation)
     }
 
@@ -700,11 +673,7 @@ class ArtifactStructuredTextTest {
                     SqliteCellValue.Text("beta"),
                     SqliteCellValue.Blob(16L),
                 ),
-                listOf(
-                    SqliteCellValue.Null,
-                    SqliteCellValue.Null,
-                    SqliteCellValue.Null,
-                ),
+                listOf(SqliteCellValue.Null, SqliteCellValue.Null, SqliteCellValue.Null),
                 listOf(
                     SqliteCellValue.Number("9007199254740992"),
                     SqliteCellValue.Text(""),

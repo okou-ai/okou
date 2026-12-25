@@ -1,23 +1,8 @@
 package ai.okou.android.state
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.chat.ChatListSource
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ComposerInlineContent
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.SearchArtifactHit
-import ai.okou.android.chat.SearchMessageHit
-import ai.okou.android.chat.SearchRead
-import ai.okou.android.chat.SearchWorkflowHit
-import ai.okou.android.chat.WorkspaceSearchResults
-import ai.okou.android.chat.WorkspaceSearchScreen
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.insertConversationFollowup
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.withKeyboardInput
+import ai.okou.android.chat.*
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -33,37 +18,15 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleRegistry
@@ -109,8 +72,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
         idle { row = chat.copy(title = "Release after refresh") }
-        assertDisplayed("Release before refresh")
-        assertMissing("Release after refresh")
+        assertDisplayedWithout("Release before refresh", "Release after refresh")
         idle {
             assertEquals("Releasebu", search.input.text.toString())
             ime.commit("")
@@ -172,8 +134,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         advance(280)
         text("Searching messages…").assertIsDisplayed()
         idle { preparation = SearchRead.Failed }
-        unavailable.assertIsDisplayed()
-        noMatches.assertDoesNotExist()
+        assertDisplayedWithout(unavailable, noMatches)
         idle {
             remote = WorkspaceSearchResults("Release", messages = SearchRead.Ready(emptyList()))
         }
@@ -257,9 +218,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         advance(280)
         progress.assertIsDisplayed()
         assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
-        idle { list = list.copy(threadsByRecency = listOf(knownChat, missingChat)) }
-        text(message.content).assertIsDisplayed()
-        progress.assertIsDisplayed()
+        idle { list = list.withUpdates(threadsByRecency = listOf(knownChat, missingChat)) }
+        assertDisplayed(text(message.content), progress)
         idle { assertEquals(1, catchUps) }
         idle {
             val _ = resolved.complete(setOf(otherChat.id))
@@ -267,11 +227,11 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         progress.assertDoesNotExist()
         notice.assertIsDisplayed()
         idle { assertEquals(1, catchUps) }
-        idle { list = list.copy(threadsByRecency = listOf(knownChat, missingChat, otherChat)) }
-        progress.assertDoesNotExist()
-        notice.assertDoesNotExist()
-        row.assertIsDisplayed()
-        text(otherMessage.content).assertIsDisplayed()
+        idle {
+            list = list.withUpdates(threadsByRecency = listOf(knownChat, missingChat, otherChat))
+        }
+        assertMissing(progress, notice)
+        assertDisplayed(row, text(otherMessage.content))
     }
 
     @Test
@@ -300,12 +260,12 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         progress.assertIsDisplayed()
         focusSearchWithIme(ime)
         idle { ime.compose("bu") }
-        idle { list = list.copy(confirmedAt = 2, threadsByRecency = listOf(known, indexed)) }
+        idle { list = list.withUpdates(confirmedAt = 2, threadsByRecency = listOf(known, indexed)) }
         text(hit.content).assertDoesNotExist()
         idle {
             val _ = firstRead.complete(emptySet())
         }
-        idle { list = list.copy(confirmedAt = 3, threadsByRecency = listOf(known)) }
+        idle { list = list.withUpdates(confirmedAt = 3, threadsByRecency = listOf(known)) }
         progress.assertIsDisplayed()
         idle { ime.commit("") }
         progress.assertDoesNotExist()
@@ -443,7 +403,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             field.assert(hasText(query))
             assertEquals(originalTop, target.fetchSemanticsNode().boundsInRoot.top)
             if (replacementTitle != null) {
-                val restoredIndex = compose.runOnIdle {
+                val restoredIndex = onIdle {
                     currentSearch.position.firstVisibleItemIndex
                 }
                 idle {
@@ -454,10 +414,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 val offsetTop = target.fetchSemanticsNode().boundsInRoot.top
                 restoration.emulateSavedInstanceStateRestore()
                 field.assert(hasText(query))
-                assertEquals(
-                    offsetTop,
-                    text(replacementTitle).fetchSemanticsNode().boundsInRoot.top,
-                )
+                val actualTop = text(replacementTitle).fetchSemanticsNode().boundsInRoot.top
+                assertEquals(offsetTop, actualTop)
                 idle { assertEquals(12, currentSearch.position.firstVisibleItemScrollOffset) }
             }
         } else {
@@ -548,10 +506,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         field.assertIsNotEnabled()
         idle { text = "Journal-owned draft" }
         field.assertTextContains("Journal-owned draft")
-        assertEquals(
-            TextRange(7),
-            field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(TextRange(7), field.selectionRange())
     }
 
     @Test

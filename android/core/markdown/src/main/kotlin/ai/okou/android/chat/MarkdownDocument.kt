@@ -44,6 +44,7 @@ data class MarkdownArtifactMatch(
     val isImage: Boolean,
     val mayRenderInlineMedia: Boolean,
     val readOnlyFallbackLabel: String? = null,
+    val isMedia: Boolean = isImage,
 )
 
 class MarkdownParseHooks(
@@ -53,6 +54,7 @@ class MarkdownParseHooks(
     val resolveRootQuery: ((String) -> String?)? = null,
     val resolveInlineImage: ((String) -> String?)? = null,
     val linkLabelsOnly: Boolean = false,
+    val inlineMediaLinks: Boolean = false,
     val optionsFence: ((json: String, index: Int) -> MarkdownContent?)? = null,
 ) {
     internal val hasActions: Boolean
@@ -868,6 +870,10 @@ private fun Node.markdownBlock(
                     this,
                     seenArtifacts = seenArtifacts,
                     interactiveLinks = interactiveLinks,
+                    referenceImages =
+                        images != null &&
+                            parseHooks?.inlineMediaLinks == true &&
+                            !isPreviewParagraph(),
                     images = images,
                     requireUrlTerminator = requireUrlTerminator,
                     parseHooks = parseHooks,
@@ -910,6 +916,24 @@ private fun Paragraph.standaloneParagraphDestination(requireUrlTerminator: Boole
         is Link -> link.destination.takeIf { link.markdownImages().none() }
         else -> null
     }
+
+private fun Node.isPreviewParagraph(): Boolean {
+    if (this !is Paragraph || parent !is Document) return false
+    val image = firstChild as? Image
+    val caption = image?.next as? MarkdownText
+    if (
+        image != null &&
+            image.title.imageLayout() == MarkdownImageLayout.List &&
+            caption != null &&
+            caption.next == null &&
+            caption.literal.isNotBlank() &&
+            image.imageDescription().isNotBlank()
+    )
+        return true
+    return children().all {
+        it is Image || it is SoftLineBreak || (it is MarkdownText && it.literal.isBlank())
+    }
+}
 
 private fun Node.children(): Sequence<Node> = generateSequence(firstChild) { it.next }
 
@@ -1013,6 +1037,7 @@ private fun renderMarkdownNode(
     images: MutableList<MarkdownInsert.Image>? = null,
     copyTracker: MarkdownCopyTracker? = null,
     imageArtifactCardsOnly: Boolean = false,
+    referenceImages: Boolean = false,
     requireUrlTerminator: Boolean = false,
     parseHooks: MarkdownParseHooks? = null,
     actions: MutableList<MarkdownInsert.Action>? = null,
@@ -1025,6 +1050,7 @@ private fun renderMarkdownNode(
 ): AnnotatedString = buildAnnotatedString {
     val builder = this
     val copyHooks = copyTracker?.hooks
+    val inlineMediaLinks = parseHooks?.inlineMediaLinks == true
     node.accept(
         object : AbstractVisitor() {
             private val listNumbers = mutableMapOf<OrderedList, Int>()
@@ -1083,7 +1109,11 @@ private fun renderMarkdownNode(
                 }
                 if (!inTable && seenArtifacts != null) {
                     val artifact = parseHooks?.parseArtifact?.invoke(destination)
-                    if (artifact != null && seenArtifacts.add(artifact.identityKey)) {
+                    if (
+                        artifact != null &&
+                            !(inlineMediaLinks && artifact.isMedia) &&
+                            seenArtifacts.add(artifact.identityKey)
+                    ) {
                         append(artifact.defaultTitle)
                         addStringAnnotation("artifact", artifact.previewLink, start, length)
                         return
@@ -1321,7 +1351,8 @@ private fun renderMarkdownNode(
                 val artifact =
                     if (action == null && seenArtifacts != null) {
                         parseHooks?.parseArtifact?.invoke(node.destination)?.takeIf {
-                            !imageArtifactCardsOnly || it.isImage
+                            (!imageArtifactCardsOnly || it.isImage) &&
+                                !(inlineMediaLinks && it.isMedia)
                         }
                     } else null
                 val readOnlyArtifact =
@@ -1474,6 +1505,20 @@ private fun renderMarkdownNode(
                 }
                 if (images != null || copyHooks != null) {
                     val description = node.imageDescription()
+                    if (
+                        referenceImages &&
+                            outer == null &&
+                            description.isNotBlank() &&
+                            linkDepth == 0
+                    ) {
+                        val destination = linkDestination(node.destination)
+                        if (destination != null) {
+                            val start = length
+                            append(description)
+                            annotateLink(node, destination, start, length)
+                            return
+                        }
+                    }
                     val source = parseHooks?.resolveInlineImage?.invoke(node.destination)
                     if (copyHooks != null) {
                         if (artifact != null && !artifact.mayRenderInlineMedia) {

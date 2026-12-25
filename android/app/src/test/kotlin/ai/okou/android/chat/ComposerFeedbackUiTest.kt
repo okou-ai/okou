@@ -1,28 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouColorPalette
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.assertDisplayed
 import ai.okou.android.auth.WorkspaceFeatureSwitches
-import ai.okou.android.bounds
-import ai.okou.android.clipboardManager
-import ai.okou.android.containsColor
-import ai.okou.android.copyTable
+import ai.okou.android.chat.ConversationTextContextMenuKeys as MenuKeys
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.LocalOkouColors
-import ai.okou.android.displayedBounds
-import ai.okou.android.focus
-import ai.okou.android.hasTableCopy
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.testInputModeManager
-import ai.okou.android.textLayoutResult
-import ai.okou.android.waitMainIdle
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Intent
@@ -33,10 +16,7 @@ import android.os.Looper
 import android.widget.Magnifier
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.contextmenu.data.ProcessTextKey
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
+import androidx.compose.foundation.text.contextmenu.data.*
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
 import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
@@ -49,27 +29,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -156,7 +125,7 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
     protected fun selectAll(
         provider: CapturingToolbarProvider,
         items: List<TextContextMenuItem>,
-        selectAllKey: Any = ConversationTextContextMenuKeys.SelectAll,
+        selectAllKey: Any = MenuKeys.SelectAll,
     ): Pair<FakeSession, List<TextContextMenuItem>> {
         val session = FakeSession()
         updateAndSettle { items.single { it.key == selectAllKey }.onClick.invoke(session) }
@@ -180,10 +149,7 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
             assertTrue("Expected '$token' in: $selected", selected.contains(token))
         }
         for (label in forbiddenLabels) {
-            assertFalse(
-                "Control label '$label' leaked into: $selected",
-                selected.contains(label),
-            )
+            assertFalse("Control label '$label' leaked into: $selected", selected.contains(label))
         }
     }
 
@@ -212,7 +178,7 @@ internal abstract class TextSelectionFixture : ActivityFileFixture() {
             .setPrimaryClip(ClipData.newPlainText("test", "__clipboard_sentinel__"))
     }
 
-    private fun clipboardText(): String? = compose.runOnIdle {
+    private fun clipboardText(): String? = onIdle {
         compose.activity.clipboardManager().primaryClip?.getItemAt(0)?.text?.toString()
     }
 
@@ -328,10 +294,10 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         if (processTextLabel != null) {
             assertTrue(items.any { it.key is ProcessTextKey && it.label == processTextLabel })
         }
-        assertFalse(items.hasKey(ConversationTextContextMenuKeys.Quote))
-        assertFalse(items.hasKey(ConversationTextContextMenuKeys.Fork))
-        assertFalse(items.hasKey(ConversationTextContextMenuKeys.SelectAll))
-        assertFalse(items.any { it.key is ConversationTextContextMenuKeys.ProcessText })
+        assertFalse(items.hasKey(MenuKeys.Quote))
+        assertFalse(items.hasKey(MenuKeys.Fork))
+        assertFalse(items.hasKey(MenuKeys.SelectAll))
+        assertFalse(items.any { it.key is MenuKeys.ProcessText })
     }
 
     private fun assertMenuOrder(
@@ -350,7 +316,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
     private fun selectAll(
         provider: CapturingToolbarProvider,
         anchorText: String,
-        selectAllKey: Any = ConversationTextContextMenuKeys.SelectAll,
+        selectAllKey: Any = MenuKeys.SelectAll,
     ): List<TextContextMenuItem> =
         selectAll(provider, longClickMenu(provider, anchorText, scroll = true), selectAllKey).second
 
@@ -488,7 +454,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 model.uiState.value.draft(target)?.feedbackBlocks?.single()?.noteText ==
                     "Tighten phrasing"
             }
-            compose.runOnIdle {
+            onIdle {
                 assertTrue(model.addFeedback(target, ComposerFeedbackSelection("Second excerpt")))
             }
             waitMainIdle(5_000) { model.uiState.value.draft(target)?.feedbackBlocks?.size == 2 }
@@ -529,7 +495,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val actions =
             UserMessageActions(
                 ConversationActionContext(CHAT_PERSONAL),
-                ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+                testLinkActions { link, _ -> opened += link },
                 artifacts = null,
             ) {
                 true
@@ -540,7 +506,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             }
         val paragraph = text("Check Chat Weekly 周报 before launch at https://okou.ai.")
         val linkColor = resolvePalette(OkouColorPalette.DEFAULT, dark = false).tertiary
-        assertTrue(paragraph.captureToImage().toPixelMap().containsColor(linkColor, .06f))
+        assertTrue(paragraph.pixels().containsColor(linkColor, .06f))
         val layout = paragraph.textLayoutResult()
         val point = layout.getBoundingBox(layout.layoutInput.text.text.indexOf("Weekly")).center
         paragraph.performTouchInput { longClick(point) }
@@ -549,7 +515,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val items = readMenuItems(provider)
         assertNativeOnlyMenu(items)
         val (_, expanded) = selectAll(provider, items, TextContextMenuKeys.SelectAllKey)
-        assertFalse(paragraph.captureToImage().toPixelMap().containsColor(linkColor, .06f))
+        assertFalse(paragraph.pixels().containsColor(linkColor, .06f))
         resetClipboard()
         invokeMenuItem(provider, expanded.item(TextContextMenuKeys.CopyKey))
         assertEquals("Check Weekly 周报 before launch at https://okou.ai.", awaitClipboardUpdate())
@@ -578,10 +544,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 val layout = editor.textLayoutResult()
                 assertEquals(16.sp, layout.layoutInput.style.fontSize)
                 assertEquals(24.sp, layout.layoutInput.style.lineHeight)
-                assertEquals(
-                    raw,
-                    editor.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-                )
+                editor.assertRawDraft(raw)
                 editor.assertTextContains(type, substring = true)
             }
             resetClipboard()
@@ -665,9 +628,9 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             assertMenuOrder(
                 items,
                 TextContextMenuKeys.CopyKey,
-                ConversationTextContextMenuKeys.Quote,
-                ConversationTextContextMenuKeys.Fork,
-                ConversationTextContextMenuKeys.SelectAll,
+                MenuKeys.Quote,
+                MenuKeys.Fork,
+                MenuKeys.SelectAll,
             )
         assertFalse(items.hasKey(TextContextMenuKeys.SelectAllKey))
         invokeMenuItem(provider, quoteItem)
@@ -675,10 +638,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         assertEquals(CHAT_EVENT, capturedQuote.eventId)
         val range = checkNotNull(capturedQuote.range)
         assertEquals(capturedQuote.quote, text.substring(range.start, range.end))
-        invokeMenuItem(
-            provider,
-            longClickMenu(provider, text).item(ConversationTextContextMenuKeys.Fork),
-        )
+        invokeMenuItem(provider, longClickMenu(provider, text).item(MenuKeys.Fork))
         val (forkedMessage, forkedSelection) = checkNotNull(forked)
         assertEquals(reply.id, forkedMessage.id)
         assertEquals(CHAT_EVENT, forkedSelection.eventId)
@@ -704,19 +664,13 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 },
             )
         }
-        assertTrue(longClickMenu(provider, "Notify").hasKey(ConversationTextContextMenuKeys.Quote))
+        assertTrue(longClickMenu(provider, "Notify").hasKey(MenuKeys.Quote))
         history = projectEvents(card, recapEvent(2, "Saved"))
         text("Saved").assertIsDisplayed()
-        invokeMenuItem(
-            provider,
-            readMenuItems(provider).item(ConversationTextContextMenuKeys.Quote),
-        )
+        invokeMenuItem(provider, readMenuItems(provider).item(MenuKeys.Quote))
         assertEquals("Notify", quoted?.quote)
         assertEquals("save-1", quoted?.eventId)
-        invokeMenuItem(
-            provider,
-            longClickMenu(provider, "Notify").item(ConversationTextContextMenuKeys.Fork),
-        )
+        invokeMenuItem(provider, longClickMenu(provider, "Notify").item(MenuKeys.Fork))
         assertEquals("save-1", forked?.id)
     }
 
@@ -744,8 +698,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         assertTrue(nonForkable.canQuoteSelection())
         assertFalse(nonForkable.canFork())
         val (_, items) = openReplyMenu(nonForkable, text)
-        assertTrue(items.hasKey(ConversationTextContextMenuKeys.Quote))
-        assertFalse(items.hasKey(ConversationTextContextMenuKeys.Fork))
+        assertTrue(items.hasKey(MenuKeys.Quote))
+        assertFalse(items.hasKey(MenuKeys.Fork))
     }
 
     @Test
@@ -764,8 +718,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 },
             )
         assertTrue(items.hasKey(TextContextMenuKeys.CopyKey))
-        assertFalse(items.hasKey(ConversationTextContextMenuKeys.Quote))
-        invokeMenuItem(provider, items.item(ConversationTextContextMenuKeys.Fork))
+        assertFalse(items.hasKey(MenuKeys.Quote))
+        invokeMenuItem(provider, items.item(MenuKeys.Fork))
         assertEquals(reply.id, checkNotNull(forked).first.id)
     }
 
@@ -792,11 +746,11 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 assertMenuOrder(
                     items,
                     TextContextMenuKeys.CopyKey,
-                    ConversationTextContextMenuKeys.Quote,
-                    ConversationTextContextMenuKeys.SelectAll,
+                    MenuKeys.Quote,
+                    MenuKeys.SelectAll,
                 )
             assertFalse(items.hasKey(TextContextMenuKeys.SelectAllKey))
-            assertFalse(items.hasKey(ConversationTextContextMenuKeys.Fork))
+            assertFalse(items.hasKey(MenuKeys.Fork))
             invokeMenuItem(provider, quoteItem)
             val selection = checkNotNull(captured)
             assertNull(selection.eventId)
@@ -837,9 +791,9 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             )
         val (touchSession, expandedItems) = selectAll(provider, items)
         assertFalse(touchSession.closed)
-        assertFalse(expandedItems.hasKey(ConversationTextContextMenuKeys.SelectAll))
+        assertFalse(expandedItems.hasKey(MenuKeys.SelectAll))
         assertFalse(expandedItems.hasKey(TextContextMenuKeys.SelectAllKey))
-        invokeMenuItem(provider, expandedItems.item(ConversationTextContextMenuKeys.Quote))
+        invokeMenuItem(provider, expandedItems.item(MenuKeys.Quote))
         assertEquals(text, checkNotNull(quoted).quote)
     }
 
@@ -851,10 +805,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val (_, keyboardItems) = openReplyMenu(reply, text, inputMode = keyboard)
         val keyboardSession = FakeSession()
         updateAndSettle {
-            keyboardItems
-                .item(ConversationTextContextMenuKeys.SelectAll)
-                .onClick
-                .invoke(keyboardSession)
+            keyboardItems.item(MenuKeys.SelectAll).onClick.invoke(keyboardSession)
         }
         assertTrue(keyboardSession.closed)
     }
@@ -880,11 +831,11 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
             assertMenuOrder(
                 items,
                 TextContextMenuKeys.CopyKey,
-                ConversationTextContextMenuKeys.Quote,
-                ConversationTextContextMenuKeys.Fork,
-                ConversationTextContextMenuKeys.SelectAll,
+                MenuKeys.Quote,
+                MenuKeys.Fork,
+                MenuKeys.SelectAll,
                 trailing = {
-                    it.key is ConversationTextContextMenuKeys.ProcessText && it.label == "Translate"
+                    it.key is MenuKeys.ProcessText && it.label == "Translate"
                 },
             )
         assertFalse(items.any { it.key is ProcessTextKey })
@@ -999,14 +950,10 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         }
         fun assertCopyAndQuoteClean(includeFork: Boolean = false) {
             assertCleanSelection(selectAllAndCopy(provider, "Intro paragraph."))
-            selectAllAndInvoke(provider, "Intro paragraph.", ConversationTextContextMenuKeys.Quote)
+            selectAllAndInvoke(provider, "Intro paragraph.", MenuKeys.Quote)
             assertCleanSelection(quoted.last().quote)
             if (includeFork) {
-                selectAllAndInvoke(
-                    provider,
-                    "Intro paragraph.",
-                    ConversationTextContextMenuKeys.Fork,
-                )
+                selectAllAndInvoke(provider, "Intro paragraph.", MenuKeys.Fork)
                 assertCleanSelection(forked.last().quote)
             }
         }
@@ -1025,10 +972,8 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
                 Triple("const val checkpoint1", kotlinSource, "Kotlin code"),
             )) {
             val token = copySelectedCode(provider, needle)
-            assertTrue(
-                "Expected $label token, got '$token'",
-                token.isNotBlank() && source.contains(token),
-            )
+            val diagnostic = "Expected $label token, got '$token'"
+            assertTrue(diagnostic, token.isNotBlank() && source.contains(token))
         }
         // Dedicated Copy code, Copy table, Diagram source, and View full code actions stay intact.
         resetClipboard()
@@ -1077,13 +1022,13 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         withComposerField(initial, editAvailable = editAvailable, inputMode = keyboard) { _, _ ->
             val removeButton = tag("composer_quote_remove_q-1")
-            val unfocusedPixels = removeButton.captureToImage().toPixelMap()
+            val unfocusedPixels = removeButton.pixels()
             assertTrue(
                 "Enabled quote-remove icon should tint with onSurfaceVariant",
                 unfocusedPixels.containsColor(colors.onSurfaceVariant, tolerance = 0.04f),
             )
             removeButton.focus(assertSuccess = false).assertIsFocused()
-            val focusedPixels = removeButton.captureToImage().toPixelMap()
+            val focusedPixels = removeButton.pixels()
             assertTrue(
                 "Focused quote-remove button should draw an onSurface keyboard focus outline",
                 hasAddedColorPixels(unfocusedPixels, focusedPixels, colors.onSurface.toArgb()),
@@ -1091,7 +1036,7 @@ internal class ComposerFeedbackUiTest : TextSelectionFixture() {
 
             updateAndSettle { editAvailable.value = false }
             removeButton.assertIsNotEnabled()
-            val disabledPixels = removeButton.captureToImage().toPixelMap()
+            val disabledPixels = removeButton.pixels()
             assertFalse(
                 "Disabled quote-remove icon must not retain full-opacity onSurfaceVariant",
                 disabledPixels.containsColor(colors.onSurfaceVariant, tolerance = 0.04f),

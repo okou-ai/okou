@@ -12,34 +12,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isFocusable
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import java.io.File
@@ -328,10 +301,8 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
                 compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
             chevron.assertWidthIsEqualTo(16.dp).assertHeightIsEqualTo(16.dp)
             val tint = okouColors(dark = false).trailingValue
-            assertTrue(
-                "Mail chevron should render in the shared trailing colour",
-                tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,
-            )
+            val diagnostic = "Mail chevron should render in the shared trailing colour"
+            assertTrue(diagnostic, tint.toArgb() in chevron.captureToImage().toPixelMap().buffer)
             onIdle { fixture.replaceFirstDraft(draft.copy(status = MailDraftStatus.DELETED)) }
             waitText("Discarded")
             card.assertHeightIsEqualTo(cardHeight).assertHasNoClickAction().assert(isFocusable())
@@ -498,9 +469,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
         waitText(REVIEW_BODY)
         pauseAndResume {
             compose.runOnUiThread {
-                fixture.setSecondDraft(
-                    mailDraft("Refreshed subject").copy(body = "Refreshed body"),
-                )
+                fixture.setSecondDraft(mailDraft("Refreshed subject").copy(body = "Refreshed body"))
                 assertEquals(REVIEW_BODY, fixture.model.state.value[secondMailId]?.draft?.body)
             }
         }

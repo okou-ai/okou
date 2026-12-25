@@ -21,7 +21,10 @@ import { attachmentFilenameFromUrl } from "./attachment-url.ts";
 // The strip also supplies a placeholder while an image is still in flight.
 const thumbnailSize = { width: 128, height: 2048 } as const;
 
-function frameSize({ ratio }: ChatMedia) {
+function frameSize({ ratio, layout }: ChatMedia) {
+  if (layout) {
+    return { width: layout === "image_list" ? 324 : 640, height: 1024 };
+  }
   // A height-limited rendition of a long page can be narrower than the
   // viewport. Request by width, targeting at most 8192 rows for the page.
   if (ratio && ratio < 640 / 2048) {
@@ -90,7 +93,7 @@ function Thumbnail({
         <ThumbnailImage src={resized(src, thumbnailSize)} strip={strip} />
       ) : null}
       {item.kind === "video" && (
-        <span className="absolute inset-0 grid place-items-center bg-black/40 text-white">
+        <span className="absolute inset-0 grid place-items-center bg-overlay/40 text-on-filled">
           <Play size={16} fill="currentColor" />
         </span>
       )}
@@ -114,7 +117,13 @@ function GalleryImage({
   const setDisplay = useSet(selection.setDisplay$);
   const galleryImageClass = cn(
     "block size-full",
-    crop ? "object-cover object-top" : "object-contain object-left",
+    item.layout === "image_list"
+      ? "object-cover"
+      : item.layout === "image_grid"
+        ? "object-contain"
+        : crop
+          ? "object-cover object-top"
+          : "object-contain object-left",
   );
   return (
     <>
@@ -233,7 +242,7 @@ function MediaFrame({
           ? "absolute top-2 right-2"
           : "absolute inset-y-0 left-0 my-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]",
       )}
-      style={style}
+      style={item.layout ? undefined : style}
       onClick={(event) => {
         if (shouldUseNativeAnchorNavigation(event)) {
           return;
@@ -267,12 +276,12 @@ function MediaFrame({
               selection={selection}
               src={src}
               placeholder={placeholder}
-              crop={crop}
+              crop={crop && !item.layout}
             />
           )}
           <span
             className={cn(
-              "grid size-8 place-items-center rounded-full bg-black/50 text-white transition-colors group-hover/media:bg-black/70",
+              "grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70",
               item.kind === "image" &&
                 "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-focus-visible/media:opacity-100",
             )}
@@ -296,7 +305,7 @@ function MediaFrame({
           onError={() => {
             setDisplay(item.url, { src, status: "failed" });
           }}
-          className="block size-full bg-black object-contain"
+          className="block size-full bg-overlay object-contain"
         />
       )}
       {link}
@@ -441,16 +450,16 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
       ? Math.max(widest, galleryFrameRatio(media.ratio))
       : widest;
   }, 0);
-  // Unsized photos reserve a square. Once every thumbnail is a portrait,
-  // bring the strip up to the widest picture. Scale width and aspect ratio
-  // together so loading or switching a photo never moves the text below.
+  // Reserve the same landscape cover as native clients for legacy previews.
+  // Narrow the whole strip to the widest decoded photo without changing height.
+  const coverRatio = 16 / 9;
   const width =
     !ratio && multiple
       ? items.reduce((widest, media) => {
-          return Math.max(widest, thumbnails.get(media.url) ?? 1);
+          return Math.max(widest, thumbnails.get(media.url) ?? coverRatio);
         }, minimumGalleryRatio)
-      : 1;
-  const scale = Math.min(1, width);
+      : coverRatio;
+  const scale = Math.min(1, width / coverRatio);
   return (
     <div
       className={cn(
@@ -458,7 +467,7 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
         multiple && item.kind === "image" && "touch-pan-y touch-pinch-zoom",
       )}
       style={{
-        aspectRatio: ratio || (items[0]?.kind === "video" ? 16 / 9 : scale),
+        aspectRatio: ratio || coverRatio * scale,
         width: `${scale * 100}%`,
         flexGrow: scale,
         maxWidth:
@@ -518,6 +527,61 @@ function GalleryViewport({ gallery }: { gallery: ChatMediaRow }) {
   );
 }
 
+function ImageCollection({ gallery }: { gallery: ChatMediaGallery }) {
+  const first = gallery.items[0];
+  const list = first?.layout === "image_list";
+  const aspectRatio =
+    !list &&
+    first?.ratio &&
+    gallery.items.every((item) => {
+      return item.ratio === first.ratio;
+    })
+      ? Math.min(2, Math.max(0.5, first.ratio))
+      : 1;
+  return (
+    <div data-markdown-ui className="@container my-3">
+      <div
+        className={cn(
+          list ? "divide-y divide-border" : "grid grid-cols-2 gap-2",
+          !list && gallery.items.length >= 3 && "@[20rem]:grid-cols-3",
+        )}
+      >
+        {gallery.items.map((item, index) => {
+          const frame = (
+            <div
+              className={cn(
+                "relative min-w-0 overflow-hidden rounded-[var(--okou-chat-card-radius)] bg-muted/40 [container-type:size]",
+                list && "w-1/3 max-w-27 shrink-0",
+              )}
+              style={{ aspectRatio }}
+            >
+              <GalleryFrame
+                item={item}
+                selection={gallery.selection}
+                hasStrip={false}
+              />
+            </div>
+          );
+          return list ? (
+            <div
+              key={JSON.stringify([item.url, index])}
+              className="flex items-start gap-3 py-4 first:pt-0 last:pb-0"
+            >
+              {frame}
+              <div className="min-w-0 wrap-anywhere">
+                <strong className="block">{item.label}</strong>
+                <div className="mt-1">{item.caption}</div>
+              </div>
+            </div>
+          ) : (
+            <div key={item.url}>{frame}</div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function ChatMediaGalleryView({
   gallery,
 }: {
@@ -534,6 +598,9 @@ export function ChatMediaGalleryView({
   const row = { ...gallery, index };
   const select = useSet(selection.select$);
   const measureThumbnail = useSet(selection.measureThumbnail$);
+  if (items[0]?.layout) {
+    return <ImageCollection gallery={gallery} />;
+  }
   return (
     <div data-markdown-ui className="@container my-3">
       <div className="flex flex-col gap-2 @[34rem]:flex-row @[34rem]:gap-3">

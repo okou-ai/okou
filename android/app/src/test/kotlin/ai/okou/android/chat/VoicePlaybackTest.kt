@@ -1,15 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.FakeMediaPlayerRegistry
-import ai.okou.android.LiveTransitionLayer
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
+import ai.okou.android.runWithManualClock
 import androidx.annotation.StringRes
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -18,17 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -39,9 +24,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import okhttp3.HttpUrl
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -176,8 +159,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             awaitPlaying(first)
             advance(300)
             val loading = voiceLoading()
-            val pause = node(loading).assertExists()
-            assertEquals(bounds, pause.getUnclippedBoundsInRoot())
+            assertEquals(bounds, node(loading).assertExists().getUnclippedBoundsInRoot())
             compose.runOnIdle { checkNotNull(players.current).emitReady(5_000L) }
             node(loading).assertDoesNotExist()
             compose.runOnIdle { checkNotNull(players.current).emitEnded() }
@@ -223,8 +205,7 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             playback ->
             play().performClick()
             awaitPlaying(first)
-            val pause = desc(R.string.voice_pause)
-            pause.assertIsEnabled()
+            desc(R.string.voice_pause).assertIsEnabled()
             clip("0:00").assertIsDisplayed()
             compose.runOnIdle { interactive.value = false }
             play().assertDoesNotExist()
@@ -382,6 +363,53 @@ internal class VoicePlaybackTest : ActivityComposeFixture() {
             waitUntil { playback.isInactive() }
             assertTrue(failures.isEmpty())
             assertIdleWithoutPlayError()
+        }
+    }
+
+    @Test
+    fun media3ProgressAdvancesOnTicksWithoutPerFramePollingAndRecoversAfterBuffering() {
+        players.defaultDurationMs = 10_000L
+        withMessage(listOf(first), localSeconds = 10) {
+            play().performClick()
+            awaitPlaying(first)
+            clip("0:00").assertIsDisplayed()
+
+            val player = checkNotNull(players.current)
+            // Media3's tick interval advances elapsed time on the virtual clock without a player
+            // event.
+            compose.runOnIdle { player.advancePosition(1_100L) }
+            compose.mainClock.advanceTimeBy(1_000L)
+            clip("0:01").assertIsDisplayed()
+
+            // An explicit seek fires Player.Listener.onEvents and reflects immediately, resetting
+            // both Media3 tick schedules so a single animation frame does not poll the player.
+            compose.runOnIdle { player.seekTo(2_100L) }
+            clip("0:02").assertIsDisplayed()
+            compose.runWithManualClock {
+                val readsAtSeek = player.positionReadCount
+                compose.runOnUiThread { player.advancePosition(3_100L) }
+                advanceFrame()
+                assertEquals(readsAtSeek, player.positionReadCount)
+                clip("0:02").assertIsDisplayed()
+            }
+
+            compose.mainClock.advanceTimeBy(1_000L)
+            clip("0:03").assertIsDisplayed()
+
+            // A buffering dip that recovers must keep Media3 progress updates running.
+            compose.runOnIdle { player.emitBuffering() }
+            compose.mainClock.advanceTimeBy(100L)
+            compose.runOnIdle {
+                player.emitReady(10_000L)
+                player.advancePosition(6_300L)
+            }
+            compose.mainClock.advanceTimeBy(1_000L)
+            clip("0:06").assertIsDisplayed()
+
+            // Pausing after tick-only playback retains the elapsed position without flashing Ready.
+            desc(R.string.voice_pause).performClick()
+            play().assertIsEnabled()
+            clip("0:06").assertIsDisplayed()
         }
     }
 }

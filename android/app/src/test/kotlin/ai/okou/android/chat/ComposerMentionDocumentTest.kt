@@ -4,33 +4,26 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.chat.ComposerInlineMention as Mention
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerMentionDocumentTest {
     private val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Topic")
     private val project = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
-    private val mentions = listOf(ComposerInlineMention(0, 6, chat))
+    private val mentions = listOf(Mention(0, 6, chat))
 
     private fun TextFieldState.applyTransform(
         start: Int,
         end: Int,
         replacement: String,
         caret: Int,
-        current: List<ComposerInlineMention> = mentions,
+        current: List<Mention> = mentions,
         composition: TextRange? = null,
-    ): List<ComposerInlineMention> {
+    ): List<Mention> {
         val input = ComposerInputEdit(ComposerInlineContent(text.toString(), current), 0)
         edit {
             replace(start, end, replacement)
@@ -47,9 +40,9 @@ internal class ComposerMentionDocumentTest {
         end: Int,
         replacement: String,
         caret: Int,
-        current: List<ComposerInlineMention> = mentions,
+        current: List<Mention> = mentions,
         composition: TextRange? = null,
-    ): Pair<TextFieldState, List<ComposerInlineMention>> =
+    ): Pair<TextFieldState, List<Mention>> =
         TextFieldState(initial, selection).let {
             it to it.applyTransform(start, end, replacement, caret, current, composition)
         }
@@ -74,7 +67,7 @@ internal class ComposerMentionDocumentTest {
         }
         val content = checkNotNull(draft(span).editableContent())
         assertEquals("@Work Mac review", content.text)
-        assertEquals(listOf(ComposerInlineMention(0, 9, device)), content.mentions)
+        assertEquals(listOf(Mention(0, 9, device)), content.mentions)
         assertEquals(content.text, composerPromptText(content.text, content.mentions))
         val saved = plainDraftDocument(content.text, mentions = content.mentions)
         assertEquals(draft(device.messagePart()), saved)
@@ -155,7 +148,7 @@ internal class ComposerMentionDocumentTest {
     fun duplicateInsertionAtTheLeftBoundaryMovesTheMention() {
         val (state, remaining) = transform("@Topic", TextRange(0), 0, 0, "@", 1)
         assertEquals("@@Topic", state.text.toString())
-        assertEquals(listOf(ComposerInlineMention(1, 7, chat)), remaining)
+        assertEquals(listOf(Mention(1, 7, chat)), remaining)
     }
 
     @Test
@@ -168,9 +161,9 @@ internal class ComposerMentionDocumentTest {
                 5,
                 "about ",
                 11,
-                listOf(ComposerInlineMention(5, 11, chat)),
+                listOf(Mention(5, 11, chat)),
             )
-        assertEquals(listOf(ComposerInlineMention(11, 17, chat)), first)
+        assertEquals(listOf(Mention(11, 17, chat)), first)
         state.edit { selection = TextRange(22) }
         assertEquals(first, state.applyTransform(22, 22, "!", 23, first))
     }
@@ -181,7 +174,7 @@ internal class ComposerMentionDocumentTest {
         for (suffix in listOf("", "🚀", "𠮷", "e\u0301", "👩‍💻")) {
             val target = project.copy(nameSnapshot = "Research$suffix")
             val end = start + target.displayToken().length
-            val spans = listOf(ComposerInlineMention(start, end, target))
+            val spans = listOf(Mention(start, end, target))
             assertEquals(
                 TextRange(start),
                 moveAcrossMention(TextRange(end), spans, backward = true),
@@ -197,7 +190,7 @@ internal class ComposerMentionDocumentTest {
     fun placementBeforeTheEmojiSnapsToTheNearerEndAndRangesExpandInEitherDirection() {
         val target = chat.copy(titleSnapshot = "Topic🚀")
         val end = target.displayToken().length
-        val spans = listOf(ComposerInlineMention(0, end, target))
+        val spans = listOf(Mention(0, end, target))
         val beforeEmoji = TextRange("@Topic".length)
         assertEquals(TextRange(end), snapMentionSelection(beforeEmoji, null, spans))
         assertEquals(TextRange(0), snapMentionSelection(TextRange(1), null, spans))
@@ -209,11 +202,11 @@ internal class ComposerMentionDocumentTest {
 
     @Test
     fun boundaryBackspaceDeletesOnlyTheBoundMentionAndShiftsTheNextOne() {
-        val values = mentions + ComposerInlineMention(8, 17, project)
+        val values = mentions + Mention(8, 17, project)
         val (state, remaining) = transform("@Topiccc@Research", TextRange(6), 5, 6, "", 5, values)
         assertEquals("cc@Research", state.text.toString())
         assertEquals(TextRange(0), state.selection)
-        assertEquals(listOf(ComposerInlineMention(2, 11, project)), remaining)
+        assertEquals(listOf(Mention(2, 11, project)), remaining)
     }
 
     @Test
@@ -254,10 +247,7 @@ internal class ComposerMentionDocumentTest {
         assertEquals("@T友pic", state.text.toString())
         assertEquals(TextRange(3), state.selection)
         assertTrue(remaining.isEmpty())
-        assertEquals(
-            TextRange(3),
-            snapMentionSelection(TextRange(3), TextRange(2, 3), mentions),
-        )
+        assertEquals(TextRange(3), snapMentionSelection(TextRange(3), TextRange(2, 3), mentions))
     }
 
     @Test
@@ -280,15 +270,12 @@ internal class ComposerMentionDocumentTest {
     fun preservesInterleavedTextSnapshotsAndAttachmentsThroughCanonicalDraftRoundTrip() {
         val chat = chat.copy(titleSnapshot = "A\n[B]")
         val text = "See @A [B]\n\n@Research"
-        val spans =
-            listOf(ComposerInlineMention(4, 10, chat), ComposerInlineMention(12, 21, project))
+        val spans = listOf(Mention(4, 10, chat), Mention(12, 21, project))
         val file = ChatAttachmentReference("file-id", "note.txt", "text/plain", 8, "/artifacts/abc")
         val document: ComposerDraft = plainDraftDocument(text, listOf(file), mentions = spans)
         val parts = checkNotNull(document.messageParts())
-        assertEquals(
-            listOf("text", "chat_thread", "text", "project", "file"),
-            parts.map { it.stringField("type") },
-        )
+        val expectedList = listOf("text", "chat_thread", "text", "project", "file")
+        assertEquals(expectedList, parts.map { it.stringField("type") })
         assertEquals("A\n[B]", parts[1].stringField("titleSnapshot"))
         assertEquals("\n\n", parts[2].stringField("text"))
         val editable = checkNotNull(document.editableContent())
@@ -328,12 +315,8 @@ internal class ComposerMentionDocumentTest {
         val text = "@plain ${chat.displayToken()} @Research"
         val spans =
             listOf(
-                ComposerInlineMention(7, 7 + chat.displayToken().length, chat),
-                ComposerInlineMention(
-                    text.length - project.displayToken().length,
-                    text.length,
-                    project,
-                ),
+                Mention(7, 7 + chat.displayToken().length, chat),
+                Mention(text.length - project.displayToken().length, text.length, project),
             )
         assertEquals(
             """@plain [\[A\\B\]](/chats/$CHAT_PERSONAL) [Research](/projects/$CHAT_PROJECT)""",

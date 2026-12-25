@@ -376,6 +376,7 @@ internal enum class ComposerOptionsPage {
     ModelList,
     Templates,
     TemplateSettings,
+    ChromeProfiles,
     Visualization,
 }
 

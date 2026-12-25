@@ -260,10 +260,8 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         fixture.grant(CAL_READ, "allow")
         model.showPermissions()
         assertNotNull(model.ui.permissionGrants.data)
-        assertEquals(
-            Policy.Allow,
-            model.await { it.policy(CAL_READ) == Policy.Allow }.policy(CAL_READ),
-        )
+        val actual = model.await { it.policy(CAL_READ) == Policy.Allow }.policy(CAL_READ)
+        assertEquals(Policy.Allow, actual)
     }
 
     @Test

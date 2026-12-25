@@ -3,10 +3,7 @@ package ai.okou.android.remotedevices
 import ai.okou.android.api.expectFailure
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class DesktopWireTest {
@@ -115,10 +112,8 @@ internal class DesktopWireTest {
         sender.acknowledge()
         val wire = WireFixture()
         repeat(6) { sender.writeNext(wire) }
-        assertArrayEquals(
-            byteArrayOf(4, 0, 0, 0, 2, 4, 0, 0, 0, 1, 4, 0, 0, 0, 1, 6, 0, 0, 0, 4, 0),
-            wire.sent,
-        )
+        val expected = byteArrayOf(4, 0, 0, 0, 2, 4, 0, 0, 0, 1, 4, 0, 0, 0, 1, 6, 0, 0, 0, 4, 0)
+        assertArrayEquals(expected, wire.sent)
     }
 
     @Test
@@ -186,10 +181,8 @@ internal class DesktopWireTest {
         assertEquals(256 * 12, wire.sent.size)
         input.writeNext(wire)
         assertEquals(257 * 12, wire.sent.size)
-        assertArrayEquals(
-            byteArrayOf(2, 1, 1, 1, -10, 0, 2, 0, 1, 1, -10, 0),
-            wire.sent.takeLast(12).toByteArray(),
-        )
+        val expected = byteArrayOf(2, 1, 1, 1, -10, 0, 2, 0, 1, 1, -10, 0)
+        assertArrayEquals(expected, wire.sent.takeLast(12).toByteArray())
     }
 
     @Test
@@ -209,10 +202,8 @@ internal class DesktopWireTest {
         assertTrue(scroll.pan(8f, 0f, 1))
         input.acknowledge()
         input.writeNext(wire)
-        assertArrayEquals(
-            byteArrayOf(5, 0, 51, 0, 50, 0, 0, 0, 10),
-            wire.sent.drop(6).toByteArray(),
-        )
+        val expected = byteArrayOf(5, 0, 51, 0, 50, 0, 0, 0, 10)
+        assertArrayEquals(expected, wire.sent.drop(6).toByteArray())
     }
 
     @Test
@@ -226,10 +217,8 @@ internal class DesktopWireTest {
         sender.acknowledge()
         input.move(3, 0)
         repeat(3) { sender.writeNext(wire) }
-        assertArrayEquals(
-            byteArrayOf(3, 0, 0, 51, 0, 50, 3, 0, 0, 53, 0, 50, 0, 3, 0, 0, 56, 0, 50),
-            wire.sent,
-        )
+        val expected = byteArrayOf(3, 0, 0, 51, 0, 50, 3, 0, 0, 53, 0, 50, 0, 3, 0, 0, 56, 0, 50)
+        assertArrayEquals(expected, wire.sent)
     }
 
     @Test

@@ -1,12 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_RUN
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
 import ai.okou.android.api.httpError
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.testHistoryEvent
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -17,10 +14,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okio.ByteString.Companion.encodeUtf8
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal const val OptionsTestId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -321,11 +315,7 @@ class OptionsActionModelTest {
         val transcript =
             recordTranscript(
                 promptRow(parts = "$metadata,$answer"),
-                revokeRow(
-                    id = "ffffffff-ffff-4fff-8fff-ffffffffffff",
-                    seq = 2L,
-                    revokesId = request.requestId,
-                ),
+                revokeRow("ffffffff-ffff-4fff-8fff-ffffffffffff", 2L, request.requestId),
             )
         assertTrue(transcript.optionsSelections.isEmpty())
         assertTrue(transcript.messages.isEmpty())
@@ -739,15 +729,9 @@ class OptionsActionContractTest {
             formatted,
         )
         val parsed = parseChatOptionsSelectionMessage(formatted, OptionsTestId.uppercase())
-        assertEquals(
-            ChatOptionsSelection(OptionsTestId, "direct", "Direct  pitch\tA"),
-            parsed,
-        )
+        assertEquals(ChatOptionsSelection(OptionsTestId, "direct", "Direct  pitch\tA"), parsed)
         assertNull(
-            parseChatOptionsSelectionMessage(
-                formatted,
-                "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-            ),
+            parseChatOptionsSelectionMessage(formatted, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"),
         )
         assertNull(
             parseChatOptionsSelectionMessage(

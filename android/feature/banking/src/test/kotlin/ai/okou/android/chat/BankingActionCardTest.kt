@@ -1,47 +1,17 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.completeOnExit
-import ai.okou.android.resolvePalette
-import ai.okou.android.withTouchMode
+import ai.okou.android.*
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isNotFocusable
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
@@ -53,7 +23,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.map
@@ -909,19 +878,15 @@ class BankingActionCardTest : BankingActionCardFixture() {
                     .assertIsFocused()
             }
             compose.activityRule.scenario.recreate()
-            val sendEntered = CompletableDeferred<Unit>()
-            val sendRelease = CompletableDeferred<Unit>()
+            val send = SuspendGate()
             withBankingSession(granted = true) { api, store ->
-                api.continuation.onSend = {
-                    sendEntered.complete(Unit)
-                    sendRelease.await()
-                }
-                completeOnExit(sendRelease) {
+                api.continuation.onSend = { send.hold() }
+                completeOnExit(send.release) {
                     render(api, store)
                     openManage()
                     requestFocus("Continue")
                     clickText("Continue")
-                    compose.waitUntil(5_000) { sendEntered.isCompleted }
+                    compose.waitUntil(5_000) { send.started.isCompleted }
                     waitForText("Sending…")
                     text("Sending…").assertIsNotEnabled().assertIsFocused()
                 }

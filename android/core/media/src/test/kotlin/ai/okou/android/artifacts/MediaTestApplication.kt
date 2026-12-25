@@ -56,11 +56,8 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
             .build()
     }
 
-    var mediaPlayerFactory: ((Context, Boolean) -> Player)? = null
-
     override fun createMediaPlayer(context: Context, video: Boolean): Player =
-        mediaPlayerFactory?.invoke(context, video)
-            ?: mediaCacheLazy.value.createPlayer(context, video)
+        mediaCacheLazy.value.createPlayer(context, video)
 
     private fun File.newReadFile(suffix: String): File {
         mkdirs()
@@ -85,9 +82,7 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
         SingletonImageLoader.reset()
         super.onCreate()
         // FileProvider caches paths statically across Robolectric tests despite fresh cacheDirs.
-        checkNotNull(
-                contentResolver.acquireContentProviderClient("$packageName.artifact-shares"),
-            )
+        checkNotNull(contentResolver.acquireContentProviderClient("$packageName.artifact-shares"))
             .close()
     }
 

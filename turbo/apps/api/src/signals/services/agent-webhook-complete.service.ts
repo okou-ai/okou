@@ -676,6 +676,9 @@ function buildCompletionRunSnapshot(
     selectedModel: commit.run.selectedModel,
     // The Runner reports the last event sequence it delivered.
     lastEventSequence: input.body.lastEventSequence ?? null,
+    titleOnCompletion:
+      commit.run.launchSnapshot?.schemaVersion === 5 &&
+      commit.run.launchSnapshot.titleOnCompletion === true,
     autonomyBudget: initialRun.autonomyBudget,
     terminalEvent: commit.terminalEvent,
     completedAt: nowDate(),

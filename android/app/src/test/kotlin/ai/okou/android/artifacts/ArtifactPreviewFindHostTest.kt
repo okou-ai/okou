@@ -1,47 +1,17 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.assertMissing
-import ai.okou.android.assertReadOnlyGrant
-import ai.okou.android.bounds
+import ai.okou.android.*
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.ModalLocalFileViewerDialog
-import ai.okou.android.clipboardManager
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.displayedBounds
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.inTag
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithManualClock
-import ai.okou.android.setOkouContent
 import ai.okou.android.state.rememberArtifactPageState
-import ai.okou.android.waitMainIdle
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
-import androidx.activity.ComponentDialog
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -49,13 +19,10 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 @OptIn(ExperimentalTestApi::class)
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
@@ -84,15 +51,7 @@ internal abstract class ArtifactPreviewUiFixture : ActivityFileFixture() {
         contentType: String,
         filename: String = file.name,
         fileState: LocalFileState = LocalFileState.Ready(file),
-    ) =
-        LocalFilePreviewItem(
-            accessKey = accessKey,
-            kind = kind,
-            filename = filename,
-            contentType = contentType,
-            size = file.length(),
-            file = fileState,
-        )
+    ) = LocalFilePreviewItem(accessKey, kind, filename, contentType, file.length(), fileState)
 
     protected fun mountLocalViewer(
         items: List<LocalFilePreviewItem>,
@@ -324,8 +283,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         waitTag("artifact_image_toolbar", 5_000)
         tag("image_viewer_pager").performTouchInput { swipeLeft() }
         waitText("Heading")
-        val find = openPopupItem("Find")
-        assertTrue(find.bounds().top < popupItem("Save file").bounds().top)
+        assertTrue(openPopupItem("Find").bounds().top < popupItem("Save file").bounds().top)
         copy.performClick()
         compose.waitUntil(5_000) { clipboardText() == "# Heading\nSome markdown" }
         openFindAndSearch("heading")
@@ -401,8 +359,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         }
         waitTag("artifact_find_bar", 5_000)
         waitText("1 / 3")
-        tag("artifact_zip_entry_1").assertIsDisplayed()
-        tag("artifact_zip_entry_0").assertDoesNotExist()
+        assertDisplayedWithout(tag("artifact_zip_entry_1"), tag("artifact_zip_entry_0"))
     }
 
     @Test
@@ -427,7 +384,7 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
     fun localPdfWithoutSearchFeatureHidesFindInOverflowMenu() {
         attachRobolectricDisplay(compose.activity)
         val pdfFile = temporary.newFile("old-api.pdf").apply { writeText("%PDF-1.7") }
-        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile), pageCount = 2)
+        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
         val item = localItem("pdf-1", LocalFilePreviewKind.Pdf, pdfFile, "application/pdf")
         compose.setOkouContent {
             CompositionLocalProvider(
@@ -490,18 +447,13 @@ internal class ArtifactPreviewFindHostTest : ArtifactPreviewUiFixture() {
         waitTag("artifact_plain_text_source", 5_000)
         openPopupItem("Find").performClick()
         waitTag("artifact_find_bar", 5_000)
-        fun pressModalBack() = compose.runOnIdle {
-            (ShadowDialog.getLatestDialog() as ComponentDialog)
-                .onBackPressedDispatcher
-                .onBackPressed()
-        }
         // First System Back on the modal Dialog closes Find without dismissing the modal.
-        pressModalBack()
+        pressDialogBack()
         waitTag("artifact_image_toolbar", 5_000)
         tag("artifact_find_bar").assertDoesNotExist()
         assertEquals(0, modalDismissed)
         // Second System Back dismisses the modal Dialog.
-        pressModalBack()
+        pressDialogBack()
         compose.waitUntil(5_000) { modalDismissed == 1 }
     }
 

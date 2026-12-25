@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.jsonResponse
 import ai.okou.android.releaseLatches
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -8,19 +9,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -70,7 +63,7 @@ class ArtifactCatalogRefreshTest {
                     following.complete(Unit)
                     check(releaseFollowUp.await(8, TimeUnit.SECONDS))
                 }
-                if (recover && attempt == 4) artifactJsonResponse(singleArtifactCatalogJson("new"))
+                if (recover && attempt == 4) jsonResponse(singleArtifactCatalogJson("new"))
                 else MockResponse().setResponseCode(503)
             }
             releaseLatches(releaseFirst, releaseFollowUp) {
@@ -119,8 +112,8 @@ class ArtifactCatalogRefreshTest {
                     requests.incrementAndGet()
                     started.complete(Unit)
                     check(release.await(8, TimeUnit.SECONDS))
-                    artifactJsonResponse(singleArtifactCatalogJson("obsolete"))
-                } else artifactJsonResponse(singleArtifactCatalogJson("other"))
+                    jsonResponse(singleArtifactCatalogJson("obsolete"))
+                } else jsonResponse(singleArtifactCatalogJson("other"))
             }
             releaseLatches(release) {
                 changes.emit(change)
@@ -276,7 +269,7 @@ class ArtifactCatalogRefreshTest {
         }
 
     private fun firstPage(cursor: String) =
-        artifactJsonResponse(
+        jsonResponse(
             singleArtifactCatalogJson("confirmed")
                 .replace(""""nextCursor":null""", """"nextCursor":"$cursor""""),
         )

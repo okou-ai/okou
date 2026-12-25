@@ -121,6 +121,7 @@ Notes:
         result.url,
         undefined,
         await previewSize(options.file, result.contentType),
+        result.contentType.startsWith("image/"),
       );
       if (options.json) {
         console.log(JSON.stringify({ ...result, ...presentation.json }));

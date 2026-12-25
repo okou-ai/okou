@@ -1,35 +1,17 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ComposerDestination
-import ai.okou.android.chat.ComposerDestinationOverlay
-import ai.okou.android.chat.ComposerMentionRows
-import ai.okou.android.chat.ComposerMentionSource
-import ai.okou.android.chat.ComposerMentionTarget
-import ai.okou.android.chat.ComposerSuggestionPopup
-import ai.okou.android.chat.ComposerWorkflowRows
-import ai.okou.android.chat.MentionCandidate
-import ai.okou.android.chat.WorkflowCandidates
-import ai.okou.android.chat.WorkflowMatch
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
-import ai.okou.android.workflows.WorkflowDirectoryState
+import ai.okou.android.feature.chatlist.R as ChatListR
 import android.view.View
 import android.view.WindowManager
+import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -37,14 +19,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -53,43 +28,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -121,13 +71,13 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     @Test
     fun reducedMotionPreservesTheActiveSegmentAndProgressSemantics() {
         motion.scaleFactor = 0f
-        setScaledContent { ContentReadProgress(R.string.chat_loading, visible = true) }
+        setScaledContent { ContentReadProgress(ChatListR.string.chat_loading, visible = true) }
         val indicator = compose.onNodeWithContentDescription("Loading chats…")
         assertEquals(
             ProgressBarRangeInfo.Indeterminate,
             indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo],
         )
-        val pixels = indicator.captureToImage().toPixelMap()
+        val pixels = indicator.pixels()
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertEquals(colors.primary, pixels[pixels.width / 8, pixels.height / 2])
         assertEquals(colors.secondaryContainer, pixels[pixels.width * 3 / 4, pixels.height / 2])
@@ -150,7 +100,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                             .testTag("subject"),
                     ) {
                         ContentReadProgress(
-                            R.string.chat_loading,
+                            ChatListR.string.chat_loading,
                             visible = visible.value,
                             modifier = Modifier.testTag("bar"),
                         )
@@ -180,8 +130,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
             )
         fun opacityAtCurrentPhase(): Float {
-            val actual = subject.captureToImage().toPixelMap()
-            val reference = compose.onNodeWithTag("reference").captureToImage().toPixelMap()
+            val actual = subject.pixels()
+            val reference = compose.onNodeWithTag("reference").pixels()
             val y = actual.height / 4
             val opacity = 1f - (0 until actual.width).minOf { actual[it, y].blue }
             for (x in 0 until actual.width) {
@@ -212,15 +162,13 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         }
         compose.runWithManualClock {
             assertEquals(0f, startFade(true), 0.01f)
-            description.assertExists()
-            range.assertExists()
+            assertExists(description, range)
             advance(32)
             val entering = opacityAtCurrentPhase()
             assertEquals("Entry at 48 ms of the press ease-out", 0.47f, entering, 0.035f)
             // The read settles before entry completes. Its semantics end with that read.
             val exitStart = startFade(false)
-            description.assertDoesNotExist()
-            range.assertDoesNotExist()
+            assertMissing(description, range)
             assertTrue(exitStart >= entering && exitStart < 1f)
             advance(48)
             val exiting = opacityAtCurrentPhase()
@@ -359,7 +307,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         val cardBounds = card.bounds()
         val transcriptBounds = transcript.bounds()
         compose.runOnIdle { name.value = "A very long destination title ".repeat(8) }
-        val hint = unmergedTag("composer_destination").assertIsDisplayed().bounds()
+        val hint = unmergedTag("composer_destination").displayedBounds()
         assertEquals(cardBounds, card.bounds())
         assertEquals(transcriptBounds, transcript.bounds())
         assertEquals(cardBounds.left, hint.left)
@@ -395,7 +343,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                         .toInt()
             }
         fun ink(): Float {
-            val pixels = host.captureToImage().toPixelMap()
+            val pixels = host.pixels()
             var darkest = 1f
             for (x in columns) for (y in rows) darkest = minOf(darkest, pixels[x, y].red)
             return 1f - darkest
@@ -499,12 +447,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
                     Column(Modifier.fillMaxSize().background(colors.surface)) {
                         Box(Modifier.weight(1f).fillMaxWidth())
                         ComposerDestinationOverlay(
-                            ComposerDestination(
-                                "Research",
-                                UiR.drawable.okou_ic_folder,
-                                0.dp,
-                                onSelect = {},
-                            ),
+                            ComposerDestination("Research", UiR.drawable.okou_ic_folder, 0.dp, {}),
                         ) {
                             Box(Modifier.fillMaxWidth().height(56.dp))
                         }
@@ -513,9 +456,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             }
         }
         val chip = unmergedTag("composer_destination")
-        val before = chip.assertIsDisplayed().captureToImage().toPixelMap()
+        val before = chip.assertIsDisplayed().pixels()
         chip.focus(assertSuccess = false).assertIsFocused()
-        val after = chip.captureToImage().toPixelMap()
+        val after = chip.pixels()
         assertTrue(
             "Enabled destination InputChip should draw an onSecondaryContainer keyboard focus outline",
             after.countColor(colors.onSecondaryContainer, tolerance = 0f) >
@@ -558,11 +501,11 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             val openWindow = testPopupWindows().single()
             assertTrue(
                 "Suggestion popup must remain non-focusable",
-                openWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE),
+                openWindow.hasFlag(FLAG_NOT_FOCUSABLE),
             )
             assertFalse(
                 "Open suggestion popup must remain touchable",
-                openWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
+                openWindow.hasFlag(FLAG_NOT_TOUCHABLE),
             )
             val popupNode = tag("composer-workflow-popup")
             val midEnterBottom = popupNode.bottomInWindow()
@@ -591,11 +534,11 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             val exitingWindow = testPopupWindows().single()
             assertTrue(
                 "Exiting suggestion popup must stay non-focusable",
-                exitingWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE),
+                exitingWindow.hasFlag(FLAG_NOT_FOCUSABLE),
             )
             assertTrue(
                 "Exiting suggestion popup must immediately become non-touchable",
-                exitingWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
+                exitingWindow.hasFlag(FLAG_NOT_TOUCHABLE),
             )
             assertEquals(
                 "Exiting popup must retain the last rendered snapshot instead of flashing empty",
@@ -604,10 +547,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             )
             assertEquals(false, lastRenderedInteractive)
             settlePopupMotion()
-            assertTrue(
-                "Exiting suggestion popup window must tear down after settle",
-                testPopupWindows().isEmpty(),
-            )
+            val diagnostic = "Exiting suggestion popup window must tear down after settle"
+            assertTrue(diagnostic, testPopupWindows().isEmpty())
             assertEquals(0, clicks)
         }
     }
@@ -624,15 +565,11 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             updateAndSettle { active = null }
             repeat(4) { drawPopupFrame() }
             popupNode.assertDoesNotExist()
-            assertTrue(
-                testPopupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
-            )
+            assertTrue(testPopupWindows().single().hasFlag(FLAG_NOT_TOUCHABLE))
 
             updateAndSettle { active = TestSuggestion.Workflow("/second") }
             drawPopupFrame()
-            assertFalse(
-                testPopupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
-            )
+            assertFalse(testPopupWindows().single().hasFlag(FLAG_NOT_TOUCHABLE))
             text("/second").assertIsDisplayed()
             val reversingBottom = popupNode.bottomInWindow()
             assertTrue(
@@ -678,10 +615,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             val window = testPopupWindows().single()
             val popupNode = tag("composer-workflow-popup").assertIsDisplayed()
             val gapPx = with(compose.density) { 8.dp.toPx() }
-            assertTrue(
-                "Zero animation scale must open directly at resting position",
-                abs((window.height - popupNode.bottomInWindow()) - gapPx) <= 2f,
-            )
+            val diagnostic = "Zero animation scale must open directly at resting position"
+            assertTrue(diagnostic, abs((window.height - popupNode.bottomInWindow()) - gapPx) <= 2f)
 
             updateAndSettle { active = null }
             drawPopupFrame()
@@ -706,10 +641,8 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
             updateAndSettle { maxState = Lifecycle.State.STARTED }
             drawPopupFrame()
             tag("composer-workflow-popup").assertDoesNotExist()
-            assertTrue(
-                "Leaving RESUMED must drop the suggestion popup immediately",
-                testPopupWindows().isEmpty(),
-            )
+            val diagnostic = "Leaving RESUMED must drop the suggestion popup immediately"
+            assertTrue(diagnostic, testPopupWindows().isEmpty())
         }
     }
 
@@ -719,17 +652,13 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         var workflowClicks = 0
         var mentionClicks = 0
         val workflow =
-            ComposerWorkflow(
+            ComposerWorkflowChoice(
                 id = "wf-1",
                 name = "release-check",
                 displayName = "Release check",
                 description = "Verify release readiness",
             )
-        val workflowState =
-            WorkflowDirectoryState(
-                snapshot = ComposerWorkflowSnapshot(listOf(workflow), recent = emptyList()),
-                failed = false,
-            )
+        val workflowState = ComposerWorkflowState(ComposerWorkflowCatalogSnapshot(listOf(workflow)))
         val workflowCandidates =
             WorkflowCandidates(all = listOf(WorkflowMatch(workflow, emptyList(), rank = 0)))
         val mentionTarget = ComposerMentionTarget.Project("proj-1", "Design")
@@ -848,7 +777,7 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
         error("The toolbar did not switch to $tag within five frames")
     }
 
-    private fun frame() = tag("pane").captureToImage().toPixelMap()
+    private fun frame() = tag("pane").pixels()
 
     private fun centerOf(tag: String): DpOffset {
         val bounds = tag(tag).bounds()
@@ -964,12 +893,9 @@ internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     private fun View.hasFlag(flag: Int): Boolean =
         ((layoutParams as WindowManager.LayoutParams).flags and flag) != 0
 
-    private fun drawPopupFrame() {
-        nextFrameAndSettle()
-    }
+    private fun drawPopupFrame() = nextFrameAndSettle()
 }
 
 @Composable
-private fun Swatch(color: Color, tag: String) {
+private fun Swatch(color: Color, tag: String) =
     Box(Modifier.size(48.dp).background(color).testTag(tag))
-}

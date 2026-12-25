@@ -21,8 +21,10 @@ public final class ComputerInventory {
   private var client: ComputerClient?
   private var directoryTask: Task<Void, Never>?
   private var presenceTask: Task<Void, Never>?
-  private var targetIDs: [String] = []
+  private var targetIDs: Set<String> = []
   private var nextCheck: [String: ContinuousClock.Instant] = [:]
+  private var accessSequence = 0
+  private var recent: [String: Int] = [:]
   private var pending = false
   private var ready = false
 
@@ -50,6 +52,28 @@ public final class ComputerInventory {
     presence = [:]
   }
 
+  /// A successful interactive grant takes effect before the next directory read.
+  public func recordAccess(to id: String) {
+    accessSequence += 1
+    recent[id] = accessSequence
+    computers = ordered(computers)
+  }
+
+  private func ordered(_ list: [RemoteComputer]) -> [RemoteComputer] {
+    let recent = recent
+    return list.sorted { left, right in
+      if left.shared != right.shared { return !left.shared }
+      let first = recent[left.id] ?? 0
+      let second = recent[right.id] ?? 0
+      if first != second { return first > second }
+      if left.lastAccessedAt != right.lastAccessedAt {
+        return (left.lastAccessedAt ?? .distantPast) > (right.lastAccessedAt ?? .distantPast)
+      }
+      let names = left.name.localizedStandardCompare(right.name)
+      return names == .orderedSame ? left.id < right.id : names == .orderedAscending
+    }
+  }
+
   /// Serialize notifications with the initial snapshot, including any arriving during HTTP.
   public func reload() {
     guard let client else { return }
@@ -62,8 +86,12 @@ public final class ComputerInventory {
       repeat {
         pending = false
         do {
-          let list = try await client.computers(excluding: localHost)
+          let accessAtStart = accessSequence
+          let devices = try await client.computers(excluding: localHost)
           guard !Task.isCancelled else { return }
+          // The response can only supersede grants that preceded this request.
+          recent = recent.filter { $0.value > accessAtStart }
+          let list = ordered(devices)
           failed = false
           computers = list
           if !list.contains(where: { $0.id == selection }) {
@@ -105,7 +133,7 @@ public final class ComputerInventory {
     let requested = computers.filter {
       !$0.shared && ($0.id == selection || targets.contains($0.id))
     }
-    let ids = requested.map { $0.connection.id }
+    let ids = Set(requested.map { $0.connection.id })
     guard ids != targetIDs else { return }
     targetIDs = ids
     presenceTask?.cancel()

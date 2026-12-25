@@ -13,7 +13,9 @@ import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.LocalReplyMarkdownCache
 import ai.okou.android.chat.LocalWorkflowRecapCatalog
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
+import ai.okou.android.chat.ProjectCreationHost
 import ai.okou.android.chat.ProjectRename
+import ai.okou.android.chat.ProjectRenameDialogHost
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.rememberReplyMarkdownCache
@@ -27,7 +29,6 @@ import ai.okou.android.settings.OpenSourceLicensesReadStatus
 import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
-import android.annotation.SuppressLint
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -44,12 +45,12 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
@@ -341,7 +342,6 @@ internal fun WorkspaceTwoPaneHost(
 }
 
 // Every page fills the window with its own ground and insets only its content.
-@SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
 @Composable
 internal fun WorkspaceScaffoldHost(
     state: WorkspaceState,
@@ -372,30 +372,7 @@ internal fun WorkspaceScaffoldHost(
         LocalReplyMarkdownCache provides replyMarkdownCache,
         LocalWorkflowRecapCatalog provides models.connectors?.uiState,
     ) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay),
-            contentWindowInsets = WindowInsets.safeDrawing,
-            snackbarHost = {
-                val screen = backNavigation.screen
-                if (
-                    screen !is WorkspaceScreen.DirectConnector &&
-                        screen !is WorkspaceScreen.DirectWorkflow &&
-                        !state.showChatList &&
-                        !state.searchPaneVisible &&
-                        session.visibleConversationId == null
-                ) {
-                    // The visible host can move into the model picker during the same notice.
-                    WorkspaceFeedbackTimeout(models.snackbar)
-                    if (!models.feedbackInOverlay) {
-                        WorkspaceFeedbackHost(
-                            models.snackbar,
-                            Modifier.padding(bottom = 8.dp),
-                            manageTimeout = false,
-                        )
-                    }
-                }
-            },
-        ) {
+        Box(Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay)) {
             WorkspaceOuterHost(
                 backStack = backNavigation.outerBackStack,
                 modifier = Modifier.fillMaxSize(),
@@ -403,6 +380,29 @@ internal fun WorkspaceScaffoldHost(
                 onBack = backNavigation.outerBackAction,
                 content = pageContent,
             )
+            val screen = backNavigation.screen
+            if (
+                screen !is WorkspaceScreen.DirectConnector &&
+                    screen !is WorkspaceScreen.DirectWorkflow &&
+                    !state.showChatList &&
+                    !state.searchPaneVisible &&
+                    session.visibleConversationId == null
+            ) {
+                // The visible host can move into the model picker during the same notice.
+                WorkspaceFeedbackTimeout(models.snackbar)
+                if (!models.feedbackInOverlay) {
+                    Box(
+                        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        WorkspaceFeedbackHost(
+                            models.snackbar,
+                            Modifier.padding(bottom = 8.dp),
+                            manageTimeout = false,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -450,7 +450,7 @@ internal fun WorkspaceOverlayHost(
             }
         }
     }
-    WorkspaceProjectCreationHost(
+    ProjectCreationHost(
         chats,
         models.namePresentation,
         models.projectExpansion,
@@ -473,7 +473,7 @@ internal fun WorkspaceOverlayHost(
             key(editor) {
                 when (editor) {
                     is ProjectRename ->
-                        WorkspaceProjectRenameForm(chats, models.listState.value, editor) {
+                        ProjectRenameDialogHost(chats, models.listState.value, editor) {
                             names.dismiss(editor)
                         }
                     is ChatManagement -> {
@@ -487,7 +487,6 @@ internal fun WorkspaceOverlayHost(
                             setStatus = {
                                 chats.setChatStatus(target.id, it, target.fromConversation)
                             },
-                            clearFailure = chats::dismissRowActionFailure,
                             move = { destination ->
                                 val focusingProject = actions.moveChat(target, destination)
                                 names.dismiss(
@@ -502,6 +501,7 @@ internal fun WorkspaceOverlayHost(
                                     fromThreadId = target.id,
                                 )
                             },
+                            chats = chats,
                         )
                     }
                 }

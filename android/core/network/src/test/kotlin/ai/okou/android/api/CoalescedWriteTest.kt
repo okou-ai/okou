@@ -10,22 +10,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.test.*
+import kotlinx.serialization.json.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -198,8 +187,7 @@ class CoalescedWriteTest {
     @Test
     fun handlesLeapYearsAndRejectsInvalidCalendarOrMalformedValues() {
         val leapDay = parseApiTimestampMillis("2024-02-29T00:00:00Z")
-        val nextDay = parseApiTimestampMillis("2024-03-01T00:00:00Z")
-        assertEquals(86_400_000L, nextDay - leapDay)
+        assertEquals(86_400_000L, parseApiTimestampMillis("2024-03-01T00:00:00Z") - leapDay)
 
         val invalid =
             listOf(

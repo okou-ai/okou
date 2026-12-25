@@ -8,57 +8,23 @@ import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -94,13 +60,11 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                     "Settled sheet bottom must stay anchored",
                     restingAnchor,
                     shortBounds.bottom,
-                    1.dp,
                 )
                 assertDpClose(
                     "Regrown height must match original",
                     tallHeight,
                     regrownBounds.height,
-                    1.dp,
                 )
             },
         )
@@ -300,13 +264,11 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
                             "$anchorLabel while $phase",
                             restingAnchor,
                             anchorFor(sheet, bounds),
-                            1.dp,
                         )
                         assertDpClose(
                             "$headingLabel while $phase",
                             headingOffset,
                             entering.getUnclippedBoundsInRoot().top - bounds.top,
-                            1.dp,
                         )
                         bounds.height
                     }
@@ -321,10 +283,8 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             val (shrinkHeights, shortBounds) =
                 sample("shrinking", workflowHeading, optionsHeading) { detail.value = true }
             val shortHeight = shortBounds.height
-            assertTrue(
-                "Expected sheet to shrink: $tallHeight -> $shortHeight",
-                shortHeight < tallHeight,
-            )
+            val diagnostic = "Expected sheet to shrink: $tallHeight -> $shortHeight"
+            assertTrue(diagnostic, shortHeight < tallHeight)
             assertTrue(
                 "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
                 shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
@@ -340,14 +300,13 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     }
 
     @Composable
-    private fun ColorBox(height: Dp, color: Color, tag: String? = null) {
+    private fun ColorBox(height: Dp, color: Color, tag: String? = null) =
         Box(
             Modifier.fillMaxWidth()
                 .height(height)
                 .background(color)
                 .then(if (tag != null) Modifier.testTag(tag) else Modifier),
         )
-    }
 
     private fun probePoint(
         container: SemanticsNodeInteraction,
@@ -435,12 +394,10 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
     fun wideModalRestoresDimBehindWhenLeavingFullScreen() {
         val fullScreen = mutableStateOf(true)
         var dialogWindow: Window? = null
-        compose.setContent {
-            OkouTheme(false) {
-                SettingsModal(onDismiss = {}, fullScreen = fullScreen.value) {
-                    CaptureDialogWindow { dialogWindow = it }
-                    Text(if (fullScreen.value) "Full-screen modal" else "Centered modal")
-                }
+        compose.setOkouContent {
+            SettingsModal(onDismiss = {}, fullScreen = fullScreen.value) {
+                CaptureDialogWindow { dialogWindow = it }
+                Text(if (fullScreen.value) "Full-screen modal" else "Centered modal")
             }
         }
         var initialWindow: Window? = null
@@ -481,10 +438,8 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
             rootBack.dispatchOnBackProgressed(backEvent(0.85f))
         }
         val dragged = panel.fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "Expected native sheet scaling from $bounds, saw $dragged",
-            dragged.width < bounds.width,
-        )
+        val diagnostic = "Expected native sheet scaling from $bounds, saw $dragged"
+        assertTrue(diagnostic, dragged.width < bounds.width)
         compose.runOnIdle { rootBack.onBackPressed() }
         assertDismissed()
     }
@@ -627,90 +582,84 @@ class SettingsSheetMotionTest : CoreUiActivityFixture() {
         val scale = mutableFloatStateOf(1f)
         val snackbar = SnackbarHostState()
         val pageColors = listOf(Color.Red, Color.Blue, Color.Green)
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(
-                    LocalLayoutDirection provides direction,
-                    LocalPlatformAnimationScale provides scale,
-                    LocalSoftwareKeyboardController provides keyboard,
-                ) {
-                    if (open) {
-                        val page = depth
-                        SettingsSheet(
-                            page = page,
-                            pageDepth = { it },
-                            title = "Level $page",
-                            onDismiss = {
-                                dismisses++
-                                open = false
-                            },
-                            onBack =
-                                if (page == 0) null
-                                else
-                                    ({
-                                        backs++
-                                        depth = page - 1
-                                    }),
-                            modifier = Modifier.testTag("panel"),
-                            dismissible = dismissible,
-                            confirmDismiss = confirmDismiss,
-                            pinActions = pinnedActions,
-                            actions =
-                                if (pinnedActions) ({ Text("Footer", Modifier.height(48.dp)) })
-                                else null,
-                            animateSize = true,
-                            pageRetainedScroll = { p ->
-                                when {
-                                    longParent && p == 0 -> parentScroll
-                                    longChild && p > 0 -> childScroll
-                                    else -> null
-                                }
-                            },
-                            feedback =
-                                if (childFeedback && page == 1) {
-                                    SettingsSheetFeedback(
-                                        snackbar,
-                                        SettingsSheetFeedbackPlacement.OutsidePanel,
-                                    )
-                                } else null,
-                        ) { entryPage ->
-                            val interactive = LocalDestinationInteractive.current
-                            val lifecycle = LocalLifecycleOwner.current.lifecycle
-                            DisposableEffect(entryPage) {
-                                mountCounts[entryPage] = (mountCounts[entryPage] ?: 0) + 1
-                                onDispose {}
+        compose.setOkouContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides direction,
+                LocalPlatformAnimationScale provides scale,
+                LocalSoftwareKeyboardController provides keyboard,
+            ) {
+                if (open) {
+                    val page = depth
+                    SettingsSheet(
+                        page = page,
+                        pageDepth = { it },
+                        title = "Level $page",
+                        onDismiss = {
+                            dismisses++
+                            open = false
+                        },
+                        onBack =
+                            if (page == 0) null
+                            else
+                                ({
+                                    backs++
+                                    depth = page - 1
+                                }),
+                        modifier = Modifier.testTag("panel"),
+                        dismissible = dismissible,
+                        confirmDismiss = confirmDismiss,
+                        pinActions = pinnedActions,
+                        actions =
+                            if (pinnedActions) ({ Text("Footer", Modifier.height(48.dp)) })
+                            else null,
+                        animateSize = true,
+                        pageRetainedScroll = { p ->
+                            when {
+                                longParent && p == 0 -> parentScroll
+                                longChild && p > 0 -> childScroll
+                                else -> null
                             }
-                            SideEffect {
-                                interactiveStates[entryPage] = interactive
-                                lifecycles[entryPage] = lifecycle
-                            }
-                            if (entryPage == 0)
-                                LaunchedWhenInteractive(entryPage) { parentEffects++ }
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .background(pageColors.getOrElse(entryPage) { Color.Green })
-                                    .testTag("body-$entryPage"),
-                            ) {
-                                when {
-                                    longParent && entryPage == 0 -> {
-                                        ColorBox(500.dp, Color.Red)
-                                        Column(Modifier.fillMaxWidth().background(Color.Yellow)) {
-                                            Spacer(Modifier.height(760.dp))
-                                            TextButton({ depth++ }, Modifier.testTag("action-0")) {
-                                                Text("Open next")
-                                            }
-                                        }
-                                    }
-                                    longChild && entryPage > 0 -> Spacer(Modifier.height(984.dp))
-                                    else -> {
-                                        TextButton(
-                                            { depth++ },
-                                            Modifier.testTag("action-$entryPage"),
-                                        ) {
+                        },
+                        feedback =
+                            if (childFeedback && page == 1) {
+                                SettingsSheetFeedback(
+                                    snackbar,
+                                    SettingsSheetFeedbackPlacement.OutsidePanel,
+                                )
+                            } else null,
+                    ) { entryPage ->
+                        val interactive = LocalDestinationInteractive.current
+                        val lifecycle = LocalLifecycleOwner.current.lifecycle
+                        DisposableEffect(entryPage) {
+                            mountCounts[entryPage] = (mountCounts[entryPage] ?: 0) + 1
+                            onDispose {}
+                        }
+                        SideEffect {
+                            interactiveStates[entryPage] = interactive
+                            lifecycles[entryPage] = lifecycle
+                        }
+                        if (entryPage == 0) LaunchedWhenInteractive(entryPage) { parentEffects++ }
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .background(pageColors.getOrElse(entryPage) { Color.Green })
+                                .testTag("body-$entryPage"),
+                        ) {
+                            when {
+                                longParent && entryPage == 0 -> {
+                                    ColorBox(500.dp, Color.Red)
+                                    Column(Modifier.fillMaxWidth().background(Color.Yellow)) {
+                                        Spacer(Modifier.height(760.dp))
+                                        TextButton({ depth++ }, Modifier.testTag("action-0")) {
                                             Text("Open next")
                                         }
-                                        Spacer(Modifier.height(64.dp))
                                     }
+                                }
+                                longChild && entryPage > 0 -> Spacer(Modifier.height(984.dp))
+                                else -> {
+                                    TextButton({ depth++ }, Modifier.testTag("action-$entryPage")) {
+                                        Text("Open next")
+                                    }
+                                    Spacer(Modifier.height(64.dp))
                                 }
                             }
                         }

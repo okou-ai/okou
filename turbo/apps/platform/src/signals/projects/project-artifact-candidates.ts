@@ -36,11 +36,31 @@ export interface ProjectArtifactCandidateEntry {
   readonly cancel$: Command<void, []>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
 const candidateIndex$ = computed((get) => {
   get(authenticatedSessionKey$);
   get(rootVersion$);
-  return state<readonly ProjectArtifactCandidateEntry[]>([]);
+  const entries$ = state<readonly ProjectArtifactCandidateEntry[]>([]);
+  return {
+    entries$: computed((get) => {
+      return get(entries$);
+    }),
+    retain$: command(({ get, set }, entry: ProjectArtifactCandidateEntry) => {
+      const entries = get(entries$);
+      if (entries.at(-1) === entry) {
+        return;
+      }
+      const next = entries.filter((candidate) => {
+        return candidate !== entry;
+      });
+      next.push(entry);
+      const evicted =
+        next.length > MAX_CACHED_PROJECTS ? next.shift() : undefined;
+      if (evicted) {
+        set(evicted.cancel$);
+      }
+      set(entries$, next);
+    }),
+  };
 });
 
 function candidateLoader(
@@ -176,20 +196,12 @@ export const retainProjectArtifactCandidates$ = command(
     readonly reused: boolean;
   } => {
     signal.throwIfAborted();
-    const entries$ = get(candidateIndex$);
-    const entries = get(entries$);
-    const existing = entries.find((entry) => {
+    const index = get(candidateIndex$);
+    const existing = get(index.entries$).find((entry) => {
       return entry.projectId === scope.projectId;
     });
     if (existing) {
-      if (entries.at(-1) !== existing) {
-        set(entries$, [
-          ...entries.filter((entry) => {
-            return entry !== existing;
-          }),
-          existing,
-        ]);
-      }
+      set(index.retain$, existing);
       return { entry: existing, reused: true };
     }
     const entry = createProjectArtifactEntry(
@@ -198,21 +210,14 @@ export const retainProjectArtifactCandidates$ = command(
       signal,
     );
     set(entry.initialize$);
-    const next = [...entries, entry];
-    for (const evicted of next.slice(
-      0,
-      Math.max(0, next.length - MAX_CACHED_PROJECTS),
-    )) {
-      set(evicted.cancel$);
-    }
-    set(entries$, next.slice(-MAX_CACHED_PROJECTS));
+    set(index.retain$, entry);
     return { entry, reused: false };
   },
 );
 
 export const invalidateProjectArtifactCandidates$ = command(
   ({ get, set }, projectId: string) => {
-    for (const entry of get(get(candidateIndex$))) {
+    for (const entry of get(get(candidateIndex$).entries$)) {
       if (entry.projectId === projectId) {
         set(entry.invalidate$);
       }

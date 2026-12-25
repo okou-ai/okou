@@ -94,7 +94,7 @@ private data class ScopedLifecycleState(val lifecycle: Lifecycle, val state: Lif
 private val LocalScopedLifecycleState = compositionLocalOf<ScopedLifecycleState?> { null }
 
 @Composable
-private fun rememberEffectiveLifecycleState(
+internal fun rememberEffectiveLifecycleState(
     owner: LifecycleOwner = LocalLifecycleOwner.current,
 ): Lifecycle.State {
     val lifecycle = owner.lifecycle

@@ -1,4 +1,4 @@
-import { command, computed, state, type Computed, type State } from "ccstate";
+import { command, computed, state, type Command, type Computed } from "ccstate";
 import type {
   ArtifactShareAccount,
   ArtifactShareRole,
@@ -24,6 +24,33 @@ export function audienceOf(choice: ArtifactAudienceChoice) {
   return typeof choice === "string" ? choice : choice.visibility;
 }
 
+export function createAudienceChange(
+  persist$: Command<Promise<void>, [ArtifactAudienceChoice, AbortSignal]>,
+  clearCopy$: Command<void, []>,
+) {
+  const pending$ = state<ArtifactVisibilityValue | null>(null);
+  const save$ = throttleCommand(
+    command(({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
+      set(clearCopy$);
+      return set(persist$, choice, signal);
+    }),
+    0,
+  );
+  return {
+    // The menu shows the latest queued choice only while saving. A failed
+    // save returns it to the server-confirmed audience.
+    pending$: computed((get) => {
+      return get(pending$);
+    }),
+    change$: command(
+      ({ set }, choice: ArtifactAudienceChoice, signal: AbortSignal) => {
+        set(pending$, audienceOf(choice));
+        return set(save$, choice, signal);
+      },
+    ),
+  };
+}
+
 export interface SharePeopleResource {
   readonly roles?: boolean;
   readonly artifactId: string;
@@ -37,7 +64,6 @@ export type ShareRecipientInput = (
 export type ShareRecipientKey = string | { readonly invitationId: string };
 type SharePerson = ArtifactUserShareEntry | ArtifactEmailInvitation;
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.input$
 function createPeopleSearch(
   resource$: Computed<Promise<SharePeopleResource | null>>,
 ) {
@@ -101,21 +127,31 @@ function createPeopleSearch(
     set(searchOpen$, false);
   });
   return {
-    input$,
+    input$: computed((get) => {
+      return get(input$);
+    }),
     validEmail$,
-    suggestedAccounts$,
+    suggestedAccounts$: computed((get) => {
+      return get(suggestedAccounts$);
+    }),
     change$,
     clear$,
-    searchOpen$,
+    searchOpen$: computed((get) => {
+      return get(searchOpen$);
+    }),
     setSearchOpen$,
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reload$
 function createPeopleList(
   resource$: Computed<Promise<SharePeopleResource | null>>,
 ) {
-  const reload$ = state(0);
+  const revision$ = state(0);
+  const reload$ = command(({ set }) => {
+    set(revision$, (version) => {
+      return version + 1;
+    });
+  });
   const request$ = state<
     | ((
         client: ApiClientFactory,
@@ -124,7 +160,7 @@ function createPeopleList(
     | null
   >(null);
   const shares$ = computed(async (get) => {
-    get(reload$);
+    get(revision$);
     const request = get(request$);
     if (!request) {
       return null;
@@ -159,7 +195,7 @@ function createPeopleList(
 
 function createRoleChange(
   resource$: Computed<Promise<SharePeopleResource | null>>,
-  reload$: State<number>,
+  reload$: Command<void, []>,
 ) {
   return command(
     async (
@@ -197,16 +233,14 @@ function createRoleChange(
         signal,
       );
       signal.throwIfAborted();
-      set(reload$, (version) => {
-        return version + 1;
-      });
+      set(reload$);
     },
   );
 }
 
 function createPeopleRemoval(
   resource$: Computed<Promise<SharePeopleResource | null>>,
-  reload$: State<number>,
+  reload$: Command<void, []>,
 ) {
   return throttleCommand(
     command(
@@ -238,9 +272,7 @@ function createPeopleRemoval(
           signal,
         );
         signal.throwIfAborted();
-        set(reload$, (value) => {
-          return value + 1;
-        });
+        set(reload$);
         toast.success(
           i18n.t(($) => {
             return $.artifacts.people.removed;
@@ -252,12 +284,14 @@ function createPeopleRemoval(
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.input$
 export function createSharePeopleSignals(
   resource$: Computed<Promise<SharePeopleResource | null>>,
 ) {
   const search = createPeopleSearch(resource$);
   const inviteRole$ = state<ArtifactShareRole>("viewer");
+  const chooseInviteRole$ = command(({ set }, role: ArtifactShareRole) => {
+    set(inviteRole$, role);
+  });
   const { shares$, reload$, open$ } = createPeopleList(resource$);
   const changeRole$ = createRoleChange(resource$, reload$);
   const share$ = throttleCommand(
@@ -326,9 +360,7 @@ export function createSharePeopleSignals(
           set(search.clear$);
           set(inviteRole$, "viewer");
         }
-        set(reload$, (value) => {
-          return value + 1;
-        });
+        set(reload$);
         toast.success(
           i18n.t(($) => {
             return $.artifacts.people.invitationProcessed;
@@ -339,5 +371,15 @@ export function createSharePeopleSignals(
     0,
   );
   const remove$ = createPeopleRemoval(resource$, reload$);
-  return { ...search, inviteRole$, shares$, share$, remove$, open$ };
+  return {
+    ...search,
+    inviteRole$: computed((get) => {
+      return get(inviteRole$);
+    }),
+    chooseInviteRole$,
+    shares$,
+    share$,
+    remove$,
+    open$,
+  };
 }

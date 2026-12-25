@@ -1,5 +1,5 @@
 import userEvent from "@testing-library/user-event";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import { click, fill } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -105,6 +105,54 @@ test("brand guides preview six pages and send the chosen identity with the draft
       },
     ]);
   });
+});
+
+test("brand guide swipes advance only for the same finger in the current preview", async () => {
+  await setupImagePage();
+  const panel = await openCreateTab("Image");
+  const preview = await within(panel).findByLabelText(
+    "Preview template Software · Folio",
+  );
+  const open = () => {
+    click(preview);
+    return screen.findByRole("group", {
+      name: "Software · Folio slide preview",
+    });
+  };
+  function finger(identifier: number, clientX: number, clientY: number) {
+    const points = [{ identifier, clientX, clientY }];
+    return Object.assign(points, {
+      item(index: number) {
+        return points[index] ?? null;
+      },
+    });
+  }
+  const gallery = await open();
+  const start = { touches: finger(1, 200, 80) };
+  const left = { touches: [], changedTouches: finger(1, 70, 85) };
+  fireEvent.touchStart(gallery, start);
+  fireEvent.touchEnd(gallery, left);
+  expect(gallery).toHaveTextContent("2 / 6");
+  fireEvent.touchStart(gallery, start);
+  fireEvent.touchEnd(gallery, {
+    touches: [],
+    changedTouches: finger(2, 70, 85),
+  });
+  expect(gallery).toHaveTextContent("2 / 6");
+  fireEvent.touchStart(gallery, start);
+  fireEvent.touchEnd(gallery, {
+    touches: [],
+    changedTouches: finger(1, 130, 240),
+  });
+  expect(gallery).toHaveTextContent("2 / 6");
+  fireEvent.touchStart(gallery, start);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(gallery).not.toBeInTheDocument();
+  });
+  const reopened = await open();
+  fireEvent.touchEnd(reopened, left);
+  expect(reopened).toHaveTextContent("1 / 6");
 });
 
 test("Image filters the posters and sends the selected style with the original brief", async () => {

@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
+import ai.okou.android.settings.CreditUsageKind as Kind
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -9,21 +10,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnySibling
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -138,11 +127,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     @Test
     fun clampedMemberTabSelectsMyRange() {
         renderUsage(
-            state =
-                CreditUsageState(
-                    selectedTab = CreditUsageTab.Team,
-                    timezone = "UTC",
-                ),
+            state = CreditUsageState(CreditUsageTab.Team, timezone = "UTC"),
             showTeamTab = false,
         )
 
@@ -306,7 +291,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
     }
 
     private fun kindBreakdown(
-        kind: CreditUsageKind,
+        kind: Kind,
         provider: String,
         credits: Double,
         usageKind: String,
@@ -343,18 +328,13 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                     breakdown =
                                         listOf(
                                             kindBreakdown(
-                                                CreditUsageKind.MODEL,
+                                                Kind.MODEL,
                                                 "claude-sonnet-4",
                                                 100.5,
                                                 "model",
                                                 displayName = "Claude Sonnet 4",
                                             ),
-                                            kindBreakdown(
-                                                CreditUsageKind.OTHER,
-                                                "exa",
-                                                20.0,
-                                                "web-search",
-                                            ),
+                                            kindBreakdown(Kind.OTHER, "exa", 20.0, "web-search"),
                                         ),
                                     lastActivityAt = "2026-12-13T10:00:00Z",
                                 ),
@@ -365,12 +345,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                     tokens = 8_000.0,
                                     breakdown =
                                         listOf(
-                                            kindBreakdown(
-                                                CreditUsageKind.IMAGE,
-                                                "gpt-image-2",
-                                                30.0,
-                                                "image",
-                                            ),
+                                            kindBreakdown(Kind.IMAGE, "gpt-image-2", 30.0, "image"),
                                         ),
                                     lastActivityAt = "2026-12-13T09:00:00Z",
                                 ),
@@ -400,7 +375,7 @@ internal class CreditUsageLayoutTest : SettingsLayoutFixture() {
                                     breakdown =
                                         listOf(
                                             kindBreakdown(
-                                                CreditUsageKind.MODEL,
+                                                Kind.MODEL,
                                                 "claude-sonnet-4",
                                                 120.5,
                                                 "model",

@@ -8,7 +8,6 @@ import {
 } from "../chat-page/mail-draft.ts";
 import { hash$, searchParams$ } from "../route.ts";
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.memberDrafts$.result[].gmailAttachments.files$
 export const mailDraftBatchPageSignals$ = computed((get) => {
   const batchId = parseMailDraftBatchRefParams(get(searchParams$), get(hash$));
   if (batchId === null) {

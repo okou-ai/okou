@@ -1,26 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
+import ai.okou.android.chat.RealtimePhase as Phase
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -92,10 +79,8 @@ class AblyRealtimeConnectionTest {
             remote.message(memberChannel, "skillImportChanged")
             remote.message(memberChannel, "billing:changed")
             sdk.state.first { it.revision >= revision + 3 }
-            assertEquals(
-                ChatChanges(skillImport = true, billing = true),
-                sdk.takeObservation().changes,
-            )
+            val expected = ChatChanges(skillImport = true, billing = true)
+            assertEquals(expected, sdk.takeObservation().changes)
         }
 
     @Test
@@ -189,7 +174,7 @@ class AblyRealtimeConnectionTest {
                     (0L..100L).toList(),
                     received.filterIsInstance<RunOutputSignal.Delta>().map { it.value.chunkIndex },
                 )
-                assertEquals(RealtimePhase.Connected, sdk.state.value.phase)
+                assertEquals(Phase.Connected, sdk.state.value.phase)
             } finally {
                 release.complete(Unit)
                 job.cancelAndJoin()
@@ -225,7 +210,7 @@ class AblyRealtimeConnectionTest {
             assertEquals(RunOutputSignal.Discontinuity, next("reattachment"))
             job.cancelAndJoin()
             assertEquals(outputChannel, remote.detachments.receive())
-            assertEquals(RealtimePhase.Connected, sdk.state.value.phase)
+            assertEquals(Phase.Connected, sdk.state.value.phase)
             assertEquals(listOf("fixture-jwt-1"), remote.accessTokens)
             assertTrue(values.tryReceive().isFailure)
             values.close()
@@ -269,16 +254,16 @@ class AblyRealtimeConnectionTest {
             val connection = sdk.state.first { it.revision > 0 }
             remote.attach(memberChannel)
             val partial = sdk.state.first { it.revision > connection.revision }
-            assertEquals(RealtimePhase.Connecting, partial.phase)
+            assertEquals(Phase.Connecting, partial.phase)
             remote.attach(orgChannel)
             val secondPartial = sdk.state.first { it.revision > partial.revision }
-            assertEquals(RealtimePhase.Connecting, secondPartial.phase)
+            assertEquals(Phase.Connecting, secondPartial.phase)
             remote.attach(userOrgChannel)
-            val ready = sdk.state.first { it.phase == RealtimePhase.Connected }
+            val ready = sdk.state.first { it.phase == Phase.Connected }
             sdk.assertChanges(ChatChanges(resync = true))
             remote.message(userOrgChannel, "chatThreadMessageCreated:$threadId")
             val changed = sdk.state.first { it.revision > ready.revision }
-            assertEquals(RealtimePhase.Connected, changed.phase)
+            assertEquals(Phase.Connected, changed.phase)
             sdk.assertChanges(ChatChanges(messageThreads = setOf(threadId)))
             remote.message(memberChannel, "browserUserActionChanged:$threadId")
             val browserChange = sdk.state.first { it.revision > changed.revision }
@@ -291,16 +276,13 @@ class AblyRealtimeConnectionTest {
             sdk.assertChanges(ChatChanges(remoteDevices = true, organization = true))
             remote.attach(userOrgChannel) // ATTACHED without resumed means a continuity gap.
             val gap = sdk.state.first { it.revision > limitChange.revision }
-            assertEquals(RealtimePhase.Connected, gap.phase)
+            assertEquals(Phase.Connected, gap.phase)
             sdk.assertChanges(ChatChanges(resync = true))
             remote.renew()
             assertEquals("fixture-jwt-2", remote.authorizations.receive())
             assertEquals(listOf("fixture-jwt-1"), remote.accessTokens)
             remote.fail(userOrgChannel)
-            assertEquals(
-                RealtimePhase.Unavailable,
-                sdk.state.first { it.phase == RealtimePhase.Unavailable }.phase,
-            )
+            assertEquals(Phase.Unavailable, sdk.state.first { it.phase == Phase.Unavailable }.phase)
         }
 
     @Test
@@ -376,7 +358,7 @@ class AblyRealtimeConnectionTest {
                 }
                 .use { sdk ->
                     started.await()
-                    assertEquals(RealtimePhase.Connecting, sdk.state.value.phase)
+                    assertEquals(Phase.Connecting, sdk.state.value.phase)
                 }
             ended.await()
         }
@@ -398,7 +380,7 @@ class AblyRealtimeConnectionTest {
                         target = target,
                         output = { selected, signal -> outputDelta.complete(selected to signal) },
                         observe = { snapshot ->
-                            if (snapshot.phase == RealtimePhase.Connected) {
+                            if (snapshot.phase == Phase.Connected) {
                                 connected.complete(snapshot)
                             }
                         },
@@ -408,8 +390,7 @@ class AblyRealtimeConnectionTest {
                 }
                 try {
                     repeat(3) { remote.attach(remote.attachments.receive()) }
-                    val snapshot = connected.await()
-                    assertEquals(RealtimePhase.Connected, snapshot.phase)
+                    assertEquals(Phase.Connected, connected.await().phase)
                     target.value = outputTarget
                     assertEquals(outputChannel, remote.attachments.receive())
                     remote.attach(outputChannel)
@@ -460,7 +441,7 @@ class AblyRealtimeConnectionTest {
                     .use { sdk ->
                         if (attachInitial) {
                             repeat(3) { remote.attach(remote.attachments.receive()) }
-                            sdk.state.first { it.phase == RealtimePhase.Connected }
+                            sdk.state.first { it.phase == Phase.Connected }
                         }
                         block(remote, sdk)
                     }

@@ -1,65 +1,23 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewEntry
-import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ArtifactProblem
-import ai.okou.android.artifacts.ChatArtifactSequence
-import ai.okou.android.artifacts.FakePdfDocumentHandle
-import ai.okou.android.artifacts.LocalFilePreviewItem
-import ai.okou.android.artifacts.LocalFilePreviewKind
-import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.artifacts.LocalPdfDocumentOpener
-import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
-import ai.okou.android.artifacts.PdfDocumentOpener
-import ai.okou.android.artifacts.PdfViewerPage
-import ai.okou.android.artifacts.ViewerMediaSource
-import ai.okou.android.artifacts.attachRobolectricDisplay
-import ai.okou.android.artifacts.attachmentPreviewId
-import ai.okou.android.artifacts.rememberArtifactPreviewActions
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.assertReadOnlyGrant
+import ai.okou.android.*
+import ai.okou.android.artifacts.*
+import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.inTag
-import ai.okou.android.jsonResponse
-import ai.okou.android.setOkouContent
-import ai.okou.android.withViewModel
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
 import android.text.format.Formatter
-import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.ProvidedValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.PdfPasswordException
@@ -72,7 +30,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 internal class PackageOpenConfirmationTest : ActivityFileFixture() {
@@ -129,11 +86,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     @Test
     fun chatAttachmentFilePreviewOpensNonPackageOfficeFileDirectlyWithConcreteMimeAndClipData() {
         val docxFile =
-            cacheFile(
-                "report.docx",
-                "PK\u0003\u0004docx".toByteArray(),
-                subdir = "chat-attachments",
-            )
+            cacheFile("report.docx", "PK\u0003\u0004docx".toByteArray(), "chat-attachments")
         withCacheFiles(docxFile) {
             mountChatAttachmentPreview("report.docx", docxFile.length()) {
                 LocalFileState.Ready(docxFile)
@@ -256,10 +209,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             assertEquals("${compose.activity.packageName}.artifact-shares", uri.authority)
             // Closing the preview sheet deletes MailPartPreview's temp file; the staged copy stays
             // readable.
-            compose.runOnIdle {
-                val sheet = checkNotNull(ShadowDialog.getLatestDialog())
-                (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-            }
+            pressDialogBack()
             waitIdle(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 downloadedFile?.exists() == false
@@ -289,24 +239,12 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
     fun chatMessageAttachmentsRoutesPdfWithLocalFileAndPdfSummary() {
         val localPdf = temporary.newFile("sent-report.pdf").apply { writeText("%PDF-sent") }
         val pdfAttachment =
-            ChatAttachmentReference(
-                id = "att-pdf-1",
-                filename = "Quarterly.pdf",
-                contentType = "application/octet-stream",
-                size = 2048L,
-            )
-        val imageAttachment =
-            ChatAttachmentReference(
-                id = "att-img-1",
-                filename = "cover.png",
-                contentType = "image/png",
-                size = 1024L,
-            )
+            ChatAttachmentReference("att-pdf-1", "Quarterly.pdf", "application/octet-stream", 2048L)
+        val imageAttachment = ChatAttachmentReference("att-img-1", "cover.png", "image/png", 1024L)
         var openedVisit: ArtifactPreviewVisit? = null
         val actions =
             ChatArtifactActions(
                 threadId = "thread-1",
-                images = null,
                 open = { _, _ -> error("Expected sequence visit") },
                 openPreview = { visit, _ -> openedVisit = visit },
                 restoreKey = null,
@@ -327,7 +265,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         assertEquals(1, visit.selectedIndex)
         val pdfEntry = visit.entries[1]
         assertEquals(pdfAttachment.attachmentPreviewId(), pdfEntry.source)
-        assertEquals(ArtifactKind.Pdf, pdfEntry.item?.kind)
+        assertEquals(Kind.Pdf, pdfEntry.item?.kind)
         assertTrue(pdfEntry.isPdf)
         assertEquals(localPdf, pdfEntry.localFile)
         assertFalse(visit.consumeInitialAutoPlay(1))
@@ -445,21 +383,10 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 ArtifactPreviewEntry(
                     source = fixture.image.id,
                     description = fixture.image.title,
-                    item =
-                        ArtifactItem(
-                            fixture.image.id,
-                            fixture.image.title,
-                            ArtifactKind.Image,
-                            null,
-                        ),
+                    item = ArtifactItem(fixture.image.id, fixture.image.title, Kind.Image, null),
                 )
             val pdfEntry = pdfPreviewEntry("att-seq-pdf", "Sequence.pdf", localPdf)
-            val visit =
-                ArtifactPreviewVisit(
-                    CHAT_PERSONAL,
-                    entries = listOf(imageEntry, pdfEntry),
-                    start = 1,
-                )
+            val visit = ArtifactPreviewVisit(CHAT_PERSONAL, listOf(imageEntry, pdfEntry), start = 1)
             model.showArtifactVisit(visit)
             mountArtifactSequence(model, visit, opener, unlockSupported = true)
             // Password dialog opens on the PDF page and stays on page 1.
@@ -527,10 +454,8 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 model.resume()
             }
             waitText(str(MediaR.string.artifact_access_denied))
-            assertEquals(
-                ArtifactProblem.Denied,
-                model.observePreview(pdfEntry.source).value?.problem,
-            )
+            val actualProblem = model.observePreview(pdfEntry.source).value?.problem
+            assertEquals(ArtifactProblem.Denied, actualProblem)
             assertNull(model.observePreview(pdfEntry.source).value?.content)
             assertNull(model.observePreview(pdfEntry.source).value?.access)
         }
@@ -580,7 +505,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
                 }
             },
         ) { _, model ->
-            model.select(pdfId, ArtifactItem(pdfId, "Rotate.pdf", ArtifactKind.Pdf, null))
+            model.select(pdfId, ArtifactItem(pdfId, "Rotate.pdf", Kind.Pdf, null))
             val opener = PdfDocumentOpener { _, uri, _ -> FakePdfDocumentHandle(uri).document }
             val mounted = mutableStateOf(true)
             val previewFlow = model.observePreview(pdfId)
@@ -793,7 +718,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             source = previewId,
             description = filename,
             localFile = localFile,
-            item = ArtifactItem(previewId, filename, ArtifactKind.Pdf, null),
+            item = ArtifactItem(previewId, filename, Kind.Pdf, null),
         )
     }
 

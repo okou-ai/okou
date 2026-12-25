@@ -51,8 +51,11 @@ function builtInGenerationClient(baseUrl: string, token: string) {
   });
 }
 
-function generationRequestSignal(owner?: AbortSignal): AbortSignal {
-  const deadline = AbortSignal.timeout(IMAGE_GENERATION_REQUEST_TIMEOUT_MS);
+function generationRequestSignal(
+  startTimer: typeof AbortSignal.timeout = AbortSignal.timeout,
+  owner?: AbortSignal,
+): AbortSignal {
+  const deadline = startTimer(IMAGE_GENERATION_REQUEST_TIMEOUT_MS);
   return owner ? AbortSignal.any([owner, deadline]) : deadline;
 }
 
@@ -434,7 +437,7 @@ async function getImageGenerationStatus(
   const result = await builtInGenerationClient(baseUrl, token).get({
     headers: {},
     params: { generationId },
-    fetchOptions: { signal: generationRequestSignal(signal) },
+    fetchOptions: { signal },
   });
   if (result.status !== 200) {
     handleError(result, "Failed to get generation status");
@@ -447,13 +450,13 @@ async function reconcileBuiltInGeneration(
   baseUrl: string,
   token: string,
   generationId: string,
-  signal?: AbortSignal,
+  signal: AbortSignal,
 ): Promise<void> {
   const result = await builtInGenerationClient(baseUrl, token).reconcile({
     headers: {},
     params: { generationId },
     body: {},
-    fetchOptions: { signal: generationRequestSignal(signal) },
+    fetchOptions: { signal },
   });
   if (result.status !== 200) {
     handleError(result, "Failed to refresh generation status");
@@ -535,16 +538,11 @@ export class ImageGenerationWaitError extends ApiRequestError {
 
 async function waitForImageGenerationResult(
   accepted: ImageGenerationAcceptedResponse,
+  startTimer: typeof AbortSignal.timeout,
 ): Promise<GenerateWebImageResult> {
+  const signal = startTimer(IMAGE_GENERATION_WAIT_TIMEOUT_MS);
   let notifier: RealtimeNotifier | null = null;
-  const owner = new AbortController();
-  const signal = AbortSignal.any([
-    owner.signal,
-    AbortSignal.timeout(IMAGE_GENERATION_WAIT_TIMEOUT_MS),
-  ]);
   let notifierCreated = false;
-  const startedAt = Date.now();
-  const timeoutMs = IMAGE_GENERATION_WAIT_TIMEOUT_MS;
   let terminalFailure = false;
 
   try {
@@ -553,20 +551,20 @@ async function waitForImageGenerationResult(
       throw new ApiRequestError("Not authenticated", "UNAUTHORIZED", 401);
     }
     const baseUrl = await getBaseUrl();
-    while (!signal.aborted && Date.now() - startedAt < timeoutMs) {
+    while (!signal.aborted) {
       if (accepted.clientReconciliation) {
         await reconcileBuiltInGeneration(
           baseUrl,
           token,
           accepted.generationId,
-          signal,
+          generationRequestSignal(startTimer, signal),
         );
       }
       const status = await getImageGenerationStatus(
         baseUrl,
         token,
         accepted.generationId,
-        signal,
+        generationRequestSignal(startTimer, signal),
       );
       terminalFailure = status.status === "failed";
       const result = readImageGenerationResult(
@@ -577,17 +575,14 @@ async function waitForImageGenerationResult(
         return result;
       }
 
-      const elapsed = Date.now() - startedAt;
-      const remaining = timeoutMs - elapsed;
-      const waitMs = Math.min(IMAGE_GENERATION_POLL_INTERVAL_MS, remaining);
       if (!notifierCreated) {
         notifier = createRealtimeNotifier(accepted.realtime, signal);
         notifierCreated = true;
       }
       if (notifier && !notifier.closed) {
-        await notifier.wait(waitMs);
+        await notifier.wait(IMAGE_GENERATION_POLL_INTERVAL_MS);
       } else {
-        await delay(waitMs, undefined, { signal });
+        await delay(IMAGE_GENERATION_POLL_INTERVAL_MS, undefined, { signal });
       }
     }
   } catch (error) {
@@ -615,7 +610,6 @@ async function waitForImageGenerationResult(
       throw failure;
     }
   } finally {
-    owner.abort();
     await notifier?.close();
   }
 
@@ -638,12 +632,19 @@ export async function getBuiltInGeneration(
   }
   const baseUrl = await getBaseUrl();
   if (options?.refresh) {
-    await reconcileBuiltInGeneration(baseUrl, token, generationId);
+    await reconcileBuiltInGeneration(
+      baseUrl,
+      token,
+      generationId,
+      generationRequestSignal(),
+    );
   }
   const result = await builtInGenerationClient(baseUrl, token).get({
     headers: {},
     params: { generationId },
-    fetchOptions: { signal: generationRequestSignal() },
+    fetchOptions: {
+      signal: generationRequestSignal(),
+    },
   });
   if (result.status !== 200) {
     handleError(result, "Failed to get generation status");
@@ -825,8 +826,12 @@ export async function uploadWebFile(
  */
 export async function generateWebImage(
   options: GenerateWebImageOptions,
+  startTimer: typeof AbortSignal.timeout = AbortSignal.timeout,
 ): Promise<GenerateWebImageResult> {
-  return waitForImageGenerationResult(await submitWebImage(options));
+  return waitForImageGenerationResult(
+    await submitWebImage(options),
+    startTimer,
+  );
 }
 
 /** Submit once without polling. */

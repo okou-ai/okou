@@ -3,10 +3,7 @@ package ai.okou.android.remotedevices
 import java.nio.ByteBuffer
 import kotlin.math.hypot
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 // Read through an acknowledgement so a missing or coalesced event fails on the actual bytes.
@@ -182,10 +179,8 @@ internal class MacTouchpadTest {
         drag.finish()
         input.retire()
         input.selectDisplay(2)
-        assertArrayEquals(
-            pointer(1) + pointer(0) + byteArrayOf(4, 0, 0, 0, 2),
-            input.touchpadBytes(wire),
-        )
+        val expected = pointer(1) + pointer(0) + byteArrayOf(4, 0, 0, 0, 2)
+        assertArrayEquals(expected, input.touchpadBytes(wire))
     }
 
     @Test

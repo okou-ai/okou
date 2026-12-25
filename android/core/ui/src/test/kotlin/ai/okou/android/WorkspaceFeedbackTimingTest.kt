@@ -8,11 +8,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -20,17 +16,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -212,10 +198,8 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
             compose.runOnIdle { round.value = 2 }
             compose.onNodeWithText("Open").assertIsDisplayed().performClick()
             compose.runOnIdle {
-                assertEquals(
-                    listOf(SnackbarResult.Dismissed, SnackbarResult.ActionPerformed),
-                    outcomes,
-                )
+                val expected = listOf(SnackbarResult.Dismissed, SnackbarResult.ActionPerformed)
+                assertEquals(expected, outcomes)
             }
         } finally {
             accessibility.setInteractiveUiTimeout(0)
@@ -259,12 +243,7 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
         val shortMessage = "Saved"
         val content =
             mutableStateOf(
-                ChatFeedbackContent(
-                    message = longMessage,
-                    actionLabel = "Undo",
-                    enabled = true,
-                    showDismiss = true,
-                ),
+                ChatFeedbackContent(longMessage, "Undo", enabled = true, showDismiss = true),
             )
         compose.setContent {
             OkouTheme {
@@ -344,10 +323,8 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
             val shrinkHeights = sampleTransition(shortMessage, shortText, "shrinking")
             val shortBounds = surface.getUnclippedBoundsInRoot()
             val shortHeight = shortBounds.bottom - shortBounds.top
-            assertTrue(
-                "Expected snackbar to shrink: $tallHeight -> $shortHeight",
-                shortHeight < tallHeight,
-            )
+            val diagnostic = "Expected snackbar to shrink: $tallHeight -> $shortHeight"
+            assertTrue(diagnostic, shortHeight < tallHeight)
             assertTrue(
                 "Expected intermediate shrinking height between $shortHeight and $tallHeight, saw $shrinkHeights",
                 shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
@@ -405,12 +382,7 @@ class WorkspaceFeedbackTimingTest : CoreUiActivityFixture() {
     private fun undoSnackbar(threadId: String): ChatFeedbackSnackbar =
         ChatFeedbackSnackbar(
             mutableStateOf(
-                ChatFeedbackContent(
-                    message = "Chat archived",
-                    actionLabel = "Undo",
-                    enabled = true,
-                    showDismiss = true,
-                ),
+                ChatFeedbackContent("Chat archived", "Undo", enabled = true, showDismiss = true),
             ),
             UndoSnackbarTime(),
             undoThreadId = threadId,

@@ -1,20 +1,6 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_FALLBACK_OAUTH_ATTEMPT
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_CODE
-import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_SERVER_CLIENT_ID
-import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_STATE
-import ai.okou.android.CONNECTOR_OAUTH_ATTEMPT
-import ai.okou.android.CONNECTOR_STRAVA_ACCOUNT
-import ai.okou.android.CONNECTOR_STRAVA_MOBILE_URL
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.OkouTheme
-import ai.okou.android.withFixtureScope
-import ai.okou.android.withTouchMode
+import ai.okou.android.*
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
@@ -32,32 +18,10 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -77,17 +41,10 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.job
+import kotlinx.coroutines.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -118,10 +75,8 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             assertEquals(CONNECTOR_GOOGLE_NATIVE_STATE, query["state"])
             assertEquals(CONNECTOR_GOOGLE_NATIVE_CODE, query["code"])
             assertTrue(fixture.oauthCompletionRequests.get() >= 1)
-            assertEquals(
-                ConnectorAccountStatus.Connected,
-                authorized.account("gmail", CONNECTOR_GMAIL_ACCOUNT).status,
-            )
+            val actualStatus = authorized.account("gmail", CONNECTOR_GMAIL_ACCOUNT).status
+            assertEquals(ConnectorAccountStatus.Connected, actualStatus)
         }
 
     @Test
@@ -137,10 +92,8 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             model.resume()
             assertEquals(CONNECTOR_CALENDAR_SECONDARY, authorized.action?.target?.connectionId)
             assertEquals(1, fixture.googleNativeCallbackRequests.size)
-            assertEquals(
-                ConnectorAccountStatus.Connected,
-                authorized.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY).status,
-            )
+            val actual = authorized.account(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_SECONDARY).status
+            assertEquals(ConnectorAccountStatus.Connected, actual)
         }
 
     @Test
@@ -149,8 +102,7 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             val step = model.startGoogleNative()
 
             model.cancelGoogleNativeAuthorization(step.attemptId)
-            val idle = model.await { it.action == null }
-            assertTrue(idle.canChangeAccounts)
+            assertTrue(model.await { it.action == null }.canChangeAccounts)
             assertEquals(0, fixture.googleNativeCallbackRequests.size)
             assertEquals(0, fixture.oauthCompletionRequests.get())
 
@@ -184,10 +136,8 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
             assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
             assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
             assertEquals(1, reverifyCalls.get())
-            assertEquals(
-                listOf("gmail" to "android", "gmail" to null),
-                fixture.oauthStartNativeAuthorizations.toList(),
-            )
+            val expected = listOf("gmail" to "android", "gmail" to null)
+            assertEquals(expected, fixture.oauthStartNativeAuthorizations.toList())
 
             model.openBrowser { url ->
                 assertEquals(CONNECTOR_AUTHORIZATION_URL, url.toString())
@@ -418,10 +368,8 @@ internal class NativeAuthorizationSheetTest {
             }
             assertEquals(1, strava.launchCalls.get())
             assertEquals(CONNECTOR_STRAVA_MOBILE_URL, strava.launchedUrl.get()?.toString())
-            assertEquals(
-                listOf("strava" to "android"),
-                fixture.oauthStartNativeAuthorizations.toList(),
-            )
+            val expected = listOf("strava" to "android")
+            assertEquals(expected, fixture.oauthStartNativeAuthorizations.toList())
 
             val step =
                 model.uiState.value.action?.authorization as ConnectorAuthorization.StravaNative
@@ -638,17 +586,13 @@ internal class NativeAuthorizationSheetTest {
         }
     }
 
-    private fun withBasicAuthSheet(id: String, block: ((Boolean) -> Unit) -> Unit) {
+    private fun withBasicAuthSheet(id: String, block: ((Boolean) -> Unit) -> Unit) =
         withTouchMode(false) {
             compose.activityRule.scenario.recreate()
             ConnectorApiFixture().use { fixture ->
                 withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
                     val authorization =
-                        CustomConnectorAuthorization(
-                            service = fixture.service,
-                            scope = scope,
-                            onSessionFailure = { throw it },
-                        )
+                        CustomConnectorAuthorization(fixture.service, scope, { throw it })
                     val connector =
                         CustomConnectorDefinition(
                             id = id,
@@ -687,11 +631,7 @@ internal class NativeAuthorizationSheetTest {
                     compose.setContent {
                         OkouTheme(dark = false) {
                             if (visible) {
-                                CustomConnectorAuthorizationSheet(
-                                    authorization = authorization,
-                                    state = state,
-                                    cancel = {},
-                                )
+                                CustomConnectorAuthorizationSheet(authorization, state, cancel = {})
                             }
                         }
                     }
@@ -699,7 +639,6 @@ internal class NativeAuthorizationSheetTest {
                 }
             }
         }
-    }
 
     private fun withDirectory(
         initialState: Lifecycle.State,

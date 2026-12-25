@@ -1,9 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.assertSearchCount
+import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.OkouLineHeightRatio
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.workflows.WorkflowDraftOutcome
@@ -14,53 +11,11 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -68,20 +23,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -459,10 +405,8 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         val row = tag(rowTag).assertIsDisplayed()
         val resultBounds = row.fetchSemanticsNode().boundsInRoot
         val resultUnclippedBounds = row.bounds()
-        assertTrue(
-            "Reachable result height: ${resultBounds.height} px",
-            resultBounds.height >= with(compose.density) { 48.dp.toPx() },
-        )
+        val diagnostic = "Reachable result height: ${resultBounds.height} px"
+        assertTrue(diagnostic, resultBounds.height >= with(compose.density) { 48.dp.toPx() })
         row.performTouchInput { click() }
         awaitTag("workflow_detail_title").assertTextContains(app.fixture.releaseTitle)
         back()
@@ -488,10 +432,8 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
                 ?.boundsInRoot
                 ?.bottom ?: bounds.top
         val visibleHeight = bounds.bottom - maxOf(bounds.top, tabsBottom)
-        assertTrue(
-            "Edit action unobscured height: ${visibleHeight}px",
-            visibleHeight >= with(compose.density) { 48.dp.toPx() },
-        )
+        val diagnostic = "Edit action unobscured height: ${visibleHeight}px"
+        assertTrue(diagnostic, visibleHeight >= with(compose.density) { 48.dp.toPx() })
         edit.performTouchInput { click() }
         waitForTag("workflow_editor_fields")
     }
@@ -556,8 +498,7 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         val back = PredictiveBackGesture(compose)
         back.start()
         assertEquals(bounds, editor.bounds())
-        unmergedTag("workflow_detail_title").assertDoesNotExist()
-        assertMissing("Discard unsaved changes?")
+        assertMissing(unmergedTag("workflow_detail_title"), text("Discard unsaved changes?"))
         back.commit()
         assertDisplayed("Discard unsaved changes?")
         text("Keep editing").performClick()
@@ -678,10 +619,8 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
         val revealedTabs = unmergedTag("workflow_tab_automations")
 
         back.assertSlides(editor)
-        assertTrue(
-            "Expected underlay scroll to wait until Back commits",
-            revealedHeading.bounds().top < revealedTabs.bounds().bottom - 1.dp,
-        )
+        val diagnostic = "Expected underlay scroll to wait until Back commits"
+        assertTrue(diagnostic, revealedHeading.bounds().top < revealedTabs.bounds().bottom - 1.dp)
         back.cancel()
         editor.assertIsDisplayed()
         back.assertSlides(editor)
@@ -861,19 +800,16 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         assertMissing(row, text(message))
         tag("workflow_row_$WORKFLOW_SHARED").assertIsDisplayed()
         selectScope("All")
-        row.assertIsDisplayed()
-        text(message).assertDoesNotExist()
+        assertDisplayedWithout(row, text(message))
         leaveSearchCategory()
         val nextRead = CountDownLatch(1)
-        val chats = app.fixture.chats
-        chats.commandResponse = { request ->
+        app.fixture.chats.commandResponse = { request ->
             if (request.requestUrl?.encodedPath == "/api/workflows") nextRead.await()
             originalResponse(request)
         }
         releaseLatches(nextRead) {
             openWorkflowsHub()
-            row.assertIsDisplayed()
-            text(message).assertDoesNotExist()
+            assertDisplayedWithout(row, text(message))
             compose.activityRule.scenario.recreate()
             row.assertIsDisplayed()
             text(message).assertDoesNotExist()
@@ -1033,14 +969,12 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         save.assertIsNotEnabled()
         back()
         text(discardMessage()).assertIsDisplayed()
-        text("Discard").performClick()
-        tag("workflow_toggle_weekday").performClick()
+        clickThrough(text("Discard"), tag("workflow_toggle_weekday"))
         waitFor("Enabled")
         partialText(" · Shanghai (UTC+8)").assertIsDisplayed()
         assertTrue(app.fixture.active.get())
         ruleNode("weekday", "Edit").performClick()
-        assertDisplayed("Shanghai (UTC+8)")
-        text(staysPaused).assertDoesNotExist()
+        assertDisplayedWithout(text("Shanghai (UTC+8)"), text(staysPaused))
         back()
         tag("workflow_use").performTouchInput { click() }
         awaitTag("message_input").assertTextContains("/release-review Keep my existing draft")
@@ -1127,8 +1061,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             resizeWindow("en-rUS-w412dp-h892dp")
             waitForTag("message_input")
             back()
-            tag("workflow_directory").assertIsDisplayed()
-            tag("workflow_detail").assertDoesNotExist()
+            assertDisplayedWithout(tag("workflow_directory"), tag("workflow_detail"))
             create.assertIsFocused()
         }
     }
@@ -1138,8 +1071,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         app.fixture.disconnectDraftRead = true
         val error = "Couldn’t open the new chat draft. Your draft is kept."
-        assertDisplayed("Workflow instructions")
-        text(error).assertDoesNotExist()
+        assertDisplayedWithout(text("Workflow instructions"), text(error))
         val use = tag("workflow_use").assertIsEnabled()
         use.pressEnter()
         compose.waitForRetryError(error)
@@ -1271,9 +1203,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
                 latestPurpose
         }
         instruction.assertTextContains("Check the launch owner.")
-        assertTrue(
-            text(error).displayedBounds().bottom <= save.assertIsEnabled().bounds().top,
-        )
+        assertTrue(text(error).displayedBounds().bottom <= save.assertIsEnabled().bounds().top)
         instruction.performTextReplacement("Check the launch owner and date.")
         text(error).assertDoesNotExist()
         clickThrough("Cancel", "Discard")
@@ -1582,10 +1512,8 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
         tag("workflow_save").assertIsEnabled().performClick()
         waitForTag("workflow_detail_title")
         awaitAnyMatch(hasText(path) and isEnabled()).performScrollTo().performClick()
-        assertEquals(
-            mapOf(path to "Later server edit", "template.txt" to "Summary"),
-            fixture.releaseFiles,
-        )
+        val expected = mapOf(path to "Later server edit", "template.txt" to "Summary")
+        assertEquals(expected, fixture.releaseFiles)
         field.assertTextContains("Later server edit")
     }
 
@@ -1596,8 +1524,7 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
         inMenu("Sharing").performClick()
         text("Workspace members can edit").performClick()
         text("Save").assertIsEnabled()
-        text("Cancel").performClick()
-        desc("Actions for Release checklist").performClick()
+        clickThrough(text("Cancel"), desc("Actions for Release checklist"))
         inMenu("Delete workflow").performClick()
         text("Delete").assertIsEnabled()
         text("Cancel").performClick()
@@ -1973,24 +1900,6 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         assertDisplayed("Weekdays at 10:00")
     }
 
-    private fun pickWorkflowTime(field: SemanticsNodeInteraction, hour: Int, minute: Int) {
-        field.pressEnter()
-        for ((part, label) in
-            listOf("Select hour" to "$hour o'clock", "Select minutes" to "$minute minutes")) {
-            node(hasContentDescription(part) and hasAnyAncestor(isDialog()))
-                .performSemanticsAction(SemanticsActions.OnClick)
-            // The dial's own mark: the field above also names the picked value.
-            val mark =
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.ContentDescription,
-                    listOf(label),
-                ) and hasAnyAncestor(isDialog())
-            awaitAnyMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
-        }
-        node(hasText("Select") and hasAnyAncestor(isDialog())).assertIsEnabled().performClick()
-        node(isDialog()).assertDoesNotExist()
-    }
-
     @Test
     fun calendarRuleComparesAndValidatesTheSavedCalendarId() {
         app.fixture.calendarId = "primary"
@@ -2042,10 +1951,8 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         fun JsonObject.eventName() =
             getValue("eventConfig").jsonObject.getValue("event").jsonPrimitive.content
         val request = requestJson("POST") { it.endsWith("/automations") }
-        assertEquals(
-            "google-calendar-event-updated",
-            request.getValue("eventType").jsonPrimitive.content,
-        )
+        val actual = request.getValue("eventType").jsonPrimitive.content
+        assertEquals("google-calendar-event-updated", actual)
         assertEquals("event_updated", request.eventName())
         ruleNode(ruleId, "Edit").assertIsDisplayed().performClick()
         waitForTag("workflow_save")
@@ -2056,10 +1963,8 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         calendar.performTextReplacement(editedCalendarId)
         save.assertIsEnabled().performClick()
         waitExists(hasText(editedCalendarId) and ruleAncestor(ruleId))
-        assertEquals(
-            "event_updated",
-            requestJson("PATCH") { it.endsWith("/calendar-updated") }.eventName(),
-        )
+        val actualEventName = requestJson("PATCH") { it.endsWith("/calendar-updated") }.eventName()
+        assertEquals("event_updated", actualEventName)
     }
 
     @Test
@@ -2317,8 +2222,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
                     compose.runOnIdle { chat !in chats.uiState.value.pendingRowActions }
                 }
                 advanceFrame()
-                readFeedback.assertIsDisplayed()
-                feedback.assertDoesNotExist()
+                assertDisplayedWithout(readFeedback, feedback)
                 advance(5_300)
                 readFeedback.assertDoesNotExist()
                 feedback.assertIsDisplayed()
@@ -2555,10 +2459,8 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             val ruleTag = "workflow_rule_calendar-created"
             val ruleRow = awaitAnyMatch(hasTestTag(ruleTag)).assertIsDisplayed()
             ruleNode("calendar-created", "Edit").assertIsDisplayed().assertIsFocused()
-            assertTrue(
-                "Expected newly created event rule below sticky tabs",
-                ruleRow.bounds().top >= automationsTab.bounds().bottom - 1.dp,
-            )
+            val diagnostic = "Expected newly created event rule below sticky tabs"
+            assertTrue(diagnostic, ruleRow.bounds().top >= automationsTab.bounds().bottom - 1.dp)
         }
 
     @Test
@@ -2635,8 +2537,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             advance(300)
         }
         waitForTag("workflow_editor_fields")
-        assertDisplayed("Add automation")
-        assertMissing("Edit instructions")
+        assertDisplayedWithout("Add automation", "Edit instructions")
     }
 
     @Test
@@ -2682,8 +2583,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             id != null && compose.runOnIdle { chats.uiState.value.threads.any { it.id == id } }
         }
         waitExists(hasContentDescription("Chat actions") and isEnabled())
-        desc("Chat actions").performClick()
-        text("Chat resources").performClick()
+        clickThrough(desc("Chat actions"), text("Chat resources"))
         // The catalog loads independently and inserts its empty notice above the tap target.
         waitFor("No artifacts yet")
         val workflowRow =
@@ -2740,8 +2640,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
         await { requested.get() }
         node(hasTestTag(WorkflowTriggerTag) and hasClickAction()).assertIsDisplayed()
         gate.countDown()
-        val staticSource = hasTestTag(WorkflowTriggerTag) and !hasClickAction()
-        awaitMatch(staticSource).assertIsDisplayed()
+        awaitMatch(hasTestTag(WorkflowTriggerTag) and !hasClickAction()).assertIsDisplayed()
     }
 
     @Test
@@ -2954,8 +2853,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         openArtifactFromWorkspaceSearch("launch summary", fixture.summary.title)
         openArtifactSource()
         waitForWorkflowTrigger().performClick()
-        val use = hasTestTag("workflow_use") and isEnabled()
-        awaitMatch(use).performClick()
+        awaitMatch(hasTestTag("workflow_use") and isEnabled()).performClick()
         waitExists(hasTestTag("message_input") and hasText("/release-review", substring = true))
         return fixture
     }
@@ -2971,10 +2869,8 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     private fun openArtifactSource() {
         val source = hasText("View source conversation")
         val menu = hasContentDescription("More actions") and inTag("artifact_image_toolbar")
-        waitExists(menu)
-        node(menu).performClick()
-        waitExists(source)
-        node(source).performClick()
+        awaitMatch(menu).performClick()
+        awaitMatch(source).performClick()
     }
 
     private fun waitForArtifactPreview(title: String) =
@@ -2993,13 +2889,11 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         openWorkflowDetail()
         useInChat()
         desc("Back").assertIsDisplayed()
-        tag("workspace_search_entry").performClick()
-        tag("search_type_Messages").performClick()
+        clickThrough(tag("workspace_search_entry"), tag("search_type_Messages"))
         tag("chat_search_query").performTextInput("Project")
         awaitAnyMatch(searchHit(reply)).performClick()
         waitForTag("conversation_find_hit")
-        tag("chat_list").assertIsDisplayed()
-        assertMissing(tag("chat_search"), desc("Back"))
+        assertDisplayedWithout(tag("chat_list"), tag("chat_search"), desc("Back"))
     }
 
     @Test
@@ -3036,8 +2930,7 @@ internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
         awaitTag("workflow_detail_title").assertTextContains(renamed)
         back()
         assertSearchState("All", "launch")
-        text(renamed).assertIsDisplayed()
-        text(originalTitle).assertDoesNotExist()
+        assertDisplayedWithout(text(renamed), text(originalTitle))
     }
 
     @Test
@@ -3531,10 +3424,7 @@ internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
                     WorkflowGmailFixtureMatch(
                         from = WorkflowGmailFixtureTextMatch(contains = "release@example.test"),
                         subject =
-                            WorkflowGmailFixtureTextMatch(
-                                contains = "Release",
-                                doesNotContain = "newsletter",
-                            ),
+                            WorkflowGmailFixtureTextMatch("Release", doesNotContain = "newsletter"),
                         body =
                             WorkflowGmailFixtureTextMatch(
                                 doesNotContainAny = listOf("draft, only", "internal"),

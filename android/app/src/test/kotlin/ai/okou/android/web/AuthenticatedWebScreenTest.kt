@@ -1,22 +1,9 @@
 package ai.okou.android.web
 
-import ai.okou.android.ActivityComposeFixture
+import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouThemeMode
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.chat.BrowserSessionCard
-import ai.okou.android.chat.BrowserSessionModel
-import ai.okou.android.chat.ConversationActionCardStores
-import ai.okou.android.chat.ConversationActionCards
-import ai.okou.android.chat.LocalConversationActionCards
-import ai.okou.android.chat.browserSessionWire
+import ai.okou.android.chat.*
 import ai.okou.android.designsystem.foundations.OkouLightColors
-import ai.okou.android.jsonResponse
-import ai.okou.android.setOkouContent
-import ai.okou.android.withViewModelStore
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -42,14 +29,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -57,12 +38,8 @@ import androidx.lifecycle.ViewModelStoreOwner
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -91,12 +68,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
             workspaceId = "org-a",
         )
     private val cardSessionScope =
-        AuthenticatedWebSessionScope(
-            apiOrigin = BuildConfig.API_ORIGIN,
-            userId = "user-1",
-            sessionId = "sess-1",
-            workspaceId = "org-1",
-        )
+        AuthenticatedWebSessionScope(BuildConfig.API_ORIGIN, "user-1", "sess-1", "org-1")
     private val destination = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
 
     @After
@@ -350,8 +322,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
     private fun requestPopup(mainView: SpyWebView): Pair<Boolean, WebView.WebViewTransport> {
         val transport = mainView.WebViewTransport()
         val message = Message.obtain(Handler(Looper.getMainLooper())).apply { obj = transport }
-        val accepted = mainView.chrome.onCreateWindow(mainView, false, true, message)
-        return accepted to transport
+        return mainView.chrome.onCreateWindow(mainView, false, true, message) to transport
     }
 
     private fun createPopup(mainView: SpyWebView): SpyWebView {
@@ -745,8 +716,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                 val card = tag("browser-session-card")
                 assertTrue(
                     "In-app trailing chevron should render in the shared trailing colour",
-                    OkouLightColors.trailingValue.toArgb() in
-                        card.captureToImage().toPixelMap().buffer,
+                    OkouLightColors.trailingValue.toArgb() in card.pixels().buffer,
                 )
                 card.performClick()
                 val launched = shadowOf(compose.activity).nextStartedActivity

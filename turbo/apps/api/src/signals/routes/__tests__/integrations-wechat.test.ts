@@ -26,6 +26,7 @@ import { assert, beforeEach, describe, expect, it, test } from "vitest";
 import { object } from "zod";
 
 import { createTestWorker } from "../../../../scripts/worker-test-runtime.mjs";
+import { requestDeadline } from "../../../__tests__/deadline";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -219,31 +220,6 @@ async function joinWorkspace(actor: Actor): Promise<void> {
 function signIn(actor: Actor): typeof AUTH {
   createRouteMocks(context).clerk.session(actor.userId, actor.orgId);
   return AUTH;
-}
-
-function controlWechatLongPollDeadline(): () => void {
-  let current: AbortController | undefined;
-  context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
-    if (milliseconds !== 40_000) {
-      return undefined;
-    }
-    current = new AbortController();
-    return current.signal;
-  });
-  return () => {
-    if (!current) {
-      throw new Error("Expected a pending WeChat long-poll deadline");
-    }
-    const deadline = current;
-    current = undefined;
-    context.mocks.abortSignal.timeout.mockReset();
-    deadline.abort(
-      new DOMException(
-        "The operation was aborted due to timeout",
-        "TimeoutError",
-      ),
-    );
-  };
 }
 
 function waitForProviderRequestAbort(request: Request): Promise<void> {
@@ -573,20 +549,24 @@ describe("WeChat QR owner binding", () => {
     const member = await newMember();
     const scanner = `scanner-${member.userId}`;
     const id = await startAttempt(member);
-    const expireDeadline = controlWechatLongPollDeadline();
+    const deadline = requestDeadline(40_000);
 
     server.use(
       http.get(
         `${TENCENT}/ilink/bot/get_qrcode_status`,
         async ({ request }) => {
-          expireDeadline();
+          deadline.expire();
           await waitForProviderRequestAbort(request);
           return HttpResponse.json(confirmed(scanner));
         },
       ),
     );
 
-    await expect(poll(member, id)).resolves.toMatchObject({
+    await expect(
+      deadline.run(() => {
+        return poll(member, id);
+      }),
+    ).resolves.toMatchObject({
       status: 200,
       body: { status: "waiting" },
     });
@@ -613,7 +593,7 @@ describe("WeChat QR owner binding", () => {
     const tencent = installWechat();
     const member = await newMember();
     const id = await startAttempt(member);
-    const expireDeadline = controlWechatLongPollDeadline();
+    const deadline = requestDeadline(40_000);
     const pollEntered = createDeferredPromise<void>(context.signal);
 
     server.use(
@@ -627,13 +607,15 @@ describe("WeChat QR owner binding", () => {
       ),
     );
 
-    const pendingPoll = poll(member, id);
+    const pendingPoll = deadline.run(() => {
+      return poll(member, id);
+    });
     await pollEntered.promise;
     await accept(
       wechatApi().cancel({ headers: signIn(member), body: { id } }),
       [204],
     );
-    expireDeadline();
+    deadline.expire();
 
     await expect(pendingPoll).resolves.toMatchObject({
       status: 200,
@@ -650,13 +632,13 @@ describe("WeChat QR owner binding", () => {
     installWechat();
     const member = await newMember();
     const id = await startAttempt(member);
-    const expireDeadline = controlWechatLongPollDeadline();
+    const deadline = requestDeadline(40_000);
 
     server.use(
       http.get(
         `${TENCENT}/ilink/bot/get_qrcode_status`,
         async ({ request }) => {
-          expireDeadline();
+          deadline.expire();
           await waitForProviderRequestAbort(request);
           return HttpResponse.json({ status: "wait" });
         },
@@ -664,9 +646,11 @@ describe("WeChat QR owner binding", () => {
     );
 
     await expect(
-      wechatApi().poll({
-        headers: signIn(member),
-        body: { id, verifyCode: "123456" },
+      deadline.run(() => {
+        return wechatApi().poll({
+          headers: signIn(member),
+          body: { id, verifyCode: "123456" },
+        });
       }),
     ).rejects.toThrow("Unknown response status 500");
 

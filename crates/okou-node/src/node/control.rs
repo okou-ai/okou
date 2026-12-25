@@ -60,6 +60,7 @@ enum ControlMessage {
         name: Option<String>,
     },
     RefreshIrohTransport,
+    RefreshLocalAgentHooks,
     PrepareUpdate,
     AccessRevoked,
     DevAgentAccessRevoked,
@@ -95,6 +96,17 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let _doctor = crate::doctor::listen(&crate::doctor::embedded_path(&options.home), ctx.clone())
         .map(tokio_util::task::AbortOnDropHandle::new)
         .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
+    #[cfg(target_os = "macos")]
+    let _local_agent = {
+        ctx.local_agent
+            .set_hooks_health(crate::local_agent::hooks::inspect_hooks(&options.home));
+        crate::local_agent::server::listen(
+            &crate::doctor::embedded_path(&options.home),
+            ctx.local_agent.clone(),
+        )
+        .map(tokio_util::task::AbortOnDropHandle::new)
+        .map_err(|err| tracing::warn!(%err, "Desktop local-agent hook listener unavailable"))
+    };
 
     let ready = serde_json::json!({
         "type": "ready",
@@ -255,6 +267,11 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                         .map_err(|e| e.to_string())?;
                     stdout.flush().await.map_err(|e| e.to_string())?;
                 }
+            }
+            ControlMessage::RefreshLocalAgentHooks => {
+                #[cfg(target_os = "macos")]
+                ctx.local_agent
+                    .set_hooks_health(crate::local_agent::hooks::inspect_hooks(&options.home));
             }
             ControlMessage::V3Presence { channel } => {
                 let (client, rx, task) = super::v3_presence::Client::start(channel);

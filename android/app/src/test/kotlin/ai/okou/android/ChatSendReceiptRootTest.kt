@@ -2,12 +2,10 @@ package ai.okou.android
 
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftInput
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.TextDisposition
+import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
@@ -15,29 +13,7 @@ import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
@@ -49,16 +25,8 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -199,8 +167,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         awaitConversation { editor?.uiState?.value?.entry(ComposerTarget())?.text == prompt }
         val notice = text(str(R.string.composer_first_send_rejected))
         notice.assertDoesNotExist()
-        back.performClick()
-        text("New Message").performClick()
+        clickThrough(back, text("New Message"))
         input.assertTextContains(prompt)
         notice.assertDoesNotExist()
     }
@@ -246,10 +213,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             input.performTextInput("Keep this newer draft")
             val retryLabel = str(R.string.conversation_delivery_retry)
             compose
-                .onNode(
-                    hasText(retryLabel) and hasClickAction(),
-                    useUnmergedTree = true,
-                )
+                .onNode(hasText(retryLabel) and hasClickAction(), useUnmergedTree = true)
                 .assertIsEnabled()
                 .assertTouchHeightIsEqualTo(48.dp)
                 .performTouchInput { click() }
@@ -434,7 +398,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         node(stop).assertIsDisplayed().assertHasClickAction()
         tag("conversation").performScrollToIndex(12)
         waitExists(hasTestTag("conversation_jump"), 5_000)
-        desc(str(R.string.chat_actions)).assertIsDisplayed()
+        desc(str(ChatListR.string.chat_actions)).assertIsDisplayed()
         node(stop).assertIsDisplayed().assertHasClickAction()
     }
 
@@ -515,8 +479,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val continueAction =
                 hasText(draftApp.getString(UiR.string.conversation_action_continue)) and
                     hasClickAction()
-            waitExists(continueAction)
-            node(continueAction).performClick()
+            awaitMatch(continueAction).performClick()
             awaitConversation { remote.inputs.isNotEmpty() }
             val submitted = remote.inputs.single()
             val id = submitted.getValue("clientEventId").jsonPrimitive.content
@@ -601,7 +564,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val rendered = unmergedText(url).textLayoutResult().layoutInput.text
             assertTrue(rendered.getLinkAnnotations(0, rendered.length).isEmpty())
             val copy = desc("Copy reply")
-            val clipboard = compose.runOnIdle {
+            val clipboard = onIdle {
                 compose.activity.getSystemService(ClipboardManager::class.java)
             }
             fun verifyCopy(
@@ -610,10 +573,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 feedbackRes: Int,
             ) {
                 copyNow()
-                compose.waitUntil(5_000) {
-                    compose.runOnIdle {
-                        clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expectedClip
-                    }
+                waitIdle(5_000) {
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() == expectedClip
                 }
                 waitExists(feedbackMatcher(str(feedbackRes)), 5_000)
             }
@@ -630,10 +591,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             }
             copy.performClick()
             waitExists(feedbackMatcher(str(R.string.conversation_reply_copy_failed)), 5_000)
-            assertEquals(
-                wholeReply,
-                compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() },
-            )
+            val actual = compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }
+            assertEquals(wholeReply, actual)
             assertEquals(
                 firstSend.threadId,
                 editor?.uiState?.value?.entry(ComposerTarget())?.pending?.threadId,
@@ -706,10 +665,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             waitTag("artifact_preview_title")
             waitExists(hasText(contents))
 
-            assertTrue(
-                "Expected workspace draft preview in detail route rather than Dialog",
-                !hasAny(isDialog()),
-            )
+            val diagnostic = "Expected workspace draft preview in detail route rather than Dialog"
+            assertTrue(diagnostic, !hasAny(isDialog()))
             tag("chat_list").assertIsDisplayed()
 
             val expandLabel = str(MediaR.string.artifact_preview_expand)
@@ -840,8 +797,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     private fun receipt(target: ComposerTarget) =
         editor?.uiState?.value?.entry(target)?.receipt?.disposition
 
-    private fun emptyCatchUpResponse() = jsonResponse("""{"events":{},"notFoundThreads":[]}""")
-
     private fun createdEventResponse() =
         jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
             .setResponseCode(201)
@@ -936,10 +891,8 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             val feedback =
                 node(isPopup() and hasAnyDescendant(hasText("File saved"))).screenBounds()
             val layout = label.textLayoutResult()
-            assertTrue(
-                "The save confirmation clips the bottom of its text: $feedback",
-                layout.getLineBottom(layout.lineCount - 1) <= layout.size.height,
-            )
+            val diagnostic = "The save confirmation clips the bottom of its text: $feedback"
+            assertTrue(diagnostic, layout.getLineBottom(layout.lineCount - 1) <= layout.size.height)
             assertTrue(
                 "Save feedback $feedback covers the preview title $titleBounds",
                 !feedback.overlaps(titleBounds),
@@ -972,14 +925,13 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
         val source = FileProvider.getUriForFile(rootApp, authority, file)
         val destination = Uri.parse("content://save-fixture/$fileName")
         val written = ByteArrayOutputStream()
-        val resolver = shadowOf(rootApp.contentResolver)
-        resolver.registerOutputStream(destination, written)
+        shadowOf(rootApp.contentResolver).registerOutputStream(destination, written)
         try {
             node(hasText("New Message") and hasClickAction()).performClick()
             captureOwners()
             awaitConversation { editor?.uiState?.value?.journal != null }
             val target = ComposerTarget()
-            compose.runOnIdle {
+            onIdle {
                 checkNotNull(editor).addAttachments(DraftInput(target.key), listOf(source))
             }
             awaitConversation { uploadGate.started.count == 0L }

@@ -30,7 +30,7 @@ import { literal, object, toJSONSchema, unknown as zUnknown } from "zod";
 
 import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
-import { nowDate } from "../../lib/time";
+import { deadlineAfter, nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { publishOnboardingRecommendationChangedSafely$ } from "../external/realtime";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
@@ -426,11 +426,7 @@ const modelOutputSchema = object({
   forYou: zUnknown().optional(),
 });
 
-function displayText(
-  value: unknown,
-  maxLength: number | null,
-  fallback: string,
-) {
+function displayText(value: unknown, maxLength: number | null, fallback = "") {
   const text = (typeof value === "string" && value.trim()) || fallback;
   // Count code points like Zod so a limit never splits a surrogate pair.
   const characters = Array.from(text);
@@ -535,9 +531,13 @@ async function generateRecommendation(
   const outcome = displayText(
     parsed.data.outcome,
     taskFields.outcome.maxLength,
-    title,
   );
-  const recommendation = { kind, prompt, title, outcome };
+  const recommendation = {
+    kind,
+    prompt,
+    title,
+    ...(outcome ? { outcome } : {}),
+  };
   const card = onboardingCardSchema.safeParse(forYou);
   if (
     args.includeCard &&
@@ -782,24 +782,11 @@ const runAndCompleteJobAttempt$ = command(
     signal.throwIfAborted();
     const recommendation = await set(runJob$, job, signal);
     signal.throwIfAborted();
-    // The previous API requires a non-empty profile overview to read a completed
-    // job. Keep the marker in storage only until those rollback readers retire.
-    const checkpoint = {
-      recommendation: {
-        ...recommendation,
-        profile: {
-          overview: "No profile generated.",
-          professionalIdentity: [],
-          communicationStyle: [],
-          priorities: [],
-        },
-      },
-    };
     const completion = await settle(
       set(
         transitionBackgroundJob$,
         job,
-        { kind: "complete", checkpoint },
+        { kind: "complete", checkpoint: { recommendation } },
         signal,
       ),
       signal,
@@ -943,8 +930,7 @@ export function onboardingRecommendationStatus(args: {
             "Completed onboarding recommendation is missing its result",
           );
         }
-        // Older checkpoints require an outcome. Avoid displaying a repeated
-        // heading when there was no separate detail to show.
+        // Older checkpoints can contain a profile and repeat the title as the outcome.
         const { kind, title, outcome, prompt } = checkpoint.data.recommendation;
         return {
           jobId: job.id,
@@ -986,7 +972,7 @@ export const executeOnboardingRecommendationWork$ = command(
     // Count claim time against the attempt, but retain the lease for failure writes.
     const attemptSignal = AbortSignal.any([
       signal,
-      AbortSignal.timeout(JOB_ATTEMPT_TIMEOUT_MS),
+      deadlineAfter(JOB_ATTEMPT_TIMEOUT_MS),
     ]);
     const job = await set(
       claimBackgroundJob$,

@@ -1,32 +1,11 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.AndroidUpgradeRequired
-import ai.okou.android.api.generated.AndroidUpgradeRequiredError
-import ai.okou.android.api.generated.AndroidUpgradeRequiredErrorCode
-import ai.okou.android.api.generated.ApiError
-import ai.okou.android.api.generated.ApiErrorError
-import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.CreatedThread
-import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.SendRequestVariant2
-import ai.okou.android.api.generated.SendRequestVariant3
-import ai.okou.android.api.generated.SendRequestVariant4
+import ai.okou.android.api.generated.*
+import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.MultipartBody
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
@@ -51,10 +30,8 @@ class ChatCommandBindingsTest {
             json.decodeFromJsonElement<CreateThreadRequest>(fixture.wire("createDefaults"))
         assertSame(CanonicalOptional.Absent, defaults.model)
         val explicitAuto = defaults.copy(model = CanonicalOptional.Present(null))
-        assertEquals(
-            JsonObject(fixture.wire("createDefaults").jsonObject + ("model" to JsonNull)),
-            json.encodeToJsonElement(explicitAuto),
-        )
+        val expected = JsonObject(fixture.wire("createDefaults").jsonObject + ("model" to JsonNull))
+        assertEquals(expected, json.encodeToJsonElement(explicitAuto))
         val created = json.decodeFromJsonElement<CreatedThread>(fixture.wire("created"))
         assertNull(created.selectedModel)
         assertNull(created.serviceTier)
@@ -174,10 +151,8 @@ class ChatCommandBindingsTest {
                 val input = json.decodeFromJsonElement<SendRequest>(fixture.wire(name))
                 val accepted = api.sendInput("Bearer fixture", input)
                 assertEquals(201, accepted.code())
-                assertEquals(
-                    checkNotNull(created.body()).id,
-                    checkNotNull(accepted.body()).threadId,
-                )
+                val expectedId = checkNotNull(created.body()).id
+                assertEquals(expectedId, checkNotNull(accepted.body()).threadId)
                 val sent = server.requireRequest("POST", "/api/chat/events")
                 assertEquals("Bearer fixture", sent.getHeader("Authorization"))
                 assertEquals(fixture.wire(name), json.parseToJsonElement(sent.body.readUtf8()))
@@ -243,7 +218,7 @@ class ChatCommandBindingsTest {
                 }
             }
         withMockApiTransport(tokens = tokens) { server, transport ->
-            server.enqueue(MockResponse().setBody("""{"enabled":true,"required":true}"""))
+            server.enqueueBody("""{"enabled":true,"required":true}""")
             val api = ApiClient(transport)
             val result = runCatching { api.reverify() }
             assertEquals("cancelled", result.exceptionOrNull()?.message)
@@ -260,7 +235,7 @@ class ChatCommandBindingsTest {
                 .addFormDataPart("options", "{}")
                 .build()
         withMockApiTransport(tokens = { "test-session" }) { server, transport ->
-            server.enqueue(MockResponse().setBody("""{"transcript":"Hello","language":"en"}"""))
+            server.enqueueBody("""{"transcript":"Hello","language":"en"}""")
             server.enqueue(MockResponse().setResponseCode(204))
             val api = ApiClient(transport)
             assertEquals("Hello", api.transcribeVoice(body))
@@ -268,10 +243,8 @@ class ChatCommandBindingsTest {
             repeat(2) {
                 val request = server.requireRequest()
                 assertEquals("/api/voice-io/transcribe/segment", request.path)
-                assertEquals(
-                    "multipart/form-data",
-                    request.getHeader("Content-Type")?.substringBefore(';'),
-                )
+                val actual = request.getHeader("Content-Type")?.substringBefore(';')
+                assertEquals("multipart/form-data", actual)
                 assertEquals("Bearer test-session", request.getHeader("Authorization"))
             }
         }
@@ -285,11 +258,9 @@ class ChatCommandBindingsTest {
             val upload = server.url("/storage")
             val meta =
                 """"id":"$id","filename":"voice.wav","contentType":"audio/wav","size":2,"url":"/private""""
-            server.enqueue(
-                MockResponse().setBody("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}"""),
-            )
+            server.enqueueBody("""{$meta,"uploadUrl":"$upload","uploadHeaders":{}}""")
             server.enqueue(MockResponse())
-            server.enqueue(MockResponse().setBody("{$meta}"))
+            server.enqueueBody("{$meta}")
             val api = ApiClient(transport)
             SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
                 val result =

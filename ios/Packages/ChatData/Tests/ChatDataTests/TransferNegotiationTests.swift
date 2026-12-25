@@ -1,0 +1,127 @@
+import ChatData
+import ChatDataTestSupport
+import ChatDomain
+import XCTest
+
+@MainActor
+final class TransferNegotiationTests: XCTestCase {
+  func testSilentTranscriptionReturnsAnEmptyEditAndBoundsTheSurroundingContext() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { req in
+      try req.require("POST", "/api/voice-io/transcribe/segment")
+      return .init(status: 204, body: "")
+    }
+    let padding = String(repeating: "x", count: 1200)
+    let client = VoiceInputClient(client: api.client)
+    let result = try await client.transcribe(
+      pcm: Data(count: 32000), previousTranscript: padding + "last", overlapSeconds: 0,
+      totalSeconds: 1,
+      context: .init(before: padding + "near", selected: "here", after: "next" + padding))
+    XCTAssertEqual(result, "")
+    let upload = try FixtureVoiceSegment(trace.single())
+    XCTAssertEqual(upload.audioByteCount, 32000)
+    let context = try JSONDecoder().decode(
+      VoiceEditorContext.self, from: XCTUnwrap(upload.editorContext))
+    XCTAssertEqual(context.before, String(padding.prefix(996)) + "near")
+    XCTAssertEqual(context.after, "next" + String(padding.prefix(996)))
+    XCTAssertEqual(context.selected, "here")
+    let options = try JSONDecoder().decode(MessageJSON.self, from: upload.options)
+    XCTAssertEqual(options["previousTranscript"]?.string, String(padding.prefix(996)) + "last")
+  }
+
+  func testLongDictationKeepsTheFirstAndLastCheckpointInTheSamePolishRequest() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { req in
+      try req.require("POST", "/api/voice-io/polish/segments")
+      return try .init(json: ["text": "done"])
+    }
+    let chunks = (1...257).map { "word\($0)" }
+    let text = try await VoiceInputClient(client: api.client).polish(["\n"] + chunks + [" "])
+    XCTAssertEqual(text, "done")
+    let transmitted = try XCTUnwrap(trace.single().fields()["segments"]?.elements)
+    XCTAssertLessThanOrEqual(transmitted.count, 128)
+    XCTAssertEqual(
+      transmitted.compactMap(\.string).joined(separator: " "), chunks.joined(separator: " "))
+  }
+
+  func testAQuotaErrorRetainsVoiceSpecificRecoveryInformation() async throws {
+    let api = ChatHTTPFixture.api { req in
+      try req.require("POST", "/api/voice-io/polish/segments")
+      return .init(status: 402, errorCode: "AUDIO_INPUT_QUOTA_EXCEEDED", message: "Limit")
+    }
+    do {
+      _ = try await VoiceInputClient(client: api.client).polish(["grocery list"])
+      XCTFail("Over-quota edit accepted")
+    } catch let error as APIClientError {
+      XCTAssertEqual(error.serverCode, "AUDIO_INPUT_QUOTA_EXCEEDED")
+      XCTAssertEqual(error.statusCode, 402)
+    }
+  }
+
+  private func selectedFile(size: Int) throws -> URL {
+    let files = CacheTestDirectory(owner: self)
+    try FileManager.default.createDirectory(at: files.url, withIntermediateDirectories: true)
+    let file = files.url.appendingPathComponent("notes.txt")
+    try Data().write(to: file)
+    let output = try FileHandle(forWritingTo: file)
+    defer { try? output.close() }
+    try output.truncate(atOffset: UInt64(size))
+    return file
+  }
+
+  func testOverLimitFileIsRejectedBeforeAnyUploadIsAllocated() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { _ in throw URLError(.unsupportedURL) }
+    let file = try selectedFile(size: 512 * 1024 * 1024 + 1)
+    do {
+      _ = try await api.commands.uploadAttachment(
+        file: file, filename: "notes.txt", contentType: "text/plain")
+      XCTFail("Oversized file accepted")
+    } catch ChatError.invalidContract(let reason) { XCTAssertTrue(reason.contains("512")) }
+    XCTAssertTrue(trace.all.isEmpty)
+  }
+
+  func testMalformedPartPlanReleasesTheAllocatedUploadWithoutSendingAnyBytes() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { req in
+      if req.url?.lastPathComponent == "prepare" {
+        try req.require("POST", "/api/uploads/prepare")
+        return .init(
+          body: """
+            {"id":"\(fixtureRun)","filename":"notes.txt","contentType":"text/plain","multipart":{"uploadId":"upload-1","partSize":5242880,"parts":[{"partNumber":2,"uploadUrl":"https://storage.invalid/part"}]}}
+            """)
+      }
+      try req.require("POST", "/api/uploads/multipart/abort")
+      return .init(status: 204, body: "")
+    }
+    let file = try selectedFile(size: 5 * 1024 * 1024)
+    do {
+      _ = try await api.commands.uploadAttachment(
+        file: file, filename: "notes.txt", contentType: "text/plain")
+      XCTFail("Gap in multipart plan accepted")
+    } catch APIClientError.incompatibleData {
+      XCTAssertEqual(trace.all.compactMap { $0.url?.lastPathComponent }, ["prepare", "abort"])
+    }
+    XCTAssertEqual(try trace.all.first?.fields()["multipart"], .bool(true))
+    XCTAssertEqual(try trace.all.last?.fields()["uploadId"]?.string, "upload-1")
+  }
+
+  func testAnInsecureObjectDestinationCannotReceiveAnUploadedDocument() async throws {
+    let trace = RequestEvidence()
+    let api = trace.server { req in
+      try req.require("POST", "/api/uploads/prepare")
+      return .init(
+        body: """
+          {"id":"\(fixtureRun)","filename":"notes.txt","contentType":"text/plain","uploadUrl":"http://storage.invalid/notes","uploadHeaders":{}}
+          """)
+    }
+    let file = try selectedFile(size: 10)
+    do {
+      _ = try await api.commands.uploadAttachment(
+        file: file, filename: "notes.txt", contentType: "text/plain")
+      XCTFail("Insecure PUT accepted")
+    } catch APIClientError.invalidURL {
+      XCTAssertEqual(try trace.single().url?.lastPathComponent, "prepare")
+    }
+  }
+}

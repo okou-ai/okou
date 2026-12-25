@@ -94,8 +94,9 @@ internal fun ComposerReferenceField(
                     val name =
                         when (target) {
                             is ComposerMentionTarget.Chat,
-                            is ComposerMentionTarget.Project,
-                            is ComposerMentionTarget.Computer -> token.drop(1)
+                            is ComposerMentionTarget.Project -> token.drop(1)
+                            is ComposerMentionTarget.Computer ->
+                                token.drop(1).withChromeProfileNames(target.chromeProfiles)
                             else -> token
                         }
                     marks.getValue(target.kind).display(name)

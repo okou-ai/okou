@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0](https://github.com/okou-ai/okou/compare/runner-host-v0.13.6...runner-host-v0.14.0) (2026-12-24)
+
+
+### Features
+
+* **runner:** record and upload network details only for debug runs ([#59458](https://github.com/okou-ai/okou/issues/59458)) ([3c14bf8](https://github.com/okou-ai/okou/commit/3c14bf803f9fcd7f27e6f276c9112740323bd665))
+
+## [0.13.6](https://github.com/okou-ai/okou/compare/runner-host-v0.13.5...runner-host-v0.13.6) (2026-12-24)
+
+
+### Bug Fixes
+
+* **runner-host:** retry read-only systemctl queries on transient dbus disconnects ([#59311](https://github.com/okou-ai/okou/issues/59311)) ([456e159](https://github.com/okou-ai/okou/commit/456e159559d3e3554913ab2546478094c6837205))
+
 ## [0.13.5](https://github.com/okou-ai/okou/compare/runner-host-v0.13.4...runner-host-v0.13.5) (2026-12-23)
 
 ## [0.13.4](https://github.com/okou-ai/okou/compare/runner-host-v0.13.3...runner-host-v0.13.4) (2026-12-23)

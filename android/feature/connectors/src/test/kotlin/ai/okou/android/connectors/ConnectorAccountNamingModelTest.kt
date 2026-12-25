@@ -1,12 +1,6 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.FixtureCustomConnector
-import ai.okou.android.FixtureCustomField
-import ai.okou.android.RenameFieldError
+import ai.okou.android.*
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.text.TextRange
 import java.util.concurrent.Executors
@@ -106,10 +100,8 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             model.submitRename(editor, "gmail@example.com")
             val renamed = model.await { it.action?.result == ConnectorResult.Renamed }
             assertEquals(1, fixture.renameRequests.get())
-            assertEquals(
-                "gmail@example.com",
-                renamed.account("gmail", CONNECTOR_GMAIL_ACCOUNT).displayName,
-            )
+            val actual = renamed.account("gmail", CONNECTOR_GMAIL_ACCOUNT).displayName
+            assertEquals("gmail@example.com", actual)
         }
 
     @Test
@@ -118,16 +110,14 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             model.startBrowserAuth(accountId = CONNECTOR_CALENDAR_SECONDARY, open = true)
             fixture.reauthorizeCalendar()
             model.checkAuthorization()
-            val reauthorized = model.awaitAuthorized()
-            assertFalse(reauthorized.action?.addedAccount == true)
+            assertFalse(model.awaitAuthorized().action?.addedAccount == true)
         }
 
         withModel("gmail") { fixture, model ->
             model.startBrowserAuth(open = true)
             fixture.authorizeGmail(displayName = "Existing mailbox")
             model.checkAuthorization()
-            val deduplicated = model.awaitAuthorized()
-            assertTrue(deduplicated.action?.addedAccount == true)
+            assertTrue(model.awaitAuthorized().action?.addedAccount == true)
             model.dismissAction()
 
             assertFalse(model.openPostConnectNaming(CONNECTOR_GMAIL_ACCOUNT))
@@ -187,13 +177,9 @@ internal class ConnectorAccountNamingModelTest : ConnectorModelTestFixture() {
             model.dismissAction()
 
             // Proactive reconnect on the saved account must not mark addedAccount.
-            model.openCustomAuthorization(
-                connectionId = httpAccountId,
-                proactiveReconnect = true,
-            )
+            model.openCustomAuthorization(httpAccountId, proactiveReconnect = true)
             model.customAuthorization.submitValues(mapOf("api_key" to "secret-2"))
-            val reconnected = model.awaitAuthorized()
-            assertFalse(reconnected.action?.addedAccount == true)
+            assertFalse(model.awaitAuthorized().action?.addedAccount == true)
             model.dismissAction()
 
             // Automatic OAuth custom connector add emits addedAccount and opens naming.

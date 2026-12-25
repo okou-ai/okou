@@ -5,20 +5,14 @@ import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
 import androidx.test.core.app.ApplicationProvider
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Locale
 import java.util.TimeZone
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -75,10 +69,8 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
                 it
             }
 
-        assertEquals(
-            listOf("Jan 1, 2025", "Jun 4", "Today", "Yesterday", "Dec 28, 2023", null),
-            groups.keys.map { it?.let(dates::dayLabel) },
-        )
+        val expected = listOf("Jan 1, 2025", "Jun 4", "Today", "Yesterday", "Dec 28, 2023", null)
+        assertEquals(expected, groups.keys.map { it?.let(dates::dayLabel) })
         assertEquals(listOf(yesterday, yesterdayMorning), groups[dates.dayOf(yesterday)])
         assertEquals(listOf(null), groups[null])
         assertEquals("10:00", dates.clockTime(old))
@@ -109,10 +101,8 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
                 utc12.contains("6:30") && utc12.contains("PM"),
             )
             val japan12 = formatClockTime(context, Locale.JAPAN, instant, utc)
-            assertTrue(
-                "Expected Japanese 12h UTC time in $japan12",
-                japan12.contains("6:30") && !japan12.contains("PM"),
-            )
+            val diagnostic = "Expected Japanese 12h UTC time in $japan12"
+            assertTrue(diagnostic, japan12.contains("6:30") && !japan12.contains("PM"))
             val pacific12 = formatShortDateTime(context, Locale.US, instant, pacific)
             assertTrue(
                 "Expected 12h Pacific time in $pacific12",
@@ -127,10 +117,7 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             compose.setContent { Text(rememberShortDateTime(instant)) }
             compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
 
-            compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
+            switchToPacific(context)
             waitForSubstrings("10:30")
 
             compose.runOnIdle {
@@ -146,35 +133,33 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             val secondInstant = millis("2026-02-02T19:45:00Z")
             val overrideRevision = mutableIntStateOf(0)
             val useOverride = mutableStateOf(false)
+            @Composable
+            fun Timestamps() {
+                ProvideSystemTimeFormatRevision {
+                    Column {
+                        Text(rememberShortDateTime(firstInstant))
+                        Text(rememberShortDateTime(secondInstant))
+                    }
+                }
+            }
             compose.setContent {
                 if (useOverride.value) {
                     CompositionLocalProvider(
                         LocalSystemTimeFormatRevision provides overrideRevision,
                     ) {
-                        ProvideSystemTimeFormatRevision {
-                            Column {
-                                Text(rememberShortDateTime(firstInstant))
-                                Text(rememberShortDateTime(secondInstant))
-                            }
-                        }
+                        Timestamps()
                     }
-                } else {
-                    ProvideSystemTimeFormatRevision {
-                        Column {
-                            Text(rememberShortDateTime(firstInstant))
-                            Text(rememberShortDateTime(secondInstant))
-                        }
-                    }
+                } else Timestamps()
+            }
+            fun assertUtcTimes() {
+                for (time in listOf("18:30", "19:45")) {
+                    compose.onNodeWithText(time, substring = true).assertIsDisplayed()
                 }
             }
-            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
+            assertUtcTimes()
 
             // Without an outer override, the root provider refreshes all descendants.
-            compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
+            switchToPacific(context)
             waitForSubstrings("10:30", "11:45")
 
             // With an outer override, nested providers and readers avoid registering receivers
@@ -183,32 +168,23 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
                 TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
                 useOverride.value = true
             }
-            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
-            compose.runOnIdle {
-                TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
-                context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
-            }
-            compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
-            compose.onNodeWithText("19:45", substring = true).assertIsDisplayed()
+            assertUtcTimes()
+            switchToPacific(context)
+            assertUtcTimes()
             compose.runOnIdle {
                 Settings.System.putString(context.contentResolver, Settings.System.TIME_12_24, "12")
                 overrideRevision.intValue++
             }
             compose.waitUntil(3_000) {
                 runCatching {
-                        compose
-                            .onNode(
-                                hasText("10:30", substring = true) and
-                                    hasText("AM", substring = true),
-                            )
-                            .assertExists()
-                        compose
-                            .onNode(
-                                hasText("11:45", substring = true) and
-                                    hasText("AM", substring = true),
-                            )
-                            .assertExists()
+                        for (time in listOf("10:30", "11:45")) {
+                            compose
+                                .onNode(
+                                    hasText(time, substring = true) and
+                                        hasText("AM", substring = true),
+                                )
+                                .assertExists()
+                        }
                         true
                     }
                     .getOrDefault(false)
@@ -223,20 +199,15 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
             val dates = LocalActivityDates.forContext(context, nowMillis = now, zone = utc)
 
             assertEquals("Today", dates.dayLabel(dates.dayOf(now)))
-            assertEquals(
-                "Yesterday",
-                dates.dayLabel(dates.dayOf(millis("2025-12-16T12:00:00Z"))),
-            )
+            assertEquals("Yesterday", dates.dayLabel(dates.dayOf(millis("2025-12-16T12:00:00Z"))))
             assertEquals("Today 09:15", dates.timestamp(millis("2025-12-17T09:15:00Z")))
             assertEquals("09:15", dates.compactTimestamp(millis("2025-12-17T09:15:00Z")))
             val sameYear = dates.compactTimestamp(millis("2025-11-05T12:00:00Z"))
             assertTrue("Expected month/day without year in $sameYear", sameYear.contains("Nov"))
             assertTrue("Did not expect current year in $sameYear", !sameYear.contains("2025"))
             val priorYear = dates.compactTimestamp(millis("2024-12-20T12:00:00Z"))
-            assertTrue(
-                "Expected month/day and year in $priorYear",
-                priorYear.contains("Dec") && priorYear.contains("2024"),
-            )
+            val diagnostic = "Expected month/day and year in $priorYear"
+            assertTrue(diagnostic, priorYear.contains("Dec") && priorYear.contains("2024"))
         }
 
     private fun withTimeSettings(
@@ -261,6 +232,11 @@ class LocalActivityDatesTest : CoreUiContentFixture() {
                 if (previousZone != null) TimeZone.setDefault(previousZone)
             }
         }
+    }
+
+    private fun switchToPacific(context: Context) = compose.runOnIdle {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Los_Angeles"))
+        context.sendBroadcast(Intent(Intent.ACTION_TIMEZONE_CHANGED))
     }
 
     private fun waitForSubstrings(vararg needles: String) =

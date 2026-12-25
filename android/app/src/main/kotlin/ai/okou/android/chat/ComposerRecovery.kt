@@ -11,9 +11,68 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant12ServiceTier
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant12Type
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1Type
-import ai.okou.android.settings.SubscriptionResetOutcome
 import java.util.UUID
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonIgnoreUnknownKeys
+
+@OptIn(ExperimentalSerializationApi::class)
+@JsonIgnoreUnknownKeys
+@Serializable
+data class RecoverySelection(
+    val threadId: String,
+    val failureId: String,
+    val model: String?,
+    val priority: Boolean,
+)
+
+class RecoveryUnavailable : Exception("The original recovery context is no longer eligible")
+
+internal class RecoverySupersededByNewerMessage :
+    Exception("A newer message already supersedes recovery continuation")
+
+@Serializable
+enum class RecoveryResetOutcome {
+    @SerialName("reset") RESET,
+    @SerialName("nothingToReset") NOTHINGTORESET,
+    @SerialName("noCredit") NOCREDIT,
+    @SerialName("alreadyRedeemed") ALREADYREDEEMED,
+}
+
+internal data class DisplayedRecoveryAccount(
+    val accountId: String?,
+    val resetAccountId: String?,
+)
+
+internal data class ComposerRecoveryContext(
+    val selection: RecoverySelection,
+    val generation: Long,
+    val displayed: DisplayedRecoveryAccount?,
+)
+
+internal data class ComposerRecoverySnapshot(
+    val selection: RecoverySelection,
+    val canSend: Boolean,
+    val accountId: String?,
+    val resetAccountId: String?,
+    val resetTimes: List<String> = emptyList(),
+    val canResetAccount: Boolean = false,
+    val supportsPriorityTier: Boolean = false,
+    val hasQueuedMessage: Boolean = false,
+)
+
+internal interface ComposerRecoveryAccess {
+    fun current(threadId: String, failureId: String): ComposerRecoveryContext?
+
+    suspend fun validate(selection: RecoverySelection, generation: Long): ComposerRecoverySnapshot
+
+    suspend fun requireWritable(selection: RecoverySelection, generation: Long)
+
+    suspend fun resetAccount(accountId: String, idempotencyKey: String): RecoveryResetOutcome
+
+    suspend fun hasNewerMessage(selection: RecoverySelection): Boolean
+}
 
 @Serializable
 data class RecoveryReset(
@@ -28,7 +87,7 @@ data class ComposerRecovery(
     val selection: RecoverySelection,
     val send: SendRequestVariant1? = null,
     val reset: RecoveryReset? = null,
-    val outcome: SubscriptionResetOutcome? = null,
+    val outcome: RecoveryResetOutcome? = null,
     val submitted: Boolean = false,
 )
 
@@ -40,16 +99,12 @@ internal fun ComposerRecovery.forJournal(): ComposerRecovery? =
         else -> copy(send = null)
     }
 
-internal fun newRecoveryReset(data: FailureRecoveryData) =
-    RecoveryReset(checkNotNull(data.resetAccount).id, UUID.randomUUID().toString(), data.resetTimes)
+internal fun newRecoveryReset(data: ComposerRecoverySnapshot) =
+    RecoveryReset(checkNotNull(data.resetAccountId), UUID.randomUUID().toString(), data.resetTimes)
 
-internal fun newContinuation(data: FailureRecoveryData): SendRequestVariant1 {
+internal fun newContinuation(data: ComposerRecoverySnapshot): SendRequestVariant1 {
     val selected = data.selection
-    val fast =
-        selected.priority &&
-            selected.model?.let { model ->
-                model == "auto" || data.models?.any { it.id == model } == true
-            } == true
+    val fast = data.supportsPriorityTier
     val parts =
         buildList<SendRequestVariant1UserMessagePartsItem> {
             add(

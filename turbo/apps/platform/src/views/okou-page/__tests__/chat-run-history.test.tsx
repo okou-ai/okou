@@ -136,6 +136,42 @@ test("chat-run-history-002 expanding the first outline reveals only its own work
   expect(within(pane).queryByText("Rechecked totals")).toBeNull();
   expect(within(pane).queryByText("Compared alternatives")).toBeNull();
 });
+test("The final reply keeps expanded work in order and the history toggle focused", async () => {
+  const run = crypto.randomUUID();
+  const service = await show(
+    [
+      input(run, 1, "Audit the invoice"),
+      output(run, 2, "Checked quantities"),
+      output(run, 3, "Compared prices"),
+    ],
+    [run],
+  );
+  const pane = transcript(await screen.findByText("Compared prices"));
+  const view = within(pane);
+  click(await findEnabledButton("Expand work history", pane));
+  await view.findByText("Checked quantities");
+  const collapse = await findEnabledButton("Collapse work history", pane);
+  collapse.focus();
+  service.completeRun("Invoice verified");
+  await view.findByText("Invoice verified");
+  expect(queryButton("Collapse work history", pane)).toHaveFocus();
+  expect(
+    view
+      .getAllByText(/^(Checked quantities|Compared prices|Invoice verified)$/u)
+      .map((message) => {
+        return message.textContent;
+      }),
+  ).toStrictEqual([
+    "Checked quantities",
+    "Compared prices",
+    "Invoice verified",
+  ]);
+  click(collapse);
+  await findEnabledButton("Expand work history", pane);
+  expect(view.queryByText("Checked quantities")).toBeNull();
+  expect(view.queryByText("Compared prices")).toBeNull();
+  expect(view.getByText("Invoice verified")).toBeInTheDocument();
+});
 test("chat-run-history-003 an active answer has one work label and thinking continues", async () => {
   const run = crypto.randomUUID();
   await show(

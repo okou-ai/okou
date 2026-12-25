@@ -24,20 +24,6 @@ async fn source_ip_registered(manager: &NetworkLogManager, source_ip: &str) -> b
     manager.inner.state.source_ip_registered(source_ip)
 }
 
-async fn wait_source_ip_unregistered(manager: &NetworkLogManager, source_ip: &str) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    loop {
-        if !source_ip_registered(manager, source_ip).await {
-            return;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "source IP {source_ip} stayed registered after session drop",
-        );
-        tokio::task::yield_now().await;
-    }
-}
-
 #[tokio::test]
 async fn writer_panic_does_not_strand_accepted_sessions_or_flush_waiters() {
     let dir = tempfile::tempdir().unwrap();
@@ -1042,7 +1028,10 @@ async fn dropped_unclosed_session_finalizes_mapping() {
     assert!(source_ip_registered(&manager, "10.200.0.2").await);
 
     drop(session);
-    wait_source_ip_unregistered(&manager, "10.200.0.2").await;
+    assert!(
+        !source_ip_registered(&manager, "10.200.0.2").await,
+        "source IP 10.200.0.2 stayed registered after session drop",
+    );
 
     assert!(
         !manager

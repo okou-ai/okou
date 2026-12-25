@@ -55,20 +55,23 @@ def context(event='push', run_id='100'):
         'github.event.head_commit.message': 'fix: update application',
         'github.event.pull_request.number': 42,
         'github.event.pull_request.head.repo.full_name': 'test/repo',
-        'needs.detect-release.outputs.skip': 'false',
-        'needs.detect-release.outputs.lookup-failed': '',
+        'needs.preflight.outputs.skip': 'false',
+        'needs.preflight.outputs.lookup-failed': '',
+        'needs.preflight.outputs.ios-only': 'false',
+        'needs.preflight.outputs.turbo-ts-checks-needed': 'true',
+        'needs.preflight.outputs.browser-contract': '',
         'needs.validate-release-presence.outputs.release-entry': '',
         'vars.PRODUCTION_RELEASE_FREEZE': '',
         'needs.detect-turbo-ts-checks.outputs.ios-only': 'false',
         'needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed': 'true',
         'needs.detect-turbo-ts-checks.outputs.browser-contract': '',
-        'needs.prepare.outputs.job-ref': 'staging' if event == 'push' else 'pr-42',
-        'needs.prepare.outputs.turbo-runner-consumer-needed': 'false' if event == 'push' else 'true',
-        'needs.prepare.outputs.playwright-runner-consumer-needed': 'true',
-        'needs.prepare.outputs.cli-e2e-consumer-needed': 'true',
+        'needs.preflight.outputs.job-ref': 'staging' if event == 'push' else 'pr-42',
+        'needs.preflight.outputs.turbo-runner-consumer-needed': 'false' if event == 'push' else 'true',
+        'needs.preflight.outputs.playwright-runner-consumer-needed': 'true',
+        'needs.preflight.outputs.cli-e2e-consumer-needed': 'true',
     }
     for changed in ['api', 'cli', 'platform', 'migration', 'crates', 'ci', 'e2e']:
-        values[f'needs.prepare.outputs.{changed}-changed'] = 'true'
+        values[f'needs.preflight.outputs.{changed}-changed'] = 'true'
     for name in set(jobs) | set(benchmark['jobs']):
         values[f'needs.{name}.result'] = 'success'
     return values

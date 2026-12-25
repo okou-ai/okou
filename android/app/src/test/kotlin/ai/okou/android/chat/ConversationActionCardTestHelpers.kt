@@ -1,15 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
-import ai.okou.android.RecordingChatComposerService
-import ai.okou.android.TestChatComposerService
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.drainScopeJobs
+import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.runStep
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withTestMain
+import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,21 +21,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.waitUntilAtLeastOneExists
-import androidx.compose.ui.test.waitUntilDoesNotExist
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -49,18 +36,41 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+
+internal fun resettableCodexSubscription(
+    accountId: String,
+    email: String = "$accountId@example.test",
+) =
+    ModelAccountSubscription(
+        id = accountId,
+        type = ModelAccountType.CODEX_OAUTH_TOKEN,
+        framework = ModelAccountFramework.CODEX,
+        accountEmail = email,
+        createdAt = "2026-12-07T00:00:00Z",
+        updatedAt = "2026-12-07T00:00:00Z",
+        needsReconnect = false,
+        lastRefreshErrorCode = null,
+        subscriptionResetSupported = true,
+        subscriptionResetCredits = 1,
+    )
+
+internal fun testArtifactActions(
+    images: InlineArtifactImages? = null,
+    threadId: String = "",
+    openInlineImage: ((String, String) -> Unit)? = null,
+    open: (String, String) -> Unit = { _, _ -> },
+) = ChatArtifactActions(open, null, {}, images, threadId, openInlineImage = openInlineImage)
+
+internal fun testLinkActions(
+    canOpenTrigger: (ConversationLink) -> Boolean = { true },
+    open: (ConversationLink, String) -> Unit = { _, _ -> },
+) = ConversationLinkActions(open, null, {}, canOpenTrigger)
 
 internal fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
     val layout = textLayoutResult().layoutInput
@@ -149,10 +159,7 @@ internal fun ComposeContentTestRule.renderMarkdownActionCard(
             if (includeOverlayHost) ConversationCardOverlayHost(cards)
             if (showCard()) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    ActionCardMarkdown(
-                        source = markdown,
-                        actionContext = ConversationActionContext(threadId),
-                    )
+                    ActionCardMarkdown(markdown, ConversationActionContext(threadId))
                 }
             }
         }

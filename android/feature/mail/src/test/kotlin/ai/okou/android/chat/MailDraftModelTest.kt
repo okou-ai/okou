@@ -11,18 +11,8 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 class MailDraftModelTest {
@@ -433,8 +423,7 @@ class MailDraftBounceModelTest {
 
     @Test
     fun batchBounceArrivingDuringFirstReadsRefreshesOnlyTheStaleDetail() = mailTest {
-        val sent = fixture.seedSentFirst()
-        val bounced = sent.bounced()
+        val bounced = fixture.seedSentFirst().bounced()
         val release = fixture.holdRead()
         fixture[secondMailId] = bounced
         activate(firstMailId, secondMailId)
@@ -1145,10 +1134,7 @@ internal fun outlookDraft(subject: String = "Outlook") =
 private fun MailDraft.bounced() = copy(bounces = listOf(mailBounce))
 
 internal fun MailDraft.asReconnect(detailAvailable: Boolean = false) =
-    copy(
-        accessStatus = MailDraftAccessStatus.RECONNECT,
-        detailAvailable = detailAvailable,
-    )
+    copy(accessStatus = MailDraftAccessStatus.RECONNECT, detailAvailable = detailAvailable)
 
 internal operator fun MailDraftModelTest.Fixture.get(id: String) = drafts.getValue(id)
 

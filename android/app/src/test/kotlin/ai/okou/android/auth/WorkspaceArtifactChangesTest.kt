@@ -1,27 +1,9 @@
 package ai.okou.android.auth
 
-import ai.okou.android.ArtifactApiFixture
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ConversationShareApiFixture
-import ai.okou.android.SHARE_ANSWER_ID
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.TestRealtimeService
-import ai.okou.android.WORKFLOW_RELEASE
-import ai.okou.android.WorkflowApiFixture
+import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.withGate
-import ai.okou.android.chatEventWire
-import ai.okou.android.historyEventWire
-import ai.okou.android.jsonResponse
-import ai.okou.android.rowEventTail
-import ai.okou.android.runStep
-import ai.okou.android.setChatHistory
+import ai.okou.android.chat.*
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -123,10 +105,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             catalog.first {
                 it.workflows.confirmed?.items?.singleOrNull()?.title == workflows.releaseTitle
             }
-            assertEquals(
-                2,
-                workflows.requests.count { it.requestUrl?.encodedPath == "/api/workflows" },
-            )
+            val actual = workflows.requests.count { it.requestUrl?.encodedPath == "/api/workflows" }
+            assertEquals(2, actual)
             assertEquals(1, fixture.catalogScopes.size)
         }
 
@@ -165,10 +145,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             server.releaseInCatalog = true
             sources.last().invalidate()
             current.first { it.catalog?.any { item -> item.id == WORKFLOW_RELEASE } == true }
-            assertEquals(
-                4,
-                server.requests.count { it.requestUrl?.encodedPath == "/api/workflows" },
-            )
+            val actual = server.requests.count { it.requestUrl?.encodedPath == "/api/workflows" }
+            assertEquals(4, actual)
         }
 
     @Test
@@ -243,10 +221,8 @@ class WorkspaceArtifactChangesTest : SessionModelTestFixture() {
             catalog.first { it.page?.items?.none { item -> item.id == fixture.summary.id } == true }
             runStep { owner.close(visit) }
             assertEquals(1, sharing.creates.size)
-            assertEquals(
-                listOf(CHAT_PERSONAL, CHAT_PERSONAL),
-                fixture.catalogScopes.map { it.first },
-            )
+            val expected = listOf(CHAT_PERSONAL, CHAT_PERSONAL)
+            assertEquals(expected, fixture.catalogScopes.map { it.first })
         }
 
     @Test

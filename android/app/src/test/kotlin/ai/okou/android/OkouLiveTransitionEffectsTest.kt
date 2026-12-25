@@ -1,50 +1,19 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewState
-import ai.okou.android.artifacts.ArtifactProblem
-import ai.okou.android.artifacts.VideoViewerPage
-import ai.okou.android.artifacts.ViewerMediaSource
-import ai.okou.android.artifacts.ViewerPagingFocus
-import ai.okou.android.chat.ApkFinancialCards
-import ai.okou.android.chat.BankingApiFixture
-import ai.okou.android.chat.BankingCardKey
-import ai.okou.android.chat.BankingConversationCard
-import ai.okou.android.chat.ConversationActionCardStores
-import ai.okou.android.chat.ConversationActionCards
-import ai.okou.android.chat.ConversationRoute
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.LocalConversationActionCards
-import ai.okou.android.chat.apkFinancialCards
-import ai.okou.android.chat.bankingBlock
-import ai.okou.android.chat.bankingRequest
-import ai.okou.android.chat.bankingStatusFixture
+import ai.okou.android.WorkspacePageDirection as Direction
+import ai.okou.android.artifacts.*
+import ai.okou.android.chat.*
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -163,10 +132,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                     modifier = Modifier.size(360.dp, 640.dp),
                     onBack = { page = parent },
                     transition = { from, to, _ ->
-                        WorkspacePageTransition(
-                            if (to > from) WorkspacePageDirection.Push
-                            else WorkspacePageDirection.Pop,
-                        )
+                        WorkspacePageTransition(if (to > from) Direction.Push else Direction.Pop)
                     },
                 ) { current ->
                     Box(Modifier.fillMaxSize().testTag("page-$current"))
@@ -242,9 +208,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                         { showingConversation = false }
                     } else null,
                 transition = { _, to, _ ->
-                    WorkspacePageTransition(
-                        if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                    )
+                    WorkspacePageTransition(if (to) Direction.Push else Direction.Pop)
                 },
             ) { conversation ->
                 Box(Modifier.fillMaxSize().testTag(if (conversation) "conversation" else "home"))
@@ -505,7 +469,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun bankingActionCardDoesNotConsumeConnectLaunchWhileInactiveAndConsumesOnCommit() {
+    fun bankingActionCardDoesNotConsumeConnectLaunchWhileInactiveAndConsumesOnCommit(): Unit =
         BankingApiFixture().use { api ->
             api.status = bankingStatusFixture(connected = false)
             withViewModels { store ->
@@ -546,14 +510,11 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 updateAndSettle { interactive = true }
                 compose.runOnIdle {
                     assertNull(model.state.value.connectLaunch)
-                    assertEquals(
-                        "https://connect.finicity.com/fixture",
-                        shadowOf(compose.activity).nextStartedActivity?.dataString,
-                    )
+                    val actual = shadowOf(compose.activity).nextStartedActivity?.dataString
+                    assertEquals("https://connect.finicity.com/fixture", actual)
                 }
             }
         }
-    }
 
     @Test
     fun settingsTriggerDoesNotMountSheetWhileInactive() {

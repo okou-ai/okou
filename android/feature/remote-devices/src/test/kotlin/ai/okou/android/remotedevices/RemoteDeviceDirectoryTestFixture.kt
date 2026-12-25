@@ -1,20 +1,12 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.chat.RemoteDeviceAccessTarget
-import ai.okou.android.chat.RemoteDevicePolicyAction
-import ai.okou.android.chat.RemoteDevicePolicyService
-import ai.okou.android.chat.RemoteDeviceResourcePolicy
-import ai.okou.android.chat.RemoteDeviceServicePolicy
+import ai.okou.android.chat.*
+import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal inline fun TestScope.runStep(action: () -> Unit) {
@@ -176,12 +168,9 @@ internal open class RemoteDeviceDirectoryFixture {
         unifiedAccess: Boolean = false,
         batchAccess: Boolean = false,
         services: List<RemoteDeviceServicePolicy>? =
-            listOf(
-                    RemoteDevicePolicyService.EXEC,
-                    RemoteDevicePolicyService.FS,
-                    RemoteDevicePolicyService.FORWARD,
-                )
-                .map { RemoteDeviceServicePolicy(it, RemoteDevicePolicyAction.ASK) },
+            listOf(PolicyService.EXEC, PolicyService.FS, PolicyService.FORWARD).map {
+                RemoteDeviceServicePolicy(it, RemoteDevicePolicyAction.ASK)
+            },
         resourcePolicy: RemoteDeviceResourcePolicy? =
             RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK),
         software: RemoteDeviceSoftwareInfo? =

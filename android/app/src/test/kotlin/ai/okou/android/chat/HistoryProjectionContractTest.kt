@@ -1,14 +1,6 @@
 package ai.okou.android.chat
 
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -48,8 +40,8 @@ class HistoryProjectionContractTest {
                 HistoryInlineReference.Computer(
                     id,
                     listOf(
-                        HistoryInlineReference.Profile(other, "Office"),
-                        HistoryInlineReference.Profile(id, "个人"),
+                        ComputerChromeProfile(other, "Office"),
+                        ComputerChromeProfile(id, "个人"),
                     ),
                 ),
                 HistoryInlineReference.Artifact(id),
@@ -77,14 +69,30 @@ class HistoryProjectionContractTest {
               {"type":"chat_thread","threadId":"invalid","titleSnapshot":"Weekly"},
               {"type":"project","nameSnapshot":"Weekly"},
               {"type":"remote_device","deviceId":"$id","nameSnapshot":"Weekly","chromeProfiles":[{"profileId":"bad","name":"Private"}]},
+              {"type":"remote_device","deviceId":"$id","nameSnapshot":"Weekly","chromeProfiles":[]},
               {"type":"template","titleSnapshot":"Weekly","template":{"type":"document","selection":{}}}
             ]}
         """
                     .trimIndent(),
             )
         val blocks = projectUserMessageBlocks(document)
-        assertEquals(List(4) { HistoryBlockKind.Unsupported }, blocks.map { it.kind })
+        assertEquals(List(5) { HistoryBlockKind.Unsupported }, blocks.map { it.kind })
         assertEquals("", blocks.userSummaryText())
+    }
+
+    @Test
+    fun plainComputerReferenceDecodesWithoutChromeProfilesAndFormatsPlainLabel() {
+        val id = "12345678-1234-4234-8234-123456789abc"
+        val document =
+            Json.parseToJsonElement(
+                """{"version":1,"parts":[{"type":"remote_device","deviceId":"$id","nameSnapshot":"Mac"}]}""",
+            )
+        val blocks = projectUserMessageBlocks(document)
+        assertEquals(
+            listOf(HistoryInlineReference.Computer(id, emptyList())),
+            blocks.map { it.inlineReference },
+        )
+        assertEquals("Mac", blocks.userSummaryText())
     }
 
     @Test

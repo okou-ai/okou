@@ -1,64 +1,23 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.FakeMediaPlayer
-import ai.okou.android.FakeMediaPlayerRegistry
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalWideDetailExpandHost
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.WideDetailExpandHost
-import ai.okou.android.artifacts.FakePdfDocumentHandle
-import ai.okou.android.artifacts.LocalFilePreviewItem
-import ai.okou.android.artifacts.LocalFilePreviewKind
-import ai.okou.android.artifacts.LocalFileState
-import ai.okou.android.artifacts.LocalPdfDocumentOpener
-import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
-import ai.okou.android.artifacts.MAX_TEXT_BYTES
-import ai.okou.android.artifacts.PdfDocumentOpener
-import ai.okou.android.artifacts.attachRobolectricDisplay
-import ai.okou.android.artifacts.normalizeExportMediaType
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertExists
-import ai.okou.android.assertMissing
-import ai.okou.android.clipboardManager
+import ai.okou.android.artifacts.*
+import ai.okou.android.artifacts.LocalFilePreviewKind as PreviewKind
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.own
-import ai.okou.android.recordingWebOpener
-import ai.okou.android.releaseLatches
-import ai.okou.android.runWithCleanups
-import ai.okou.android.testPngBytes
 import ai.okou.android.web.LocalAuthenticatedWebOpener
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
-import androidx.activity.ComponentDialog
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.ProvidedValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfPasswordException
 import androidx.test.core.app.ApplicationProvider
@@ -68,17 +27,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 
 internal fun withDraftComposer(
     context: Context,
@@ -86,6 +42,7 @@ internal fun withDraftComposer(
     draft: EditableComposerDraft = EditableComposerDraft(),
     wrapService: (ChatComposerService) -> ChatComposerService = { it },
     workspaceFiles: ComposerWorkspaceFiles? = null,
+    mentionSource: ComposerMentions? = null,
     block: (ChatComposerModel) -> Unit,
 ) {
     val fixture = ComposerApiFixture()
@@ -124,16 +81,19 @@ internal fun withDraftComposer(
                     {},
                     {},
                     mentionSource =
-                        workspaceFiles?.let {
-                            ComposerMentions(
-                                chats = MutableStateFlow(ChatListUiState()),
-                                computers = null,
-                                artifacts = fixture.service.artifacts,
-                                invalidations = it.changes,
-                                authorized = it.authorized,
-                                sessionFailure = it.onFailure,
-                            )
-                        },
+                        mentionSource
+                            ?: workspaceFiles?.let {
+                                ComposerMentions(
+                                    directory =
+                                        MutableStateFlow(ChatListUiState())
+                                            .composerMentionDirectory(),
+                                    loadComputers = null,
+                                    loadArtifacts = null,
+                                    invalidations = emptyFlow(),
+                                    authorized = it.authorized,
+                                    sessionFailure = it.onFailure,
+                                )
+                            },
                     workspaceFiles = workspaceFiles,
                 ),
             )
@@ -256,8 +216,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             ) {
                 tapAttachment("voice-memo.m4a")
                 waitTag("artifact_audio_player")
-                tag("artifact_preview_title").assertIsDisplayed()
-                text("Open with").assertDoesNotExist()
+                assertDisplayedWithout(tag("artifact_preview_title"), text("Open with"))
                 val activePlayer = assertActiveMediaPlayer(players, false, audioFile)
                 // Playback failure renders unavailable state in place.
                 compose.runOnIdle { activePlayer.emitGenericError() }
@@ -296,11 +255,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
                 waitText("Release Notes")
                 text("Body paragraph text.").assertIsDisplayed()
                 tag("artifact_preview_title").assertTextEquals("brief.md")
-                assertMissing(
-                    text("# Release Notes"),
-                    text("Open with"),
-                    partialText("\uFFFC"),
-                )
+                assertMissing(text("# Release Notes"), text("Open with"), partialText("\uFFFC"))
                 assertExists(partialText("val line16 = 16"), partialText("diagram.png"))
                 // Share stands in the bar; the menu holds Open with and Save file.
                 desc(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
@@ -390,10 +345,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         ) {
             openAndClose("huge.log") {
                 waitTag("artifact_text_truncation_notice")
-                assertDisplayed(
-                    tag("artifact_preview_title"),
-                    partialText("INFO startup line"),
-                )
+                assertDisplayed(tag("artifact_preview_title"), partialText("INFO startup line"))
             }
             tapAttachment("bundle.bin")
             waitText("Open with")
@@ -460,33 +412,26 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val docFile = tempTextFile("notes.txt", "Loaded local text")
         val pdfHandle = FakePdfDocumentHandle()
         val opener = PdfDocumentOpener { _, _, _ -> pdfHandle.document }
-        val kindState = mutableStateOf(LocalFilePreviewKind.Pdf)
+        val kindState = mutableStateOf(PreviewKind.Pdf)
         val fileState = mutableStateOf<LocalFileState>(LocalFileState.Loading)
         attachRobolectricDisplay(compose.activity)
         setLocalViewer(LocalPdfDocumentOpener provides opener) {
             val kind = kindState.value
             val (filename, contentType) =
                 when (kind) {
-                    LocalFilePreviewKind.Pdf -> "deck.pdf" to "application/pdf"
-                    LocalFilePreviewKind.Video -> "clip.mp4" to "video/mp4"
-                    LocalFilePreviewKind.Audio -> "clip.m4a" to "audio/mp4"
+                    PreviewKind.Pdf -> "deck.pdf" to "application/pdf"
+                    PreviewKind.Video -> "clip.mp4" to "video/mp4"
+                    PreviewKind.Audio -> "clip.m4a" to "audio/mp4"
                     else -> "notes.txt" to "text/plain"
                 }
-            previewItem(
-                "load-${kind.name}",
-                kind,
-                filename,
-                contentType,
-                fileState.value,
-                size = 64L,
-            )
+            previewItem("load-${kind.name}", kind, filename, contentType, fileState.value, 64L)
         }
         val moreActions = str(UiR.string.chat_more_actions)
         val pdfUnavailable = str(ArtifactsR.string.artifact_pdf_unavailable)
         val videoUnavailable = str(MediaR.string.inline_video_unavailable)
         val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
         fun verifyLoadingToReady(
-            kind: LocalFilePreviewKind?,
+            kind: PreviewKind?,
             readyFile: File,
             unavailableText: String,
             waitLoading: () -> Unit,
@@ -518,7 +463,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         )
         // Video: loading suppresses unavailable error, ready enables Play, missing flips off-main.
         verifyLoadingToReady(
-            kind = LocalFilePreviewKind.Video,
+            kind = PreviewKind.Video,
             readyFile = videoFile,
             unavailableText = videoUnavailable,
             waitLoading = { waitTag("artifact_video_controls") },
@@ -530,7 +475,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         assertMissing(desc("Play"), desc(moreActions))
         // Audio: loading keeps header without unavailable error, then renders ready.
         verifyLoadingToReady(
-            kind = LocalFilePreviewKind.Audio,
+            kind = PreviewKind.Audio,
             readyFile = audioFile,
             unavailableText = previewUnavailable,
             waitLoading = { waitTag("artifact_preview_title") },
@@ -538,7 +483,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         )
         // Document: loading -> ready -> failed transitions cleanly.
         verifyLoadingToReady(
-            kind = LocalFilePreviewKind.Document,
+            kind = PreviewKind.Document,
             readyFile = docFile,
             unavailableText = previewUnavailable,
             waitLoading = { waitTag("artifact_preview_title") },
@@ -691,10 +636,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             .forEach { (expected, mime, name) ->
                 assertEquals(expected, resolveAttachmentContentType(mime, name))
             }
-        assertEquals(
-            "text/markdown",
-            normalizeExportMediaType("application/octet-stream", "brief.md"),
-        )
+        val actual = normalizeExportMediaType("application/octet-stream", "brief.md")
+        assertEquals("text/markdown", actual)
         assertEquals(
             "application/json",
             normalizeExportMediaType("application/octet-stream", "payload.json"),
@@ -718,10 +661,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         waitText("Brief")
         clickOverflowAction(ArtifactsR.string.artifact_details)
         waitText(textSummary)
-        compose.runOnIdle {
-            val sheet = checkNotNull(ShadowDialog.getLatestDialog())
-            (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-        }
+        pressDialogBack()
         waitGone(hasText(textSummary), 5_000)
         clickOverflowAction(MediaR.string.artifact_save)
         val mdLaunch = assertCreateDocumentLaunch("text/markdown", "brief.md")
@@ -760,10 +700,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         }
         waitText("Docs")
         text("Billing").performFirstLinkClick()
-        assertEquals(
-            listOf("https://app.okou.ai/settings/workspace".toHttpUrl() to ""),
-            openedInApp,
-        )
+        val expectedList = listOf("https://app.okou.ai/settings/workspace".toHttpUrl() to "")
+        assertEquals(expectedList, openedInApp)
         assertNull(shadowOf(compose.activity).nextStartedActivity)
         text("Docs").performFirstLinkClick()
         val webIntent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
@@ -791,7 +729,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
             listOf(
                 previewItem(
                     "locked-pdf",
-                    LocalFilePreviewKind.Pdf,
+                    PreviewKind.Pdf,
                     "locked.pdf",
                     "application/pdf",
                     LocalFileState.Ready(pdfFile),
@@ -916,10 +854,8 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         waitIdle(5_000) { players.activeCount == 1 }
         return checkNotNull(compose.runOnIdle { players.current }).also { player ->
             assertEquals(expectedVideo, player.video)
-            assertEquals(
-                Uri.fromFile(checkNotNull(expectedFile)).toString(),
-                player.currentUriString,
-            )
+            val expected = Uri.fromFile(checkNotNull(expectedFile)).toString()
+            assertEquals(expected, player.currentUriString)
             assertNull(player.currentCacheKey)
         }
     }
@@ -943,20 +879,12 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
 
     private fun previewItem(
         accessKey: String,
-        kind: LocalFilePreviewKind,
+        kind: PreviewKind,
         filename: String,
         contentType: String,
         file: LocalFileState,
         size: Long = (file as? LocalFileState.Ready)?.file?.length() ?: 64L,
-    ) =
-        LocalFilePreviewItem(
-            accessKey = accessKey,
-            kind = kind,
-            filename = filename,
-            contentType = contentType,
-            size = size,
-            file = file,
-        )
+    ) = LocalFilePreviewItem(accessKey, kind, filename, contentType, size = size, file = file)
 
     private fun docItem(
         accessKey: String,
@@ -964,7 +892,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         file: LocalFileState,
         contentType: String = "text/plain",
         size: Long = (file as? LocalFileState.Ready)?.file?.length() ?: 64L,
-    ) = previewItem(accessKey, LocalFilePreviewKind.Document, filename, contentType, file, size)
+    ) = previewItem(accessKey, PreviewKind.Document, filename, contentType, file, size)
 
     private fun docItem(
         accessKey: String,
@@ -975,13 +903,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
     ) = docItem(accessKey, filename, LocalFileState.Ready(file), contentType, size)
 
     private fun imageItem(accessKey: String, filename: String, file: File) =
-        previewItem(
-            accessKey,
-            LocalFilePreviewKind.Image,
-            filename,
-            "image/png",
-            LocalFileState.Ready(file),
-        )
+        previewItem(accessKey, PreviewKind.Image, filename, "image/png", LocalFileState.Ready(file))
 
     private fun setViewerContent(
         vararg extraProviders: ProvidedValue<*>,
@@ -1071,7 +993,7 @@ internal class LocalFileViewerTest : ActivityFileFixture() {
         val attachments: MutableState<List<DraftChatAttachment>>,
         val openedUploaded: MutableList<ChatAttachmentReference>,
     ) {
-        fun setAttachments(vararg items: DraftChatAttachment) = compose.runOnIdle {
+        fun setAttachments(vararg items: DraftChatAttachment) = onIdle {
             attachments.value = items.toList()
         }
 

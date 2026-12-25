@@ -1,49 +1,23 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
+import ai.okou.android.OkouColorPalette as Palette
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.artifacts.ArtifactImageFiles
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.resolvePalette
 import android.util.Base64
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.FloatState
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -53,19 +27,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.launch
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -251,7 +217,7 @@ class BrowserSessionCardTest {
                     hasText("Current browser", substring = true),
                     5_000,
                 )
-                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
+                val colors = resolvePalette(Palette.DEFAULT, false)
                 assertStatusColor("Live · Open viewer · Current browser", colors.onSurfaceVariant)
                 // Without a screenshot the card is its heading alone, at the media card's width.
                 card().assertWidthIsEqualTo(480.dp).assertHeightIsAtLeast(48.dp)
@@ -268,10 +234,7 @@ class BrowserSessionCardTest {
         withBrowserApi({ MockResponse().setResponseCode(404) }) { api ->
             withBrowserCard(api, dark = true) {
                 compose.waitUntilAtLeastOneExists(hasText("Stopped"), 5_000)
-                assertStatusColor(
-                    "Stopped",
-                    resolvePalette(OkouColorPalette.DEFAULT, true).onSurfaceVariant,
-                )
+                assertStatusColor("Stopped", resolvePalette(Palette.DEFAULT, true).onSurfaceVariant)
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 card().performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
                 card().assertIsFocused().performKeyInput { pressKey(Key.Enter) }
@@ -372,7 +335,7 @@ class BrowserSessionCardTest {
 
     @Test
     fun authorizationRequiredAndFirstReadFailureStayOpenableAndReportUnavailableBrowser() {
-        val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
+        val colors = resolvePalette(Palette.DEFAULT, false)
         val phase = AtomicInteger(0)
         val reads = AtomicInteger(0)
         withBrowserApi({

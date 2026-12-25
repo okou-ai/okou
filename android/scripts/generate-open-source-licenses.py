@@ -350,12 +350,11 @@ class LicenseCatalog:
                 if len(ids) == 1 and upstream is not None:
                     file = self.licenses / upstream
                 elif license_id == "Apache-2.0":
-                    filename = (
-                        "Mermaid-Native-LICENSE.txt"
+                    file = (
+                        self.bundled / "Mermaid-Native-LICENSE.txt"
                         if mermaid_native
-                        else "Material-Symbols-LICENSE.txt"
+                        else self.licenses / "Apache-2.0.txt"
                     )
-                    file = self.bundled / filename
                 elif license_id in (ANDROID_SDK, "CC0-1.0"):
                     file = self.licenses / f"{license_id}.txt"
                 else:
@@ -454,7 +453,7 @@ class LicenseCatalog:
         # searchable even though they share a single .so. Use the Apache
         # option for the dual-licensed crates and retain iroh's BSD terms.
         apache = self.license_text(
-            "Apache-2.0", read_text(self.bundled / "Material-Symbols-LICENSE.txt")
+            "Apache-2.0", read_text(self.licenses / "Apache-2.0.txt")
         )
         bsd = self.license_text("BSD-3-Clause", read_text(self.licenses / "iroh-BSD3.txt"))
         tokio = self.license_text("MIT", read_text(self.licenses / "tokio.txt"))
@@ -494,14 +493,6 @@ class LicenseCatalog:
                 "https://vercel.com/font/mono",
                 "OFL-1.1",
                 geist,
-            ),
-            (
-                "Material Symbols Outlined",
-                "material-symbols",
-                "Material Symbols Outlined",
-                "https://developers.google.com/fonts/docs/material_symbols",
-                "Apache-2.0",
-                self.bundled / "Material-Symbols-LICENSE.txt",
             ),
             (
                 "Lucide",

@@ -14,8 +14,8 @@ import ai.okou.android.designsystem.components.listsandrows.OkouRowIcon
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
 import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
 import ai.okou.android.designsystem.components.listsandrows.OkouToggleRow
-import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningBadge
-import ai.okou.android.designsystem.components.statusandfeedback.OkouUnreadBadge
+import ai.okou.android.designsystem.components.statusandfeedback.OkouActivityBadge
+import ai.okou.android.designsystem.components.statusandfeedback.OkouBadgeKind
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouControl
 import ai.okou.android.designsystem.foundations.OkouIconSize
@@ -189,15 +189,13 @@ private fun FoldedProjectRow(name: String, unread: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(OkouSpace.ten),
     ) {
         Box(Modifier.width(OkouControl.statusColumn), contentAlignment = Alignment.CenterStart) {
-            OkouUnreadBadge(visible = unread) {
-                OkouRunningBadge(visible = !unread) {
-                    Icon(
-                        painterResource(UiR.drawable.okou_ic_folder),
-                        null,
-                        Modifier.size(OkouIconSize.standard),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            OkouActivityBadge(if (unread) OkouBadgeKind.Unread else OkouBadgeKind.Running) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_folder),
+                    null,
+                    Modifier.size(OkouIconSize.standard),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         Text(

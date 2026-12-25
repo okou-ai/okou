@@ -751,6 +751,60 @@ test("an owner can paste an address, choose the invitation role and manage the r
   });
 });
 
+test("Retrying an invitation keeps the editor role until the invitation succeeds", async () => {
+  const email = "editor@example.test";
+  let limited = true;
+  let invitations: ArtifactEmailInvitation[] = [];
+  context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
+    return respond(200, { shares: [], invitations });
+  });
+  context.mocks.api(
+    artifactAccessContract.searchShareAccounts,
+    ({ respond }) => {
+      return respond(200, { accounts: [] });
+    },
+  );
+  context.mocks.api(artifactAccessContract.addShare, ({ body, respond }) => {
+    if (limited) {
+      return respond(429, {
+        error: { code: "RATE_LIMITED", message: "Try inviting again later" },
+      });
+    }
+    expect(body).toStrictEqual({ email, role: "editor" });
+    const invitation: ArtifactEmailInvitation = {
+      invitationId: crypto.randomUUID(),
+      email,
+      role: "editor",
+    };
+    invitations = [invitation];
+    return respond(202, { invitation });
+  });
+
+  await openSharingOwnerMenu("private");
+  const input = await screen.findByLabelText("Share with people");
+  const role = getButtonByName("Invitation role");
+  const user = userEvent.setup();
+  input.focus();
+  await user.paste(email);
+  await user.click(role);
+  const menu = await screen.findByRole("menu", { name: "Invitation role" });
+  click(within(menu).getByText("Can edit"));
+  const invite = getButtonByName("Invite");
+  click(invite);
+  await screen.findByText("Could not update sharing. Try again shortly.");
+  expect(input).toHaveValue(email);
+  expect(role).toHaveTextContent("Can edit");
+  expect(invite).toBeEnabled();
+
+  limited = false;
+  click(invite);
+  await expect(screen.findByLabelText(email)).resolves.toHaveTextContent(
+    "Can edit",
+  );
+  expect(input).toHaveValue("");
+  expect(role).toHaveTextContent("Can view");
+});
+
 test("public links have one role and switching back restores the invitation controls", async () => {
   context.mocks.api(artifactAccessContract.listShares, ({ respond }) => {
     return respond(200, {

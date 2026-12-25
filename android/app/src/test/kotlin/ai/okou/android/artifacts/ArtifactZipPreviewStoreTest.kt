@@ -1,15 +1,12 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.OkouApplication
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
+import ai.okou.android.artifacts.ArtifactItem as Item
+import ai.okou.android.artifacts.ArtifactKind as Kind
+import ai.okou.android.artifacts.ArtifactPreviewEntry as PreviewEntry
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentSqlite
 import ai.okou.android.chat.normalizeAttachmentFilename
-import ai.okou.android.jsonResponse
-import ai.okou.android.runChatApiTest
-import ai.okou.android.testImageContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -107,20 +104,19 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         reified Oversized : ArtifactContent,
         reified Empty : ArtifactContent,
     > ArtifactCatalogModel.assertNeighborSave(
-        first: ArtifactItem,
-        huge: ArtifactItem,
-        empty: ArtifactItem,
+        first: Item,
+        huge: Item,
+        empty: Item,
         hugeDownloads: AtomicInteger,
         emptyDownloads: AtomicInteger? = null,
-        expectedHugeKind: ArtifactKind? = null,
+        expectedHugeKind: Kind? = null,
     ) {
         // Seed the empty neighbor so that preparing it takes the disk-cache path.
         select(empty.id, empty)
         assertNotNull(await<Empty>(empty.id).access?.save)
         emptyDownloads?.let { assertEquals(1, it.get()) }
 
-        val entries =
-            listOf(empty, first, huge).map { ArtifactPreviewEntry(it.id, it.title, item = it) }
+        val entries = listOf(empty, first, huge).map { PreviewEntry(it.id, it.title, item = it) }
         val visit = ArtifactPreviewVisit(CHAT_PERSONAL, entries, start = 1)
         showArtifactVisit(visit)
         select(first.id, first)
@@ -161,17 +157,14 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                 zip(streamId, "stream.zip", oversized, "zipstr0001.zip", 1024L)
             },
         ) { model ->
-            model.select(
-                metadataId,
-                ArtifactItem(metadataId, "Huge Archive", ArtifactKind.File, null),
-            )
+            model.select(metadataId, Item(metadataId, "Huge Archive", Kind.File, null))
             val state = model.await<ArtifactContent.ZipOversized>(metadataId)
-            assertEquals(ArtifactKind.Zip, state.item?.kind)
+            assertEquals(Kind.Zip, state.item?.kind)
             assertTrue(state.isZip)
             assertNotNull(state.access?.save)
             assertEquals(0, downloads.get())
 
-            model.select(streamId, ArtifactItem(streamId, "Streamed Huge", ArtifactKind.File, null))
+            model.select(streamId, Item(streamId, "Streamed Huge", Kind.File, null))
             assertNotNull(model.await<ArtifactContent.ZipOversized>(streamId).access?.save)
         }
     }
@@ -202,10 +195,9 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                 }
             },
         ) { model ->
-            val item1 = ArtifactItem(id1, "First ZIP", ArtifactKind.File, null)
-            val item2 = ArtifactItem(id2, "Neighbor ZIP", ArtifactKind.File, null)
-            val entries =
-                listOf(item1, item2).map { ArtifactPreviewEntry(it.id, it.title, item = it) }
+            val item1 = Item(id1, "First ZIP", Kind.File, null)
+            val item2 = Item(id2, "Neighbor ZIP", Kind.File, null)
+            val entries = listOf(item1, item2).map { PreviewEntry(it.id, it.title, item = it) }
             val visit = ArtifactPreviewVisit(CHAT_PERSONAL, entries, start = 0)
             model.showArtifactVisit(visit)
             model.select(id1, item1)
@@ -238,7 +230,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                 }
             },
         ) { model ->
-            val item = ArtifactItem(id, "Broken Archive", ArtifactKind.Zip, null)
+            val item = Item(id, "Broken Archive", Kind.Zip, null)
             model.select(id, item)
             assertNotNull(model.await<ArtifactContent.ZipInvalid>(id).access?.save)
             assertEquals(1, downloads.get())
@@ -323,10 +315,8 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             val inner = stack.zipEntryStack.last()
             stack.prepareEntry(inner, 1)
             stack.popZipOverlay(inner)
-            assertEquals(
-                PreviewReturnFocus(id, child.overlayId, inner.index.entries[1].key),
-                stack.returnFocus,
-            )
+            val expected = PreviewReturnFocus(id, child.overlayId, inner.index.entries[1].key)
+            assertEquals(expected, stack.returnFocus)
             stack.popZipOverlay(child)
             assertExtractionDirectoryRemoved(inner.archiveFile)
             assertTrue(child.archiveFile.isFile)
@@ -417,15 +407,14 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             val directUrl =
                 api.server.url("/artifact-bytes/direct.zip?X-Amz-Signature=sig1").toString()
             val read = api.service.artifacts.thumbnail(directUrl, edge = 120)
-            assertNotNull(read)
-            assertNull(read?.image)
+            assertNull(checkNotNull(read).image)
             assertEquals(0, zipFetches.get())
 
             val chatZipId =
                 ChatAttachmentReference("chat-octet-zip", "Bundle.ZIP", "application/octet-stream")
                     .attachmentPreviewId()
             val info = api.service.artifacts.info(chatZipId)
-            assertEquals(ArtifactKind.Zip, info.item.kind)
+            assertEquals(Kind.Zip, info.item.kind)
             assertEquals("application/zip", info.resolvedAccess?.save?.contentType)
         }
 
@@ -464,14 +453,9 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             assertTrue(store.overlays.zipEntryStack.single().previewOnly)
             store.overlays.clear()
 
-            val localItem = ArtifactItem(localId, "Local ZIP", ArtifactKind.Zip, null)
+            val localItem = Item(localId, "Local ZIP", Kind.Zip, null)
             val entry =
-                ArtifactPreviewEntry(
-                    localId,
-                    localItem.title,
-                    item = localItem,
-                    localFile = localFile,
-                )
+                PreviewEntry(localId, localItem.title, item = localItem, localFile = localFile)
             model.showArtifactVisit(ArtifactPreviewVisit(CHAT_PERSONAL, listOf(entry), start = 0))
             model.select(localId, localItem)
             val localZip = model.await<ArtifactContent.Zip>(localId).content as ArtifactContent.Zip
@@ -523,9 +507,9 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                 ArtifactContent.ZipOversized,
                 ArtifactContent.ZipEmpty,
             >(
-                first = ArtifactItem(firstId, "first-neighbor.zip", ArtifactKind.File, null),
-                huge = ArtifactItem(hugeId, "huge-neighbor.zip", ArtifactKind.File, null),
-                empty = ArtifactItem(emptyId, "empty-neighbor.zip", ArtifactKind.File, null),
+                first = Item(firstId, "first-neighbor.zip", Kind.File, null),
+                huge = Item(hugeId, "huge-neighbor.zip", Kind.File, null),
+                empty = Item(emptyId, "empty-neighbor.zip", Kind.File, null),
                 hugeDownloads = hugeDownloads,
                 emptyDownloads = emptyDownloads,
             )
@@ -565,19 +549,14 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                 checkNotNull(retainDiskCacheFile(cache, checkNotNull(access.version), file)).close()
             },
         ) { model ->
-            val localItem = ArtifactItem(localId, "Local Neighbor", ArtifactKind.Zip, null)
-            val firstItem = ArtifactItem(firstId, "First Archive", ArtifactKind.File, null)
-            val corruptItem = ArtifactItem(corruptId, "Corrupt Cached", ArtifactKind.File, null)
+            val localItem = Item(localId, "Local Neighbor", Kind.Zip, null)
+            val firstItem = Item(firstId, "First Archive", Kind.File, null)
+            val corruptItem = Item(corruptId, "Corrupt Cached", Kind.File, null)
             val entries =
                 listOf(
-                    ArtifactPreviewEntry(
-                        localId,
-                        localItem.title,
-                        item = localItem,
-                        localFile = localFile,
-                    ),
-                    ArtifactPreviewEntry(firstId, firstItem.title, item = firstItem),
-                    ArtifactPreviewEntry(corruptId, corruptItem.title, item = corruptItem),
+                    PreviewEntry(localId, localItem.title, item = localItem, localFile = localFile),
+                    PreviewEntry(firstId, firstItem.title, item = firstItem),
+                    PreviewEntry(corruptId, corruptItem.title, item = corruptItem),
                 )
             val visit = ArtifactPreviewVisit(CHAT_PERSONAL, entries, start = 1)
             model.showArtifactVisit(visit)
@@ -622,21 +601,16 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
         withArtifactFileCatalog(
             setup = { database(id, "analytics.sqlite", dbBytes, "sql0000001.sqlite") },
         ) { model ->
-            model.select(id, ArtifactItem(id, "analytics.sqlite", ArtifactKind.File, null))
+            model.select(id, Item(id, "analytics.sqlite", Kind.File, null))
             val state = model.await<ArtifactContent.Sqlite>(id)
-            assertEquals(ArtifactKind.Database, state.item?.kind)
+            assertEquals(Kind.Database, state.item?.kind)
             assertTrue(state.isSqlite)
             val sqlite = state.content as ArtifactContent.Sqlite
             assertEquals(listOf("users"), sqlite.index.tables.map { it.name })
             assertEquals(listOf("v_users"), sqlite.index.views.map { it.name })
 
             val usersTable = sqlite.index.tables.single()
-            assertTrue(
-                model.previewStore.openRootSqliteTableOverlay(
-                    artifactId = id,
-                    schemaObject = usersTable,
-                ),
-            )
+            assertTrue(model.previewStore.openRootSqliteTableOverlay(id, usersTable))
             val overlay = checkNotNull(model.previewStore.overlays.sqliteTableOverlay)
             assertEquals(id, overlay.openerArtifactId)
             assertNotNull(overlay.sourcePin)
@@ -708,10 +682,10 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                 )
             },
         ) { model ->
-            model.select(id, ArtifactItem(id, "legacy.db", ArtifactKind.File, null))
+            model.select(id, Item(id, "legacy.db", Kind.File, null))
             val state = model.await<ArtifactContent.Unsupported>(id)
-            assertEquals(ArtifactKind.File, state.item?.kind)
-            assertEquals(ArtifactKind.File, state.info?.item?.kind)
+            assertEquals(Kind.File, state.item?.kind)
+            assertEquals(Kind.File, state.info?.item?.kind)
             assertFalse(state.isSqlite)
             assertEquals("application/octet-stream", state.access?.type)
             assertEquals("application/octet-stream", state.access?.save?.contentType)
@@ -748,11 +722,11 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                 ArtifactContent.SqliteOversized,
                 ArtifactContent.SqliteEmpty,
             >(
-                first = ArtifactItem(firstId, "first.sqlite", ArtifactKind.File, null),
-                huge = ArtifactItem(hugeId, "huge.sqlite", ArtifactKind.File, null),
-                empty = ArtifactItem(emptyId, "empty.sqlite", ArtifactKind.File, null),
+                first = Item(firstId, "first.sqlite", Kind.File, null),
+                huge = Item(hugeId, "huge.sqlite", Kind.File, null),
+                empty = Item(emptyId, "empty.sqlite", Kind.File, null),
                 hugeDownloads = hugeDownloads,
-                expectedHugeKind = ArtifactKind.Database,
+                expectedHugeKind = Kind.Database,
             )
         }
     }
@@ -767,10 +741,7 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
                 database(corruptId, "corrupt.sqlite3", corruptBytes, "sqlbad0001.sqlite3")
             },
         ) { model ->
-            model.select(
-                corruptId,
-                ArtifactItem(corruptId, "corrupt.sqlite3", ArtifactKind.File, null),
-            )
+            model.select(corruptId, Item(corruptId, "corrupt.sqlite3", Kind.File, null))
             assertTrue(
                 model.await<ArtifactContent.SqliteInvalid>(corruptId).content
                     is ArtifactContent.SqliteInvalid,
@@ -787,13 +758,10 @@ class ArtifactZipPreviewStoreTest : AppFilesFixture() {
             unavailableThreads = unavailable,
             setup = { database(id, "logs.sqlite", dbBytes, "sqllog0001.sqlite") },
         ) { model ->
-            model.select(id, ArtifactItem(id, "logs.sqlite", ArtifactKind.File, null))
+            model.select(id, Item(id, "logs.sqlite", Kind.File, null))
             val sqlite = model.await<ArtifactContent.Sqlite>(id).content as ArtifactContent.Sqlite
             assertTrue(
-                model.previewStore.openRootSqliteTableOverlay(
-                    artifactId = id,
-                    schemaObject = sqlite.index.tables.single(),
-                ),
+                model.previewStore.openRootSqliteTableOverlay(id, sqlite.index.tables.single()),
             )
             assertNotNull(model.previewStore.overlays.sqliteTableOverlay)
 

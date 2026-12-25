@@ -1,19 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.*
+import ai.okou.android.chat.ComposerInlineMention as Mention
+import ai.okou.android.chat.WorkflowToken as Token
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.TextRange
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerMentionMatchingTest {
@@ -22,14 +15,10 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun queryEndsAtCaretAndTheReplacementIncludesItsSuffix() {
-        assertEquals(
-            MentionToken(TextRange(5, 14), "res"),
-            activeMentionToken("Read @research next", TextRange(9), emptyList()),
-        )
-        assertEquals(
-            MentionToken(TextRange(0, 1), ""),
-            activeMentionToken("@", TextRange(1), emptyList()),
-        )
+        val expected = MentionToken(TextRange(5, 14), "res")
+        assertEquals(expected, activeMentionToken("Read @research next", TextRange(9), emptyList()))
+        val expectedMentionToken = MentionToken(TextRange(0, 1), "")
+        assertEquals(expectedMentionToken, activeMentionToken("@", TextRange(1), emptyList()))
     }
 
     @Test
@@ -43,11 +32,9 @@ internal class ComposerMentionMatchingTest {
     @Test
     fun scanDoesNotCrossAnExistingMention() {
         val text = "@a @b"
-        val span = ComposerInlineMention(3, 5, ComposerMentionTarget.Chat(CHAT_PERSONAL, "b"))
-        assertEquals(
-            MentionToken(TextRange(0, 2), "a"),
-            activeMentionToken(text, TextRange(2), listOf(span)),
-        )
+        val span = Mention(3, 5, ComposerMentionTarget.Chat(CHAT_PERSONAL, "b"))
+        val expected = MentionToken(TextRange(0, 2), "a")
+        assertEquals(expected, activeMentionToken(text, TextRange(2), listOf(span)))
         assertNull(activeMentionToken(text, TextRange(4), listOf(span)))
         assertNull(activeMentionToken(text, TextRange(5), listOf(span)))
     }
@@ -95,10 +82,8 @@ internal class ComposerMentionMatchingTest {
                         chat.copy(titleSnapshot = "Research summary"),
             )
 
-        assertEquals(
-            listOf("Research summary") + (1..5).map { "Prior research $it" },
-            source.candidates("research").map { it.target.title },
-        )
+        val expectedList = listOf("Research summary") + (1..5).map { "Prior research $it" }
+        assertEquals(expectedList, source.candidates("research").map { it.target.title })
     }
 
     @Test
@@ -124,7 +109,7 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun emptyQueryListsLoadedProjectsAndVisibleTitledChats() {
-        val confirmed = testConfirmedChat(id = CHAT_PERSONAL, title = chat.title)
+        val confirmed = testConfirmedChat(title = chat.title)
         val source =
             composerMentionSource(
                 listOf(ConfirmedProject(CHAT_PROJECT, project.title, CHAT_DATE, CHAT_DATE)),
@@ -149,13 +134,13 @@ internal class ComposerMentionMatchingTest {
                 )
         assertEquals("Read @Research next", result.content.text)
         assertEquals(TextRange(15), result.selection)
-        assertEquals(listOf(ComposerInlineMention(5, 14, project)), result.content.mentions)
+        assertEquals(listOf(Mention(5, 14, project)), result.content.mentions)
     }
 
     @Test
     fun insertionPreservesNewlineAndShiftsLaterMention() {
         val text = "@re\n@Personal chat"
-        val original = listOf(ComposerInlineMention(4, text.length, chat))
+        val original = listOf(Mention(4, text.length, chat))
         val result =
             ComposerInlineContent(text, original)
                 .insertMention(
@@ -164,10 +149,8 @@ internal class ComposerMentionMatchingTest {
                 )
         assertEquals("@Research\n@Personal chat", result.content.text)
         assertEquals(TextRange(9), result.selection)
-        assertEquals(
-            listOf(ComposerInlineMention(0, 9, project), original.single().shiftedBy(6)),
-            result.content.mentions,
-        )
+        val expected = listOf(Mention(0, 9, project), original.single().shiftedBy(6))
+        assertEquals(expected, result.content.mentions)
     }
 
     @Test
@@ -192,20 +175,15 @@ internal class ComposerMentionMatchingTest {
 
     @Test
     fun onlyAnEditableSlashTokenOffersCompletion() {
-        assertEquals(
-            WorkflowToken(TextRange(5, 8), "发"),
-            activeWorkflowToken("请执行  /发布 后续", TextRange(7)),
-        )
+        val expected = Token(TextRange(5, 8), "发")
+        assertEquals(expected, activeWorkflowToken("请执行  /发布 后续", TextRange(7)))
         for (text in
             listOf("https://", "/a/sub", "docs/path", "请执行/发布", "／发布", "/foo.md", "/foo\n")) {
             assertNull(activeWorkflowToken(text, TextRange(text.length)))
         }
         assertNull(activeWorkflowToken("/draft", TextRange(1, 4)))
         val field = TextFieldState("/draft", TextRange(6))
-        assertEquals(
-            WorkflowToken(TextRange(0, 6), "draft"),
-            field.activeWorkflowToken(emptyList()),
-        )
+        assertEquals(Token(TextRange(0, 6), "draft"), field.activeWorkflowToken(emptyList()))
         val skill =
             ComposerMentionTarget.WorkspaceSkill(
                 CHAT_PROJECT,
@@ -213,7 +191,7 @@ internal class ComposerMentionMatchingTest {
                 "draft/SKILL.md",
                 "workspace",
             )
-        assertNull(field.activeWorkflowToken(listOf(ComposerInlineMention(0, 6, skill))))
+        assertNull(field.activeWorkflowToken(listOf(Mention(0, 6, skill))))
         assertNull(activeWorkflowToken("/usr/bin", TextRange(2)))
     }
 
@@ -222,10 +200,10 @@ internal class ComposerMentionMatchingTest {
         for (title in listOf("Report", "报告", ".txt", "/review")) {
             val text = "/draft$title"
             val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, title)
-            val span = ComposerInlineMention(6, text.length, artifact)
+            val span = Mention(6, text.length, artifact)
             val field = TextFieldState(text, TextRange(3))
             val token = checkNotNull(field.activeWorkflowToken(listOf(span)))
-            assertEquals(WorkflowToken(TextRange(0, 6), "dr"), token)
+            assertEquals(Token(TextRange(0, 6), "dr"), token)
             val edit =
                 ComposerInlineContent(text, listOf(span))
                     .atSelection(field.selection)
@@ -240,23 +218,21 @@ internal class ComposerMentionMatchingTest {
     fun completingAMentionKeepsTheCaretOutsideWhitespaceInAnArtifactTitle() {
         val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, " Budget")
         val text = "@re Budget"
-        val span = ComposerInlineMention(3, text.length, artifact)
+        val span = Mention(3, text.length, artifact)
         val content = ComposerInlineContent(text, listOf(span))
         val token = checkNotNull(activeMentionToken(text, TextRange(3), content.mentions))
         val edit = content.insertMention(token, project)
         assertEquals("@Research  Budget", edit.content.text)
         assertEquals(TextRange(10), edit.selection)
-        assertEquals(
-            listOf(project.messagePart(), textDraftPart(" "), artifact.messagePart()),
-            edit.content.parts(),
-        )
+        val expected = listOf(project.messagePart(), textDraftPart(" "), artifact.messagePart())
+        assertEquals(expected, edit.content.parts())
     }
 
     @Test
     fun choosingAWorkflowBeforeTheCaretSnapsKeepsTheRefreshedSkill() {
         val skill =
             ComposerMentionTarget.WorkspaceSkill(CHAT_PROJECT, "plan", "plan/SKILL.md", "personal")
-        val content = ComposerInlineContent("/plan", listOf(ComposerInlineMention(0, 5, skill)))
+        val content = ComposerInlineContent("/plan", listOf(Mention(0, 5, skill)))
 
         val before = content.atSelection(TextRange(1)).insertWorkflow("run", null)
         assertEquals(listOf(textDraftPart("/run "), skill.messagePart()), before.content.parts())
@@ -272,16 +248,11 @@ internal class ComposerMentionMatchingTest {
         val left = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "Left ")
         val right = ComposerMentionTarget.Artifact(CHAT_PROJECT, " Right")
         val content =
-            ComposerInlineContent(
-                "Left  Right",
-                listOf(ComposerInlineMention(0, 5, left), ComposerInlineMention(5, 11, right)),
-            )
+            ComposerInlineContent("Left  Right", listOf(Mention(0, 5, left), Mention(5, 11, right)))
         val edit = content.atSelection(TextRange(5)).insertWorkflow("run", null)
         assertEquals(TextRange(11), edit.selection)
-        assertEquals(
-            listOf(left.messagePart(), textDraftPart(" /run "), right.messagePart()),
-            edit.content.parts(),
-        )
+        val expected = listOf(left.messagePart(), textDraftPart(" /run "), right.messagePart())
+        assertEquals(expected, edit.content.parts())
     }
 
     @Test
@@ -291,10 +262,7 @@ internal class ComposerMentionMatchingTest {
         val replacement =
             ComposerInlineContent(draftText)
                 .atSelection(draftSelection)
-                .insertWorkflow(
-                    "draft",
-                    activeWorkflowToken(draftText, draftSelection),
-                )
+                .insertWorkflow("draft", activeWorkflowToken(draftText, draftSelection))
         assertEquals("run /draft now", replacement.content.text)
         assertEquals(TextRange(11), replacement.selection)
         val newlineText = "/dr\nnext"
@@ -303,10 +271,7 @@ internal class ComposerMentionMatchingTest {
             ComposerTextEdit(ComposerInlineContent("/draft\nnext"), TextRange(6)),
             ComposerInlineContent(newlineText)
                 .atSelection(newlineSelection)
-                .insertWorkflow(
-                    "draft",
-                    activeWorkflowToken(newlineText, newlineSelection),
-                ),
+                .insertWorkflow("draft", activeWorkflowToken(newlineText, newlineSelection)),
         )
         assertEquals(
             ComposerTextEdit(ComposerInlineContent("run /draft "), TextRange(11)),
@@ -327,19 +292,15 @@ internal class ComposerMentionMatchingTest {
                 workflowItem("other", "Release documentation"),
             )
         val snapshot =
-            ComposerWorkflowSnapshot(
+            ComposerWorkflowCatalogSnapshot(
                 items,
                 listOf("gone", "v1-x23", "pre-release", "other", "release"),
             )
         val unfiltered = snapshot.candidates("")
-        assertEquals(
-            listOf("v1-x23", "pre-release", "other"),
-            unfiltered.recent.map { it.workflow.id },
-        )
-        assertEquals(
-            listOf("r-e-l-e-a-s-e", "release", "release-check", "v123"),
-            unfiltered.all.map { it.id },
-        )
+        val expected = listOf("v1-x23", "pre-release", "other")
+        assertEquals(expected, unfiltered.recent.map { it.workflow.id })
+        val expectedList = listOf("r-e-l-e-a-s-e", "release", "release-check", "v123")
+        assertEquals(expectedList, unfiltered.all.map { it.id })
         assertEquals(
             listOf("release", "release-check", "pre-release", "other", "r-e-l-e-a-s-e"),
             snapshot.candidates("RELEASE").rows.map { it.id },
@@ -370,5 +331,10 @@ internal class ComposerMentionMatchingTest {
     }
 
     private fun workflowItem(name: String, description: String? = null) =
-        ComposerWorkflow(id = name, name = name, displayName = null, description = description)
+        ComposerWorkflowChoice(
+            id = name,
+            name = name,
+            displayName = null,
+            description = description,
+        )
 }

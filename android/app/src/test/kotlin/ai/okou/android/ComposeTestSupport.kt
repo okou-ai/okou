@@ -4,15 +4,7 @@ import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceEntryModels
-import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatListScreen
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ChatManagement
-import ai.okou.android.chat.ChatManagementPanel
-import ai.okou.android.chat.ChatRowAction
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.ForYouEntry
-import ai.okou.android.chat.ProjectExpansionModel
+import ai.okou.android.chat.*
 import ai.okou.android.push.NotificationDestination
 import android.app.Application
 import android.content.ClipboardManager
@@ -31,18 +23,12 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
+import androidx.activity.ComponentDialog
 import androidx.annotation.StringRes
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.FloatState
-import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -52,36 +38,14 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -98,19 +62,11 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.withContext
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
@@ -119,6 +75,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 internal class TestBrowser {
     private val opened = mutableListOf<Intent>()
@@ -203,6 +160,10 @@ internal interface ComposeRuleFixture {
         for (label in labels) text(label).performClick()
     }
 
+    fun clickThrough(vararg nodes: SemanticsNodeInteraction) {
+        for (node in nodes) node.performClick()
+    }
+
     fun dismissByDragHandle() {
         node(
                 hasContentDescription("Drag handle") and
@@ -225,6 +186,20 @@ internal interface ComposeRuleFixture {
         }
     }
 
+    fun SemanticsNodeInteraction.assertRawDraft(expected: String) {
+        assertEquals(expected, fetchSemanticsNode().config[SemanticsProperties.InputText].text)
+    }
+
+    fun SemanticsNodeInteraction.selectNextSuggestion() = performKeyInput {
+        pressKey(Key.DirectionDown)
+        pressKey(Key.Enter)
+    }
+
+    fun pressDialogBack() = compose.runOnIdle {
+        val dialog = checkNotNull(ShadowDialog.getLatestDialog()) as ComponentDialog
+        dialog.onBackPressedDispatcher.onBackPressed()
+    }
+
     fun clickBack() {
         desc("Back").performClick()
     }
@@ -238,6 +213,19 @@ internal interface ComposeRuleFixture {
     fun assertMissing(vararg labels: String) = labels.forEach { text(it).assertDoesNotExist() }
 
     fun assertDisplayed(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
+
+    fun assertDisplayedWithout(visible: String, vararg absent: String) {
+        text(visible).assertIsDisplayed()
+        assertMissing(*absent)
+    }
+
+    fun assertDisplayedWithout(
+        visible: SemanticsNodeInteraction,
+        vararg absent: SemanticsNodeInteraction,
+    ) {
+        visible.assertIsDisplayed()
+        assertMissing(*absent)
+    }
 
     fun SemanticsNodeInteraction.clickAndSettle() {
         performClick()
@@ -516,6 +504,19 @@ internal fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
     return layouts.single()
 }
 
+internal fun historyRowsResponse(
+    rows: String,
+    lastEventId: String = HISTORY_LAST_EVENT,
+    lastSeqId: Long = 37,
+): MockResponse =
+    jsonResponse(
+        """{"rows":[$rows],"cursor":{"lastEventId":"$lastEventId","lastSeqId":$lastSeqId},"hasMore":false}""",
+    )
+
+internal fun emptyCatchUpResponse() = jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+
+internal fun emptyIndicatorsResponse() = jsonResponse("""{"threads":{},"unreadAt":{}}""")
+
 internal fun httpStatusResponse(code: Int, retryAfter: String? = null): MockResponse =
     MockResponse().setResponseCode(code).apply {
         if (retryAfter != null) setHeader("Retry-After", retryAfter)
@@ -619,6 +620,8 @@ internal fun SemanticsNodeInteraction.copyTable() {
 }
 
 private const val FOCUS_OUTLINE_COLOR_TOLERANCE = 1.01f / 255f
+
+internal fun SemanticsNodeInteraction.pixels() = captureToImage().toPixelMap()
 
 internal fun SemanticsNodeInteraction.displayedBounds() = assertIsDisplayed().bounds()
 
@@ -832,7 +835,6 @@ internal fun dispatchImeInsets(
     decorView: View,
     imeHeightPx: Int,
     visible: Boolean = imeHeightPx > 0,
-    statusBarHeightPx: Int? = null,
     preserveExisting: Boolean = false,
 ) {
     val ime = WindowInsets.Type.ime()
@@ -842,12 +844,6 @@ internal fun dispatchImeInsets(
         } else {
             WindowInsets.Builder()
         }
-    if (statusBarHeightPx != null) {
-        val statusBars = WindowInsets.Type.statusBars()
-        builder
-            .setInsets(statusBars, Insets.of(0, statusBarHeightPx, 0, 0))
-            .setVisible(statusBars, statusBarHeightPx > 0)
-    }
     val insets =
         builder.setInsets(ime, Insets.of(0, 0, 0, imeHeightPx)).setVisible(ime, visible).build()
     decorView.dispatchApplyWindowInsets(insets)
@@ -874,7 +870,7 @@ internal fun assertColorClose(
 ) = assertTrue(message, isColorClose(actual, expected, tolerance))
 
 internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, outline: Color) {
-    val pixels = row.captureToImage().toPixelMap()
+    val pixels = row.pixels()
     val x = pixels.width / 2
     assertColorClose(pixels[x, 0], surface)
     assertColorClose(pixels[x, 2], surface)
@@ -882,6 +878,11 @@ internal fun assertFocusOutline(row: SemanticsNodeInteraction, surface: Color, o
     assertColorClose(pixels[x, 4], outline)
     assertColorClose(pixels[x, 5], surface)
 }
+
+internal fun ComposeContentTestRule.setSystemThemedContent(content: @Composable () -> Unit) =
+    setContent {
+        OkouTheme(content = content)
+    }
 
 internal fun ComposeContentTestRule.setOkouContent(
     dark: Boolean = false,
@@ -943,6 +944,7 @@ internal fun TestChatListScreen(
     chatActionsEnabled: Boolean = true,
     forYou: ForYouEntry? = null,
     expandProjects: Set<String> = emptySet(),
+    startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     var management by remember(chatActionsEnabled) { mutableStateOf<ChatManagement?>(null) }
     management?.let { active ->
@@ -953,7 +955,6 @@ internal fun TestChatListScreen(
             perform = { performRowAction(active.target.id, it).let {} },
             rename = { null },
             setStatus = { null },
-            clearFailure = {},
             move = {},
             nameProject = {},
         )
@@ -986,7 +987,7 @@ internal fun TestChatListScreen(
         chatActionsEnabled = chatActionsEnabled,
         cachedRowsOpen = false,
         startupPending = false,
-        startupRecovery = null,
+        startupRecovery = startupRecovery,
         ground = { Color.White },
         forYou = forYou,
         expandProjects = expandProjects,

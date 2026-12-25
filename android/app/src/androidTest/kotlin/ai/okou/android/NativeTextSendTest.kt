@@ -3,7 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.core.ui.R as UiR
-import android.view.KeyEvent
+import ai.okou.android.feature.chatlist.R as ChatListR
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
@@ -51,30 +51,28 @@ class NativeTextSendTest {
             val send = app.pkgDesc(UiR.string.composer_send).clickable(true)
             fun activeEditor() = editor(enabled = true)
             fun readyToSend(target: ComposerTarget) {
-                assertTrue(
-                    device.waitCondition {
-                        var ready = false
-                        scenario.onActivity {
-                            ready =
-                                ViewModelProvider(it)[SessionModel::class.java]
-                                    .uiState
-                                    .value
-                                    .ready
-                                    ?.composer
-                                    ?.uiState
-                                    ?.value
-                                    ?.canSend(target) == true
-                        }
-                        ready && findObject(send)?.isEnabled == true
-                    },
-                )
+                device.assertEventually {
+                    var ready = false
+                    scenario.onActivity {
+                        ready =
+                            ViewModelProvider(it)[SessionModel::class.java]
+                                .uiState
+                                .value
+                                .ready
+                                ?.composer
+                                ?.uiState
+                                ?.value
+                                ?.canSend(target) == true
+                    }
+                    ready && findObject(send)?.isEnabled == true
+                }
             }
 
-            text(R.string.chat_new_message).click()
+            text(ChatListR.string.chat_new_message).click()
             activeEditor().click()
             activeEditor().text = "Native first message\n你好"
             awaitIme(scenario, true)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             awaitIme(scenario, false)
             assertTrue(activeEditor().text.contains("Native first message"))
             scenario.recreate()
@@ -87,9 +85,9 @@ class NativeTextSendTest {
             desc(UiR.string.okou_back).click()
             device.awaitChatList(app)
             // No row may stand in for the chat, untitled, before its creation completes.
-            assertEquals(1, device.findObjects(app.pkgText(R.string.chat_new_message)).size)
+            assertEquals(1, device.findObjects(app.pkgText(ChatListR.string.chat_new_message)).size)
             assertFalse(device.hasObject(app.pkgText(UiR.string.composer_new)))
-            text(R.string.chat_new_message).click()
+            text(ChatListR.string.chat_new_message).click()
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
             create.countDown()
@@ -98,7 +96,7 @@ class NativeTextSendTest {
             activeEditor().click()
             activeEditor().text = "Native follow-up"
             awaitIme(scenario, true)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             awaitIme(scenario, false)
             val createdTarget =
                 ComposerTarget(
@@ -110,36 +108,34 @@ class NativeTextSendTest {
             text("Native follow-up")
             assertEquals("", activeEditor().text)
             followup.countDown()
-            assertTrue(device.waitCondition { fixture.inputs.size == 2 })
+            device.assertEventually { fixture.inputs.size == 2 }
             val eventId =
                 fixture.inputs.entries
                     .single {
                         it.value.getValue("prompt").jsonPrimitive.content == "Native follow-up"
                     }
                     .key
-            assertTrue(
-                device.waitCondition {
-                    var accepted = false
-                    scenario.onActivity {
-                        val state =
-                            ViewModelProvider(it)[SessionModel::class.java]
-                                .uiState
-                                .value
-                                .ready
-                                ?.composer
-                                ?.uiState
-                                ?.value
-                        accepted = state?.entry(createdTarget)?.receipt?.eventId == eventId
-                    }
-                    accepted
-                },
-            )
+            device.assertEventually {
+                var accepted = false
+                scenario.onActivity {
+                    val state =
+                        ViewModelProvider(it)[SessionModel::class.java]
+                            .uiState
+                            .value
+                            .ready
+                            ?.composer
+                            ?.uiState
+                            ?.value
+                    accepted = state?.entry(createdTarget)?.receipt?.eventId == eventId
+                }
+                accepted
+            }
             text(R.string.conversation_run_queued)
             text("Native first message\n你好")
             text("Native follow-up")
             assertEquals("", activeEditor().text)
             assertEquals(1, fixture.created.size)
-            assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
+            device.pressBackKey()
             device.awaitChatList(app)
         }
 }

@@ -2,6 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.LatchGate
+import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.errorResponse
 import ai.okou.android.feature.settings.R as SettingsR
@@ -405,8 +406,8 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
 
     private fun openRecoveryFailure(reason: String, selectedModel: String? = null) {
         app.transport.setChatHistory(
-            RecoveryApiFixture.input(selectedModel = selectedModel),
-            RecoveryApiFixture.failure(reason),
+            RecoveryApi.input(selectedModel = selectedModel),
+            RecoveryApi.failure(reason),
         )
         app.fixtureReady.countDown()
         awaitClick("Personal chat")
@@ -471,8 +472,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             assertEquals(readsBefore, app.settings.featureSwitchReads.get())
             clickBack()
             val openAction = text("Open Subscriptions").assertIsDisplayed().assertIsNotFocused()
-            assertDisplayed("Draft to preserve")
-            assertMissing("Default model")
+            assertDisplayedWithout("Draft to preserve", "Default model")
             openAction.focus().assertIsFocused().press(Key.Enter)
             await("google-personal@example.com")
             compose.pressSystemBack()
@@ -519,10 +519,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
             if (request.requestUrl?.encodedPath == "/api/v2/models") jsonResponse(neonCatalog)
             else null
         }
-        app.transport.setChatHistory(
-            RecoveryApiFixture.input(),
-            RecoveryApiFixture.failure("usage_limit"),
-        )
+        app.transport.setChatHistory(RecoveryApi.input(), RecoveryApi.failure("usage_limit"))
         app.fixtureReady.countDown()
         await("Personal chat")
         compose.runOnIdle {
@@ -562,10 +559,8 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         val gate = CompletableDeferred<Unit>()
         app.preferenceWrite = { update, save ->
-            assertEquals(
-                MemberPreferencesUpdate(debugRunDuration = DebugRunDuration.FiveMinutes),
-                update,
-            )
+            val expected = MemberPreferencesUpdate(debugRunDuration = DebugRunDuration.FiveMinutes)
+            assertEquals(expected, update)
             gate.await()
             save().copy(debugRunUntil = Instant.parse("2030-01-02T12:05:37Z"))
         }
@@ -586,8 +581,7 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
         }
         val cutoff =
             hasText("Cutoff time:", substring = true) and hasText(":05:37", substring = true)
-        waitExists(cutoff)
-        node(cutoff).performScrollTo().assertIsDisplayed()
+        awaitMatch(cutoff).performScrollTo().assertIsDisplayed()
         text("5min").assertIsEnabled()
     }
 
@@ -665,8 +659,7 @@ internal class DeveloperOptionsRootTest : SettingsFeedbackRootFixture() {
             text("liangyou@okou.ai").performClick()
             assertMissing("_debug")
             text("futureFeature").assertExists()
-            desc("More actions").performClick()
-            text("Reset all").performClick()
+            clickThrough(desc("More actions"), text("Reset all"))
             assertDisplayed("Reset all feature switches?")
             text("Cancel").performClick()
             assertEquals(0, app.settings.featureResets.get())

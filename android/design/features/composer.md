@@ -194,7 +194,7 @@ Back, and returns.
   if Android cannot edit any part of it, including unknown attachment details
   or malformed references in the body or quote notes. A saved message with
   nonempty parts keeps its marker even when the editor cannot restore it,
-  such as a computer with Chrome profiles in the body or a quote note.
+  such as a computer with an invalid Chrome profile in the body or a quote note.
   This also applies when it replaces a message still being sent. An empty list
   of parts in a saved message is invalid. Each uploaded file needs an ID, filename and
   content type. File parts and attachment rows must agree on these fields
@@ -419,7 +419,7 @@ overrides a personal skill with the same name. Keep workflows separate.
 Use the selected active Project for New Chat. For replies, use the chat’s
 current Project, including one in the archive.
 
-Use the [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+Use the [ten-minute catalog memory cache](../../../mobile/design/shared/state-and-feedback.md#catalog-memory-cache)
 for the skill list, scoped to the signed-in workspace, Project and connected
 folder. Show confirmed results (including an empty list) on entry and refresh
 silently. Filter locally. Refresh open lists on skill changes and reconnect.
@@ -502,6 +502,27 @@ Keep its device ID and name snapshot through editing, saved drafts, sends and
 failed-send recovery. Reuse inline mention styling and deletion. Preserve
 existing text, references, quotes, files and project selection. Opening the
 composer neither sends a message nor grants access.
+
+With Chrome profiles enabled, open `+` in the body, a gap or a quote note
+containing a computer. Each `Chrome profiles` row uses the `computer` glyph
+and identifies one computer in reading order. Number repeated occurrences.
+Opening that row requests
+compatible profiles from that computer under existing Computer Control.
+Keep ordinary mentions usable without connecting.
+
+In the [adaptive panel](../../../mobile/design/shared/components.md#menus-panels-and-confirmation-dialogs),
+show the computer name and a grouped list of checkboxes. Identify same-name
+profiles by their IDs. Keep saved choices checked, including those no longer
+offered. Mark these unavailable and allow explicit removal. Apply updates
+only that occurrence and returns to the editor. Back discards pending choices.
+If the computer or access is unavailable, explain how to retry and preserve
+the draft. Never apply choices to a changed draft.
+
+Show saved profile names after the computer name, separated by middle dots,
+using the same inline type and size. Keep the computer and its profiles one
+selection and deletion unit. Reopening the draft on another device, editing
+surrounding text and retrying a failed send preserve all choices without
+connecting to the computer.
 
 Trigger on a single caret inside an ASCII `@` token at the start or after
 whitespace (ignoring emails and full-width `＠`). Show either `@` or `/`
@@ -712,6 +733,9 @@ trigger removes it optimistically (`Couldn’t skip the automation.` on failure)
   result, a delayed result after changing Projects, revoked access, and
   a replacement with the same title. Verify the chosen identity on reopen,
   remote refresh, rejection and retry.
+- Check two occurrences of the same computer and two profiles with identical
+  names. Verify labels in narrow windows and large text. Revoke access while
+  loading, close the panel, and verify that a late reply cannot change the draft.
 
 - Select, cancel and replace same-name templates in text and quote notes.
   Check that settings survive reopening and retry, and that a missing choice

@@ -19,7 +19,7 @@ import {
 } from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { resolveImmutableDedupeInsert } from "../../lib/immutable-dedupe-insert";
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
@@ -336,15 +336,33 @@ const loadGithubWebhookAutomations$ = command(
   async (
     { set },
     args: {
-      readonly orgId: string;
+      readonly installationId: string;
       readonly eventType: GithubAutomationEventType;
     },
     signal: AbortSignal,
-  ): Promise<readonly GithubWebhookAutomationCandidate[]> => {
+  ): Promise<readonly GithubWebhookAutomationCandidate[] | null> => {
     const db = set(writeDb$);
-    const rows = await db
+    const installation = db
+      .select({ orgId: githubInstallations.orgId })
+      .from(githubInstallations)
+      .where(
+        and(
+          eq(githubInstallations.installationId, args.installationId),
+          eq(githubInstallations.status, "active"),
+        ),
+      )
+      .limit(1)
+      .as("installation");
+    const columns = workflowAutomationColumns();
+    const candidates = db
       .select({
-        automation: workflowAutomationColumns(),
+        automation: {
+          ...columns,
+          observedUpdatedAt: columns.observedUpdatedAt.as(
+            "observed_updated_at",
+          ),
+          observedXmin: columns.observedXmin.as("observed_xmin"),
+        },
         workflowName: workflows.name,
         workflowDisplayName: workflows.displayName,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
@@ -370,17 +388,37 @@ const loadGithubWebhookAutomations$ = command(
       )
       .where(
         and(
-          eq(workflowAutomations.orgId, args.orgId),
+          eq(workflowAutomations.orgId, installation.orgId),
           eq(workflowAutomations.enabled, true),
           eq(workflowAutomations.kind, "event"),
           eq(workflowAutomations.eventType, args.eventType),
         ),
       )
-      .orderBy(asc(workflowAutomations.createdAt));
+      .orderBy(asc(workflowAutomations.createdAt))
+      .as("candidates");
+
+    // Read the binding and enabled rules in one snapshot. The left join keeps
+    // an active installation with no candidates distinct from an unbound one.
+    const rows = await db
+      .select({
+        automation: candidates.automation,
+        workflowName: candidates.workflowName,
+        workflowDisplayName: candidates.workflowDisplayName,
+        chatThreadId: candidates.chatThreadId,
+      })
+      .from(installation)
+      .leftJoinLateral(candidates, sql`true`)
+      .orderBy(asc(candidates.automation.createdAt));
     signal.throwIfAborted();
+    if (rows.length === 0) {
+      return null;
+    }
 
     const automations: GithubWebhookAutomationCandidate[] = [];
     for (const row of rows) {
+      if (!row.automation || row.workflowName === null) {
+        continue;
+      }
       const config = parseGithubWebhookAutomationConfig(
         args.eventType,
         row.automation.eventConfig,
@@ -733,28 +771,21 @@ export const dispatchGithubWebhookAutomations$ = command(
   ): Promise<void> => {
     const sourceTiming = createAutomationEventSourceTiming(args);
 
-    const db = set(writeDb$);
-    const loadSourceStartedAt = now();
-    const ghInstallationId = String(args.event.payload.installation.id);
-    const [installation] = await db
-      .select({ orgId: githubInstallations.orgId })
-      .from(githubInstallations)
-      .where(
-        and(
-          eq(githubInstallations.installationId, ghInstallationId),
-          eq(githubInstallations.status, "active"),
-        ),
-      )
-      .limit(1);
-    signal.throwIfAborted();
-    sourceTiming.recordElapsed(
-      "api_dispatch_pre_create_agent_automation_event_load_source_state",
-      loadSourceStartedAt,
+    const installationId = String(args.event.payload.installation.id);
+    const automations = await sourceTiming.measure(
+      "api_dispatch_pre_create_agent_automation_event_load_automations",
+      () => {
+        return set(
+          loadGithubWebhookAutomations$,
+          { installationId, eventType: args.event.eventType },
+          signal,
+        );
+      },
     );
     signal.throwIfAborted();
-    if (!installation) {
+    if (automations === null) {
       const source = {
-        installationId: String(args.event.payload.installation.id),
+        installationId,
         repository: args.event.payload.repository.full_name,
       };
       if (args.event.webhookEvent === "workflow_run") {
@@ -773,21 +804,6 @@ export const dispatchGithubWebhookAutomations$ = command(
       }
       return;
     }
-
-    const loadAutomationsStartedAt = now();
-    const automations = await set(
-      loadGithubWebhookAutomations$,
-      {
-        orgId: installation.orgId,
-        eventType: args.event.eventType,
-      },
-      signal,
-    );
-    sourceTiming.recordElapsed(
-      "api_dispatch_pre_create_agent_automation_event_load_automations",
-      loadAutomationsStartedAt,
-    );
-    signal.throwIfAborted();
 
     for (const candidate of automations) {
       const runTiming = sourceTiming.createRunTiming();

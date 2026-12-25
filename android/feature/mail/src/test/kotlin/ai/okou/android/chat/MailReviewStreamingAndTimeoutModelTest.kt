@@ -7,10 +7,7 @@ import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class MailReviewStreamingAndTimeoutModelTest {
@@ -443,13 +440,7 @@ class MailReviewStreamingAndTimeoutModelTest {
         assertTrue(recovered.canDelete)
     }
 
-    private val attachment =
-        MailDraftAttachment(
-            filename = "summary.txt",
-            contentType = "text/plain",
-            size = 128L,
-            partId = "att-1",
-        )
+    private val attachment = MailDraftAttachment("summary.txt", "text/plain", 128L, "att-1")
     private val draftWithAttachment = mailDraft().copy(attachments = listOf(attachment))
 
     @Test

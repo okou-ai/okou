@@ -18,4 +18,9 @@
     <string name="inline_reference_folder">फ़ोल्डर</string>
     <string name="inline_reference_skill">स्किल</string>
     <string name="composer_suggestions_dismiss">सुझाव बंद करें</string>
+    <string name="composer_chrome_profiles">Chrome प्रोफ़ाइल</string>
+    <string name="composer_chrome_apply">लागू करें</string>
+    <string name="composer_chrome_unavailable">कंप्यूटर कंट्रोल की जाँच करें और Okou Desktop में Chrome प्रोफ़ाइल कनेक्ट करें।</string>
+    <string name="composer_chrome_missing">%1$s · उपलब्ध नहीं है</string>
+    <string name="composer_chrome_changed">ड्राफ़्ट बदल गया है। चैट में जोड़ें फिर से खोलें।</string>
 </resources>

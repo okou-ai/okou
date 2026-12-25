@@ -31,14 +31,10 @@ export default defineConfig({
     },
 
     reporters: process.env.CI
-      ? ["default", "github-actions", "junit", new DurationGuardReporter()]
+      ? ["default", "github-actions", new DurationGuardReporter()]
       : process.env.VITEST_PERF
         ? ["default", new PerfReporter()]
         : ["default"],
-
-    outputFile: {
-      junit: "junit.xml",
-    },
 
     projects: [
       "packages/*",

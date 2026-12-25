@@ -1,29 +1,15 @@
 package ai.okou.android.chat
 
-import ai.okou.android.HISTORY_RUN
+import ai.okou.android.*
 import ai.okou.android.R
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.ApiHeaders.CHAT_THREAD_USAGE_RUN_LIMIT
-import ai.okou.android.api.generated.CanonicalInteger1
-import ai.okou.android.api.generated.SettledRunUsage
-import ai.okou.android.api.generated.SettledRunUsageBreakdownItem
-import ai.okou.android.api.generated.SettledRunUsageBreakdownItemProvidersItem
 import ai.okou.android.api.httpError
-import ai.okou.android.runStep
 import ai.okou.android.settings.CreditUsageDisplayLabel
 import ai.okou.android.settings.CreditUsageManagedLabel
-import ai.okou.android.settleAfter
-import ai.okou.android.testHistoryEvent
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -304,10 +290,7 @@ class ConversationRunUsageTest {
                 historyRow(17, "output.message", "without-hint"),
             )
         val transcript = projectEvents(rows)
-        assertEquals(
-            setOf(HISTORY_RUN, failedRun, stoppedRun),
-            transcript.terminatedRunIds,
-        )
+        assertEquals(setOf(HISTORY_RUN, failedRun, stoppedRun), transcript.terminatedRunIds)
         val turns = conversationTurns(transcript.messages, transcript.liveRunIds.toSet())
         assertEquals(
             mapOf("event-4" to HISTORY_RUN, "event-10" to failedRun, "event-14" to stoppedRun),
@@ -324,7 +307,7 @@ class ConversationRunUsageTest {
         val promptlessRun = "promptless-empty-run"
         fun row(seq: Long, type: String, run: String? = steeredRun) =
             historyRow(seq, type, run = run, includePromptPayload = true)
-        fun anchorsFor(vararg events: HistoryEvent): Map<Any, String> {
+        fun assertAnchors(expected: Map<Any, String>, vararg events: HistoryEvent) {
             val transcript = projectEvents(events.toList())
             val turns = conversationTurns(transcript.messages, transcript.liveRunIds.toSet())
             val timeline =
@@ -336,50 +319,42 @@ class ConversationRunUsageTest {
                     completion = turns.completion,
                     summarizeRun = null,
                 )
-            return runUsageAnchors(timeline, transcript.terminatedRunIds)
+            assertEquals(expected, runUsageAnchors(timeline, transcript.terminatedRunIds))
         }
-        assertEquals(
-            mapOf("event-3" to steeredRun),
-            anchorsFor(
+        fun steeredTurn() =
+            arrayOf(
                 row(1, "input.prompt"),
                 row(2, "output.message"),
                 row(3, "input.prompt"),
                 row(4, "run.completed"),
-            ),
-        )
+            )
+        assertAnchors(mapOf("event-3" to steeredRun), *steeredTurn())
 
         // Once a later turn starts, the ended textless steer keeps its run-usage anchor while
         // intermediate bare same-run steers remain free of actions.
         val laterRun = "later-run"
-        assertEquals(
+        assertAnchors(
             mapOf("event-7" to laterRun, "event-3" to steeredRun),
-            anchorsFor(
-                row(1, "input.prompt"),
-                row(2, "output.message"),
-                row(3, "input.prompt"),
-                row(4, "run.completed"),
-                row(5, "input.prompt", laterRun),
-                row(6, "input.prompt", laterRun),
-                row(7, "output.message", laterRun),
-                row(8, "run.completed", laterRun),
-            ),
+            *steeredTurn(),
+            row(5, "input.prompt", laterRun),
+            row(6, "input.prompt", laterRun),
+            row(7, "output.message", laterRun),
+            row(8, "run.completed", laterRun),
         )
 
         val midHistoryEmptyRun = "mid-history-empty-run"
-        assertEquals(
+        assertAnchors(
             mapOf("event-4" to laterRun, "event-1" to midHistoryEmptyRun),
-            anchorsFor(
-                row(1, "input.prompt", midHistoryEmptyRun),
-                row(2, "run.completed", midHistoryEmptyRun),
-                row(3, "input.prompt", laterRun),
-                row(4, "output.message", laterRun),
-                row(5, "run.completed", laterRun),
-            ),
+            row(1, "input.prompt", midHistoryEmptyRun),
+            row(2, "run.completed", midHistoryEmptyRun),
+            row(3, "input.prompt", laterRun),
+            row(4, "output.message", laterRun),
+            row(5, "run.completed", laterRun),
         )
 
-        assertEquals(
+        assertAnchors(
             mapOf(ConversationCompletionKey to promptlessRun),
-            anchorsFor(row(1, "run.completed", promptlessRun)),
+            row(1, "run.completed", promptlessRun),
         )
     }
 
@@ -403,10 +378,8 @@ class ConversationRunUsageTest {
                 showHeader = true,
                 runId = "done-run",
             )
-        assertEquals(
-            mapOf(ConversationCompletionKey to "done-run"),
-            runUsageAnchors(listOf(activeRow, completionRow), setOf("done-run")),
-        )
+        val expected = mapOf(ConversationCompletionKey to "done-run")
+        assertEquals(expected, runUsageAnchors(listOf(activeRow, completionRow), setOf("done-run")))
         assertEquals(
             mapOf(ConversationCompletionKey to "done-run"),
             runUsageAnchors(listOf(laggingActivityRow, completionRow), setOf("done-run")),
@@ -503,10 +476,8 @@ class ConversationRunUsageTest {
         val runId = "4c4f797d-fe54-46b2-bf18-3e997647f7d0"
         assertEquals("https://debug.okou.ai/runs/$runId", runDebugUrl(runId).toString())
         val encoded = runDebugUrl("run/1?env=dev#frag")
-        assertEquals(
-            "https://debug.okou.ai/runs/run%2F1%3Fenv=dev%23frag",
-            encoded.toString(),
-        )
+        val expectedText = "https://debug.okou.ai/runs/run%2F1%3Fenv=dev%23frag"
+        assertEquals(expectedText, encoded.toString())
         assertEquals(listOf("runs", "run/1?env=dev#frag"), encoded.pathSegments)
         assertNull(encoded.query)
         assertNull(encoded.fragment)
@@ -515,8 +486,7 @@ class ConversationRunUsageTest {
         assertNull(blankDebug.activeDebugRunId)
         assertFalse(blankDebug.isVisible)
 
-        val orphanedUsage =
-            ResolvedTurnActions(usageRunId = null, usageResult = RunUsageResult(0L, usage(148L)))
+        val orphanedUsage = ResolvedTurnActions(usageResult = RunUsageResult(0L, usage(148L)))
         assertNull(orphanedUsage.credits)
         assertFalse(orphanedUsage.isVisible)
     }

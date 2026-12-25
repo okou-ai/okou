@@ -18,4 +18,9 @@
     <string name="inline_reference_folder">Pasta</string>
     <string name="inline_reference_skill">Habilidade</string>
     <string name="composer_suggestions_dismiss">Fechar sugestões</string>
+    <string name="composer_chrome_profiles">Perfis do Chrome</string>
+    <string name="composer_chrome_apply">Aplicar</string>
+    <string name="composer_chrome_unavailable">Verifique o controle do computador e conecte um perfil do Chrome no Okou Desktop.</string>
+    <string name="composer_chrome_missing">%1$s · Indisponível</string>
+    <string name="composer_chrome_changed">O rascunho mudou. Abra Adicionar ao chat novamente.</string>
 </resources>

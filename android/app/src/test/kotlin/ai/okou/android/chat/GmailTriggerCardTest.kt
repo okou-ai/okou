@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.RecordingChatComposerService
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.auth.FeatureSwitchSnapshot
@@ -14,22 +12,13 @@ import ai.okou.android.chat.GmailTriggerFixture.rejection
 import ai.okou.android.chat.GmailTriggerFixture.review
 import ai.okou.android.chat.GmailTriggerFixture.thread
 import ai.okou.android.chat.GmailTriggerFixture.url
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.setOkouContent
-import ai.okou.android.testConfirmedChat
-import ai.okou.android.withMockApiTransport
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -100,8 +89,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
         text("work@example.org").performClick()
         text("Create trigger").assertIsEnabled()
         text("Cancel").performClick()
-        text("Request canceled").assertIsDisplayed()
-        assertMissing("Create trigger")
+        assertDisplayedWithout("Request canceled", "Create trigger")
         assertEquals(1, server.requestCount)
         assertTrue(composer.writes.isEmpty())
     }
@@ -120,8 +108,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
                 attempts.removeFirst()
             }
             compose.waitForCardText("personal@example.org")
-            text("personal@example.org").performClick()
-            text("Connect and create trigger").performClick()
+            clickThrough("personal@example.org", "Connect and create trigger")
             val message = "Couldn’t connect Gmail. Try again."
             compose.waitForCardText(message)
             assertMissing("Check status")
@@ -156,10 +143,8 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             compose.waitForCardText("Continue")
             assertMissing("Check status", "Create trigger")
             assertEquals(5, server.requestCount)
-            assertEquals(
-                listOf("GET", "POST", "GET", "POST", "GET"),
-                List(5) { server.requireRequest().method },
-            )
+            val expected = listOf("GET", "POST", "GET", "POST", "GET")
+            assertEquals(expected, List(5) { server.requireRequest().method })
             assertTrue(composer.writes.isEmpty())
         }
 

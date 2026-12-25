@@ -1,15 +1,11 @@
 package ai.okou.android.auth
 
-import ai.okou.android.TEST_APP_VERSION
-import ai.okou.android.TEST_PREFERENCES
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.expectFailure
-import ai.okou.android.httpStatusResponse
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesUpdate
-import ai.okou.android.requireRequest
-import ai.okou.android.testImageContext
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -35,8 +31,6 @@ class CanonicalWorkspaceSessionTest {
             timezone,
         )
 
-    private fun enqueueBody(body: String) = server.enqueue(MockResponse().setBody(body))
-
     private fun preferencesBody(
         timezone: String = "UTC",
         memoryInitialized: Boolean = true,
@@ -47,7 +41,7 @@ class CanonicalWorkspaceSessionTest {
         }
 
     private fun enqueuePreferences(timezone: String = "UTC", memoryInitialized: Boolean = true) =
-        enqueueBody(preferencesBody(timezone, memoryInitialized))
+        server.enqueueBody(preferencesBody(timezone, memoryInitialized))
 
     private fun sessionTest(
         timezone: String? = "Asia/Shanghai",
@@ -108,20 +102,24 @@ class CanonicalWorkspaceSessionTest {
 
     @Test
     fun organizationMustMatchTheActiveWorkspace() = runTest {
-        enqueueBody(
+        server.enqueueBody(
             """{"id":"org-b","name":"Other","tier":"pro","role":"member","computerLimit":5}""",
         )
         owner().use {
             expectFailure<ApiFailure.Unauthenticated> { it.organization() }
         }
         assertEquals("/api/org", server.requireRequest().path)
-        enqueueBody("""{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""")
+        server.enqueueBody(
+            """{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""",
+        )
         owner().use { assertEquals("org-a", it.organization().id) }
     }
 
     @Test
     fun closingWorkspaceImmediatelyRejectsFurtherRequests() = sessionTest { session ->
-        enqueueBody("""{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""")
+        server.enqueueBody(
+            """{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""",
+        )
         assertEquals("org-a", session.organization().id)
         session.close()
         expectFailure<IllegalStateException> { session.organization() }
@@ -137,13 +135,13 @@ class CanonicalWorkspaceSessionTest {
 
     @Test
     fun newChatReadyChecksOnlyActiveOrganizationMembership() = sessionTest { session ->
-        enqueueBody(
+        server.enqueueBody(
             """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":true,"hasOrg":true}""",
         )
-        enqueueBody(
+        server.enqueueBody(
             """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",
         )
-        enqueueBody(
+        server.enqueueBody(
             """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":false,"hasOrg":false}""",
         )
         assertTrue(session.newChatReady())

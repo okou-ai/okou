@@ -1,31 +1,19 @@
 package ai.okou.android.settings
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.SettingsApiFixture
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.completeOnExit
-import ai.okou.android.parseBuildCommitSha
-import ai.okou.android.runStep
 import ai.okou.android.state.SettingsDestination
 import java.net.SocketTimeoutException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -35,10 +23,8 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         val sha = "0123456789abcdef0123456789abcdef01234567"
         val packaged = parseBuildCommitSha("$sha\n")
         assertEquals(sha, packaged)
-        assertEquals(
-            "https://github.com/okou-ai/okou/commit/$sha",
-            githubCommitUrl(packaged).toString(),
-        )
+        val expectedText = "https://github.com/okou-ai/okou/commit/$sha"
+        assertEquals(expectedText, githubCommitUrl(packaged).toString())
         for (invalid in listOf("", "A".repeat(40), "x".repeat(40), "a".repeat(39))) {
             assertThrows(IllegalArgumentException::class.java) { parseBuildCommitSha(invalid) }
         }
@@ -76,14 +62,14 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             runStep { first.visible(null) }
 
             fixture.enabledFeatureSwitches = emptyList()
-            withBlockedFeatureSwitches(api) { blockedService, _, releaseReopenRead ->
+            withBlockedFeatureSwitches(api) { blockedService, read ->
                 val reopened = developerSettings(api, cache = cache, service = blockedService)
                 reopened.visible(SettingsDestination.Overview)
                 val restored = reopened.awaitDebug(true)
                 assertEquals(ConversationSwitches(debug = true), restored.conversationOptions.value)
                 assertFalse(restored.conversationOptions.initialFailure)
 
-                releaseReopenRead.complete(Unit)
+                read.release.complete(Unit)
                 val refreshed = reopened.awaitDebug(false)
                 assertEquals(ConversationSwitches(), refreshed.conversationOptions.value)
                 assertEquals(2, fixture.featureSwitchReads.get())
@@ -126,13 +112,12 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
             withBlockedFeatureSwitches(api, { EnabledFeatureSwitches(emptyList()) }) {
                 blockedService,
-                readStarted,
-                releaseRead ->
+                read ->
                 val reopened = developerSettings(api, cache = cache, service = blockedService)
                 reopened.visible(SettingsDestination.Overview)
-                readStarted.await()
+                read.started.await()
                 assertNull(reopened.uiState.value.conversationOptions.value?.debug)
-                releaseRead.complete(Unit)
+                read.release.complete(Unit)
                 reopened.awaitDebug(false)
             }
         }
@@ -147,21 +132,14 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
         withBlockedFeatureSwitches(api, { EnabledFeatureSwitches(emptyList()) }) {
             otherService,
-            otherReadStarted,
-            releaseOtherRead ->
+            read ->
             val otherWorkspace = api.identity.copy(workspaceId = "org-other")
-            val second =
-                developerSettings(
-                    api,
-                    identity = otherWorkspace,
-                    cache = cache,
-                    service = otherService,
-                )
+            val second = developerSettings(api, otherWorkspace, cache, service = otherService)
             second.visible(SettingsDestination.Overview)
-            otherReadStarted.await()
+            read.started.await()
             assertNull(second.uiState.value.conversationOptions.value?.debug)
 
-            releaseOtherRead.complete(Unit)
+            read.release.complete(Unit)
             second.awaitDebug(false)
         }
     }
@@ -184,13 +162,12 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             runStep { first.visible(null) }
 
             fixture.enabledFeatureSwitches = emptyList()
-            withBlockedFeatureSwitches(api) { blockedService, _, releaseReopenRead ->
+            withBlockedFeatureSwitches(api) { blockedService, read ->
                 val reopened = developerSettings(api, cache = cache, service = blockedService)
                 reopened.showConversation(true)
-                val restored = reopened.awaitDebug(true)
-                assertFalse(restored.conversationOptions.initialFailure)
+                assertFalse(reopened.awaitDebug(true).conversationOptions.initialFailure)
 
-                releaseReopenRead.complete(Unit)
+                read.release.complete(Unit)
                 reopened.awaitDebug(false)
                 assertEquals(2, fixture.featureSwitchReads.get())
             }
@@ -292,14 +269,12 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     @Test
     fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() {
         val clock = TestTimeSource()
-        val entered = gate()
         var reads = 0
         withFeatureSwitches(
             clock = clock,
-            onLab = { release ->
+            onLab = { requestGate ->
                 if (++reads == 3) {
-                    entered.complete(Unit)
-                    release.await()
+                    requestGate.hold()
                 }
                 service.labFeatureSwitches()
             },
@@ -314,10 +289,10 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertNotNull(model.state.value.catalog.value)
             model.setForeground(false)
             model.setForeground(true)
-            entered.await()
+            requestGate.started.await()
             assertTrue(model.state.value.catalog.refreshing)
             assertNotNull(model.state.value.catalog.value)
-            release.complete(Unit)
+            requestGate.release.complete(Unit)
             model.state.first { it.catalog.unavailable }
             assertNotNull(model.state.value.catalog.value)
             model.hide()
@@ -355,21 +330,19 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
     @Test
     fun overlappingMutationsAreRejectedAndSubmittedWriteSurvivesPageClosure() {
-        val entered = gate()
         withFeatureSwitches(
             onFailure = { throw it },
-            onUpdate = { switches, release ->
-                entered.complete(Unit)
-                release.await()
+            onUpdate = { switches, requestGate ->
+                requestGate.hold()
                 service.updateFeatureSwitches(switches)
             },
         ) {
             model.toggle("futureFeature", true)
-            entered.await()
+            requestGate.started.await()
             model.toggle("remoteDevices", true)
             model.resetAll()
             model.hide()
-            release.complete(Unit)
+            requestGate.release.complete(Unit)
             model.state.first { it.pending == null }
             assertEquals(listOf(mapOf("futureFeature" to true)), fixture.featureWrites.toList())
             assertEquals(0, fixture.featureResets.get())
@@ -470,21 +443,19 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     @Test
     fun retiredOwnerCannotPublishLateCatalog() {
         var authorized = true
-        val entered = gate()
         withFeatureSwitches(
             authorized = { authorized },
             loadInitial = false,
-            onLab = { release ->
+            onLab = { requestGate ->
                 service.labFeatureSwitches().also {
-                    entered.complete(Unit)
-                    release.await()
+                    requestGate.hold()
                 }
             },
         ) {
             model.show()
-            entered.await()
+            requestGate.started.await()
             authorized = false
-            runStep { release.complete(Unit) }
+            runStep { requestGate.release.complete(Unit) }
             assertNull(model.state.value.catalog.value)
             assertTrue(effective.isEmpty())
         }
@@ -493,20 +464,18 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     @Test
     fun retiredOwnerCannotApplyAWriteThatTheServerCompleted() {
         var authorized = true
-        val entered = gate()
         withFeatureSwitches(
             authorized = { authorized },
-            onUpdate = { switches, release ->
+            onUpdate = { switches, requestGate ->
                 service.updateFeatureSwitches(switches).also {
-                    entered.complete(Unit)
-                    release.await()
+                    requestGate.hold()
                 }
             },
         ) {
             model.toggle("futureFeature", true)
-            entered.await()
+            requestGate.started.await()
             authorized = false
-            runStep { release.complete(Unit) }
+            runStep { requestGate.release.complete(Unit) }
             assertFalse(model.state.value.switchEnabled("futureFeature"))
             assertFalse(effective.last().getValue("futureFeature"))
             assertTrue("futureFeature" in api.service.featureSwitches().enabled)
@@ -525,7 +494,6 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             assertTrue(notices.isEmpty())
         }
 
-        val writeEntered = gate()
         var labReads = 0
         withFeatureSwitches(
             enabled = listOf("_debug", "futureFeature"),
@@ -533,18 +501,17 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 labReads++
                 service.labFeatureSwitches()
             },
-            onUpdate = { _, release ->
-                writeEntered.complete(Unit)
-                release.await()
+            onUpdate = { _, requestGate ->
+                requestGate.hold()
                 throw httpError(403)
             },
         ) {
             model.toggle("futureFeature", false)
-            writeEntered.await()
+            requestGate.started.await()
             // Queue a refreshAfterWrite while the write is in flight.
             model.setForeground(false)
             model.setForeground(true)
-            release.complete(Unit)
+            requestGate.release.complete(Unit)
             model.state.first {
                 it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
             }
@@ -581,23 +548,14 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     private suspend fun withBlockedFeatureSwitches(
         api: ChatListApiFixture,
         result: suspend () -> EnabledFeatureSwitches = { api.service.featureSwitches() },
-        block:
-            suspend (
-                WorkspaceSession,
-                CompletableDeferred<Unit>,
-                CompletableDeferred<Unit>,
-            ) -> Unit,
+        block: suspend (WorkspaceSession, SuspendGate) -> Unit,
     ) {
-        val started = gate()
-        val release = gate()
+        val read = SuspendGate()
         val service = api.withFeatureSwitches {
-            started.complete(Unit)
-            release.await()
+            read.hold()
             result()
         }
-        completeOnExit(release) {
-            block(service, started, release)
-        }
+        completeOnExit(read.release) { block(service, read) }
     }
 
     private class FeatureSwitchEnv(
@@ -605,7 +563,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         val api: ChatListApiFixture,
         val fixture: SettingsApiFixture,
         val model: FeatureSwitchSettings,
-        val release: CompletableDeferred<Unit>,
+        val requestGate: SuspendGate,
         val notices: MutableList<SettingsNotice>,
         val effective: MutableList<Map<String, Boolean>>,
     ) {
@@ -620,20 +578,18 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         onFailure: (Throwable) -> Unit = {},
         clock: TestTimeSource = TestTimeSource(),
         loadInitial: Boolean = true,
-        onLab:
-            (suspend ChatListApiFixture.(CompletableDeferred<Unit>) -> LabFeatureSwitchCatalog)? =
-            null,
+        onLab: (suspend ChatListApiFixture.(SuspendGate) -> LabFeatureSwitchCatalog)? = null,
         onUpdate:
             (suspend ChatListApiFixture.(
                 Map<String, Boolean>,
-                CompletableDeferred<Unit>,
+                SuspendGate,
             ) -> EffectiveFeatureSwitches)? =
             null,
         onReset: (suspend ChatListApiFixture.() -> Unit)? = null,
         block: suspend FeatureSwitchEnv.() -> Unit,
     ): Unit = runTest {
-        val release = gate()
-        withSettingsOwner(arrayOf(release)) { api, owner ->
+        val requestGate = SuspendGate()
+        withSettingsOwner(arrayOf(requestGate.release)) { api, owner ->
             val fixture = SettingsApiFixture(api)
             if (enabled != null) fixture.enabledFeatureSwitches = enabled
             val notices = mutableListOf<SettingsNotice>()
@@ -644,12 +600,12 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 } else {
                     object : WorkspaceSession by api.service {
                         override suspend fun labFeatureSwitches() =
-                            onLab?.invoke(api, release) ?: api.service.labFeatureSwitches()
+                            onLab?.invoke(api, requestGate) ?: api.service.labFeatureSwitches()
 
                         override suspend fun updateFeatureSwitches(
                             switches: Map<String, Boolean>,
                         ) =
-                            onUpdate?.invoke(api, switches, release)
+                            onUpdate?.invoke(api, switches, requestGate)
                                 ?: api.service.updateFeatureSwitches(switches)
 
                         override suspend fun resetFeatureSwitches() =
@@ -670,7 +626,7 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 model.show()
                 model.state.first { it.catalog.value != null }
             }
-            FeatureSwitchEnv(this, api, fixture, model, release, notices, effective).block()
+            FeatureSwitchEnv(this, api, fixture, model, requestGate, notices, effective).block()
         }
     }
 

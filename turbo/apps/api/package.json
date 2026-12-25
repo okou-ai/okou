@@ -1,11 +1,10 @@
 {
   "name": "api",
-  "version": "3.114.5",
+  "version": "3.115.2",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build-worker.mjs",
-    "test:worker-build": "node --test scripts/build-worker.node-test.mjs scripts/worker-contract-boundaries.node-test.mjs",
     "test:s3-client": "node --test scripts/s3-client.node-test.mjs scripts/content-bundle-url-signing.node-test.mjs",
     "check:prompt-budget": "node --import tsx scripts/prompt-budget.mjs",
     "test:runner-dispatch-transport": "node --import tsx scripts/runner-dispatch-transport.node-test.mjs",

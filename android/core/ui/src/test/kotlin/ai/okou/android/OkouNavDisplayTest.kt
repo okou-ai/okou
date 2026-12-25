@@ -1,26 +1,18 @@
 package ai.okou.android
 
+import ai.okou.android.WorkspacePageDirection as Direction
 import android.graphics.Insets
 import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -29,19 +21,9 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -49,9 +31,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -117,10 +97,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         val original = pageUnclipped(1)
         drag(progress = 0.8f)
         val dragged = pageUnclipped(1)
-        assertTrue(
-            "Expected page 1 to slide right from $original, saw $dragged",
-            dragged.left > original.left,
-        )
+        val diagnostic = "Expected page 1 to slide right from $original, saw $dragged"
+        assertTrue(diagnostic, dragged.left > original.left)
         assertEquals(original.width.value, dragged.width.value, 0.5f)
         assertEquals(Lifecycle.State.RESUMED, lifecycles[1])
         pageNode(0, unmerged = true).assertExists()
@@ -419,10 +397,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
             val frame = capturePixels("non-prefix")
             assertDimmedRed(frame.sample(0.02f), 0.75f..1.0f, maxBlue = 0.1f)
             val rightSide = frame.sample(0.85f)
-            assertTrue(
-                "Expected opaque exiting blue page above red underlay, saw $rightSide",
-                rightSide.blue > 0.95f && rightSide.red < 0.05f,
-            )
+            val diagnostic = "Expected opaque exiting blue page above red underlay, saw $rightSide"
+            assertTrue(diagnostic, rightSide.blue > 0.95f && rightSide.red < 0.05f)
             compose.mainClock.advanceTimeBy(WholeSlideMillis)
             compose.onNodeWithTag("non-prefix-page-1").assertIsDisplayed()
             compose.onNodeWithTag("non-prefix-page-2", useUnmergedTree = true).assertDoesNotExist()
@@ -521,8 +497,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
                     contentKey = { route -> route.substringBefore(':') },
                     onBack = if (stack.size > 1) ({ stack = stack.dropLast(1) }) else null,
                     transition = { from, to, _ ->
-                        if (from == to) null
-                        else WorkspacePageTransition(WorkspacePageDirection.Push)
+                        if (from == to) null else WorkspacePageTransition(Direction.Push)
                     },
                 ) { route ->
                     val localToken = remember { ++mountCount }
@@ -603,8 +578,7 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
         )
         cancelBack()
         drag(progress = 0.8f, edge = NavigationEvent.EDGE_RIGHT)
-        val leftSlide = pageUnclipped(1)
-        assertTrue(leftSlide.left < initial.left)
+        assertTrue(pageUnclipped(1).left < initial.left)
         assertTrue(
             "Expected left slide to stay clipped inside $containerBounds, saw ${pageBounds("nav-page-1")}",
             pageBounds("nav-page-1").left >= containerBounds.left - 0.5f,
@@ -736,11 +710,8 @@ internal abstract class OkouNavDisplayFixture {
         }
     }
 
-    protected fun pushPopTransition(from: Int, to: Int, stackDirection: WorkspacePageDirection?) =
-        WorkspacePageTransition(
-            stackDirection
-                ?: if (to > from) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-        )
+    protected fun pushPopTransition(from: Int, to: Int, stackDirection: Direction?) =
+        WorkspacePageTransition(stackDirection ?: if (to > from) Direction.Push else Direction.Pop)
 
     protected fun setThemedContent(
         registerBackInput: Boolean = true,
@@ -766,39 +737,37 @@ internal abstract class OkouNavDisplayFixture {
         pageNode(pages.last()).assertIsDisplayed()
     }
 
-    protected fun render() {
-        setThemedContent {
-            val tick = hostTick
-            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-                BackHandler { outerBacks++ }
-                Box(Modifier.size(containerWidth, 240.dp).testTag(CONTAINER_TAG)) {
-                    OkouNavDisplay(
-                        backStack = backStack,
-                        modifier = Modifier.fillMaxSize(),
-                        onBack =
-                            if (allowBack && backStack.size > 1) {
-                                { backStack = backStack.dropLast(1) }
-                            } else {
-                                null
-                            },
-                        pauseOnDrag = pauseOnDrag,
-                        transition = ::pushPopTransition,
-                    ) { page ->
-                        observePage?.invoke(page)
-                        val color =
-                            when (page) {
-                                0 -> Color.Red
-                                1 -> Color.Blue
-                                else -> Color.Green
-                            }
-                        Box(
-                            Modifier.fillMaxSize()
-                                .then(pageModifier?.invoke(page) ?: Modifier)
-                                .background(color)
-                                .testTag(pageTag(page)),
-                        ) {
-                            Text(if (tick == 0) "Page $page: $label" else "Page $page #$tick")
+    protected fun render() = setThemedContent {
+        val tick = hostTick
+        CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
+            BackHandler { outerBacks++ }
+            Box(Modifier.size(containerWidth, 240.dp).testTag(CONTAINER_TAG)) {
+                OkouNavDisplay(
+                    backStack = backStack,
+                    modifier = Modifier.fillMaxSize(),
+                    onBack =
+                        if (allowBack && backStack.size > 1) {
+                            { backStack = backStack.dropLast(1) }
+                        } else {
+                            null
+                        },
+                    pauseOnDrag = pauseOnDrag,
+                    transition = ::pushPopTransition,
+                ) { page ->
+                    observePage?.invoke(page)
+                    val color =
+                        when (page) {
+                            0 -> Color.Red
+                            1 -> Color.Blue
+                            else -> Color.Green
                         }
+                    Box(
+                        Modifier.fillMaxSize()
+                            .then(pageModifier?.invoke(page) ?: Modifier)
+                            .background(color)
+                            .testTag(pageTag(page)),
+                    ) {
+                        Text(if (tick == 0) "Page $page: $label" else "Page $page #$tick")
                     }
                 }
             }

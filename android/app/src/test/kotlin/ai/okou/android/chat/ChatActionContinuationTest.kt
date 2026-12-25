@@ -1,61 +1,39 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ComposerApiFixture
-import ai.okou.android.SuspendGate
+import ai.okou.android.*
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.CodexResetModel.Phase
-import ai.okou.android.completeOnExit
-import ai.okou.android.runComposerApiTest
-import ai.okou.android.runStep
-import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.chat.FollowupDelivery as Delivery
+import ai.okou.android.chat.FollowupState as Followup
 import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.ModelAccountType
 import ai.okou.android.settings.SubscriptionResetResult
-import ai.okou.android.testConfirmedChat
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal fun historyWithInput(
     threadId: String,
     eventId: String,
-    outcome: FollowupDelivery = FollowupDelivery.Sent,
+    outcome: Delivery = Delivery.Sent,
 ) =
     ConversationUiState(
         thread = testConfirmedChat(threadId),
         transcript =
             HistoryTranscript(
                 listOf(
-                    HistoryMessage(
-                        eventId,
-                        null,
-                        HistoryRole.User,
-                        emptyList(),
-                        sourceSeqId = 1,
-                    ),
+                    HistoryMessage(eventId, null, HistoryRole.User, emptyList(), sourceSeqId = 1),
                 ),
                 HistoryExecution.Idle,
                 0,
                 persistedIds = setOf(eventId),
-                pendingInputIds =
-                    if (outcome == FollowupDelivery.Sent) setOf(eventId) else emptySet(),
+                pendingInputIds = if (outcome == Delivery.Sent) setOf(eventId) else emptySet(),
                 inputReceipts = mapOf(eventId to outcome),
             ),
     )
@@ -79,17 +57,16 @@ class ChatActionContinuationTest {
         val webSort = "61ab6a41-090d-3b05-8d96-4e47bdf4288d"
         assertEquals(BankingCardKey(webId, webSort), first)
         ComposerApiFixture().use { api ->
-            val history =
-                MutableStateFlow(historyWithInput(thread, webId, FollowupDelivery.Revoked))
+            val history = MutableStateFlow(historyWithInput(thread, webId, Delivery.Revoked))
             val prompt = block.request.callbackPrompt
             val action = ChatActionContinuation(api.service, history)
             assertEquals(
-                FollowupDelivery.Revoked,
+                Delivery.Revoked,
                 action.send(thread, first.clientEventId, prompt, first.sortEventId),
             )
             assertEquals(0, api.requests.count { it.method == "POST" })
             assertEquals(
-                FollowupDelivery.Sent,
+                Delivery.Sent,
                 action.send(thread, next.clientEventId, prompt, next.sortEventId),
             )
             assertEquals(1, api.requests.count { it.method == "POST" })
@@ -110,10 +87,8 @@ class ChatActionContinuationTest {
             "https://app.okou.ai/connectors/github/reconnect/f0000000-0000-4000-8000-000000000022?threadId=$thread&callbackPrompt=Continue+account+maintenance"
         val block =
             classifyConversationActionUrl(link, context) as ConversationActionBlock.Connector
-        assertEquals(
-            "9148b345-42a2-3383-bf30-32e5410143d0",
-            connectorConversationId(block, "review-copy/0"),
-        )
+        val actual = connectorConversationId(block, "review-copy/0")
+        assertEquals("9148b345-42a2-3383-bf30-32e5410143d0", actual)
     }
 
     @Test
@@ -136,14 +111,14 @@ class ChatActionContinuationTest {
             ComposerApiFixture().use { api ->
                 val history = MutableStateFlow(ConversationUiState())
                 val continuation = ChatActionContinuation(api.service, history)
-                assertEquals(FollowupDelivery.Sent, continuation.send(thread, id, prompt))
+                assertEquals(Delivery.Sent, continuation.send(thread, id, prompt))
                 assertEquals(1, api.requests.count { it.method == "POST" })
                 assertEquals(
                     webId,
                     api.inputs.getValue(id).getValue("chatThreadSortEventId").jsonPrimitive.content,
                 )
-                history.value = historyWithInput(thread, id, FollowupDelivery.Rejected)
-                assertEquals(FollowupDelivery.Rejected, continuation.send(thread, id, prompt))
+                history.value = historyWithInput(thread, id, Delivery.Rejected)
+                assertEquals(Delivery.Rejected, continuation.send(thread, id, prompt))
                 assertEquals(1, api.requests.count { it.method == "POST" })
             }
         }
@@ -155,76 +130,60 @@ class ChatActionContinuationTest {
             val mixedActionId = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE"
             val history =
                 MutableStateFlow(
-                    historyWithInput(
-                        CHAT_PERSONAL.uppercase(),
-                        mixedActionId.lowercase(),
-                        FollowupDelivery.Sent,
-                    ),
+                    historyWithInput(CHAT_PERSONAL.uppercase(), mixedActionId.lowercase()),
                 )
             val continuation = ChatActionContinuation(api.service, history)
-            assertEquals(
-                FollowupDelivery.Sent,
-                continuation.recorded(CHAT_PERSONAL, mixedActionId),
-            )
+            assertEquals(Delivery.Sent, continuation.recorded(CHAT_PERSONAL, mixedActionId))
         }
 
     @Test
     fun followupStateReconcilePreservesFinalDispositionOverOlderQueuedReceipt() {
-        assertEquals(FollowupState.Sent, FollowupState.Idle.reconcile(FollowupDelivery.Sent))
-        assertEquals(FollowupState.Sent, FollowupState.Failed.reconcile(FollowupDelivery.Sent))
-        assertEquals(
-            FollowupState.Rejected,
-            FollowupState.Sent.reconcile(FollowupDelivery.Rejected),
-        )
-        assertEquals(
-            FollowupState.Rejected,
-            FollowupState.Rejected.reconcile(FollowupDelivery.Sent),
-        )
-        assertEquals(
-            FollowupState.Revoked,
-            FollowupState.Revoked.reconcile(FollowupDelivery.Sent),
-        )
-        assertTrue(FollowupState.Idle.canSend)
-        assertTrue(FollowupState.Failed.canSend)
-        assertFalse(FollowupState.Sending.canSend)
-        assertFalse(FollowupState.Sent.canSend)
+        assertEquals(Followup.Sent, Followup.Idle.reconcile(Delivery.Sent))
+        assertEquals(Followup.Sent, Followup.Failed.reconcile(Delivery.Sent))
+        assertEquals(Followup.Rejected, Followup.Sent.reconcile(Delivery.Rejected))
+        assertEquals(Followup.Rejected, Followup.Rejected.reconcile(Delivery.Sent))
+        assertEquals(Followup.Revoked, Followup.Revoked.reconcile(Delivery.Sent))
+        assertTrue(Followup.Idle.canSend)
+        assertTrue(Followup.Failed.canSend)
+        assertFalse(Followup.Sending.canSend)
+        assertFalse(Followup.Sent.canSend)
     }
 
     @Test
     fun observeEntryIsolatesSiblingUpdatesAndReconcilesHistory() = runTest {
-        val state = MutableStateFlow<Map<String, FollowupState>>(emptyMap())
-        val emissions = mutableListOf<FollowupState>()
-        val plain = state.observeEntry("first", FollowupState.Idle)
+        val state = MutableStateFlow<Map<String, Followup>>(emptyMap())
+        val emissions = mutableListOf<Followup>()
+        val plain = state.observeEntry("first", Followup.Idle)
         val plainJob = backgroundScope.launch { plain.collect { emissions += it } }
         runCurrent()
-        assertEquals(listOf(FollowupState.Idle), emissions)
+        assertEquals(listOf(Followup.Idle), emissions)
 
-        runStep { state.value = mapOf("second" to FollowupState.Sending) }
-        assertEquals(listOf(FollowupState.Idle), emissions)
+        runStep { state.value = mapOf("second" to Followup.Sending) }
+        assertEquals(listOf(Followup.Idle), emissions)
 
-        state.value = mapOf("first" to FollowupState.Sent, "second" to FollowupState.Failed)
+        state.value = mapOf("first" to Followup.Sent, "second" to Followup.Failed)
         runCurrent()
-        assertEquals(listOf(FollowupState.Idle, FollowupState.Sent), emissions)
+        assertEquals(listOf(Followup.Idle, Followup.Sent), emissions)
         plainJob.cancel()
 
         val history = MutableStateFlow(ConversationUiState())
-        val reconciled = mutableListOf<FollowupState>()
+        val reconciled = mutableListOf<Followup>()
         val actionId = "11111111-1111-4111-8111-111111111111"
         val withHistory =
-            state.observeEntry("first", FollowupState.Idle, history) { entry, snapshot ->
+            state.observeEntry("first", Followup.Idle, history) { entry, snapshot ->
                 entry.reconcile(snapshot?.transcript?.inputReceipts?.get(actionId))
             }
         val reconciledJob = backgroundScope.launch { withHistory.collect { reconciled += it } }
         runCurrent()
-        assertEquals(listOf(FollowupState.Sent), reconciled)
+        assertEquals(listOf(Followup.Sent), reconciled)
 
-        state.value = state.value + ("second" to FollowupState.Sent)
-        history.value = historyWithInput(thread, "other-event", FollowupDelivery.Rejected)
+        state.value = state.value + ("second" to Followup.Sent)
+        history.value = historyWithInput(thread, "other-event", Delivery.Rejected)
         runCurrent()
-        assertEquals(listOf(FollowupState.Sent), reconciled)
+        assertEquals(listOf(Followup.Sent), reconciled)
 
-        runStep { history.value = historyWithInput(thread, actionId, FollowupDelivery.Revoked) }
-        assertEquals(listOf(FollowupState.Sent, FollowupState.Revoked), reconciled)
+        runStep { history.value = historyWithInput(thread, actionId, Delivery.Revoked) }
+        assertEquals(listOf(Followup.Sent, Followup.Revoked), reconciled)
         reconciledJob.cancel()
     }
 
@@ -267,9 +226,9 @@ class ChatActionContinuationTest {
     fun observeInputSettledDispositionsLockCardAndCloseOpenEditor() = runWithElicitationModel {
         for ((disposition, expected) in
             listOf(
-                TextDisposition.Consumed to FollowupState.Sent,
-                TextDisposition.Rejected to FollowupState.Rejected,
-                TextDisposition.Revoked to FollowupState.Revoked,
+                TextDisposition.Consumed to Followup.Sent,
+                TextDisposition.Rejected to Followup.Rejected,
+                TextDisposition.Revoked to Followup.Revoked,
             )) {
             val request =
                 questionForm.copy(
@@ -316,7 +275,7 @@ class ChatActionContinuationTest {
             history.value = historyWithInput(questionForm.threadId, questionForm.requestId)
             val settled = card()
             assertFalse(settled.isUnavailable)
-            assertEquals(FollowupState.Sent, settled.entry)
+            assertEquals(Followup.Sent, settled.entry)
             assertEquals(ElicitationReadStatus.Pending, settled.readStatus)
         }
 
@@ -343,7 +302,7 @@ class ChatActionContinuationTest {
             // cleanly.
             runStep { model.submit(questionForm) }
             val settled = card()
-            assertEquals(FollowupState.Sent, settled.entry)
+            assertEquals(Followup.Sent, settled.entry)
             assertEquals(ElicitationReadStatus.Pending, settled.readStatus)
             assertEquals(1, api.writes.size)
         }
@@ -441,7 +400,7 @@ class ChatActionContinuationTest {
         val service =
             fakeCodexResetService(
                 onSubscription = { accountId ->
-                    codexSubscription(accountId, "$accountId@example.test")
+                    resettableCodexSubscription(accountId)
                 },
                 onReset = { _, _ -> throw httpError(503) },
             )
@@ -473,7 +432,7 @@ class ChatActionContinuationTest {
                         }
                     } else {
                         secondGate.hold()
-                        codexSubscription(accountId, "fresh@example.com")
+                        resettableCodexSubscription(accountId, "fresh@example.com")
                     }
                 },
             )
@@ -509,20 +468,6 @@ class ChatActionContinuationTest {
             override suspend fun resetSubscription(accountId: String, idempotencyKey: String) =
                 onReset(accountId, idempotencyKey)
         }
-
-    private fun codexSubscription(accountId: String, email: String) =
-        ModelAccountSubscription(
-            id = accountId,
-            type = ModelAccountType.CODEX_OAUTH_TOKEN,
-            framework = ModelAccountFramework.CODEX,
-            accountEmail = email,
-            createdAt = "2026-12-07T00:00:00Z",
-            updatedAt = "2026-12-07T00:00:00Z",
-            needsReconnect = false,
-            lastRefreshErrorCode = null,
-            subscriptionResetSupported = true,
-            subscriptionResetCredits = 1,
-        )
 
     private suspend fun TestScope.withCodexResetModel(
         service: CodexResetService,

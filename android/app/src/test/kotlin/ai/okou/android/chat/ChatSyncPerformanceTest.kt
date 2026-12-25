@@ -21,26 +21,9 @@ import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Rule
@@ -151,10 +134,8 @@ class ChatSyncPerformanceTest {
                 "2026-11-13T00:00:00.001Z",
             )
         for (i in 0 until ordered.lastIndex) {
-            assertTrue(
-                "${ordered[i]} < ${ordered[i + 1]}",
-                chatTimestamp(ordered[i]) < chatTimestamp(ordered[i + 1]),
-            )
+            val diagnostic = "${ordered[i]} < ${ordered[i + 1]}"
+            assertTrue(diagnostic, chatTimestamp(ordered[i]) < chatTimestamp(ordered[i + 1]))
         }
     }
 
@@ -349,7 +330,9 @@ class ChatSyncPerformanceTest {
             val mutedThreads =
                 incremental.threads.map { if (it.id == uuid(2)) it.copy(muted = true) else it }
             assertFalse(
-                state.copy(threads = mutedThreads, indicators = unread(uuid(2))).canMarkAllRead(),
+                state
+                    .withUpdates(threads = mutedThreads, indicators = unread(uuid(2)))
+                    .canMarkAllRead(),
             )
             assertEquals(
                 setOf(uuid(1), uuid(2)),

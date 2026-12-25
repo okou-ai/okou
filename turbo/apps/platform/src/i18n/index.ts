@@ -49,6 +49,18 @@ export async function initializeI18nWithResources(
   signal?: AbortSignal,
 ): Promise<SupportedLocale> {
   signal?.throwIfAborted();
+  const targetLocales = Object.keys(initial.resources);
+  const loadedLocales = Object.keys(i18n.store?.data ?? {});
+  if (
+    i18n.isInitialized &&
+    i18n.language === initial.locale &&
+    loadedLocales.length === targetLocales.length &&
+    targetLocales.every((locale) => {
+      return i18n.hasResourceBundle(locale, DEFAULT_NAMESPACE);
+    })
+  ) {
+    return initial.locale;
+  }
   await i18n.init({
     defaultNS: DEFAULT_NAMESPACE,
     enableSelector: true,

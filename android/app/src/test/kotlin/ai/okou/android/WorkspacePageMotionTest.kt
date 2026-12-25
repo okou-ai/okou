@@ -1,57 +1,32 @@
 package ai.okou.android
 
+import ai.okou.android.WorkspacePageDirection as Direction
 import ai.okou.android.artifacts.artifactPreviewTransition
-import ai.okou.android.chat.ChatListSource
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ConversationShareChrome
-import ai.okou.android.chat.WorkspaceSearchScreen
-import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.*
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberWorkspacePageState
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.*
@@ -63,7 +38,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val TITLE_TEST_DATE = "2026-12-14T00:00:00.000Z"
+private const val TITLE_TEST_DATE_NEWER = "2026-12-14T01:00:00.000Z"
 private const val TITLE_CHAT_A = "11111111-1111-4111-8111-111111111111"
+private const val TITLE_CHAT_B = "22222222-2222-4222-8222-222222222222"
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
@@ -85,8 +62,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                     contentKey = { it.depth },
                     transition = { from, to, _ ->
                         WorkspacePageTransition(
-                            if (from.depth < to.depth) WorkspacePageDirection.Push
-                            else WorkspacePageDirection.Pop,
+                            if (from.depth < to.depth) Direction.Push else Direction.Pop,
                         )
                     },
                 ) { current ->
@@ -271,9 +247,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
                 backStack = if (preview.value) listOf(false, true) else listOf(false),
                 modifier = Modifier.size(240.dp).testTag("viewport"),
                 transition = { _, opening, _ ->
-                    artifactPreviewTransition(
-                        if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                    )
+                    artifactPreviewTransition(if (opening) Direction.Push else Direction.Pop)
                 },
             ) { opened ->
                 Box(
@@ -426,10 +400,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advance(300)
             val settled = bitmap("bar")
             assertFalse(initial.sameAs(settled))
-            assertTrue(
-                "Expected animated intermediate title frames",
-                frames.any { !it.sameAs(initial) && !it.sameAs(settled) },
-            )
+            val diagnostic = "Expected animated intermediate title frames"
+            assertTrue(diagnostic, frames.any { !it.sameAs(initial) && !it.sameAs(settled) })
             assertEquals(start, text("Release notes").bounds().left)
             compose.runOnIdle { title.value = "Draft title" }
             advanceUntil("top bar switches to Draft title") { hasAny(hasText("Draft title")) }
@@ -463,11 +435,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         val title = mutableStateOf("First chat")
         compose.setOkouContent {
             Box(Modifier.fillMaxWidth().background(Color.White).testTag("bar")) {
-                WorkspaceDetailTopBar(
-                    title = title.value,
-                    titleTransitionKey = slot.value,
-                    onBack = {},
-                )
+                WorkspaceDetailTopBar(title.value, titleTransitionKey = slot.value, onBack = {})
             }
         }
         val initial = bitmap("bar")
@@ -498,10 +466,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             advance(300)
             val settled = bitmap(rowTag)
             assertFalse(initial.sameAs(settled))
-            assertTrue(
-                "Expected animated intermediate list-row title frames",
-                frames.any { !it.sameAs(initial) && !it.sameAs(settled) },
-            )
+            val diagnostic = "Expected animated intermediate list-row title frames"
+            assertTrue(diagnostic, frames.any { !it.sameAs(initial) && !it.sameAs(settled) })
             val renamed = hasTestTag(rowTag) and hasText("Renamed chat")
             compose.runOnIdle {
                 motion.scaleFactor = 0f
@@ -509,6 +475,57 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             }
             advanceUntil("chat row settles Renamed chat at zero scale") { hasAny(renamed) }
             assertInstantBitmapChange(rowTag, settled)
+        }
+    }
+
+    @Test
+    fun chatListInitialConfirmedLoadSkipsFrameTwoRecompositionAndAnimatesFirstRowInsertion() {
+        val uiState = mutableStateOf(ChatListUiState(source = ChatListSource.Network))
+        var headerCompositions = 0
+        compose.setOkouContent {
+            TestChatListScreen(
+                state = uiState.value,
+                startupRecovery = { SideEffect { headerCompositions++ } },
+            )
+        }
+        val rowTagA = "chat_$TITLE_CHAT_A"
+        compose.runWithManualClock {
+            val beforeConfirm = headerCompositions
+            updateAndSettle { uiState.value = titleListState(title = "First chat") }
+            advanceUntil("initial confirmed chat appears") { hasAny(hasTestTag(rowTagA)) }
+            pumpFrames(3)
+            val diagnostic = "rowsShown flip on frame 2 should not recompose ChatListScreen"
+            assertEquals(diagnostic, beforeConfirm + 1, headerCompositions)
+
+            val initialTop = tag(rowTagA).getUnclippedBoundsInRoot().top
+            val chatA =
+                testConfirmedChat(TITLE_CHAT_A, title = "First chat", sortAt = TITLE_TEST_DATE)
+            val chatB =
+                testConfirmedChat(TITLE_CHAT_B, "Inserted chat", sortAt = TITLE_TEST_DATE_NEWER)
+            updateAndSettle {
+                uiState.value =
+                    ChatListUiState(
+                        threads = listOf(chatB, chatA),
+                        confirmedAt = 100L,
+                        source = ChatListSource.Network,
+                    )
+            }
+            val sampledTops = buildList {
+                repeat(12) {
+                    advanceFrame()
+                    add(tag(rowTagA).getUnclippedBoundsInRoot().top)
+                }
+            }
+            advance(300)
+            val settledTop = tag(rowTagA).getUnclippedBoundsInRoot().top
+            assertTrue(
+                "Expected row A to shift down: $initialTop -> $settledTop",
+                settledTop > initialTop,
+            )
+            assertTrue(
+                "Expected animated placement between $initialTop and $settledTop: $sampledTops",
+                sampledTops.any { it > initialTop && it < settledTop },
+            )
         }
     }
 
@@ -538,8 +555,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         }
         val beforePromotion = checkNotNull(compose.runOnIdle { activeToken })
         compose.runOnIdle { conversationId.value = TITLE_CHAT_A }
-        val afterPromotion = checkNotNull(compose.runOnIdle { activeToken })
-        assertSame(beforePromotion, afterPromotion)
+        assertSame(beforePromotion, checkNotNull(compose.runOnIdle { activeToken }))
         compose.runWithManualClock {
             compose.runOnIdle { sharing.value = true }
             val blended = transitionFrame("chrome") { it.blue in 0.05f..0.95f }.center()
@@ -570,9 +586,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             enabled = enabled,
             transition = { _, to, _ ->
                 onTransition()
-                WorkspacePageTransition(
-                    if (to) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
-                )
+                WorkspacePageTransition(if (to) Direction.Push else Direction.Pop)
             },
             content = content,
         )
@@ -645,7 +659,7 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         error("No blended frame in the animation interval for $tag. Sampled $samples")
     }
 
-    private fun pixels(tag: String): PixelMap = tag(tag).captureToImage().toPixelMap()
+    private fun pixels(tag: String): PixelMap = tag(tag).pixels()
 
     private fun PixelMap.center(): Color = this[width / 2, height / 2]
 }

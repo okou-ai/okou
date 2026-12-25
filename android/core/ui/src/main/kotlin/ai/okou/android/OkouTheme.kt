@@ -1,9 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
-import ai.okou.android.designsystem.components.statusandfeedback.LocalOkouShimmerClock
-import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClock
-import ai.okou.android.designsystem.components.statusandfeedback.OkouShimmerClockDriver
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouShapes
 import ai.okou.android.designsystem.foundations.okouCallout
@@ -22,6 +19,7 @@ import android.os.Build
 import androidx.annotation.FontRes
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
@@ -214,7 +212,10 @@ fun OkouTheme(
     content: @Composable () -> Unit,
 ) {
     val colors = remember(dark, palette) { resolvePalette(palette, dark) }
-    val shimmerClock = remember { OkouShimmerClock() }
+    val parentAnimationClock = LocalOkouAnimationClock.current
+    val ownAnimationClock =
+        if (parentAnimationClock == null) remember { OkouAnimationClock() } else null
+    val animationClock = parentAnimationClock ?: checkNotNull(ownAnimationClock)
     MaterialTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.standard(),
@@ -224,10 +225,11 @@ fun OkouTheme(
             CompositionLocalProvider(
                 LocalOkouDarkMode provides dark,
                 LocalOkouColors provides okouColors(dark),
+                LocalContentColor provides colors.onSurface,
                 LocalPlatformAnimationScale provides rememberPlatformAnimationScale(),
-                LocalOkouShimmerClock provides shimmerClock,
+                LocalOkouAnimationClock provides animationClock,
             ) {
-                OkouShimmerClockDriver(shimmerClock)
+                if (ownAnimationClock != null) OkouAnimationClockDriver(ownAnimationClock)
                 WithButtonFocusOutline(colors.onSurface, content = content)
             }
         },

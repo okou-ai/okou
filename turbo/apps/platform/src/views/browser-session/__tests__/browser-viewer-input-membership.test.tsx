@@ -195,6 +195,7 @@ function removeScopedPage(remote: Remote, id: string) {
 }
 
 test("browser-viewer-interaction-042 A late Other attachment cannot enable the disconnected viewer", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const trace = context.mocks.sentry();
   const reopened = context.mocks.deferred<void>();
   let closing = false;
@@ -238,6 +239,7 @@ test("browser-viewer-interaction-042 A late Other attachment cannot enable the d
       }),
     }),
   );
+  advance(1000);
   await reopened.promise;
   await attachment.release();
   await userEvent.type(input(), "x");
@@ -681,6 +683,7 @@ test("browser-viewer-interaction-154 Reconnect restores controls after unsupport
 });
 
 test("browser-viewer-interaction-125 The recovered frames connection keeps Other's input on its new session", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const remote = await localPair(context);
   await separateImages(remote);
   const obsolete = remote.holdNextMembership("notes");
@@ -690,6 +693,7 @@ test("browser-viewer-interaction-125 The recovered frames connection keeps Other
   remote.disconnect({ code: 1006 }, 1);
   await screen.findByText("Reconnecting…");
   expect(input()).toBeDisabled();
+  advance(1000);
   await next.received;
   next.release();
   await expectStreamingAt(other);

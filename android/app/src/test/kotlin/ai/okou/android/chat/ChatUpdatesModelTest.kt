@@ -1,20 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.TestRealtimeService
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.runStep
+import ai.okou.android.chat.ConversationEntrance as Entrance
+import ai.okou.android.chat.RealtimePhase as Phase
 import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -28,19 +21,19 @@ class ChatUpdatesModelTest {
         runStep { owner.foreground(true) }
         val initial = reads
         repeat(100) { external.invalidate() }
-        external.snapshot.value = external.snapshot.value.copy(phase = RealtimePhase.Unavailable)
+        external.snapshot.value = external.snapshot.value.copy(phase = Phase.Unavailable)
         runCurrent()
-        assertEquals(RealtimePhase.Unavailable, owner.phase.value)
+        assertEquals(Phase.Unavailable, owner.phase.value)
         assertTrue(reads > initial)
         val disconnected = reads
         external.snapshot.value =
             external.snapshot.value.copy(
-                phase = RealtimePhase.Connected,
+                phase = Phase.Connected,
                 revision = external.snapshot.value.revision + 1,
                 changes = ChatChanges(resync = true),
             )
         runCurrent()
-        assertEquals(RealtimePhase.Connected, owner.phase.value)
+        assertEquals(Phase.Connected, owner.phase.value)
         assertEquals(disconnected + 1, reads)
         assertEquals(1, external.opened.get())
         runStep { owner.close() }
@@ -74,26 +67,23 @@ class ChatUpdatesModelTest {
         owner.foreground(true)
         runStep { owner.foreground(true) }
         val old = observers.single()
-        old(RealtimeSnapshot(RealtimePhase.Unavailable, 99, IOException("late")))
-        assertEquals(RealtimePhase.Connecting, owner.phase.value)
+        old(RealtimeSnapshot(Phase.Unavailable, 99, IOException("late")))
+        assertEquals(Phase.Connecting, owner.phase.value)
         runStep { cleanup.complete(Unit) }
         assertEquals(2, observers.size)
-        val reconnected =
-            RealtimeSnapshot(RealtimePhase.Connected, 1, changes = ChatChanges(list = true))
+        val reconnected = RealtimeSnapshot(Phase.Connected, 1, changes = ChatChanges(list = true))
         val afterRestart = reads
         old(reconnected)
         runStep { observers.last()(reconnected) }
         assertEquals(afterRestart + 1, reads)
-        assertEquals(RealtimePhase.Connected, owner.phase.value)
+        assertEquals(Phase.Connected, owner.phase.value)
         val before = reads
         active = false
-        observers.last()(
-            RealtimeSnapshot(RealtimePhase.Unavailable, 2, ApiFailure.Unauthenticated()),
-        )
+        observers.last()(RealtimeSnapshot(Phase.Unavailable, 2, ApiFailure.Unauthenticated()))
         runCurrent()
         assertEquals(before, reads)
         owner.close()
-        assertEquals(RealtimePhase.Stopped, owner.phase.value)
+        assertEquals(Phase.Stopped, owner.phase.value)
     }
 
     @Test
@@ -117,7 +107,7 @@ class ChatUpdatesModelTest {
             }
         runStep { owner.foreground(true) }
         assertEquals(1, reads)
-        assertEquals(RealtimePhase.Unavailable, owner.phase.value)
+        assertEquals(Phase.Unavailable, owner.phase.value)
         assertTrue(errors.single() is ApiFailure.Unauthenticated)
         owner.close()
     }
@@ -140,10 +130,7 @@ class ChatUpdatesModelTest {
                         opened++
                         if (opened == 1) throw ApiFailure.Http(503, null, null, 5)
                         observe(
-                            RealtimeSnapshot(
-                                RealtimePhase.Connected,
-                                changes = ChatChanges(resync = true),
-                            ),
+                            RealtimeSnapshot(Phase.Connected, changes = ChatChanges(resync = true)),
                         )
                         nextFailure.await()
                         throw ApiFailure.Network(IOException("connection ended"))
@@ -155,14 +142,14 @@ class ChatUpdatesModelTest {
         val owner = ChatUpdatesModel(service, backgroundScope, { true }, errors::add) { reads++ }
         runStep { owner.foreground(true) }
         assertEquals(1, closed)
-        assertEquals(RealtimePhase.Unavailable, owner.phase.value)
+        assertEquals(Phase.Unavailable, owner.phase.value)
         advanceAndRun(4_999)
         assertEquals(1, opened)
         assertEquals(1, reads)
         advanceAndRun(1)
         assertEquals(2, opened)
         assertEquals(2, reads)
-        assertEquals(RealtimePhase.Connected, owner.phase.value)
+        assertEquals(Phase.Connected, owner.phase.value)
 
         runStep { nextFailure.complete(Unit) }
         assertEquals(2, errors.size)
@@ -170,7 +157,7 @@ class ChatUpdatesModelTest {
         advanceAndRun(48_000)
         assertEquals(2, opened)
         assertEquals(2, closed)
-        assertEquals(RealtimePhase.Stopped, owner.phase.value)
+        assertEquals(Phase.Stopped, owner.phase.value)
         owner.close()
     }
 
@@ -253,7 +240,7 @@ class ChatUpdatesModelTest {
         assertNull(read.copy(liveHistoryAfter = null).arrivalsAfter(previous, emptySet()))
         val arrivals = checkNotNull(read.arrivalsAfter(previous, emptySet()))
         assertEquals(setOf(newest.key), arrivals.rows.keys)
-        assertEquals(ConversationEntrance.Row, arrivals.rows[newest.key]?.entrance)
+        assertEquals(Entrance.Row, arrivals.rows[newest.key]?.entrance)
     }
 
     @Test
@@ -263,7 +250,7 @@ class ChatUpdatesModelTest {
         val working = motionFrame(listOf(activity))
         val replying = motionFrame(listOf(activity.copy(showHeader = false), first), liveAfter = 0)
         assertEquals(
-            ConversationEntrance.ReplyBelowHeader,
+            Entrance.ReplyBelowHeader,
             replying.arrivalsAfter(working, emptySet())?.rows?.get(first.key)?.entrance,
         )
 
@@ -277,7 +264,7 @@ class ChatUpdatesModelTest {
         val next = motionFrame(listOf(activity.copy(showHeader = false), second), liveAfter = 1)
         val arrival = checkNotNull(next.arrivalsAfter(replying, emptySet()))
         assertEquals(first.key, second.key)
-        assertEquals(ConversationEntrance.LatestBody, arrival.rows[first.key]?.entrance)
+        assertEquals(Entrance.LatestBody, arrival.rows[first.key]?.entrance)
         assertFalse(arrival.movesRows)
     }
 
@@ -291,10 +278,7 @@ class ChatUpdatesModelTest {
                 output = RunOutputState(CHAT_PERSONAL, listOf(first.message), RunOutputPhase.Live),
             )
         presented.record(motionFrame())
-        assertEquals(
-            ConversationEntrance.Row,
-            presented.arrivals(starts)?.rows?.get(first.key)?.entrance,
-        )
+        assertEquals(Entrance.Row, presented.arrivals(starts)?.rows?.get(first.key)?.entrance)
         presented.record(starts)
 
         val longer = ConversationMessage(first.message.copy(blocks = motionText("More content")))
@@ -323,10 +307,7 @@ class ChatUpdatesModelTest {
                 preview = ComposerMessagePreview(input.id, CHAT_PERSONAL, "Hello"),
             )
         val sent = motionFrame(listOf(preview), preview = input.id)
-        assertEquals(
-            ConversationEntrance.Row,
-            presented.arrivals(sent)?.rows?.get(preview.key)?.entrance,
-        )
+        assertEquals(Entrance.Row, presented.arrivals(sent)?.rows?.get(preview.key)?.entrance)
         presented.record(sent)
         presented.record(motionFrame())
 

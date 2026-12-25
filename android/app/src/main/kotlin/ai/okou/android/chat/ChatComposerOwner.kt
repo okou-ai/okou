@@ -30,9 +30,6 @@ import ai.okou.android.api.nextContinuousRetryIndex
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryAfterSeconds
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.settings.SubscriptionResetOutcome
-import ai.okou.android.workflows.WorkflowRepository
 import android.net.Uri
 import android.util.LruCache
 import androidx.annotation.StringRes
@@ -69,10 +66,10 @@ internal class ChatComposerOwner(
         val authorized: () -> Boolean,
         val onFailure: (Exception) -> Unit,
         val accepted: (String) -> Unit,
-        val recovery: AssistantRecoveryModel? = null,
-        val history: ConversationHistoryModel? = null,
+        val recovery: ComposerRecoveryAccess? = null,
+        val history: ComposerHistory? = null,
         val sendActions: ComposerSendActions? = null,
-        val workflowCatalog: WorkflowRepository? = null,
+        val onWorkflowsAccepted: (Set<String>) -> Unit = {},
         val onMessageAccepted: () -> Unit = {},
     ) {
         var retired = false
@@ -203,7 +200,7 @@ internal class ChatComposerOwner(
         if (
             target.key in mutable.value.journal?.drafts.orEmpty() ||
                 target.threadId == null ||
-                target.threadId == connection.history?.uiState?.value?.thread?.id
+                target.threadId == connection.history?.current()?.threadId
         )
             draftSynchronizer.synchronize(connection, target, refresh = true)
     }
@@ -716,24 +713,23 @@ internal class ChatComposerOwner(
 
     fun beginFork(
         connection: Connection,
-        thread: ConfirmedChat,
-        reply: HistoryMessage,
+        origin: ReplyForkOrigin,
         initialFeedback: ComposerFeedbackSelection? = null,
     ): ComposerTarget? {
         val state = mutable.value
         val journal = state.journal ?: return null
         if (!connection.canUseRemote()) return null
-        val runId = checkNotNull(reply.runId)
+        val runId = origin.runId
         // Reopening during recovery observes the frozen submission, never a second send.
         val sending =
             journal.entries.entries.firstOrNull { (_, entry) ->
                 val request = entry.pending?.firstInput?.request
-                request?.sourceRunId == runId && request.sourceEventId == reply.id
+                request?.sourceRunId == runId && request.sourceEventId == origin.eventId
             }
         val source =
-            if (sending == null) ReplyFork(thread.id, runId, reply.id)
-            else ReplyFork(thread.id, runId, reply.id, sending.key)
-        val projectId = if (sending == null) thread.projectId else sending.value.pending?.projectId
+            if (sending == null) ReplyFork(origin.threadId, runId, origin.eventId)
+            else ReplyFork(origin.threadId, runId, origin.eventId, sending.key)
+        val projectId = if (sending == null) origin.projectId else sending.value.pending?.projectId
         val target = ComposerTarget(projectId = projectId, fork = source)
         if (target.key in journal.drafts) return null
         val initialDraft =
@@ -1574,7 +1570,7 @@ internal class ChatComposerOwner(
     fun send(
         connection: Connection,
         target: ComposerTarget,
-        options: DefaultModelOptions? = null,
+        modelPolicy: DraftModelPolicy? = null,
         skip: AttachmentSkip? = null,
     ) {
         val state = mutable.value
@@ -1663,7 +1659,7 @@ internal class ChatComposerOwner(
                     if (target.threadId != null) input
                     else {
                         val choice = entry.destinationFor(target)
-                        val model = draftModel?.applyTo(CreateThreadRequest(), options)
+                        val model = draftModel?.resolve(modelPolicy)?.applyTo(CreateThreadRequest())
                         val destination =
                             when {
                                 choice.projectName != null ->
@@ -1815,19 +1811,19 @@ internal class ChatComposerOwner(
         originalResetKey: String? = null,
     ) {
         val recovery = connection.recovery ?: return
-        val selected =
-            recovery.selection()?.takeIf {
-                it.failureId == failureId && it.threadId == target.threadId
-            } ?: return
+        val threadId = target.threadId ?: return
+        val context = recovery.current(threadId, failureId) ?: return
+        val selected = context.selection
+        if (selected.failureId != failureId || selected.threadId != threadId) return
         val state = mutable.value
         if (state.journal == null || state.entry(target).pending != null) return
         val previous = state.entry(target).recovery
         if (previous?.selection == selected && state.hasRejectedContinuation(previous)) return
-        val generation = recovery.generation
-        val displayed = recovery.uiState.value.data?.takeIf { it.selection == selected }
+        val generation = context.generation
+        val displayed = context.displayed
         val expectedAccount =
             previous?.takeIf { it.selection == selected && it.outcome == null }?.reset?.accountId
-                ?: displayed?.resetAccount?.id
+                ?: displayed?.resetAccountId
         if (reset && expectedAccount == null) return
         if (confirmedAccount != null && expectedAccount != confirmedAccount) return
         val unconfirmed = previous?.takeIf { it.outcome == null }?.reset
@@ -1849,23 +1845,23 @@ internal class ChatComposerOwner(
                     val data = recovery.validate(selected, generation)
                     requireCurrent(op)
                     if (!data.canSend) throw RecoveryUnavailable()
-                    if (reset && data.account?.id != expectedAccount) throw RecoveryUnavailable()
+                    if (reset && data.accountId != expectedAccount) throw RecoveryUnavailable()
                     var attempt =
                         mutable.value.entry(target).recovery?.takeIf { it.selection == selected }
                     if (
                         attempt?.reset != null &&
                             attempt.outcome != null &&
-                            attempt.reset.accountId != data.account?.id
+                            attempt.reset.accountId != data.accountId
                     ) {
                         // The previous reset is settled and no input was dispatched. A fresh
                         // displayed account choice starts its own intent, never inherits that
                         // reset.
-                        if (displayed == null || displayed.account?.id != data.account?.id)
+                        if (displayed == null || displayed.accountId != data.accountId)
                             throw RecoveryUnavailable()
                         attempt = null
                     }
                     if (attempt == null) {
-                        if (reset && data.resetAccount == null) throw RecoveryUnavailable()
+                        if (reset && data.resetAccountId == null) throw RecoveryUnavailable()
                         attempt =
                             ComposerRecovery(
                                 selected,
@@ -1876,11 +1872,11 @@ internal class ChatComposerOwner(
                     } else if (
                         reset &&
                             (attempt.reset == null ||
-                                attempt.outcome == SubscriptionResetOutcome.NOCREDIT)
+                                attempt.outcome == RecoveryResetOutcome.NOCREDIT)
                     ) {
                         // A new explicit choice is safe before input dispatch when no reset was
                         // attempted or noCredit definitively spent nothing. Keep the input UUIDs.
-                        if (data.resetAccount == null) throw RecoveryUnavailable()
+                        if (data.resetAccountId == null) throw RecoveryUnavailable()
                         attempt =
                             attempt.copy(
                                 send = attempt.send ?: newContinuation(data),
@@ -1893,10 +1889,8 @@ internal class ChatComposerOwner(
                     if (resetIntent != null && attempt.outcome == null) {
                         if (
                             !reset ||
-                                data.account?.id != resetIntent.accountId ||
-                                data.classification.kind != FailureKind.Usage ||
-                                data.classification.framework != RecoveryFramework.Codex ||
-                                data.classification.limit == RecoveryLimit.Model
+                                data.accountId != resetIntent.accountId ||
+                                !data.canResetAccount
                         )
                             throw RecoveryUnavailable()
                         requireDurableReset(op, attempt)
@@ -1904,20 +1898,20 @@ internal class ChatComposerOwner(
                         // From this call onward the outcome may be unknown. Never restore the
                         // previous intent after a reset could have reached the provider.
                         op.unsentReset = null
-                        val result =
-                            recovery.service.resetSubscription(
+                        val outcome =
+                            recovery.resetAccount(
                                 resetIntent.accountId,
                                 resetIntent.idempotencyKey,
                             )
                         requireCurrent(op)
-                        attempt = attempt.copy(outcome = result.outcome)
+                        attempt = attempt.copy(outcome = outcome)
                         put(op.key, mutable.value.entry(target).copy(recovery = attempt))
                     }
-                    if (reset && attempt.outcome == SubscriptionResetOutcome.NOCREDIT) return@launch
+                    if (reset && attempt.outcome == RecoveryResetOutcome.NOCREDIT) return@launch
                     val confirmedReset =
                         attempt.reset != null &&
                             attempt.outcome != null &&
-                            attempt.outcome != SubscriptionResetOutcome.NOCREDIT
+                            attempt.outcome != RecoveryResetOutcome.NOCREDIT
                     if (confirmedReset && mutable.value.entry(target).pending != null) {
                         markRecoveryResetNewerMessage(op.key, selected)
                         return@launch
@@ -1951,7 +1945,7 @@ internal class ChatComposerOwner(
                     if (
                         !current.canSend ||
                             mutable.value.entry(target).pending != null ||
-                            attempt.reset != null && current.account?.id != attempt.reset.accountId
+                            attempt.reset != null && current.accountId != attempt.reset.accountId
                     )
                         throw RecoveryUnavailable()
                     val send = attempt.send ?: newContinuation(current)
@@ -1987,27 +1981,30 @@ internal class ChatComposerOwner(
             }
     }
 
-    fun reconcileRecovery(connection: Connection, checkpoint: HistoryCheckpoint) {
-        if (!connection.current()) return
-        val key = "thread:${checkpoint.threadId}"
+    fun reconcileRecovery(
+        connection: Connection,
+        threadId: String,
+        evidence: ComposerHistoryEvidence,
+    ) {
+        if (!connection.current() || !evidence.hasConfirmedCheckpoint) return
+        val key = "thread:$threadId"
         val entry = mutable.value.journal?.entries?.get(key) ?: return
         val recovery = entry.recovery ?: return
         if (entry.pending != null) return
         val id = recovery.send?.clientEventId ?: return
-        if (checkpoint.rows.any { it.id == id || it.revokesId == id })
-            put(key, entry.copy(recovery = null))
+        if (evidence.hasConfirmedEvent(id)) put(key, entry.copy(recovery = null))
     }
 
     fun reconcileMessages(
         connection: Connection,
         threadId: String,
-        transcript: HistoryTranscript,
+        evidence: ComposerHistoryEvidence,
     ) {
-        if (!connection.current()) return
+        if (!connection.current() || !evidence.hasConfirmedTranscript) return
         val state = mutable.value
         val matched =
             state.receiptMessages.values
-                .filter { it.threadId == threadId && transcript.hasSettledInput(it.eventId) }
+                .filter { it.threadId == threadId && evidence.hasSettledInput(it.eventId) }
                 .map { it.eventId }
         if (matched.isNotEmpty())
             mutable.value = state.copy(receiptMessages = state.receiptMessages - matched)
@@ -2016,11 +2013,11 @@ internal class ChatComposerOwner(
             if (
                 (pending.started == null && pending.firstInput == null) ||
                     pending.threadId != threadId ||
-                    pending.eventId !in transcript.persistedIds ||
+                    pending.eventId !in evidence.persistedIds ||
                     !current(op)
             )
                 continue
-            settle(op, pending, TextDisposition.Accepted, transcript = transcript)
+            settle(op, pending, TextDisposition.Accepted, evidence = evidence)
             finish(op)
             op.job?.cancel()
         }
@@ -2029,7 +2026,7 @@ internal class ChatComposerOwner(
                 val pending = entry.pending
                 pending?.firstInput?.confirmationOnly == true &&
                     pending.threadId == threadId &&
-                    pending.eventId in transcript.persistedIds &&
+                    pending.eventId in evidence.persistedIds &&
                     key !in operations
             } ?: return
         val op = begin(connection, retained.key, checking = true) ?: return
@@ -2038,7 +2035,7 @@ internal class ChatComposerOwner(
                 op,
                 checkNotNull(retained.value.pending),
                 TextDisposition.Accepted,
-                transcript = transcript,
+                evidence = evidence,
             )
         } finally {
             finish(op)
@@ -2477,7 +2474,7 @@ internal class ChatComposerOwner(
         op: Operation,
         pending: PendingText,
         disposition: TextDisposition,
-        transcript: HistoryTranscript? = null,
+        evidence: ComposerHistoryEvidence? = null,
         retainRejectedSend: Boolean = false,
     ) {
         if (!current(op)) return
@@ -2579,9 +2576,8 @@ internal class ChatComposerOwner(
                 drafts = drafts + (source to settled)
             }
         }
-        val history = op.connection.history?.uiState?.value
         val canonical =
-            transcript ?: history?.takeIf { it.thread?.id == pending.threadId }?.transcript
+            evidence ?: op.connection.history?.current()?.takeIf { it.threadId == pending.threadId }
         val receiptMessages = mutable.value.receiptMessages
         val namedProject =
             pending.firstInput?.request?.destination as? SendRequestVariant4DestinationVariant3
@@ -2630,7 +2626,9 @@ internal class ChatComposerOwner(
         val userInitiated = userInitiatedEventIds.remove(pending.eventId)
         op.connection.accepted(pending.threadId)
         if (disposition == TextDisposition.Accepted) {
-            op.connection.workflowCatalog?.accepted(pending.send.userMessage)
+            sentWorkflowNames(pending.send.userMessage)
+                .takeIf { it.isNotEmpty() }
+                ?.let(op.connection.onWorkflowsAccepted)
         }
         if (
             userInitiated &&
@@ -2677,7 +2675,9 @@ internal class ChatComposerOwner(
         else actions?.acknowledgeOutgoingActivity?.invoke(pending.send.chatThreadSortEventId)
         op.connection.accepted(pending.threadId)
         if (disposition == TextDisposition.Accepted) {
-            op.connection.workflowCatalog?.accepted(pending.send.userMessage)
+            sentWorkflowNames(pending.send.userMessage)
+                .takeIf { it.isNotEmpty() }
+                ?.let(op.connection.onWorkflowsAccepted)
         }
         if (
             userInitiated &&

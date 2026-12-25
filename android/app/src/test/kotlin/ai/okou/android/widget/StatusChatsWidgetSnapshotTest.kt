@@ -9,24 +9,13 @@ import ai.okou.android.entry.homeSurfaceChat
 import ai.okou.android.entry.homeSurfaceIdentity
 import ai.okou.android.entry.homeSurfaceProject
 import ai.okou.android.push.AndroidPushPayload
-import ai.okou.android.push.AndroidPushRunStatus
+import ai.okou.android.push.AndroidPushRunStatus as RunStatus
+import ai.okou.android.widget.WidgetChatState as ChatState
 import java.io.File
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -40,7 +29,7 @@ class StatusChatsWidgetSnapshotTest {
         userId: String = "user-a",
         workspaceId: String = "org-a",
         threadId: String = "t-pushed",
-        status: AndroidPushRunStatus = AndroidPushRunStatus.Completed,
+        status: RunStatus = RunStatus.Completed,
         title: String = "Finished report",
     ): AndroidPushPayload =
         AndroidPushPayload(
@@ -59,7 +48,7 @@ class StatusChatsWidgetSnapshotTest {
         threadId: String,
         title: String,
         sortAtMillis: Long,
-        state: WidgetChatState = WidgetChatState.Idle,
+        state: ChatState = ChatState.Idle,
         hasDraft: Boolean = false,
         untitled: Boolean = false,
     ) = WidgetChatRow(threadId, title, state, hasDraft, sortAtMillis, untitled)
@@ -128,23 +117,13 @@ class StatusChatsWidgetSnapshotTest {
             // 13 unread chats (proves counts track all eligible chats while list caps at 12)
             for (i in 1..13) {
                 val sec = i.toString().padStart(2, '0')
-                add(
-                    homeSurfaceChat(
-                        "unread-$sec",
-                        "10:00:${sec}",
-                        title = "Unread $sec",
-                    ),
-                )
+                add(homeSurfaceChat("unread-$sec", "10:00:${sec}", title = "Unread $sec"))
             }
             add(homeSurfaceChat("working-1", "11:00:00", title = "Working"))
-            add(
-                homeSurfaceChat("archived-unread", "12:00:00", archived = true),
-            )
+            add(homeSurfaceChat("archived-unread", "12:00:00", archived = true))
             add(homeSurfaceChat("muted-unread", "12:01:00", muted = true))
             add(homeSurfaceChat("hidden-unread", "12:02:00", hidden = true))
-            add(
-                homeSurfaceChat("archived-project-unread", "12:03:00", projectId = "proj-arch"),
-            )
+            add(homeSurfaceChat("archived-project-unread", "12:03:00", projectId = "proj-arch"))
             add(
                 homeSurfaceChat(
                     "active-project-recent",
@@ -183,7 +162,7 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(12, snapshot.chats.size)
         assertEquals("unread-13", snapshot.chats.first().threadId)
         assertTrue(snapshot.chats.first().hasDraft)
-        assertEquals(WidgetChatState.Unread, snapshot.chats.first().state)
+        assertEquals(ChatState.Unread, snapshot.chats.first().state)
         assertFalse(snapshot.chats[1].hasDraft)
     }
 
@@ -225,15 +204,7 @@ class StatusChatsWidgetSnapshotTest {
         val storedOrgA =
             widgetSnapshot(
                 unreadCount = 1,
-                chats =
-                    listOf(
-                        widgetRow(
-                            "t-old",
-                            "Private org A chat",
-                            900L,
-                            WidgetChatState.Unread,
-                        ),
-                    ),
+                chats = listOf(widgetRow("t-old", "Private org A chat", 900L, ChatState.Unread)),
             )
         store.write(storedOrgA)
 
@@ -275,7 +246,7 @@ class StatusChatsWidgetSnapshotTest {
                             "t-running",
                             "Build report",
                             4_000L,
-                            WidgetChatState.Working,
+                            ChatState.Working,
                             hasDraft = true,
                         ),
                         widgetRow("t-pinned-old", "Pinned spec", sortAtMillis = 1_000L),
@@ -287,21 +258,16 @@ class StatusChatsWidgetSnapshotTest {
         // Existing working chat finishes via FCM completed push -> promoted to Unread, draft kept.
         assertTrue(
             publisher.onRunPushReceived(
-                payload(
-                    threadId = "t-running",
-                    title = "Ignored fallback title",
-                ),
+                payload(threadId = "t-running", title = "Ignored fallback title"),
             ),
         )
         val afterComplete = checkNotNull(lastSnapshot)
         assertEquals(1, afterComplete.unreadCount)
         assertEquals(0, afterComplete.workingCount)
-        assertEquals(
-            listOf("t-running", "t-pinned-old", "t-recent-new"),
-            afterComplete.chats.map { it.threadId },
-        )
+        val expectedList = listOf("t-running", "t-pinned-old", "t-recent-new")
+        assertEquals(expectedList, afterComplete.chats.map { it.threadId })
         assertEquals("Build report", afterComplete.chats.first().title)
-        assertEquals(WidgetChatState.Unread, afterComplete.chats.first().state)
+        assertEquals(ChatState.Unread, afterComplete.chats.first().state)
         assertTrue(afterComplete.chats.first().hasDraft)
 
         // Unseen thread fails in background -> inserted at top as Unread while keeping pinned
@@ -309,11 +275,7 @@ class StatusChatsWidgetSnapshotTest {
         clock = 20_000L
         assertTrue(
             publisher.onRunPushReceived(
-                payload(
-                    threadId = "t-failed",
-                    status = AndroidPushRunStatus.Failed,
-                    title = "Nightly check",
-                ),
+                payload(threadId = "t-failed", status = RunStatus.Failed, title = "Nightly check"),
             ),
         )
         val afterFailed = checkNotNull(lastSnapshot)
@@ -352,10 +314,7 @@ class StatusChatsWidgetSnapshotTest {
                     ),
                 confirmedAt = 1_000L,
                 indicators =
-                    Indicators(
-                        threads = mapOf("t-untitled" to IndicatorsThreadsValue.ACTIVE),
-                        unreadAt = emptyMap(),
-                    ),
+                    Indicators(mapOf("t-untitled" to IndicatorsThreadsValue.ACTIVE), emptyMap()),
             )
         val snapshot = project(state)
         val untitledRow = snapshot.chats.first { it.threadId == "t-untitled" }
@@ -468,20 +427,8 @@ class StatusChatsWidgetSnapshotTest {
                 updatedAtMillis = 123_456L,
                 chats =
                     listOf(
-                        widgetRow(
-                            "t1",
-                            "Alpha",
-                            120_000L,
-                            WidgetChatState.Unread,
-                            hasDraft = true,
-                        ),
-                        widgetRow(
-                            "t2",
-                            "New chat",
-                            121_000L,
-                            WidgetChatState.Working,
-                            untitled = true,
-                        ),
+                        widgetRow("t1", "Alpha", 120_000L, ChatState.Unread, hasDraft = true),
+                        widgetRow("t2", "New chat", 121_000L, ChatState.Working, untitled = true),
                     ),
             )
         withStore(file) { writer ->
@@ -491,8 +438,7 @@ class StatusChatsWidgetSnapshotTest {
 
         withStore(file) { reader ->
             assertFalse(reader.hasCachedValue)
-            val restored = reader.read()
-            assertEquals(expected, restored)
+            assertEquals(expected, reader.read())
             assertTrue(reader.hasCachedValue)
 
             reader.clear()
@@ -524,14 +470,7 @@ class StatusChatsWidgetSnapshotTest {
         onChanged: (StatusChatsWidgetSnapshot?) -> Unit = {},
         clock: () -> Long = System::currentTimeMillis,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    ) =
-        StatusChatsWidgetPublisher(
-            store = store,
-            untitledLabel = { "New chat" },
-            onChanged = onChanged,
-            clock = clock,
-            ioDispatcher = ioDispatcher,
-        )
+    ) = StatusChatsWidgetPublisher(store, { "New chat" }, onChanged, clock, ioDispatcher)
 
     private class InMemoryWidgetSnapshotStore(
         private val beforeWrite: suspend (StatusChatsWidgetSnapshot) -> Unit = {},

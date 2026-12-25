@@ -198,8 +198,6 @@ const saveAudience$ = command(
         // Only expansion of the audience is a share. Saving the same members,
         // reordering them and withdrawing access are not new invitations.
         auditEventId: remoteConnectionAuditSql(
-          hosts,
-          "desktop",
           "connection.node_shared",
           sql`${shares.connectionId} IS NULL OR
            (NOT ${shares.organization} AND (${saved.organization} OR NOT (${arrayContained(saved.members, shares.members)})))

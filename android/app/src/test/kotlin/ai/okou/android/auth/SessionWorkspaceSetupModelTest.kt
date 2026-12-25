@@ -1,19 +1,12 @@
 package ai.okou.android.auth
 
-import ai.okou.android.TestAuthentication
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.runStep
-import ai.okou.android.testAuthenticationState
-import ai.okou.android.testOrganization
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -565,7 +558,7 @@ class SessionWorkspaceSetupModelTest : SessionModelTestFixture() {
             act(model) { chooseWorkspace("org-b", it) }
             assertEquals("org-b", model.uiState.value.ready?.identity?.workspaceId)
             assertFalse(model.uiState.value.canCreateWorkspace)
-            runStep { auth.state.value = testAuthenticationState("user-a", "session-b", "org-a") }
+            runStep { auth.state.value = testAuthenticationState("user-a", "session-b") }
             model.assertStage(SessionStage.Ready)
             assertTrue(model.uiState.value.canCreateWorkspace)
         }

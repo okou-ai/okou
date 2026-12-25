@@ -24,7 +24,7 @@ export interface NodeTunnelResponse {
 }
 
 export interface NodeTunnelRequest {
-  readonly method: "GET" | "PUT";
+  readonly method: "GET" | "PUT" | "POST";
   readonly path: string;
   readonly headers?: Record<string, string>;
   readonly body?: Uint8Array | ReadableStream<Uint8Array>;
@@ -222,7 +222,7 @@ async function writeBody(
 /** Sends one HTTP request to a `svc:*` target and returns the response. */
 export async function nodeTunnelFetch(
   session: NodeTunnelSession,
-  target: "svc:meta" | "svc:fs" | "svc:resources",
+  target: "svc:meta" | "svc:fs" | "svc:resources" | "svc:local-agent",
   request: NodeTunnelRequest,
 ): Promise<NodeTunnelResponse> {
   const stream: NodeTunnelStream = await session.openStream(target, {

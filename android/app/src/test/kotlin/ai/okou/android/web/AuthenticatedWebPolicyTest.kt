@@ -1,11 +1,9 @@
 package ai.okou.android.web
 
+import ai.okou.android.web.AuthenticatedWebNavigationDecision as NavigationDecision
 import java.util.Base64
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class AuthenticatedWebPolicyTest {
@@ -68,7 +66,7 @@ class AuthenticatedWebPolicyTest {
     }
 
     @Test
-    fun decideMainFrameNavigationFailsClosedOnTransferFailuresAndAuthForms() {
+    fun decideMainFrameNavigationFailsClosedOnTransferFailuresAndAuthForms() =
         listOf(
                 "https://app.okou.ai/browsers/t-1?__clerk_status=session_transfer_failed&__clerk_error_code=other_user_signed_in",
                 "https://app.okou.ai/sign-in?__clerk_status=session_transfer_failed&__clerk_error_code=expired",
@@ -78,44 +76,34 @@ class AuthenticatedWebPolicyTest {
                 "https://app.okou.ai/sign-up/continue",
             )
             .forEach { url ->
-                assertEquals(
-                    AuthenticatedWebNavigationDecision.FailClosed,
-                    policy.decideMainFrameNavigation(url),
-                )
+                assertEquals(NavigationDecision.FailClosed, policy.decideMainFrameNavigation(url))
             }
-    }
 
     @Test
-    fun decideMainFrameNavigationAllowsOnlyWebOriginDestinationsAndClerkFrontendApi() {
+    fun decideMainFrameNavigationAllowsOnlyWebOriginDestinationsAndClerkFrontendApi() =
         listOf(
-                "https://app.okou.ai/browsers/thread-1" to
-                    AuthenticatedWebNavigationDecision.AllowInWebView,
+                "https://app.okou.ai/browsers/thread-1" to NavigationDecision.AllowInWebView,
                 "https://clerk.okou.ai/v1/client/sessions/sess_1/transfer?token=abc" to
-                    AuthenticatedWebNavigationDecision.AllowInWebView,
+                    NavigationDecision.AllowInWebView,
                 "https://checkout.stripe.com/c/pay?__clerk_handshake=hs-1" to
-                    AuthenticatedWebNavigationDecision.OpenExternal(
+                    NavigationDecision.OpenExternal(
                         "https://checkout.stripe.com/c/pay".toHttpUrl(),
                     ),
                 "http://clerk.okou.ai/v1/client" to
-                    AuthenticatedWebNavigationDecision.OpenExternal(
-                        "http://clerk.okou.ai/v1/client".toHttpUrl(),
-                    ),
-                "mailto:support@okou.ai" to
-                    AuthenticatedWebNavigationDecision.OpenMailto("mailto:support@okou.ai"),
-                "javascript:alert(1)" to AuthenticatedWebNavigationDecision.BlockUnsafe,
-                "javascript:user@example.com" to AuthenticatedWebNavigationDecision.BlockUnsafe,
-                "tel:user@example.com" to AuthenticatedWebNavigationDecision.BlockUnsafe,
-                "file:///data/local/tmp/x" to AuthenticatedWebNavigationDecision.BlockUnsafe,
-                "https://user:pass@app.okou.ai/browsers/thread-1" to
-                    AuthenticatedWebNavigationDecision.BlockUnsafe,
+                    NavigationDecision.OpenExternal("http://clerk.okou.ai/v1/client".toHttpUrl()),
+                "mailto:support@okou.ai" to NavigationDecision.OpenMailto("mailto:support@okou.ai"),
+                "javascript:alert(1)" to NavigationDecision.BlockUnsafe,
+                "javascript:user@example.com" to NavigationDecision.BlockUnsafe,
+                "tel:user@example.com" to NavigationDecision.BlockUnsafe,
+                "file:///data/local/tmp/x" to NavigationDecision.BlockUnsafe,
+                "https://user:pass@app.okou.ai/browsers/thread-1" to NavigationDecision.BlockUnsafe,
             )
             .forEach { (url, expected) ->
                 assertEquals(expected, policy.decideMainFrameNavigation(url))
             }
-    }
 
     @Test
-    fun decidePopupNavigationBlocksClerkHostsUnsafeSchemesAndStripsClerkParams() {
+    fun decidePopupNavigationBlocksClerkHostsUnsafeSchemesAndStripsClerkParams() =
         listOf(
                 "https://docs.example.com/guide?tab=1&__clerk_handshake=secret" to
                     AuthenticatedWebPopupDecision.OpenExternal(
@@ -131,7 +119,6 @@ class AuthenticatedWebPolicyTest {
             .forEach { (url, expected) ->
                 assertEquals(expected, policy.decidePopupNavigation(url))
             }
-    }
 
     @Test
     fun isAllowedDestinationRejectsAuthGatesTransferFailuresAndMismatchedOrigins() {

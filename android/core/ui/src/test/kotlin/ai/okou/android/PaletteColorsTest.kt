@@ -4,9 +4,7 @@ import ai.okou.android.designsystem.foundations.okouColors
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class PaletteColorsTest {
@@ -117,10 +115,8 @@ class PaletteColorsTest {
                 for (index in 0 until OkouCategoricalPalette.size) {
                     val container = OkouCategoricalPalette.colorForIndex(index, dark)
                     val textRatio = contrastRatio(foreground, container)
-                    assertTrue(
-                        "$palette/$dark categorical[$index] text contrast $textRatio",
-                        textRatio >= 4.5f,
-                    )
+                    val diagnostic = "$palette/$dark categorical[$index] text contrast $textRatio"
+                    assertTrue(diagnostic, textRatio >= 4.5f)
                     for (surface in
                         listOf(
                             colors.surface,

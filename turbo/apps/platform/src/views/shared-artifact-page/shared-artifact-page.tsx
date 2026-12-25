@@ -336,7 +336,7 @@ export function SharedArtifactPage({
               ref={exitButtonRef}
               aria-label={exitLabel}
               aria-keyshortcuts="Escape"
-              className="absolute right-6 top-6 z-20 size-11 border border-border/70 bg-background/90 text-foreground opacity-40 backdrop-blur-sm transition-none hover:opacity-100 focus-visible:opacity-100 active:opacity-100 motion-safe:transition-opacity motion-safe:duration-200 motion-safe:ease-out sm:size-9"
+              className="absolute right-6 top-6 z-20 size-11 border border-border/70 bg-background/90 text-foreground opacity-40 backdrop-blur-sm transition-none hover:opacity-100 focus-visible:opacity-100 active:opacity-100 sm:size-9"
               onClick={() => {
                 detach(exitFullscreen(pageSignal), Reason.DomCallback);
               }}

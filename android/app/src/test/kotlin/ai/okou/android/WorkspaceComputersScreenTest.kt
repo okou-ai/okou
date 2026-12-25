@@ -3,55 +3,15 @@ package ai.okou.android
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.httpError
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.ConfirmedChat
-import ai.okou.android.chat.RemoteDeviceAccessTarget
-import ai.okou.android.chat.RemoteDevicePolicyAction
-import ai.okou.android.chat.RemoteDevicePolicyService
-import ai.okou.android.chat.RemoteDeviceResourcePolicy
-import ai.okou.android.chat.RemoteDeviceServicePolicy
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.assertSearchCount
-import ai.okou.android.remotedevices.CloudComputersMemberUsage
-import ai.okou.android.remotedevices.CloudComputersUsage
-import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
-import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.remotedevices.RemoteDeviceHostPresence
-import ai.okou.android.remotedevices.RemoteDeviceItem
-import ai.okou.android.remotedevices.RemoteDevicePolicyChoice
-import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
-import ai.okou.android.remotedevices.RemoteDeviceReleasesInfo
-import ai.okou.android.remotedevices.RemoteDeviceSharingAudience
-import ai.okou.android.remotedevices.RemoteDeviceSoftwareInfo
-import ai.okou.android.remotedevices.RemoteDeviceSoftwareProduct
-import ai.okou.android.remotedevices.WorkspaceMemberSummary
-import ai.okou.android.remotedevices.computerRowKey
+import ai.okou.android.chat.*
+import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
+import ai.okou.android.remotedevices.*
+import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo as ConnectionInfo
+import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation as Invalidation
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import java.io.IOException
 import kotlin.time.Duration.Companion.hours
@@ -138,23 +98,15 @@ internal fun ownedDevice() =
         displayName = "Mac Studio",
         accessAllowed = true,
         connections =
-            listOf(
-                RemoteDeviceConnectionInfo("host-1", "Mac Studio Desktop", "2026-12-18T11:30:00Z"),
-            ),
+            listOf(ConnectionInfo("host-1", "Mac Studio Desktop", "2026-12-18T11:30:00Z")),
         accessDurations = listOf("1h", "24h", "always"),
         sharing = RemoteDeviceSharingAudience.Private,
         services =
             listOf(
-                RemoteDeviceServicePolicy(
-                    RemoteDevicePolicyService.EXEC,
-                    RemoteDevicePolicyAction.ASK,
-                ),
-                RemoteDeviceServicePolicy(
-                    RemoteDevicePolicyService.FORWARD,
-                    RemoteDevicePolicyAction.ALLOW,
-                ),
+                RemoteDeviceServicePolicy(RemoteDevicePolicyService.EXEC, PolicyAction.ASK),
+                RemoteDeviceServicePolicy(RemoteDevicePolicyService.FORWARD, PolicyAction.ALLOW),
             ),
-        resourcePolicy = RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK),
+        resourcePolicy = RemoteDeviceResourcePolicy(PolicyAction.ASK),
         software =
             RemoteDeviceSoftwareInfo(
                 product = RemoteDeviceSoftwareProduct.DESKTOP,
@@ -237,10 +189,7 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
             threads = chats.toList(),
             threadsByRecency = chats.toList(),
             indicators =
-                Indicators(
-                    threads = chats.associate { it.id to IndicatorsThreadsValue.ACTIVE },
-                    unreadAt = emptyMap(),
-                ),
+                Indicators(chats.associate { it.id to IndicatorsThreadsValue.ACTIVE }, emptyMap()),
         )
 
     protected fun scrollDirectory(matcher: SemanticsMatcher) =
@@ -250,7 +199,7 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
 
     protected fun buildModel(
         service: RemoteDeviceDirectoryService,
-        realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
+        realtimeInvalidations: Flow<Invalidation> = emptyFlow(),
     ) =
         RemoteDeviceDirectoryModel(
             service = service,
@@ -308,12 +257,11 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         // iOS order: the person's computers, those shared with them, then the cloud card.
         text("1 / 5").assertIsDisplayed()
         tag("computers-directory").performScrollToNode(hasTestTag("cloud-active-chat-chat-active"))
-        val shared = tag(computerRowKey("dev-shared")).getUnclippedBoundsInRoot()
-        val cloud = tag("cloud-computers-section").getUnclippedBoundsInRoot()
+        val shared = tag(computerRowKey("dev-shared")).bounds()
+        val cloud = tag("cloud-computers-section").bounds()
         assertTrue(cloud.top > shared.bottom)
         text("Okou Cloud Computers").assertIsDisplayed()
-        tag("cloud-manage-limit").assertIsDisplayed()
-        tag("cloud-busy-callout").assertIsDisplayed()
+        assertDisplayed(tag("cloud-manage-limit"), tag("cloud-busy-callout"))
         tag("cloud-active-chat-chat-active").assertIsDisplayed().assertTextContains("Deploy build")
         tag("cloud-active-chat-chat-archived-active").assertDoesNotExist()
         tag("computers-directory").performScrollToNode(hasTestTag(computerRowKey("dev-owned")))
@@ -385,8 +333,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         val model = buildModel(screenDirectoryService(listOf(ownedDevice())))
         mountHub(model, initialComputerId = "dev-owned")
         compose.waitForIdle()
-        tag("computer-detail").assertIsDisplayed()
-        text("Mac permissions").assertDoesNotExist()
+        assertDisplayedWithout(tag("computer-detail"), text("Mac permissions"))
         tag("computer-update-button").assertIsDisplayed()
         tag("computer-agent-access-row").performScrollTo().assertIsDisplayed()
         tag("computer-stop-network").performScrollTo().assertIsDisplayed()
@@ -403,8 +350,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         mountHub(model, initialComputerId = "dev-owned")
         tag("computer-agent-access-row").performScrollTo().performClick()
         text("Allow for 1 hour").clickAndSettle()
-        text("Allow agent access?").assertIsDisplayed()
-        text("Block access").assertDoesNotExist()
+        assertDisplayedWithout("Allow agent access?", "Block access")
         assertTrue(service.accessCalls.isEmpty())
         // Another duration returns to the choices with nothing granted.
         clickThrough("Choose a different duration", "Allow for 24 hours")
@@ -428,7 +374,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
                     serviceSessions = true,
                     connections =
                         listOf(
-                            RemoteDeviceConnectionInfo(
+                            ConnectionInfo(
                                 "host-1",
                                 "Studio",
                                 null,
@@ -442,14 +388,9 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         compose.waitForIdle()
         val desktop = text("Desktop").assertIsDisplayed().assertIsEnabled()
         val terminal = text("Terminal").assertIsDisplayed().assertIsEnabled()
-        assertEquals(
-            desktop.getUnclippedBoundsInRoot().top.value,
-            terminal.getUnclippedBoundsInRoot().top.value,
-            1f,
-        )
+        assertEquals(desktop.bounds().top.value, terminal.bounds().top.value, 1f)
         terminal.performClick()
-        text("Reconnect").assertIsDisplayed()
-        tag("computer-detail").assertDoesNotExist()
+        assertDisplayedWithout(text("Reconnect"), tag("computer-detail"))
     }
 
     @Test
@@ -463,18 +404,8 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
                     accessAllowed = false,
                     connections =
                         listOf(
-                            RemoteDeviceConnectionInfo(
-                                "shell",
-                                "Shell",
-                                null,
-                                supportsTerminal = true,
-                            ),
-                            RemoteDeviceConnectionInfo(
-                                "screen",
-                                "Screen",
-                                null,
-                                supportsRemoteDesktop = true,
-                            ),
+                            ConnectionInfo("shell", "Shell", null, supportsTerminal = true),
+                            ConnectionInfo("screen", "Screen", null, supportsRemoteDesktop = true),
                         ),
                 )
         val screenPresence = CompletableDeferred<RemoteDeviceHostPresence>()
@@ -494,9 +425,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         tag("computer-detail").assertIsDisplayed()
         val desktop = text("Desktop").assertIsDisplayed().assertIsNotEnabled()
         val terminal = text("Terminal").assertIsDisplayed().assertIsEnabled()
-        assertTrue(
-            terminal.getUnclippedBoundsInRoot().top >= desktop.getUnclippedBoundsInRoot().bottom,
-        )
+        assertTrue(terminal.bounds().top >= desktop.bounds().bottom)
         // Once its host is known to be away, the session is not offered at all.
         screenPresence.complete(RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline))
         compose.waitForIdle()
@@ -517,8 +446,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         dispatchIme(0)
         back.performClick()
         text("Reconnect").assertDoesNotExist()
-        terminal.assertIsDisplayed()
-        tag("computer-detail").assertIsDisplayed()
+        assertDisplayed(terminal, tag("computer-detail"))
     }
 
     @Test
@@ -531,8 +459,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         text("Mac permissions").assertDoesNotExist()
         tag("computer-agent-access-row").assertIsDisplayed()
         text("Connection details").performScrollTo().assertIsDisplayed()
-        tag("computer-update-button").assertDoesNotExist()
-        tag("computer-sharing-row").assertDoesNotExist()
+        assertMissing(tag("computer-update-button"), tag("computer-sharing-row"))
         tag("computer-manage").assertDoesNotExist()
     }
 }
@@ -553,8 +480,7 @@ internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture()
             onManageCloudLimit = null,
         )
         compose.waitForIdle()
-        tag("cloud-computers-section").assertIsDisplayed()
-        tag("cloud-busy-callout").assertIsDisplayed()
+        assertDisplayed(tag("cloud-computers-section"), tag("cloud-busy-callout"))
         tag("cloud-manage-limit").assertDoesNotExist()
     }
 
@@ -619,8 +545,7 @@ internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture()
     @Test
     fun transientCloudRefreshFailurePreservesManageLimitAndSurfacesNotice() {
         var cloudAttempts = 0
-        val invalidations =
-            MutableSharedFlow<RemoteDeviceRealtimeInvalidation>(extraBufferCapacity = 4)
+        val invalidations = MutableSharedFlow<Invalidation>(extraBufferCapacity = 4)
         mountHub(
             computers =
                 buildModel(
@@ -646,8 +571,8 @@ internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture()
             isWorkspaceAdmin = true,
         )
         tag("cloud-manage-limit").assertIsDisplayed()
-        compose.runOnIdle {
-            invalidations.tryEmit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
+        onIdle {
+            invalidations.tryEmit(Invalidation(cloudUsage = true))
         }
         assertDisplayed(
             tag("cloud-manage-limit"),
@@ -693,10 +618,8 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         text("Bob").performClick()
         text("Save").assertIsEnabled().clickAndSettle()
         assertEquals(1, service.reverifyCalls)
-        assertEquals(
-            listOf("dev-owned" to RemoteDeviceSharingAudience.Members(listOf("user-3"))),
-            service.sharingCalls,
-        )
+        val expected = listOf("dev-owned" to RemoteDeviceSharingAudience.Members(listOf("user-3")))
+        assertEquals(expected, service.sharingCalls)
     }
 
     @Test
@@ -844,8 +767,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
     fun phoneDetailPausesCatalogCloudRefreshAndDoesNotLeakFailureToAnotherComputer() {
         var cloudCalls = 0
         val updateGate = CompletableDeferred<Unit>()
-        val invalidations =
-            MutableSharedFlow<RemoteDeviceRealtimeInvalidation>(extraBufferCapacity = 4)
+        val invalidations = MutableSharedFlow<Invalidation>(extraBufferCapacity = 4)
         val devA = ownedDevice().copy(id = "dev-a", displayName = "Mac Alpha")
         val devB =
             ownedDevice()
@@ -854,11 +776,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
                     displayName = "Mac Beta",
                     connections =
                         listOf(
-                            RemoteDeviceConnectionInfo(
-                                "host-2",
-                                "Mac Beta Desktop",
-                                "2026-12-18T11:30:00Z",
-                            ),
+                            ConnectionInfo("host-2", "Mac Beta Desktop", "2026-12-18T11:30:00Z"),
                         ),
                 )
         val model =
@@ -881,7 +799,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         scrollDirectory(hasTestTag(computerRowKey(devA.id)))
         tag(computerRowKey(devA.id)).performClick()
         updateAndSettle {
-            invalidations.tryEmit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
+            invalidations.tryEmit(Invalidation(cloudUsage = true))
         }
         assertEquals(1, cloudCalls)
         // Start a remote update on Mac Alpha, navigate back to catalog, fail it, then open Mac

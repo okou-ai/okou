@@ -1,5 +1,47 @@
 # Changelog
 
+## [1.54.0](https://github.com/okou-ai/okou/compare/desktop-v1.53.0...desktop-v1.54.0) (2026-12-24)
+
+
+### Features
+
+* **node,desktop,app:** manage local coding agent hooks in desktop and tailor web hints ([#59508](https://github.com/okou-ai/okou/issues/59508)) ([5f02c23](https://github.com/okou-ai/okou/commit/5f02c2340188bfff37b5519c27d8301f77653419))
+
+
+### Bug Fixes
+
+* **desktop:** limit clipboard reception to focused remote control ([#59488](https://github.com/okou-ai/okou/issues/59488)) ([367248c](https://github.com/okou-ai/okou/commit/367248c4b1da4f0f05e66685fd55a2937c285b2c))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.53.0](https://github.com/okou-ai/okou/compare/desktop-v1.52.6...desktop-v1.53.0) (2026-12-24)
+
+
+### Features
+
+* add svc:local-agent and local panel coding agent status and approvals ([#59411](https://github.com/okou-ai/okou/issues/59411)) ([945e959](https://github.com/okou-ai/okou/commit/945e959145ee75cf48a445d5e6e954ea2ecb4b11))
+* **desktop:** consolidate remote desktop controls in an adaptive toolbar ([#59394](https://github.com/okou-ai/okou/issues/59394)) ([fa4ef69](https://github.com/okou-ai/okou/commit/fa4ef69d6ac4f0514c31b8d8693b06fc0781e603))
+* **desktop:** render remote desktop cursors locally while in control ([#59317](https://github.com/okou-ai/okou/issues/59317)) ([4568068](https://github.com/okou-ai/okou/commit/456806847d7b988b1a0a1a8d889423524aa969ac))
+* sort computers by recent personal access on web, ios and android ([#59347](https://github.com/okou-ai/okou/issues/59347)) ([f9b2694](https://github.com/okou-ai/okou/commit/f9b2694aa01582d64884694ea2eba8fd04e4841d))
+
+
+### Bug Fixes
+
+* **desktop:** remove the computer control popover from chrome settings ([#59329](https://github.com/okou-ai/okou/issues/59329)) ([364d972](https://github.com/okou-ai/okou/commit/364d972fc71f9bdc4e355ce98b52167cfa260b45))
+* **desktop:** sort computers by recent personal access ([#59429](https://github.com/okou-ai/okou/issues/59429)) ([fd08712](https://github.com/okou-ai/okou/commit/fd08712e476c091108c819430ae4f1b439316622))
+
+
+### Performance Improvements
+
+* **ci:** scope native checks and report a desktop merge gate ([#59395](https://github.com/okou-ai/okou/issues/59395)) ([b154fc7](https://github.com/okou-ai/okou/commit/b154fc7c15fa0add1ab238ea43419c5dbf964226))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+* Release of `turbo/apps/desktop-browser-extension`
+
 ## [1.52.6](https://github.com/okou-ai/okou/compare/desktop-v1.52.5...desktop-v1.52.6) (2026-12-24)
 
 

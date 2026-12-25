@@ -19,9 +19,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -110,6 +108,14 @@ internal abstract class PlayUpdateOrderingFixture {
         flow.observe()
     }
 
+    protected fun deliverProgressOutOfOrder() {
+        play.setBytesDownloaded(125)
+        play.setBytesDownloaded(150)
+        shadowOf(Looper.getMainLooper()).idle()
+        listener.onStateUpdate(events.removeLast())
+        deliver()
+    }
+
     protected fun withdraw() {
         play.setBytesDownloaded(150)
         play.downloadCompletes()
@@ -158,11 +164,7 @@ internal class PlayUpdateDiscoveryTest : PlayUpdateOrderingFixture() {
     fun theFirstCheckKeepsTheFurthestProgress() = runTest {
         openWindow()
         refreshDuring {
-            play.setBytesDownloaded(125)
-            play.setBytesDownloaded(150)
-            shadowOf(Looper.getMainLooper()).idle()
-            listener.onStateUpdate(events.removeLast())
-            deliver()
+            deliverProgressOutOfOrder()
         }
         assertEquals(75, flow.status.progress?.percent)
     }
@@ -279,10 +281,8 @@ internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
         play.setBytesDownloaded(150)
         play.userCancelsDownload()
         play.setUpdateAvailable(43)
-        assertEquals(
-            UpdateAvailability.UPDATE_AVAILABLE,
-            play.appUpdateInfo.result.updateAvailability(),
-        )
+        val actualUpdateAvailability = play.appUpdateInfo.result.updateAvailability()
+        assertEquals(UpdateAvailability.UPDATE_AVAILABLE, actualUpdateAvailability)
         refreshDuring { deliverProgress() }
         assertEquals(43, flow.status.versionCode)
         assertEquals(PlayCheck.Available, flow.status.step)
@@ -298,11 +298,7 @@ internal class PlayUpdateOrderingTest : PlayUpdateOrderingFixture() {
 
     @Test
     fun lateProgressCannotMoveTheDownloadBackwards() = runTest {
-        play.setBytesDownloaded(125)
-        play.setBytesDownloaded(150)
-        shadowOf(Looper.getMainLooper()).idle()
-        listener.onStateUpdate(events.removeLast())
-        deliver()
+        deliverProgressOutOfOrder()
         assertEquals(75, flow.status.progress?.percent)
     }
 

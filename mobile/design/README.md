@@ -72,10 +72,10 @@ and remain authoritative for Android until unified across Android and iOS in
 | [Document viewers](../../android/design/features/document-viewers.md)         | Pending unification | Markdown, text/code/JSON, structure views, tabular CSV/TSV & SQLite, diffs, archives      |
 | [Media viewers](../../android/design/features/media-viewers.md)               | Pending unification | Image viewer & details, video/audio playback, PDF viewer, and hosted presentations        |
 | [Sharing](../../android/design/features/sharing.md)                           | Pending unification | Shared link-visibility contract, conversation snapshots, artifact export & access         |
-| [Settings](../../android/design/features/settings.md)                         | Pending unification | Overview, preferences & sync, Personal instructions, time zone, tools, licenses           |
-| [Models](../../android/design/features/models.md)                             | Pending unification | Model picker, subscriptions & limits, and subscription token usage                        |
-| [Credits](../../android/design/features/credits.md)                           | Pending unification | Read-only credit balance, member balances, and credit usage                               |
-| [Notifications](../../android/design/features/notifications.md)               | Pending unification | Notification setting, permission timing, tray appearance, tap routing, and sync           |
+| [Settings](features/settings.md)                                              | Unified             | Overview, preferences & sync, Personal instructions, time zone, tools, licenses           |
+| [Models](features/models.md)                                                  | Unified             | Model picker, subscriptions & limits, and subscription token usage                        |
+| [Credits](features/credits.md)                                                | Unified             | Read-only credit balance, member balances, and credit usage                               |
+| [Notifications](features/notifications.md)                                    | Unified             | Notification setting, permission timing, tray appearance, tap routing, and sync           |
 | [Developer options](../../android/design/features/developer-options.md)       | Pending unification | Build commit, feature switches, run debug logs, push diagnostics and recent push records  |
 | [Home screen](../../android/design/features/home-screen.md)                   | Pending unification | Quick-entry routing, App Shortcuts, Quick Settings Tiles, and home-screen widgets         |
 | [App updates](../../android/design/features/app-updates.md)                   | Pending unification | Check timing, Settings indicator and entry, downloads, and required updates               |

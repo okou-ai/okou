@@ -8,33 +8,11 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.CountDownLatch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
@@ -88,8 +66,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Config(application = CachedAutoModelApplication::class)
     fun failedCatalogShowsCachedAutoUntilReopenConfirmsTheNewServerSelection() {
         val app = startApp<CachedAutoModelApplication>()
-        text("New Message").performClick()
-        tag("message_input").performClick()
+        clickThrough(text("New Message"), tag("message_input"))
         val mark = hasTestTag("composer-model")
         waitExists(mark and isEnabled())
         node(modelMark("Okou")).assertIsDisplayed().performClick()
@@ -172,13 +149,11 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             val picker = hasTestTag("model-picker")
             tag("message_input").performClick().assertIsFocused()
             val mark = hasTestTag("composer-model") and isEnabled()
-            waitExists(mark)
-            node(mark).performSemanticsAction(SemanticsActions.OnClick)
+            awaitMatch(mark).performSemanticsAction(SemanticsActions.OnClick)
             waitExists(picker)
             tag("chat-model-list").performSemanticsAction(SemanticsActions.OnClick)
             val okou = hasText("Okou") and isSelectable()
-            waitExists(okou)
-            node(okou).performSemanticsAction(SemanticsActions.OnClick)
+            awaitMatch(okou).performSemanticsAction(SemanticsActions.OnClick)
             waitExists(modelRow("Okou"))
             modelPickerBack().performSemanticsAction(SemanticsActions.OnClick)
             waitGone(picker)
@@ -190,8 +165,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Test
     fun switchFailureClearsTheDraftComposerAndKeepsItsDeadlineInTheModelPicker() {
         val _ = startDraftApp()
-        text("New Message").performClick()
-        tag("message_input").performClick()
+        clickThrough(text("New Message"), tag("message_input"))
         val picker = hasTestTag("composer-model") and isEnabled()
         waitExists(picker)
         val failure = hasText(str(R.string.auth_switch_workspace_failed))
@@ -201,8 +175,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         assertTrue(feedback.bottom + 8.dp <= tag("chat_composer").bounds().top)
         advance(2_000)
         node(picker).performClick()
-        val inPicker = failure and inTag("model-picker")
-        awaitMatch(inPicker).assertIsDisplayed()
+        awaitMatch(failure and inTag("model-picker")).assertIsDisplayed()
         compose.onAllNodes(failure).assertCountEquals(1)
         dismissByDragHandle()
         waitGone(hasTestTag("model-picker"))
@@ -230,13 +203,10 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             }
         compose.withKeyboardInput {
             awaitLabel("Personal chat").performClick()
-            val input = hasTestTag("message_input") and isEnabled()
-            val editor = awaitMatch(input)
+            val editor = awaitMatch(hasTestTag("message_input") and isEnabled())
             editor.performClick().assertIsFocused().performTextInput("Model draft")
             editor.performTextInputSelection(TextRange(5))
-            val mark = hasTestTag("composer-model") and isEnabled()
-            waitExists(mark)
-            node(mark).performClick()
+            awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
             waitExists(hasTestTag("chat-model-list") and isEnabled())
             val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
             tag("chat-model-list").performClick()
@@ -252,8 +222,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
             val saveFailure = hasText("Couldn’t save the model change for this chat.")
             val inModelPicker = inTag("model-picker")
             tag("chat-model-list").performClick()
-            waitExists(choice)
-            node(choice).performClick()
+            awaitMatch(choice).performClick()
             waitExists(saveFailure and inModelPicker)
             waitExists(saveFailure and inModelPicker)
             compose.runWithManualClock {
@@ -272,13 +241,10 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideCenteredModelDialogSeparatesOutsideDismissFromSystemBack() {
         val _ = startDraftApp(releaseSend = true)
-        val input = hasTestTag("message_input") and isEnabled()
-        val editor = awaitMatch(input)
+        val editor = awaitMatch(hasTestTag("message_input") and isEnabled())
         editor.performClick().assertIsFocused().performTextInput("Wide model")
         editor.performTextInputSelection(TextRange(4))
-        val mark = hasTestTag("composer-model") and isEnabled()
-        waitExists(mark)
-        node(mark).performClick()
+        awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
         val row = hasTestTag("chat-model-list") and isEnabled()
         waitExists(row)
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
@@ -316,15 +282,14 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-files") and isEnabled())
         text(str(R.string.chat_options_title)).assertIsDisplayed()
-        val row = tag("chat-options-files").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val row = tag("chat-options-files").displayedBounds()
         val title = unmergedText(str(R.string.chat_attachment_files)).getUnclippedBoundsInRoot()
         // 16 dp row edge, the 28 dp icon slot and the 12 dp gap after it.
         assertEquals(56.dp, title.left - row.left)
         assertMissing(tag("chat-options-model"), tag("chat-options-clear"))
         dismissSheet()
         waitGone(hasTestTag("connector-sheet"))
-        val editor = tag("message_input")
-        editor.performClick().performTextInput("Nothing to keep")
+        tag("message_input").performClick().performTextInput("Nothing to keep")
         tag("chat-options-button").performClick()
         waitExists(hasTestTag("chat-options-clear") and isEnabled())
         tag("chat-options-clear").performClick()

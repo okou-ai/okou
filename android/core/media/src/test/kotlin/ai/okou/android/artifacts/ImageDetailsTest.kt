@@ -5,10 +5,7 @@ import android.graphics.Bitmap
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.RandomAccessFile
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -86,10 +83,8 @@ class ImageDetailsTest {
         assertEquals("31.2500° N", fields[R.string.image_details_latitude])
         assertEquals("121.5000° W", fields[R.string.image_details_longitude])
         assertEquals("-2.5 m", fields[R.string.image_details_altitude])
-        assertEquals(
-            listOf("Studio", "Artist name", "Copyright holder"),
-            groups.last().rows.map { it.value },
-        )
+        val expected = listOf("Studio", "Artist name", "Copyright holder")
+        assertEquals(expected, groups.last().rows.map { it.value })
         assertFalse(fields.values.any { "private-id" in it })
     }
 
@@ -108,10 +103,8 @@ class ImageDetailsTest {
         }
         val groups = details(file)
         assertEquals(2, groups.size)
-        assertEquals(
-            listOf(ImageDetail(R.string.image_details_camera, "Camera 1")),
-            groups.last().rows,
-        )
+        val expected = listOf(ImageDetail(R.string.image_details_camera, "Camera 1"))
+        assertEquals(expected, groups.last().rows)
     }
 
     @Test
@@ -154,10 +147,8 @@ class ImageDetailsTest {
         }
         val groups = details(file)
         assertEquals(2, groups.size)
-        assertEquals(
-            listOf(ImageDetail(R.string.image_details_camera, "Camera 1")),
-            groups.last().rows,
-        )
+        val expected = listOf(ImageDetail(R.string.image_details_camera, "Camera 1"))
+        assertEquals(expected, groups.last().rows)
     }
 
     @Test

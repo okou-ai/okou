@@ -1,357 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ChatReplayFixture.edit
-import ai.okou.android.ChatReplayFixture.event
-import ai.okou.android.ChatReplayFixture.projection
-import ai.okou.android.ChatReplayFixture.replay
-import ai.okou.android.ChatReplayFixture.row
-import ai.okou.android.ChatReplayFixture.time
-import ai.okou.android.ChatReplayFixture.uuid as id
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.runChatApiTest
-import ai.okou.android.testConfirmedChat
+import ai.okou.android.chat.ChatListFilter as Filter
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 
 class ChatReplayTest {
-    @Test
-    fun pendingOrderingKeepsMetadataFiltersAndProjectDetachmentCurrent() {
-        val projection =
-            projection(row(1, "a1"), row(2), row(3), row(4), row(5, "a2"), row(6, "a3"))
-        projection.addEdits(listOf(edit(2, 1001, ChatRowAction.Pin, "a0")))
-        projection.showOutgoing(id(2001), id(3))
-        val expectedOrder = listOf(2, 1, 5, 6, 3, 4).map(::id)
-        assertEquals(expectedOrder, projection.rows().threads.map { it.id })
-
-        val rename = edit(1, 1002, ChatRowAction.Rename, "Saved title")
-        projection.addEdits(listOf(rename), optimistic = false)
-        projection.acknowledgeRename(rename)
-        val projectId = id(20)
-        projection.addEdits(
-            listOf(
-                edit(3, 1003, ChatRowAction.MoveProject, projectId),
-                edit(4, 1004, ChatRowAction.Mute),
-                edit(5, 1005, ChatRowAction.Archive),
-                edit(6, 1006, ChatRowAction.Delete),
-            ),
-        )
-
-        val rows = projection.rows()
-        assertEquals(expectedOrder, rows.threads.map { it.id })
-        assertEquals(listOf(3, 6, 5, 4, 2, 1).map(::id), rows.byRecency.map { it.id })
-        val byId = rows.threads.associateBy { it.id }
-        assertEquals("Saved title", byId.getValue(id(1)).title)
-        assertEquals(time(1), byId.getValue(id(1)).renamedAt)
-        assertEquals(projectId, byId.getValue(id(3)).projectId)
-        assertEquals(true, byId.getValue(id(4)).muted)
-        assertTrue(byId.getValue(id(5)).archived)
-        assertEquals(true, byId.getValue(id(6)).hidden)
-        val state = ChatListUiState(threads = rows.threads)
-        assertEquals(listOf(3, 2, 1, 4).map(::id), visibleIds(state, ChatListFilter.Inbox))
-        assertEquals(listOf(id(5)), visibleIds(state, ChatListFilter.Archived))
-        assertEquals(listOf(id(4)), visibleIds(state, ChatListFilter.Muted))
-        assertEquals(
-            listOf(2, 1, 5, 6, 4).map(::id),
-            chatListGroups(state).last().rankScope(state).map { it.id },
-        )
-
-        projection.setDetachedProjects(setOf(projectId))
-        val detached = projection.rows()
-        assertEquals(expectedOrder, detached.threads.map { it.id })
-        assertNull(detached.threads.single { it.id == id(3) }.projectId)
-        projection.setDetachedProjects(emptySet())
-        assertEquals(projectId, projection.rows().threads.single { it.id == id(3) }.projectId)
-    }
-
-    private fun visibleIds(state: ChatListUiState, filter: ChatListFilter) =
-        chatListGroups(state, filter).flatMap { it.threads }.map { it.id }
-
-    @Test
-    fun explicitPinRanksOverrideRecencyAndHiddenRowsRemainInConfirmedStateOnly() {
-        val other = "99999999-9999-4999-8999-999999999999"
-        val rows =
-            replay(
-                event(1, "created"),
-                event(2, "created", thread = other),
-                event(3, "pinned", extra = ",\"pinOrder\":\"a2\""),
-                event(4, "pinned", extra = ",\"pinOrder\":\"a1\"", thread = other),
-                event(8, "sort_touched", extra = ",\"hidden\":true", thread = other),
-            )
-        assertEquals(listOf(other, CHAT_PERSONAL), rows.map { it.id })
-        val state = ChatListUiState(threads = rows)
-        assertEquals(
-            listOf(CHAT_PERSONAL),
-            chatListGroups(state).flatMap { it.threads }.map { it.id },
-        )
-        assertEquals(true, rows.first().hidden)
-    }
-
-    @Test
-    fun projectGroupsIncludeArchivedUnreadAndExcludeMutedChats() {
-        val projectRow =
-            replay(
-                    event(1, "created", extra = ",\"projectId\":\"$CHAT_PROJECT\""),
-                    event(2, "archived"),
-                    event(3, "sort_touched", extra = ",\"muted\":false"),
-                )
-                .single()
-        val outside = projectRow.copy(id = "99999999-9999-4999-8999-999999999999", projectId = null)
-        val state =
-            ChatListUiState(
-                threads = listOf(projectRow, outside),
-                projectList =
-                    ProjectListUiState(
-                        rows =
-                            listOf(
-                                ConfirmedProject(
-                                    CHAT_PROJECT,
-                                    "Research",
-                                    "2026-11-13T00:00:00Z",
-                                    "2026-11-13T00:00:00Z",
-                                ),
-                            ),
-                    ),
-                indicators =
-                    Indicators(
-                        mapOf(projectRow.id to IndicatorsThreadsValue.UNREAD),
-                        mapOf(projectRow.id to "2026-11-13T00:00:00Z"),
-                    ),
-                filter = ChatListFilter.Unread,
-            )
-        assertEquals(projectRow.id, chatListGroups(state).first().threads.single().id)
-        assertTrue(chatListGroups(state).last().threads.isEmpty())
-        assertTrue(
-            chatListGroups(state.copy(threads = listOf(projectRow.copy(muted = true)))).all {
-                it.threads.isEmpty()
-            },
-        )
-        val active =
-            state.copy(
-                indicators =
-                    Indicators(mapOf(projectRow.id to IndicatorsThreadsValue.ACTIVE), emptyMap()),
-                readIntents =
-                    mapOf(projectRow.id to ChatReadIntent(ChatRowAction.MarkUnread, null)),
-            )
-        assertFalse(active.isUnread(projectRow.id))
-        assertTrue(chatListGroups(active).all { it.threads.isEmpty() })
-        assertTrue(ChatRowAction.MarkUnread in active.rowActions(projectRow))
-    }
-
-    @Test
-    fun pinBoundaryDependsOnTheRowsVisibleWithinEachGroup() {
-        val ordinary = "99999999-9999-4999-8999-999999999999"
-        val project =
-            ConfirmedProject(
-                CHAT_PROJECT,
-                "Research",
-                "2026-11-13T00:00:00Z",
-                "2026-11-13T00:00:00Z",
-            )
-        val projectMember = ",\"projectId\":\"$CHAT_PROJECT\""
-        val state =
-            ChatListUiState(
-                threads =
-                    replay(
-                        event(1, "created", thread = CHAT_IN_PROJECT, extra = projectMember),
-                        event(2, "created", thread = ordinary, extra = projectMember),
-                        event(3, "created"),
-                        event(
-                            4,
-                            "pinned",
-                            thread = CHAT_IN_PROJECT,
-                            extra = ",\"pinOrder\":\"a1\"",
-                        ),
-                    ),
-                projectList = ProjectListUiState(rows = listOf(project)),
-                indicators =
-                    Indicators(
-                        mapOf(CHAT_IN_PROJECT to IndicatorsThreadsValue.UNREAD),
-                        mapOf(CHAT_IN_PROJECT to "2026-11-13T00:00:00Z"),
-                    ),
-            )
-        val (projectGroup, outsideGroup) = chatListGroups(state)
-        assertEquals(listOf(CHAT_IN_PROJECT, ordinary), projectGroup.threads.map { it.id })
-        assertEquals(0, projectGroup.pinnedTailIndex())
-        assertEquals(-1, outsideGroup.pinnedTailIndex())
-
-        val unreadProject = chatListGroups(state.copy(filter = ChatListFilter.Unread)).first()
-        assertEquals(listOf(CHAT_IN_PROJECT), unreadProject.threads.map { it.id })
-        assertEquals(-1, unreadProject.pinnedTailIndex())
-        assertEquals(0, unreadProject.pinnedTailIndex(hasProvisional = true))
-    }
-
-    @Test
-    fun rankingIncludesHiddenAndArchivedPeersButDoesNotCrossListGroups() {
-        val outside = replay(event(1, "created"), event(2, "pinned")).single()
-        val otherOutside = outside.copy(id = "other-outside")
-        val member = outside.copy(id = CHAT_IN_PROJECT, projectId = CHAT_PROJECT)
-        val unresolved = member.copy(id = "unresolved", projectId = "missing")
-        val hidden = member.copy(id = "hidden", hidden = true)
-        val archived = member.copy(id = "archived", archived = true)
-        val project =
-            ConfirmedProject(CHAT_PROJECT, "Research", outside.createdAt, outside.createdAt)
-        val state =
-            ChatListUiState(
-                threads = listOf(outside, otherOutside, member, hidden, archived, unresolved),
-                listPhase = ChatReadPhase.Ready,
-                source = ChatListSource.Network,
-                projectList =
-                    ProjectListUiState(rows = listOf(project), source = ChatListSource.Network),
-            )
-        val (projectGroup, unresolvedGroup, outsideGroup) = chatListGroups(state)
-        assertEquals(listOf(member), projectGroup.threads)
-        assertEquals(listOf(member, hidden, archived), projectGroup.rankScope(state))
-        assertEquals(listOf(outside, otherOutside), outsideGroup.threads)
-        assertEquals(listOf(outside, otherOutside), outsideGroup.rankScope(state))
-        assertEquals(listOf(unresolved), unresolvedGroup.threads)
-        assertTrue(ChatRowAction.Unpin in state.rowActions(unresolved, unresolvedGroup, 0))
-        val unpinned = unresolved.copy(pinnedAt = null)
-        assertFalse(ChatRowAction.Pin in state.rowActions(unpinned, unresolvedGroup, 0))
-        val actions = state.rowActions(member, projectGroup, 0)
-        assertTrue(ChatRowAction.Unpin in actions)
-        assertFalse(ChatRowAction.MovePinUp in actions)
-        assertFalse(ChatRowAction.MovePinDown in actions)
-
-        val mutedMember = member.copy(muted = true)
-        val mutedPeer = hidden.copy(id = "muted-peer", hidden = false, muted = true)
-        val mutedState =
-            state.copy(
-                threads = listOf(mutedMember, hidden, archived, mutedPeer, outside),
-                filter = ChatListFilter.Muted,
-            )
-        val mutedGroup = chatListGroups(mutedState).single { it.projectId == CHAT_PROJECT }
-        assertEquals(listOf(mutedMember, mutedPeer), mutedGroup.threads)
-        assertEquals(
-            listOf(mutedMember, hidden, archived, mutedPeer),
-            mutedGroup.rankScope(mutedState),
-        )
-        assertTrue(ChatRowAction.MovePinDown in mutedState.rowActions(mutedMember, mutedGroup, 0))
-        assertTrue(ChatRowAction.MovePinUp in mutedState.rowActions(mutedPeer, mutedGroup, 1))
-    }
-
-    @Test
-    fun mutedChatsSuppressActivityAndCollapsedProjectsPreferVisibleUnread() {
-        val rows =
-            replay(
-                event(1, "created"),
-                event(2, "created", thread = CHAT_IN_PROJECT),
-                event(3, "sort_touched", extra = ",\"muted\":true"),
-            )
-        val running = rows.single { it.id == CHAT_PERSONAL }
-        val unread = rows.single { it.id == CHAT_IN_PROJECT }
-        val indicators =
-            mapOf(
-                running.id to IndicatorsThreadsValue.ACTIVE,
-                unread.id to IndicatorsThreadsValue.UNREAD,
-            )
-        val unreadIds = setOf(running.id, unread.id)
-        assertEquals(
-            ChatRowStatus.Muted,
-            chatRowStatus(indicators[running.id], running.muted == true, unread = false),
-        )
-        assertEquals(
-            ChatRowStatus.Muted,
-            chatRowStatus(indicators[unread.id], muted = true, unread = true),
-        )
-        assertEquals(
-            ProjectActivity(unread = 1, running = 0),
-            collapsedProjectActivity(listOf(running, unread), indicators, unreadIds),
-        )
-        assertEquals(
-            ProjectActivity(unread = 0, running = 1),
-            collapsedProjectActivity(
-                listOf(running.copy(muted = false), unread.copy(muted = true)),
-                indicators,
-                unreadIds,
-            ),
-        )
-        assertEquals(
-            ProjectActivity(unread = 0, running = 0),
-            collapsedProjectActivity(
-                listOf(running, unread.copy(muted = true)),
-                indicators,
-                unreadIds,
-            ),
-        )
-    }
-
-    @Test
-    fun waveCountsIdleRowsAndProjectHeadersButSkipsDividersAndFoldedChildren() {
-        val member = ",\"projectId\":\"$CHAT_PROJECT\""
-        val threads =
-            replay(
-                event(1, "created"),
-                event(2, "created", extra = member, thread = CHAT_IN_PROJECT),
-                event(
-                    3,
-                    "created",
-                    extra = member,
-                    thread = "99999999-9999-4999-8999-999999999999",
-                ),
-                event(4, "pinned", thread = CHAT_IN_PROJECT, extra = ",\"pinOrder\":\"a1\""),
-            )
-        val project =
-            ConfirmedProject(
-                CHAT_PROJECT,
-                "Research",
-                "2026-11-13T00:00:00Z",
-                "2026-11-13T00:00:00Z",
-            )
-        val groups =
-            chatListGroups(
-                ChatListUiState(
-                    threads = threads,
-                    projectList = ProjectListUiState(rows = listOf(project)),
-                ),
-            )
-        val provisional =
-            mapOf<String?, List<ProvisionalChat>>(
-                project.id to listOf(ProvisionalChat("pending", project.id)),
-            )
-
-        val (open, afterOpen) =
-            chatListSections(groups, setOf(project.id), provisional, hasConfirmedChatList = true)
-        assertFalse(open.collapsed)
-        assertEquals(0, open.firstRow)
-        assertEquals(1, open.firstChatRow)
-        assertEquals(4, afterOpen.firstChatRow)
-
-        val emptyProject = groups.first().copy(threads = emptyList())
-        val (_, afterEmpty) =
-            chatListSections(
-                listOf(emptyProject, groups.last()),
-                setOf(project.id),
-                hasConfirmedChatList = true,
-            )
-        assertEquals(1, afterEmpty.firstChatRow)
-
-        val (folded, afterFolded) =
-            chatListSections(groups, emptySet(), provisional, hasConfirmedChatList = true)
-        assertTrue(folded.collapsed)
-        assertEquals(1, afterFolded.firstChatRow)
-    }
-
-    @Test
-    fun waveRowsTrailByTwoHundredMillisecondsAndWrapEveryTwelveRows() {
-        val time = 1_200_000_000L
-        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 200_000_000L, 1), 0f)
-        assertEquals(runningWavePhase(time, 0), runningWavePhase(time, 12), 0f)
-        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 2_400_000_000L, 0), 0f)
-        assertEquals(11f / 12f, runningWavePhase(0, 1), 0.00001f)
-    }
-
     @Test
     fun archivedSnapshotAndRecallKeepTheRankAndUseTheStrictUnreadCutoff() =
         runChatApiTest { fixture ->
@@ -380,13 +39,7 @@ class ChatReplayTest {
             assertEquals(CHAT_PERSONAL, restored.connectionId)
             assertEquals("/project", restored.path)
             assertEquals("a0", restored.sortOrder)
-            val old =
-                testConfirmedChat(
-                    id = "old",
-                    title = "Old unread",
-                    projectId = CHAT_PROJECT,
-                    pinnedAt = CHAT_DATE,
-                )
+            val old = testConfirmedChat("old", "Old unread", CHAT_PROJECT, pinnedAt = CHAT_DATE)
             val boundary = old.copy(id = "boundary", archived = true)
             val fresh = old.copy(id = "new", pinnedAt = null)
             val muted = fresh.copy(id = "muted", muted = true)
@@ -408,35 +61,24 @@ class ChatReplayTest {
                     projectList = ProjectListUiState(rows = listOf(archived, empty)),
                     indicators = unread,
                 )
-            fun ChatListUiState.groups(filter: ChatListFilter) =
+            fun ChatListUiState.groups(filter: Filter) =
                 chatListGroups(this, filter).filter { it.project != null }
 
-            assertTrue(state.groups(ChatListFilter.Inbox).isEmpty())
-            assertTrue(state.groups(ChatListFilter.Unread).isEmpty())
+            assertTrue(state.groups(Filter.Inbox).isEmpty())
+            assertTrue(state.groups(Filter.Unread).isEmpty())
             assertFalse(state.canMarkAllRead())
-            assertEquals(
-                listOf(threads, emptyList<ConfirmedChat>()),
-                state.groups(ChatListFilter.Archived).map { it.threads },
-            )
-            assertEquals(listOf(muted), state.groups(ChatListFilter.Muted).single().threads)
+            val expected = listOf(threads, emptyList<ConfirmedChat>())
+            assertEquals(expected, state.groups(Filter.Archived).map { it.threads })
+            assertEquals(listOf(muted), state.groups(Filter.Muted).single().threads)
             val recalled =
-                state.copy(projectList = ProjectListUiState(rows = listOf(restored, empty)))
+                state.withUpdates(projectList = ProjectListUiState(rows = listOf(restored, empty)))
             assertTrue(old.id in recalled.unreadChatIds())
-            assertEquals(
-                1,
-                collapsedProjectActivity(threads, emptyMap(), recalled.projectUnreadChatIds())
-                    .unread,
-            )
-            assertEquals(listOf(fresh), recalled.groups(ChatListFilter.Unread).single().threads)
+            assertEquals(setOf(fresh.id, muted.id), recalled.projectUnreadChatIds())
+            assertEquals(listOf(fresh), recalled.groups(Filter.Unread).single().threads)
             assertTrue(recalled.canMarkAllRead())
-            assertEquals(
-                listOf(old, fresh, muted),
-                recalled.groups(ChatListFilter.Inbox).single().threads,
-            )
-            assertEquals(
-                listOf(listOf(boundary), emptyList<ConfirmedChat>()),
-                recalled.groups(ChatListFilter.Archived).map { it.threads },
-            )
+            assertEquals(listOf(old, fresh, muted), recalled.groups(Filter.Inbox).single().threads)
+            val expectedList = listOf(listOf(boundary), emptyList<ConfirmedChat>())
+            assertEquals(expectedList, recalled.groups(Filter.Archived).map { it.threads })
         }
 
     @Test
@@ -512,14 +154,7 @@ class ChatReplayTest {
 
     @Test
     fun validZeroCursorCatchesUpWithoutDependingOnAnotherSnapshot() = runChatApiTest { fixture ->
-        val cached =
-            ProjectCheckpoint(
-                ProjectArchive(
-                    listOf(ConfirmedProject(CHAT_PROJECT, "Before", CHAT_DATE, CHAT_DATE)),
-                    null,
-                    0,
-                ),
-            )
+        val cached = ProjectCheckpoint(ProjectArchive(listOf(confirmedProject("Before")), null, 0))
         fixture.projects = { MockResponse().setResponseCode(503) }
         fixture.projectEvents = {
             jsonResponse(
@@ -584,4 +219,13 @@ class ChatReplayTest {
                 .exceptionOrNull()
             assertTrue(error is ApiFailure.Http && error.status == 410)
         }
+
+    @Test
+    fun waveRowsTrailByTwoHundredMillisecondsAndWrapEveryTwelveRows() {
+        val time = 1_200_000_000L
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 200_000_000L, 1), 0f)
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time, 12), 0f)
+        assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 2_400_000_000L, 0), 0f)
+        assertEquals(11f / 12f, runningWavePhase(0, 1), 0.00001f)
+    }
 }

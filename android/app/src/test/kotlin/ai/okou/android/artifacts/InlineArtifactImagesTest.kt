@@ -1,17 +1,11 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.InlineImageFixture
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.artifacts.ArtifactKind as Kind
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.isAttachmentArchive
 import ai.okou.android.chat.normalizeAttachmentFilename
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.runStep
-import ai.okou.android.testPngBytes
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -19,15 +13,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -149,7 +137,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         filename: String,
     ): ByteArray {
         model.setActive(visible = true, showCatalog = false)
-        model.select(previewId, ArtifactItem(previewId, filename, ArtifactKind.Image, null))
+        model.select(previewId, ArtifactItem(previewId, filename, Kind.Image, null))
         testScheduler.runCurrent()
         val preview =
             model.observePreview(previewId).first { it?.content is ArtifactContent.OriginalImage }
@@ -302,10 +290,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 images.observe(imageRequest(other, threadId = "thread-$index")).awaitBitmap()
             }
             assertNotNull(images.thumbnail(CHAT_PERSONAL, visible.source))
-            assertEquals(
-                listOf(fixture.readyReference, fixture.deniedReference),
-                fixture.references.toList(),
-            )
+            val expectedList = listOf(fixture.readyReference, fixture.deniedReference)
+            assertEquals(expectedList, fixture.references.toList())
 
             images.revisit(CHAT_PERSONAL)
             images.observe(denied).awaitUnavailable()
@@ -502,10 +488,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             val inactive = imageRequest("/artifacts/${fixture.earlierReference}")
 
             images.observe(inactive).awaitBitmap()
-            assertEquals(
-                "staging-baseline.png",
-                images.authorizedNames(CHAT_PERSONAL)[inactive.source],
-            )
+            val actual = images.authorizedNames(CHAT_PERSONAL)[inactive.source]
+            assertEquals("staging-baseline.png", actual)
 
             val observed = observeEagerly(images, visible)
             val firstReady = observed.awaitBitmap()
@@ -523,8 +507,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                 assertTrue(emissions.filterNotNull().all { it.bitmap != null })
             }
 
-            val refreshed = observed.first { it?.grant?.filename == "updated-name.png" }
-            assertNotNull(refreshed?.bitmap)
+            assertNotNull(observed.first { it?.grant?.filename == "updated-name.png" }?.bitmap)
             assertTrue(emissions.filterNotNull().all { it.bitmap != null })
             assertEquals(2, fixture.references.count { it == fixture.readyReference })
 
@@ -555,11 +538,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             )
 
             val bytes =
-                awaitOriginalPreview(
-                    model,
-                    attachment.attachmentPreviewId(),
-                    attachment.filename,
-                )
+                awaitOriginalPreview(model, attachment.attachmentPreviewId(), attachment.filename)
             assertArrayEquals(onePixelPng, bytes)
             assertEquals(1, resolveCalls.get())
             assertEquals(0, imageDownloads.get())
@@ -699,7 +678,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         expectedFormat: ArchiveFormat,
         expectedPaths: List<String>,
     ) {
-        select(id, ArtifactItem(id, title, ArtifactKind.File, null))
+        select(id, ArtifactItem(id, title, Kind.File, null))
         val state = checkNotNull(observePreview(id).first { it?.content is ArtifactContent.Zip })
         val index = (state.content as ArtifactContent.Zip).index
         assertEquals(expectedFormat, index.format)
@@ -707,10 +686,10 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     }
 
     private suspend fun ArtifactCatalogModel.awaitUnsupported(id: String, title: String) {
-        select(id, ArtifactItem(id, title, ArtifactKind.File, null))
+        select(id, ArtifactItem(id, title, Kind.File, null))
         val state =
             checkNotNull(observePreview(id).first { it?.content == ArtifactContent.Unsupported })
-        assertEquals(ArtifactKind.File, state.item?.kind)
+        assertEquals(Kind.File, state.item?.kind)
         assertFalse(state.isZip)
     }
 
@@ -803,8 +782,8 @@ class InlineArtifactImagesTest : AppFilesFixture() {
             localFilePreviewKind("application/gzip", "bundle.tar.gz"),
         )
         assertNull(localFilePreviewKind("application/octet-stream", ".tar.gz"))
-        assertEquals(ArtifactKind.Zip, fileArtifactKind("application/gzip", "bundle.tar.gz"))
-        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", ".tar.gz"))
+        assertEquals(Kind.Zip, fileArtifactKind("application/gzip", "bundle.tar.gz"))
+        assertEquals(Kind.File, fileArtifactKind("application/octet-stream", ".tar.gz"))
     }
 
     @Test
@@ -825,10 +804,10 @@ class InlineArtifactImagesTest : AppFilesFixture() {
                     )
             },
         ) { model ->
-            model.select(bombId, ArtifactItem(bombId, "bomb.tar.gz", ArtifactKind.File, null))
+            model.select(bombId, ArtifactItem(bombId, "bomb.tar.gz", Kind.File, null))
             val preview =
                 model.observePreview(bombId).first { it?.content == ArtifactContent.ZipUnsafe }
-            assertEquals(ArtifactKind.Zip, checkNotNull(preview).item?.kind)
+            assertEquals(Kind.Zip, checkNotNull(preview).item?.kind)
             assertEquals(1, downloads.get())
         }
     }
@@ -837,7 +816,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
     fun previewTargetParsesChatAttachmentsExternalMediaMessageLinksAndArtifacts() {
         fun check(
             id: String,
-            kind: ArtifactKind?,
+            kind: Kind?,
             video: Boolean,
             visual: Boolean? = null,
             expect: (PreviewTarget) -> Unit = {},
@@ -851,23 +830,23 @@ class InlineArtifactImagesTest : AppFilesFixture() {
 
         val imgRef = ChatAttachmentReference("att/1", "team photo (final).png", "image/png")
         val imgId = imgRef.attachmentPreviewId()
-        check(imgId, ArtifactKind.Image, video = false, visual = true) {
+        check(imgId, Kind.Image, video = false, visual = true) {
             assertEquals(imgRef, (it as PreviewTarget.ChatAttachment).attachment)
             assertEquals(imgId, it.inlineRevokeSource)
         }
         val vidId = ChatAttachmentReference("att-2", "clip.mp4", "video/mp4").attachmentPreviewId()
-        check(vidId, ArtifactKind.Video, video = true, visual = true)
+        check(vidId, Kind.Video, video = true, visual = true)
         val pdfId =
             ChatAttachmentReference("att-3", "spec.pdf", "application/pdf").attachmentPreviewId()
-        check(pdfId, ArtifactKind.Pdf, video = false, visual = false)
+        check(pdfId, Kind.Pdf, video = false, visual = false)
 
         val photoId = externalMediaPreviewId("https://cdn.example.test/photo.jpg")
-        check(photoId, ArtifactKind.Image, video = false) {
+        check(photoId, Kind.Image, video = false) {
             assertTrue(it is PreviewTarget.ExternalMedia)
             assertEquals(photoId, it.inlineRevokeSource)
         }
         val clipId = externalMediaPreviewId("https://cdn.example.test/demo.mp4".toHttpUrl())
-        check(clipId, ArtifactKind.Video, video = true) {
+        check(clipId, Kind.Video, video = true) {
             assertTrue(it is PreviewTarget.ExternalMedia)
         }
 
@@ -896,7 +875,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         val img = ArtifactPreviewMode.Image
         val vid = ArtifactPreviewMode.Video
         val pres = ArtifactPreviewMode.Presentation
-        fun preview(name: String, kind: ArtifactKind) =
+        fun preview(name: String, kind: Kind) =
             ArtifactPreviewState(id, ArtifactItem(id, name, kind, null))
         for ((expected, target) in
             listOf(
@@ -911,10 +890,7 @@ class InlineArtifactImagesTest : AppFilesFixture() {
         }
         assertEquals(pres, resolveArtifactPreviewMode(null, pres, id))
         assertEquals(vid, resolveArtifactPreviewMode(null, vid, null))
-        assertEquals(std, resolveArtifactPreviewMode(preview("Notes", ArtifactKind.File), img, id))
-        assertEquals(
-            pres,
-            resolveArtifactPreviewMode(preview("Deck", ArtifactKind.Presentation), std, id),
-        )
+        assertEquals(std, resolveArtifactPreviewMode(preview("Notes", Kind.File), img, id))
+        assertEquals(pres, resolveArtifactPreviewMode(preview("Deck", Kind.Presentation), std, id))
     }
 }

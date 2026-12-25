@@ -48,7 +48,8 @@ async function recoveringBrowser() {
     paintedWidth = 0;
   });
   live.cdp.disconnect({ code: 1006 }, 0);
-  live.time(0, 16);
+  await screen.findByText("Reconnecting…");
+  live.time(1000);
   await handshake.received;
   expect(proxy()).toBeDisabled();
 
@@ -77,8 +78,10 @@ async function interruptSharedImageRecovery() {
   const initial = await nextImage(live, 1);
   live.time(140_000);
   const replacement = live.cdp.holdTargetFrames(primary.targetId);
-  live.cdp.disconnect({ code: 1006 }, 0);
-  live.time(141_000, 8);
+  await act(() => {
+    live.cdp.disconnect({ code: 1006 }, 0);
+  });
+  live.time(142_000);
   await replacement.received;
   return { live, initial, replacement };
 }
@@ -95,6 +98,8 @@ test("browser-automatic-recovery-001 A confirmed Ledger image survives same-bind
   await write(live, "a");
   const another = live.cdp.holdTargetFrames(primary.targetId);
   live.cdp.frame("!later", live.cdp.pageSession(primary.targetId));
+  await screen.findByText("Reconnecting…");
+  live.time(2000);
   await another.received;
   another.release();
   await expectStreamingAt(primary.url);
@@ -164,7 +169,8 @@ test("browser-automatic-recovery-069 A replaced native worker restores Other in 
   await expectStreamingAt(sibling.url);
   const proof = live.cdp.holdNextMembership(sibling.targetId);
   live.cdp.resetWorker();
-  live.time(0, 8);
+  await screen.findByText("Reconnecting…");
+  live.time(1000);
   await proof.received;
   expect(proxy()).toBeDisabled();
   await proof.release();
@@ -194,7 +200,7 @@ test("browser-automatic-recovery-099 A transient disconnect during revalidation 
   live.cdp.disconnect({ code: 1006 });
   await descriptor.release();
   await screen.findByText("Reconnecting…");
-  live.time(0, 16);
+  live.time(1000);
   await expectStreamingAt(primary.url);
   expect(live.cdp.connections()).toBe(2);
   expect(live.errors.reports).toStrictEqual([]);
@@ -205,13 +211,25 @@ test("browser-automatic-recovery-033 Two transient descriptor errors recover the
   await userEvent.click(pageTab(sibling.title));
   await expectStreamingAt(sibling.url);
   const errors = vi.spyOn(console, "error");
-  const failures: (503 | 500)[] = [503, 500];
+  const failures = [
+    {
+      status: 503 as const,
+      interval: 1000,
+      received: context.mocks.deferred<void>(),
+    },
+    {
+      status: 500 as const,
+      interval: 2000,
+      received: context.mocks.deferred<void>(),
+    },
+  ];
   const success = context.mocks.deferred<void>();
   const pending = context.mocks.deferred<void>();
   context.mocks.api(browserContract.get, async ({ respond }) => {
-    const status = failures.shift();
-    if (status !== undefined) {
-      return respond(status, {
+    const failure = failures.shift();
+    if (failure !== undefined) {
+      failure.received.resolve();
+      return respond(failure.status, {
         error: {
           code: "INTERNAL_SERVER_ERROR",
           message: "Browser service is temporarily unavailable",
@@ -226,8 +244,19 @@ test("browser-automatic-recovery-033 Two transient descriptor errors recover the
   });
   live.cdp.disconnect({ code: 1006 });
   await screen.findByText("Reconnecting…");
-  live.time(0, 32);
-  await pending.promise;
+  const [firstFailure, secondFailure] = failures;
+  await act(async () => {
+    live.time(1000);
+    await firstFailure!.received.promise;
+  });
+  await act(async () => {
+    live.time(3000);
+    await secondFailure!.received.promise;
+  });
+  await act(async () => {
+    live.time(7000);
+    await pending.promise;
+  });
   expect(proxy()).toBeDisabled();
   success.resolve();
   await expectStreamingAt(sibling.url);
@@ -393,7 +422,8 @@ test("Manual reconnect creates the next tab in the reassigned window after its d
     });
   });
   live.cdp.disconnect({ code: 1006 });
-  live.time(0, 32);
+  await screen.findByText("Reconnecting…");
+  live.time(1000);
   const reconnect = await screen.findByText("Reconnect", {
     selector: "button",
   });
@@ -658,7 +688,7 @@ test("browser-response-deadlines-023 Returning to another chat keeps its picture
   const priorPicture = live.cdp.holdTargetFrames(primary.targetId);
   live.cdp.disconnect({ code: 1006 });
   await screen.findByText("Reconnecting…");
-  live.time(0, 32);
+  live.time(1000);
   await priorPicture.received;
   visibility.changeTo("hidden");
   await screen.findByText("Viewing paused");
@@ -682,7 +712,9 @@ test("browser-response-deadlines-023 Returning to another chat keeps its picture
       viewer: { ...live.viewer, browser, cdpUrl: endpoint },
     });
   });
-  context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
+  const secondHeartbeat = context.mocks.deferred<void>();
+  context.mocks.api(browserContract.leaseByThread, async ({ respond }) => {
+    await secondHeartbeat.promise;
     return respond(200, { browser });
   });
   history.pushState({}, "", "/browsers/" + threadId);

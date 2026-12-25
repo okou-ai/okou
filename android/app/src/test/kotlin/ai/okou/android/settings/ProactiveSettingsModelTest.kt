@@ -348,10 +348,8 @@ class ProactiveSettingsModelTest {
             withBlockedMorningToggle(fixture, m) { gate ->
                 m.hidePage()
                 gate.release.countDown()
-                assertEquals(
-                    Notice.MorningBriefSaveFailed,
-                    notices.first { it.isNotEmpty() }.single(),
-                )
+                val actual = notices.first { it.isNotEmpty() }.single()
+                assertEquals(Notice.MorningBriefSaveFailed, actual)
                 assertEquals(false, m.morning.ui.enabled)
             }
         }
@@ -400,11 +398,7 @@ class ProactiveSettingsModelTest {
                     assertTrue(state.readFailed)
                 }
                 assertNull(
-                    cache.load(
-                        api.identity,
-                        setting.cacheKey,
-                        ProactivePreference.serializer(),
-                    ),
+                    cache.load(api.identity, setting.cacheKey, ProactivePreference.serializer()),
                 )
             }
             assertEquals(5, notices.value.size)

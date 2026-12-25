@@ -1,9 +1,6 @@
 package ai.okou.android.artifacts
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.snakeyaml.engine.v2.api.Load
 import org.snakeyaml.engine.v2.api.LoadSettings
@@ -17,19 +14,15 @@ class DocumentStructureTest {
         val json = checkNotNull(formatJsonForPreview(raw))
         val tree = checkNotNull(documentStructure("json", json))
         val items = tree.nodes
-        assertEquals(
-            listOf("a.b", "[0]", "x", "x", "[1]", "[2]", "[3]", "s"),
-            items.map { it.label },
-        )
+        val expectedList = listOf("a.b", "[0]", "x", "x", "[1]", "[2]", "[3]", "s")
+        assertEquals(expectedList, items.map { it.label })
         assertEquals("""$["a.b"][0].x""", items[2].path)
         assertEquals("9007199254740993", items[2].copy())
         assertEquals("2.00e-10", items[3].copy())
         assertEquals(json.lastIndexOf("\"x\""), items[3].sourceOffset)
         assertEquals("\"\\u263a\"", items.last().copy())
-        assertEquals(
-            "{\n      \"x\": 9007199254740993,\n      \"x\": 2.00e-10\n    }",
-            items[1].copy(),
-        )
+        val expectedText = "{\n      \"x\": 9007199254740993,\n      \"x\": 2.00e-10\n    }"
+        assertEquals(expectedText, items[1].copy())
         assertEquals(2, items[1].childCount)
         assertFalse(items[5].isBranch)
         assertEquals(listOf(items.first(), items.last()), tree.visible(emptySet()))
@@ -186,8 +179,7 @@ class DocumentStructureTest {
     fun copiedYamlBlockScalarsKeepExplicitIndentationInMappingsAndSequences() {
         val raw =
             "job:\n  notes: |2-\n    title\n      nested\n  commands: &steps\n    - >2\n      build\n      now\n"
-        val tree = checkNotNull(documentStructure("yaml", raw))
-        val values = tree.nodes.filterNot { it.isBranch }
+        val values = checkNotNull(documentStructure("yaml", raw)).nodes.filterNot { it.isBranch }
         assertEquals(listOf("title\n  nested", "build now\n"), values.map { it.value })
         for (node in values) {
             val pasted = checkNotNull(documentStructure("yaml", "value: " + node.copy()))
@@ -226,10 +218,8 @@ class DocumentStructureTest {
         val pairs = tree.nodes.filter { it.depth == 1 }
         val copies = pairs.map { checkNotNull(documentStructure("yaml", it.copy())) }
         assertEquals(listOf("x", "y", "z"), copies.map { it.nodes.first().label })
-        assertEquals(
-            listOf("1", "2", "3", "4"),
-            copies.flatMap { it.nodes }.mapNotNull { it.value },
-        )
+        val expectedList = listOf("1", "2", "3", "4")
+        assertEquals(expectedList, copies.flatMap { it.nodes }.mapNotNull { it.value })
     }
 
     @Test

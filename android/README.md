@@ -448,9 +448,9 @@ explicitly, sets a 6 GiB workflow heap with `-Dorg.gradle.parallel=true` and
 (`:app` sets `lint.checkReleaseBuilds = false` so `assembleRelease` skips redundant fatal-only
 release lint and R8 runs without lint contention, while `check.sh --ci-lint` enforces full Debug
 lint with `warningsAsErrors = true` across every Android module), and also verifies generated
-palettes using the pinned Node and pnpm toolchain. Only the `release-smoke` and `play-bundle`
+palettes using the pinned Node and pnpm toolchain. Only the `release-smoke-apk` and `release-smoke-aab`
 validation steps enable Parallel GC in the Gradle JVM that runs R8. Publishing, manual builds
-and local builds keep their default collector. CI runs `check.sh --ci-build` and
+and local builds keep their default collector. CI runs `check.sh --ci-module-tests` and
 `check.sh --ci-lint` on separate runners, each with its own four workers and heap, so Debug lint
 analysis runs alongside module tests. The default local `check.sh` still runs the full suite in
 one Gradle invocation.
@@ -465,11 +465,11 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` / `:core:api-artifacts` / `:core:api-banking` / `:core:api-browser` / `:core:api-common` / `:core:api-connectors` / `:core:api-mail` / `:core:api-push` / `:core:api-remote-devices` / `:core:api-settings` / `:core:api-workflows` contract bindings,
-`:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
+`:core:auth` authentication, `:core:chat` list synchronization, local edits, history replay and run controls, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:media` image/video/audio/presentation media-cache/viewer/export, `:core:network` HTTP transport/retry/transfer/version, `:core:push` Firebase messaging/notification diagnostics, `:core:realtime` Ably realtime transport/lifecycle, `:core:ui` design-system/UI-foundation, `:feature:artifacts` artifact catalog, Chat resources directory, previews and PDF, `:feature:banking` banking access/grants, `:feature:browser` browser authorizations/sessions/input actions, `:feature:chat-list` chat list and projects, `:feature:connectors` connectors, `:feature:mail` mail review/drafts, `:feature:remote-devices` remote-device approvals, `:feature:settings` workspace settings/preferences/instructions, `:feature:updates` self-update discovery/download/views, `:feature:play-updates` store updates, and `:feature:workflows` workflows suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :core:api:test :core:api-artifacts:test :core:api-banking:test :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest :feature:browser:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:updates:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
+bash scripts/gradle.sh :core:api:test :core:api-artifacts:test :core:api-banking:test :core:api-browser:test :core:api-common:test :core:api-connectors:test :core:api-mail:test :core:api-push:test :core:api-remote-devices:test :core:api-settings:test :core:api-workflows:test :core:auth:testDebugUnitTest :core:chat:test :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test :core:push:testDebugUnitTest :core:realtime:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:banking:testDebugUnitTest :feature:browser:testDebugUnitTest :feature:chat-list:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:mail:testDebugUnitTest :feature:play-updates:testDebugUnitTest :feature:remote-devices:testDebugUnitTest :feature:settings:testDebugUnitTest :feature:updates:testDebugUnitTest :feature:workflows:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -668,11 +668,11 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
 - Notification tray resources (status-bar icon, accent color, and localized notification channel
   strings) live in `core/push/src/main/res/` under namespace `ai.okou.android.core.push`.
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the owning
-  `:feature:*` module such as `:feature:artifacts`, `:feature:banking`, `:feature:browser`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:updates`, and
+  `:feature:*` module such as `:feature:artifacts`, `:feature:banking`, `:feature:browser`, `:feature:chat-list`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:updates`, and
   `:feature:workflows`), with zero duplicate
   resource names across modules.
 - Every translatable string in `:core:markdown`, `:core:media`, `:core:push`, `:core:ui`, `:feature:artifacts`,
-  `:feature:banking`, `:feature:browser`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
+  `:feature:banking`, `:feature:browser`, `:feature:chat-list`, `:feature:connectors`, `:feature:mail`, `:feature:remote-devices`, `:feature:settings`, `:feature:updates`, `:feature:workflows`, `:app`, and future `:feature:*`
   modules
   must be provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
   `values-de`, `values-es`, `values-fr`, `values-hi`, `values-in`, `values-it`, `values-ja`,
@@ -755,11 +755,15 @@ attempt suffix on reruns.
 
 On a failed run, `scripts/run-native-tests.py` reports an infrastructure error
 if logcat shows a System UI startup ANR whose dialog held input focus from
-before the first test through a test failure. The runner checks each logcat
-connection separately and reports at most once per emulator. It leaves the
-dialog, test results and exit status intact. Check the emulator log and failure
-captures alongside the original assertions. An incomplete log can omit the
-diagnosis.
+before the first test through a test failure. Otherwise, if the latest
+test-bearing logcat stream stops mid-test (`TestRunner: started:`) without a
+terminal `TestRunner` event (`finished:`, `failed:`, or `run finished:`) and
+without a recorded crash, ANR, or process death for that test PID, it reports
+lost instrumentation to separate emulator/ADB failures from app or assertion
+failures. The runner checks each logcat connection separately and reports at
+most once per emulator. It leaves the dialog, test results and exit status
+intact. Check the emulator log and failure captures alongside the original
+assertions. An incomplete log can omit the diagnosis.
 
 Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
@@ -786,18 +790,18 @@ size of any retained ZIP for that package. It retries the install once with a
 clean temporary SDK while APK assembly continues. Other setup errors or a
 failed retry stop the shard.
 
-The `build` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`,
+The `module-tests` job runs Spotless, `:checks:test`, `:core:api-artifacts:test`,
 `:core:api-banking:test`, `:core:api-browser:test`, `:core:api-common:test`, `:core:api-connectors:test`, `:core:api-mail:test`, `:core:api-push:test`,
 `:core:api-remote-devices:test`, `:core:api-settings:test`, `:core:api-workflows:test`, `:core:api:test`, `:core:auth:testDebugUnitTest`,
 `:core:chat:test`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:network:test`,
 `:core:push:testDebugUnitTest`, `:core:realtime:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:artifacts:testDebugUnitTest`,
-`:feature:banking:testDebugUnitTest`, `:feature:browser:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`, `:feature:mail:testDebugUnitTest`, `:feature:play-updates:testDebugUnitTest`, `:feature:remote-devices:testDebugUnitTest`,
+`:feature:banking:testDebugUnitTest`, `:feature:browser:testDebugUnitTest`, `:feature:chat-list:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`, `:feature:mail:testDebugUnitTest`, `:feature:play-updates:testDebugUnitTest`, `:feature:remote-devices:testDebugUnitTest`,
 `:feature:settings:testDebugUnitTest`, `:feature:updates:testDebugUnitTest` and `:feature:workflows:testDebugUnitTest`. The parallel `lint`
 job verifies the generated palette with pinned Node and pnpm, runs the parallel source checks
 with JDK 21 and the Android SDK, then runs Debug lint for the app and all Android libraries.
-Dependency discovery and the core and feature test-count checks stay in `build`.
+Dependency discovery and the core and feature test-count checks stay in `module-tests`.
 Both jobs must pass when Android checks are selected.
-CI also runs six `build-test` shards on separate runners with two test JVMs each.
+CI also runs six `app-jvm-tests` shards on separate runners with two test JVMs each.
 All six run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
 The local commands above run the full suites by default. See
@@ -806,14 +810,26 @@ for case budgets and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
-`python3 scripts/check-jvm-test-counts.py core/api-artifacts/build/test-results/test core/api-banking/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/banking/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/play-updates/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
+`python3 scripts/check-jvm-test-counts.py core/api-artifacts/build/test-results/test core/api-banking/build/test-results/test core/api-browser/build/test-results/test core/api-common/build/test-results/test core/api-connectors/build/test-results/test core/api-mail/build/test-results/test core/api-push/build/test-results/test core/api-remote-devices/build/test-results/test core/api-settings/build/test-results/test core/api-workflows/build/test-results/test core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/chat/build/test-results/test core/markdown/build/test-results/testDebugUnitTest core/media/build/test-results/testDebugUnitTest core/network/build/test-results/test core/push/build/test-results/testDebugUnitTest core/realtime/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/artifacts/build/test-results/testDebugUnitTest feature/banking/build/test-results/testDebugUnitTest feature/browser/build/test-results/testDebugUnitTest feature/chat-list/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/mail/build/test-results/testDebugUnitTest feature/play-updates/build/test-results/testDebugUnitTest feature/remote-devices/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest feature/updates/build/test-results/testDebugUnitTest feature/workflows/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 
-CI runs `bash android/scripts/test-release.sh --install-emulator` to install
-the emulator and API 35 Google APIs image in a temporary SDK while Gradle
-assembles the Release APK. The build and signing tools keep their original SDK.
-Both operations must succeed before the signed APK checks and emulator startup.
+CI runs symmetric `release-smoke-apk` and `release-smoke-aab` jobs in parallel
+whenever Android checks are needed (`bash android/scripts/test-release.sh --format apk --install-emulator`
+and `bash android/scripts/test-release.sh --format aab --install-emulator`). Each
+job installs the emulator and API 35 Google APIs image in a temporary SDK while
+Gradle assembles the Release APK or Play AAB (`release-smoke-aab` also runs
+`:app:testPlayUnitTest` and downloads the verified `bundletool` JAR). The build
+and signing tools keep their original SDK. Both operations must succeed before
+the signed payload checks and emulator startup.
+
+Both shared builders (`build-okou-android-apk.sh` and `build-okou-android-aab.sh`)
+run `android/scripts/check-release-dex.py` against the assembled DEX payload and
+R8 mapping right after packaging. App-owned (`ai.okou.android.*`) methods that
+reach ART's pathological compilation limit (`>= 16,383` code units, where ART
+skips both AOT and JIT) fail the build; app-owned methods above ART's huge-method
+threshold (`> 10,000` code units) or Dalvik's 8-bit register boundary (`> 255`
+registers) emit retraced warnings.
 
 If `sdkmanager` reports `Error on ZipFile unknown archive` for the system
 image, CI reports the size of any retained image ZIP and retries once with
@@ -843,43 +859,56 @@ then check the reported boot time, all three outcomes and the Android gate.
 Revert the CI snapshot integration to restore cold-only operation. No object
 cleanup is needed for rollback.
 
-The CI release smoke and Play bundle steps skip the automatic R8 Configuration
-Analyzer report. Local and publishing builds keep the AGP default.
+The CI `release-smoke-apk` and `release-smoke-aab` steps skip the automatic R8
+Configuration Analyzer report. Local and publishing builds keep the AGP default.
 
-The smoke test installs the R8-optimized APK signed with a disposable key. The
-shared publishing builder supplies the unsigned APK and R8 mapping. After
-verifying the signed payload and mapping, the harness uses the SDK's
-`apkanalyzer` to check the Retrofit response signatures in the signed APK.
-If R8 erases a response type used only through reflection, keep the affected
-root in `app/src/main/keepRules/retrofit.keep`. The signature check runs on the
-host and makes no API calls.
+The smoke test installs the R8-optimized APK or Play AAB signed with a
+disposable key. The shared publishing builders supply the unsigned payload and
+R8 mapping. After verifying the signed payload and mapping, the harness uses the
+SDK's `apkanalyzer` to check the channel's Retrofit response signatures in the
+signed APK or extracted AAB DEX (including verifying `BankingApi` is absent from
+Play). If R8 erases a response type used only through reflection, keep the
+affected root in `app/src/main/keepRules/retrofit.keep`. The signature check
+runs on the host and makes no API calls.
 
-The harness then boots an isolated API 35 emulator and
-uses the launcher and platform UI Automator from the host to check initial startup
-and relaunch after stopping the process. CI uses the same public Sentry DSN as
-publishing. The harness blocks outbound IPv4 and IPv6 in the disposable guest
-before installing the APK so emulator provisioning cannot restore access to live
-services. Both launches must reach the signed-out surface with the production
-Application. A third launch restores a controlled, persisted minimum-version
-decision on the same APK and must show the mandatory-update screen.
+The harness then boots an isolated API 35 emulator and uses the launcher and
+platform UI Automator from the host to check initial startup and relaunch after
+stopping the process. For `release-smoke-aab`, `bundletool` builds device-specific
+split APKs matching the emulator's `device-spec.json` and installs them via
+`adb install-multiple`. CI uses the same public Sentry DSN as publishing for
+both APK and Play AAB. The harness blocks outbound IPv4 and IPv6 in the
+disposable guest before installing so emulator provisioning cannot restore
+access to live services. Immediately after install, the harness deletes install-time dexopt artifacts
+(`cmd package delete-dexopt ai.okou.android`) and forces full-package ART
+bytecode verification across 100% of `.dex` classes (`cmd package compile -m verify -f ai.okou.android`
+with `dalvik.vm.dex2oat-flags=--abort-on-hard-verifier-error`), checking `artd`
+logcat proof that `dex2oat` verified `ai.okou.android` without `--input-vdex`
+fast-verify so R8 bytecode verification bugs fail even on unexecuted screens.
+Both launches must reach the signed-out surface with the production Application.
+A third launch restores a controlled, persisted minimum-version decision on the
+same installed package (self-update preference for APK, `play-updates` DataStore
+for Play AAB) and must show the mandatory-update screen.
 
-To run the smoke locally on Linux x64, set up the SDK, install the emulator
-packages and run the helper from `android/`:
+To run either smoke test locally on Linux x64, set up the SDK, install the
+emulator packages and run the helper from `android/`:
 
 ```bash
 "$ANDROID_HOME/cmdline-tools/17093898/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
   emulator 'system-images;android-35;google_apis;x86_64'
-bash scripts/test-release.sh
+bash scripts/test-release.sh --format apk
+bash scripts/test-release.sh --format aab
 ```
 
 The emulator requires read/write access to `/dev/kvm` and port 5580. CI retains
-the `android-release-smoke-api35-<revision>` artifact for one day. If the
+the `android-release-smoke-apk-api35-<revision>` and
+`android-release-smoke-aab-api35-<revision>` artifacts for one day. If the
 signature check fails, the emulator has not started yet. To repeat the check
-without an emulator, extract `tested-app.apk` and the matching `*-mapping.txt.gz`
-from the same run, decompress the mapping as `mapping.txt` and run
-`python3 scripts/check-release-api.py tested-app.apk mapping.txt` from `android/`.
-The artifact also contains the payload verification receipt and any UI hierarchy
-and emulator diagnostics captured during the run.
+without an emulator, extract `tested-app.apk` (or `tested-app.aab`) and the
+matching `*-mapping.txt.gz` from the same run, decompress the mapping as
+`mapping.txt` and run `python3 scripts/check-release-api.py tested-app.apk mapping.txt`
+(or `--channel play` for AAB) from `android/`. The artifact also contains the
+payload verification receipt, `art-verify.txt`, `installed-splits.json` (for AAB),
+and any UI hierarchy and emulator diagnostics captured during the run.
 
 ## Components and Authority
 
@@ -919,17 +948,20 @@ holds access, workspace metadata and chat sync to verify the first display with
 and without cached chats, along with late access removal.
 Shared font bytes/licenses are sourced from `ios/Okou/Resources/Fonts` during
 the build; the app does not keep a second font copy in source. Its launcher
-vector retains the geometry from `ios/Assets/AppIcon.svg`. App controls use
-locally packaged [Lucide icons](../docs/android/android-development.md#interface-icons).
-Launcher shortcuts use Material Symbols Outlined. Both licenses ship under
-`assets/licenses`.
+vector retains the geometry from `ios/Assets/AppIcon.svg`. App controls and
+launcher shortcuts use locally packaged
+[Lucide icons](../docs/android/android-development.md#interface-icons), whose
+ISC license ships under `assets/licenses`.
 
 ## CI and Distribution
 
 `.github/workflows/android.yml` checks PRs, merge groups, main pushes and manual
-runs. Like Turbo and Crates, release-please PRs, queued release PRs and release
-commits skip Android validation after release-context detection succeeds. The
-release workflow builds, signs and verifies its APK at the resolved release
+runs. Release Please defers Android validation to the merge queue. When the
+current release entry changes `android/version.txt`, the queue must pass all
+Android checks, including device shards, Release APK smoke and Play AAB smoke.
+This applies even if the PR lookup fails or `CI_BYPASS_ANDROID_TEST` is enabled.
+Releases of other components and pushes of release commits skip Android validation.
+The release workflow builds, signs and verifies its APK at the resolved release
 target. It consumes only native artifacts from its own run.
 
 Android CI, Android Capture, Release Please and manual APK builds call
@@ -976,9 +1008,9 @@ three Debug device shards and the Release smoke tests. Device shard 2 retains
 the Debug application APK as `okou-android-debug-<revision>` for one day,
 including when device tests fail after packaging. The Release job
 uploads the unsigned APK and compressed R8 map for one day.
-The final `ci-gate-android` check always reports an aggregate result. For
-non-release changes it requires successful change detection and every selected
-job to pass. Cancellation, failure or an unexpected skip fails the gate.
+The final `ci-gate-android` check always reports an aggregate result. It requires
+successful change detection and every selected job to pass. Cancellation,
+failure or an unexpected skip fails the gate.
 Emulator functional evidence does not establish OEM
 input-method behavior or physical-device startup budgets.
 
@@ -1026,22 +1058,22 @@ validates the archive with the same checks as readers before uploading it with
 To avoid repeated per-file unit-test and Robolectric SDK downloads without
 bloating `dependencies-v2` for device or release jobs, `gradle-cache.py` also
 manages two supplemental overlays under the same 14-day lifecycle prefix,
-published solely by `build` on a successful main push (`publish-test`):
+published solely by `module-tests` on a successful main push (`publish-test`):
 
 - `android-gradle-dependencies/unit-test-v1/<os>-<arch>/<wrapper-hash>.tar.zst`:
   `caches/modules-2/files-2.1` delta for JVM unit-test, `:checks`, Spotless, and
-  lint dependencies, restored in parallel on `build-test`, `build`, `lint`, and
-  `play-bundle` via non-overwriting merge. On a main refresh `build` skips
-  unpacking the stale overlay so obsolete versions do not accumulate, and only
-  publishes when `dependencies-v2` was restored and recorded its baseline file
-  manifest.
+  lint dependencies, restored in parallel on `app-jvm-tests`, `module-tests`,
+  `lint`, and `release-smoke-aab` via non-overwriting merge. On a main refresh
+  `module-tests` skips unpacking the stale overlay so obsolete versions do not
+  accumulate, and only publishes when `dependencies-v2` was restored and
+  recorded its baseline file manifest.
 - `android-gradle-dependencies/robolectric-v1/<os>-<arch>/<robolectric-version>.tar.zst`:
   preinstrumented Robolectric Android SDK JARs unpacked into `~/.m2/repository`
   (keyed by the `robolectric` version in `android/gradle/libs.versions.toml`),
-  restored in parallel on `build-test` and `build`. Republished on main when
-  missing, aging (>= 7d), or when `build` resolves an additional SDK JAR. Any
-  unseeded SDK or version bump falls back transparently through
-  `robolectric.dependency.repo.url`.
+  restored in parallel on `app-jvm-tests` and `module-tests`. Republished on
+  main when missing, aging (>= 7d), or when `module-tests` resolves an
+  additional SDK JAR. Any unseeded SDK or version bump falls back transparently
+  through `robolectric.dependency.repo.url`.
 
 Readers download the wrapper-scoped seed from R2 and validate every
 tar entry and zstd frame before unpacking into `~/.gradle`. When a seed's
@@ -1075,16 +1107,37 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 
 [Android](../.github/workflows/android.yml) and
 [Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
-Build Cache artifacts across `build`, `lint`, `build-test`, `instrumentation`,
-`release-smoke`, `play-bundle`, and `capture` in the development R2 bucket at
+Build Cache artifacts across `module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
+`release-smoke-apk`, `release-smoke-aab`, and `capture` in the development R2 bucket at
 `android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the
-14-day lifecycle prefix.
+14-day lifecycle prefix, fronted by a fail-open per-job-family `ZIP_STORED` L1
+hot-entry seed at `android-gradle-dependencies/gradle-cache-seed-v1/<job-family>.zip`.
+
+`start-gradle-proxy` returns immediately while the daemon downloads the job's
+L1 seed archive (`module-tests`, `lint`, `app-jvm-tests`, `instrumentation`,
+`release-smoke-apk`, or `release-smoke-aab`; `capture` reads `instrumentation.zip`
+read-only) in the background during Git history fetch and SDK setup. After
+validating `ZIP_STORED` Local File Header offsets and full-archive CRC32, `GET`
+requests serve matching Gradle keys lock-free via `os.pread` with per-read
+CRC32 verification ahead of R2 L2 lookups and even if the R2 circuit breaker is
+open; misses, in-progress downloads, corrupt/oversized seeds, and seed R2
+errors fall through transparently to per-entry R2 L2 without tripping the L2
+circuit breaker. On successful `push` to `refs/heads/main` in `android.yml`
+(`JOB_STATUS=success`, shard `0` for sharded jobs), `stop-gradle-proxy`
+republishes `<job-family>.zip` only when the seed is missing/corrupt/oversized,
+at least 7 days old (or missing `Last-Modified`), or covers less than 80% of
+the run's eligible (`<= 2 MiB`) observed keys, packing observed entries
+smallest-first up to `128 MiB` and dropping unaccessed keys. PRs,
+`merge_group`, non-zero shards, failed/cancelled runs, and `android-capture.yml`
+are strictly read-only for seed archives. `stop-gradle-proxy` reports
+`seed_hits`, `seed_state`, and `seed_refresh` alongside R2 L2 `hits`, `misses`,
+and `puts`.
 
 `android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
 `setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and
 `main`) and writes entries immutably with `If-None-Match: *`. For Android Capture,
-`GH_TOKEN` is unset before spawning the detached proxy daemon, `r2-ci-cache.py` is
-fetched from the trusted driver revision, and Gradle disables client-side remote
+`GH_TOKEN` is unset before spawning the detached proxy daemon, `r2-ci-cache.py` and
+`.github/scripts/r2_cache_core.py` are fetched from the trusted driver revision, and Gradle disables client-side remote
 cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
 `start-gradle-proxy`; the proxy itself stays unchanged). Both the proxy and
 `gmd-avd-v1` snapshot authorization start only when `commit_sha` is verified as
@@ -1132,7 +1185,7 @@ rejected with `405`), `r2-ci-cache.py` resolves in three tiers:
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
 KSP, per-module `lintAnalyze*` tasks, R8 minification (`minify*WithR8`), and
-cacheable artifact transforms. Only `lint`, `release-smoke`, and `play-bundle`
+cacheable artifact transforms. Only `lint`, `release-smoke-apk`, and `release-smoke-aab`
 set `OKOU_ANDROID_CI_VERSION_CODE=1` and replace `version.txt` with `0.0.1` in
 their temporary checkouts after validating the source version. This keeps
 commit counts and release bumps from invalidating `:app:lintAnalyzeDebug*` and
@@ -1182,9 +1235,9 @@ translations to the initial download. ABI and screen density splits stay
 enabled. Running `:app:bundlePlay` also runs `:app:checkPlayBundleSplits`
 against the finished bundle's `BundleConfig.pb`.
 
-Android CI runs `play-bundle` in parallel with `release-smoke` after the native
-libraries are ready on build configuration changes, update and financial
-action changes, and manual runs. This job also runs `:app:testPlayUnitTest`.
+Android CI runs `release-smoke-aab` in parallel with `release-smoke-apk` after the native
+libraries are ready whenever Android checks are needed. This job also runs `:app:testPlayUnitTest`
+and verifies the signed Play bundle splits on the API 35 emulator.
 The Play tests use `app/src/testPlay` independently of the APK application fixture.
 
 Debug and release add `app/src/apk` for Kotlin sources and resources. They
@@ -1212,7 +1265,7 @@ from its source (`git rev-list --count HEAD`), generated by
 `scripts/version-code.sh`. Tasks that generate the application manifest or package
 the APK require complete Git history (`git fetch --unshallow` for a shallow clone)
 unless CI explicitly sets `OKOU_ANDROID_CI_VERSION_CODE` for Debug lint and R8
-validation jobs (`lint`, `release-smoke`, and `play-bundle`; never set in
+validation jobs (`lint`, `release-smoke-apk`, and `release-smoke-aab`; never set in
 publishing or local builds).
 The APK also includes the build commit SHA as an asset for Developer options.
 Generated `BuildConfig` contains variant configuration independent of the Git

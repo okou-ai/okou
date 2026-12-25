@@ -18,4 +18,9 @@
     <string name="inline_reference_folder">Carpeta</string>
     <string name="inline_reference_skill">Habilidad</string>
     <string name="composer_suggestions_dismiss">Cerrar sugerencias</string>
+    <string name="composer_chrome_profiles">Perfiles de Chrome</string>
+    <string name="composer_chrome_apply">Aplicar</string>
+    <string name="composer_chrome_unavailable">Comprueba el control del ordenador y conecta un perfil de Chrome en Okou Desktop.</string>
+    <string name="composer_chrome_missing">%1$s · No disponible</string>
+    <string name="composer_chrome_changed">El borrador cambió. Vuelve a abrir Añadir al chat.</string>
 </resources>

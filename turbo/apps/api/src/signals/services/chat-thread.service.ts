@@ -32,6 +32,7 @@ import {
 } from "@okouai/db/schema/chat-event";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { chatThreadDrafts } from "@okouai/db/schema/chat-thread-draft";
+import { projects } from "@okouai/db/schema/project";
 import {
   and,
   desc,
@@ -59,7 +60,11 @@ import {
 } from "../../lib/db-raw-rows";
 import { chatThreadInitializationCtes } from "./chat-thread-initialization-plan";
 import { nowDate, nowDateSql } from "../../lib/time";
-import { unreadWindowStart } from "./chat-thread-unread";
+import {
+  projectAllowsUnread,
+  threadProjectJoin,
+  unreadWindowStart,
+} from "./chat-thread-unread";
 import { safeSqlStateCode, isUniqueViolation } from "../../lib/pg-errors";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
 import type { CancelRunResult } from "./agent-run-terminal-transition.service";
@@ -207,6 +212,7 @@ export function chatIndicators(
         lastTerminalAt: chatThreads.lastTerminalAt,
       })
       .from(chatThreads)
+      .leftJoin(projects, threadProjectJoin())
       .where(
         and(
           visibleThreads,
@@ -217,6 +223,7 @@ export function chatIndicators(
             isNull(chatThreads.lastReadAt),
             gt(chatThreads.lastTerminalAt, chatThreads.lastReadAt),
           ),
+          projectAllowsUnread(),
           // Check all active runs, including those outside the active window.
           args.includeActiveUnread
             ? undefined

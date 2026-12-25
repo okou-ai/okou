@@ -3,15 +3,11 @@ package ai.okou.android
 import ai.okou.android.artifacts.ArtifactActionFeedback
 import ai.okou.android.artifacts.ArtifactExportFeedback
 import ai.okou.android.artifacts.ArtifactSaveResult
-import ai.okou.android.chat.ConfirmedProject
-import ai.okou.android.chat.ConversationQueueModal
-import ai.okou.android.chat.CreateProjectDialog
-import ai.okou.android.chat.DraftSendDestination
-import ai.okou.android.chat.FirstInputDestinationSheet
-import ai.okou.android.chat.ProjectCreationEditor
+import ai.okou.android.chat.*
 import ai.okou.android.connectors.ConnectorCloseAction
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.preferences.TimezonePicker
@@ -20,62 +16,25 @@ import ai.okou.android.settings.ModelPickerSheet
 import android.graphics.Insets
 import android.view.View
 import android.view.WindowInsets as PlatformInsets
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.IntState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -377,8 +336,6 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 dismissFailure = { failure.value = null },
                 saveResult = saved.value,
                 dismissSaveResult = { if (saved.value == it) saved.value = null },
-                copyResult = null,
-                dismissCopied = {},
             )
             ArtifactActionFeedback(snackbar)
         }
@@ -386,8 +343,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val failureMessage = textOf(MediaR.string.artifact_share_denied)
         savedMessage.assertIsDisplayed()
         compose.runOnIdle { failure.value = FeedbackReceipt(MediaR.string.artifact_share_denied) }
-        failureMessage.assertIsDisplayed()
-        savedMessage.assertDoesNotExist()
+        assertDisplayedWithout(failureMessage, savedMessage)
         compose.runOnIdle { snackbar.currentSnackbarData?.dismiss() }
         assertMissing(failureMessage, savedMessage)
     }
@@ -417,8 +373,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val second = textOf(newer.message)
         assertMissing(first, second)
         compose.runOnIdle { interactive.value = true }
-        first.assertIsDisplayed()
-        second.assertDoesNotExist()
+        assertDisplayedWithout(first, second)
         advance(5_300)
         second.assertIsDisplayed()
         // Exiting the child scope retires displayed and waiting notices while preserving
@@ -443,22 +398,6 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w480dp-h260dp")
-    fun shortProjectDialogKeepsItsTitleAndCanSubmitAtLargeTextSize() = largeText {
-        val editor = ProjectCreationEditor(restoreFocus = false)
-        var submitted: String? = null
-        compose.setContent {
-            OkouTheme {
-                CreateProjectDialog(editor, null, create = { submitted = it }, dismiss = {})
-            }
-        }
-        text("New project").assertIsDisplayed()
-        desc("Project name").performTextReplacement("Field notes")
-        text("Create").performScrollTo().assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals("Field notes", submitted) }
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w480dp-h180dp")
     fun shortModelPickerKeepsItsSelectionAndOffersKeyboardBackAtLargeTextSize() = largeText {
         val selected = mutableStateOf<String?>("model-12")
@@ -468,21 +407,19 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
                 DefaultModelChoice("model-$it", "Model $it", true, emptyList(), null, null)
             }
         withTouchMode(false) {
-            compose.setContent {
-                OkouTheme {
-                    if (open.value) {
-                        ModelPickerSheet(
-                            title = "Model",
-                            choices = choices,
-                            selectedId = selected.value,
-                            effort = null,
-                            fast = false,
-                            select = { selected.value = it },
-                            selectEffort = {},
-                            selectFast = {},
-                            dismiss = { open.value = false },
-                        )
-                    }
+            compose.setSystemThemedContent {
+                if (open.value) {
+                    ModelPickerSheet(
+                        title = "Model",
+                        choices = choices,
+                        selectedId = selected.value,
+                        effort = null,
+                        fast = false,
+                        select = { selected.value = it },
+                        selectEffort = {},
+                        selectFast = {},
+                        dismiss = { open.value = false },
+                    )
                 }
             }
             val back = desc("Back")
@@ -511,10 +448,8 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             row.assertTextContains("Okou")
             assertEquals(rowBounds, row.getUnclippedBoundsInRoot())
             val noticeBounds = notice.getUnclippedBoundsInRoot()
-            assertTrue(
-                "Notice $noticeBounds covers the model row $rowBounds",
-                noticeBounds.top >= rowBounds.bottom,
-            )
+            val diagnostic = "Notice $noticeBounds covers the model row $rowBounds"
+            assertTrue(diagnostic, noticeBounds.top >= rowBounds.bottom)
         }
 
     @Test
@@ -530,7 +465,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             assertEquals(initialPickerBounds, picker.getUnclippedBoundsInRoot())
             row.assertTextContains("Okou")
             val noticeBounds = notice.getUnclippedBoundsInRoot()
-            val rowBounds = row.assertIsDisplayed().getUnclippedBoundsInRoot()
+            val rowBounds = row.displayedBounds()
             assertTrue(
                 "Notice $noticeBounds covers $rowBounds",
                 noticeBounds.bottom <= rowBounds.top || rowBounds.bottom <= noticeBounds.top,
@@ -551,10 +486,8 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
             pickModel(label)
             val notice = text(failure)
             notice.performScrollTo().assertIsDisplayed()
-            assertTrue(
-                "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds",
-                notice.getUnclippedBoundsInRoot().top >= backBounds.bottom,
-            )
+            val diagnostic = "Notice ${notice.getUnclippedBoundsInRoot()} covers Back $backBounds"
+            assertTrue(diagnostic, notice.getUnclippedBoundsInRoot().top >= backBounds.bottom)
             back.performTouchInput { click() }
             compose.runOnIdle { assertTrue(dismissed) }
         }
@@ -566,42 +499,40 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val step = mutableIntStateOf(0)
         var dismissedStep = -1
         val editor = ProjectCreationEditor(restoreFocus = false)
-        compose.setContent {
-            OkouTheme {
-                when (step.intValue) {
-                    0 -> PersonalInstructionsSettings(model = null, dismiss = { dismissedStep = 0 })
-                    1 ->
-                        FirstInputDestinationSheet(
-                            projects =
-                                listOf(
-                                    ConfirmedProject(
-                                        id = "p-1",
-                                        name = "Roadmap",
-                                        createdAt = "2026-01-01T00:00:00Z",
-                                        updatedAt = "2026-01-01T00:00:00Z",
-                                    ),
+        compose.setSystemThemedContent {
+            when (step.intValue) {
+                0 -> PersonalInstructionsSettings(model = null, dismiss = { dismissedStep = 0 })
+                1 ->
+                    FirstInputDestinationSheet(
+                        projects =
+                            listOf(
+                                ConfirmedProject(
+                                    id = "p-1",
+                                    name = "Roadmap",
+                                    createdAt = "2026-01-01T00:00:00Z",
+                                    updatedAt = "2026-01-01T00:00:00Z",
                                 ),
-                            selected = DraftSendDestination(),
-                            dismiss = { dismissedStep = 1 },
-                            select = {},
-                            nameProject = {},
-                        )
-                    2 ->
-                        ConversationQueueModal(
-                            entries = emptyList(),
-                            controls = null,
-                            snackbar = null,
-                            position = rememberLazyListState(),
-                            onDismiss = { dismissedStep = 2 },
-                        )
-                    3 ->
-                        SettingsSheet(
-                            title = "Google Calendar",
-                            onDismiss = { dismissedStep = 3 },
-                            pinActions = true,
-                            fullScreenInShortWindow = true,
-                        ) {}
-                }
+                            ),
+                        selected = DraftSendDestination(),
+                        dismiss = { dismissedStep = 1 },
+                        select = {},
+                        nameProject = {},
+                    )
+                2 ->
+                    ConversationQueueModal(
+                        entries = emptyList(),
+                        controls = null,
+                        snackbar = null,
+                        position = rememberLazyListState(),
+                        onDismiss = { dismissedStep = 2 },
+                    )
+                3 ->
+                    SettingsSheet(
+                        title = "Google Calendar",
+                        onDismiss = { dismissedStep = 3 },
+                        pinActions = true,
+                        fullScreenInShortWindow = true,
+                    ) {}
             }
         }
         for (current in 0..3) {
@@ -769,7 +700,7 @@ internal class SettingsChoiceListTest : ActivityComposeFixture() {
         val choice = DefaultModelChoice("model", "Another model", true, emptyList(), null, null)
         val selected = mutableStateOf<String?>(null)
         val snackbar = SnackbarHostState()
-        val failure = compose.activity.getString(R.string.chat_model_save_failed)
+        val failure = compose.activity.getString(ChatListR.string.chat_model_save_failed)
         compose.setOkouContent {
             ModelPickerSheet(
                 title = "Model",

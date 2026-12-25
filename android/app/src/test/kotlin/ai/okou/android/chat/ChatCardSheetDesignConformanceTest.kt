@@ -1,79 +1,23 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.assertDisplayed
-import ai.okou.android.connectors.ConnectorAccountTarget
-import ai.okou.android.connectors.ConnectorAction
-import ai.okou.android.connectors.ConnectorAuthGrantKind
-import ai.okou.android.connectors.ConnectorAuthMethod
-import ai.okou.android.connectors.ConnectorAuthorization
-import ai.okou.android.connectors.ConnectorAuthorizationSheet
-import ai.okou.android.connectors.ConnectorEntry
-import ai.okou.android.connectors.ConnectorManualField
-import ai.okou.android.connectors.ConnectorManualFieldInputType
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorProblem
-import ai.okou.android.connectors.ConnectorRead
-import ai.okou.android.connectors.ConnectorServiceDetail
-import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.connectors.CustomConnectorAuthMode
-import ai.okou.android.connectors.CustomConnectorAuthorization
-import ai.okou.android.connectors.CustomConnectorAuthorizationSheet
-import ai.okou.android.connectors.CustomConnectorAuthorizationState
-import ai.okou.android.connectors.CustomConnectorDefinition
-import ai.okou.android.inTag
-import ai.okou.android.releaseLatches
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.withKeyboardInput
+import ai.okou.android.*
+import ai.okou.android.connectors.*
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.minutes
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
@@ -130,12 +74,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                     },
                     failWithNetwork = {
                         canModify = true
-                        action =
-                            ConnectorAction(
-                                target,
-                                busy = false,
-                                problem = ConnectorProblem.Network,
-                            )
+                        action = ConnectorAction(target, problem = ConnectorProblem.Network)
                     },
                     verifyNoContinueWhileBusy = true,
                 )
@@ -182,11 +121,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                         CustomConnectorAuthorization(fixture.service, scope, { throw it })
                     }
                     OkouTheme(dark = false) {
-                        CustomConnectorAuthorizationSheet(
-                            authorization = authorization,
-                            state = state,
-                            cancel = {},
-                        )
+                        CustomConnectorAuthorizationSheet(authorization, state, cancel = {})
                     }
                 }
 
@@ -284,15 +219,12 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
 
             // Active browser authorization step also remains intact even if accounts later fail.
             node(hasText("Continue to provider") and onSheet).performClick()
-            compose.waitUntilAtLeastOneExists(
-                hasText("Check authorization") and onSheet,
-                10_000,
-            )
+            compose.waitUntilAtLeastOneExists(hasText("Check authorization") and onSheet, 10_000)
             node(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
         }
 
     @Test
-    fun builtinConnectorSheetSecuresSecretFieldsAndClearsSecretsOnDispose() {
+    fun builtinConnectorSheetSecuresSecretFieldsAndClearsSecretsOnDispose(): Unit =
         ConnectorApiFixture().use { fixture ->
             val oauth = oauthMethod()
             val manualPasswordMethod =
@@ -378,7 +310,6 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 visible = it
             }
         }
-    }
 
     @Test
     fun bankingAccessSheetColorsRepairRowAsErrorAndDoesNotDuplicateFooterRepairNotice() {
@@ -426,10 +357,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             val openedArtifacts = mutableListOf<String>()
             var restored = 0
             val artifact =
-                ReplyArtifact(
-                    link = "https://files.example/report.pdf",
-                    title = "Quarterly report",
-                )
+                ReplyArtifact(link = "https://files.example/report.pdf", title = "Quarterly report")
             val turnKey = "turn-1"
             val actions =
                 ChatArtifactActions(
@@ -456,7 +384,6 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                         }
                         ConversationResourceCard(
                             contentModifier = Modifier.testTag("deleted-resource-card"),
-                            onClick = null,
                         ) { cardContent ->
                             ConversationResourceCardHeader(
                                 modifier = cardContent,
@@ -466,11 +393,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                                 Text("Deleted card")
                             }
                         }
-                        MessageArtifactCard(
-                            artifact = artifact,
-                            turnKey = turnKey,
-                            actions = actions,
-                        )
+                        MessageArtifactCard(artifact, turnKey, actions)
                     }
                 }
             }
@@ -483,8 +406,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                 card.performSemanticsAction(SemanticsActions.RequestFocus) { assertFalse(it()) }
                 card.assertIsNotFocused()
             }
-            clickableCard.performClick()
-            artifactCard.performClick()
+            clickThrough(clickableCard, artifactCard)
             assertEquals(0, cardClicks)
             assertEquals(0, restored)
             assertTrue(openedArtifacts.isEmpty())
@@ -493,8 +415,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
             artifactCard.assertIsFocused()
             assertEquals(1, restored)
 
-            clickableCard.performClick()
-            artifactCard.performClick()
+            clickThrough(clickableCard, artifactCard)
             assertEquals(1, cardClicks)
             assertEquals(listOf("https://files.example/report.pdf"), openedArtifacts)
 
@@ -505,12 +426,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
     @Test
     fun mailBounceDetailsExpandsAndCollapsesUnderNormalAndReducedMotion() {
         val bounces =
-            listOf(
-                    "one@example.com",
-                    "two@example.com",
-                    "three@example.com",
-                    "four@example.com",
-                )
+            listOf("one@example.com", "two@example.com", "three@example.com", "four@example.com")
                 .map { recipient ->
                     MailDraftBounce(
                         recipient = recipient,
@@ -594,11 +510,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
     }
 
     private fun oauthMethod() =
-        ConnectorAuthMethod(
-            id = "oauth",
-            label = "OAuth",
-            grantKind = ConnectorAuthGrantKind.AuthCode,
-        )
+        ConnectorAuthMethod("oauth", label = "OAuth", grantKind = ConnectorAuthGrantKind.AuthCode)
 
     private fun mountConnectorAuthorization(
         fixture: ConnectorApiFixture,
@@ -620,12 +532,7 @@ internal class ChatCardSheetDesignConformanceTest : ActivityComposeFixture() {
                         }
                 }
             OkouTheme(dark = false) {
-                ConnectorAccountAuthorizationHost(
-                    authorization = model,
-                    slug = CONNECTOR_CALENDAR,
-                    connectionId = connectionId,
-                    close = {},
-                )
+                ConnectorAccountAuthorizationHost(model, CONNECTOR_CALENDAR, connectionId, {})
             }
         }
         return model

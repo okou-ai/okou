@@ -40,6 +40,11 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'github.ref': 'refs/heads/main',
         'github.repository': 'test/repo',
         'github.event.pull_request.head.repo.full_name': 'test/repo',
+        'needs.preflight.outputs.skip': str(release).lower(),
+        'needs.preflight.outputs.lookup-failed': '',
+        'needs.preflight.outputs.ios-only': str(ios).lower(),
+        'needs.preflight.outputs.turbo-ts-checks-needed': str(ts).lower(),
+        'needs.preflight.outputs.browser-contract': '',
         'needs.detect-release.outputs.skip': str(release).lower(),
         'needs.detect-release.outputs.lookup-failed': '',
         'needs.validate-release-presence.outputs.release-entry': 'true' if event == 'merge_group' and release else '',
@@ -50,15 +55,15 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'needs.detect-native-only.outputs.ios-only': str(ios).lower(),
         'needs.detect-native-only.outputs.codeql-needed': str(codeql).lower(),
         'needs.detect-native-only.outputs.workflow-script-tests-needed': 'true',
-        'needs.prepare.outputs.api-changed': str(api).lower(),
-        'needs.prepare.outputs.crates-changed': str(crates).lower(),
-        'needs.prepare.outputs.ci-changed': str(ci).lower(),
-        'needs.prepare.outputs.turbo-runner-consumer-needed': 'false',
-        'needs.prepare.outputs.playwright-runner-consumer-needed': 'false',
-        'needs.prepare.outputs.cli-e2e-consumer-needed': str(not ios and not release).lower(),
-        'needs.prepare.outputs.job-ref': 'pr-42',
+        'needs.preflight.outputs.api-changed': str(api).lower(),
+        'needs.preflight.outputs.crates-changed': str(crates).lower(),
+        'needs.preflight.outputs.ci-changed': str(ci).lower(),
+        'needs.preflight.outputs.turbo-runner-consumer-needed': 'false',
+        'needs.preflight.outputs.playwright-runner-consumer-needed': 'false',
+        'needs.preflight.outputs.cli-e2e-consumer-needed': str(not ios and not release).lower(),
+        'needs.preflight.outputs.job-ref': 'pr-42',
     }
-    for job in set(turbo) | set(security):
+    for job in set(turbo) | set(security) | set(benchmark):
         values[f'needs.{job}.result'] = 'success'
     return values
 
@@ -71,7 +76,7 @@ def condition(job, values, cancelled=False):
         dependencies = [dependencies]
     if not has_status and any(values[f'needs.{name}.result'] != 'success' for name in dependencies):
         return False
-    expression = re.sub(r'\b(?:github|needs|steps)\.[\w.-]+', lambda m: repr(values[m[0]]), expression)
+    expression = re.sub(r'\b(?:github|needs|steps|vars)\.[\w.-]+', lambda m: repr(values[m[0]]), expression)
     expression = expression.replace('cancelled()', str(cancelled)).replace('always()', 'True')
     expression = expression.replace('&&', ' and ').replace('||', ' or ')
     expression = re.sub(r'!(?!=)', 'not ', expression)
@@ -92,7 +97,7 @@ def gate(jobs, name, values, expected):
 
 native = context()
 fallback = context(ios=False, ts=True, event='merge_group') | {
-    'needs.detect-release.outputs.lookup-failed': 'true',
+    'needs.preflight.outputs.lookup-failed': 'true',
 }
 assert condition(turbo['validate-release-presence'], fallback)
 assert condition(turbo['test-api'], fallback)
@@ -117,13 +122,25 @@ for name in ['prepare-cli', 'cli-e2e-01-serial']:
     assert not condition(turbo[name], native), name
     gate(turbo, 'ci-gate-turbo', native | {f'needs.{name}.result': 'skipped'}, True)
 
+preflight_steps = turbo['preflight']['steps']
+admission_step = next(s for s in preflight_steps if s.get('name') == 'Check PR CI limits')
+release_step = next(s for s in preflight_steps if s.get('id') == 'release')
+ts_checks_step = next(s for s in preflight_steps if s.get('id') == 'ts-checks')
+assert preflight_steps.index(admission_step) < preflight_steps.index(release_step) < preflight_steps.index(ts_checks_step)
+assert condition(admission_step, {'github.event_name': 'pull_request'})
+assert not condition(admission_step, {'github.event_name': 'merge_group'})
+assert not condition(admission_step, {'github.event_name': 'push'})
+assert condition(ts_checks_step, {'steps.release.outputs.skip': 'false'})
+assert not condition(ts_checks_step, {'steps.release.outputs.skip': 'true'})
+
 for result in ['failure', 'cancelled', 'skipped']:
-    blocked = context(ios=False, ts=True) | {'needs.ci-admission.result': result}
-    assert not condition(turbo['detect-release'], blocked)
+    blocked = context(ios=False, ts=True) | {'needs.preflight.result': result}
+    for downstream in ['validate-release-presence', 'file-size-check', 'test-api', 'deploy-api', 'deploy-app']:
+        assert not condition(turbo[downstream], blocked), (downstream, result)
     assert condition(turbo['ci-gate-turbo'], blocked)
     gate(turbo, 'ci-gate-turbo', blocked, False)
-    # Release classification cannot turn a rejected admission into a pass.
-    gate(turbo, 'ci-gate-turbo', blocked | {'needs.detect-release.outputs.skip': 'true'}, False)
+    # Release classification cannot turn a rejected preflight into a pass.
+    gate(turbo, 'ci-gate-turbo', blocked | {'needs.preflight.outputs.skip': 'true'}, False)
 
 for job in ts_jobs + artifacts:
     assert not condition(turbo[job], native), job
@@ -145,7 +162,7 @@ for job in ts_jobs:
 # fail the gate if this one browser job is cancelled, failed or skipped.
 for event in ['pull_request', 'merge_group']:
     runner = context(ios=False, ts=False, crates=True, event=event) | {
-        'needs.detect-turbo-ts-checks.outputs.browser-contract': 'true',
+        'needs.preflight.outputs.browser-contract': 'true',
     }
     assert condition(turbo['test-browser-extension'], runner)
     assert not condition(turbo['test-cli'], runner)
@@ -157,19 +174,20 @@ for job in ['lint-eslint-api', 'lint-eslint-app', 'lint-db-dependencies',
     for result in ['failure', 'cancelled', 'skipped']:
         gate(turbo, 'ci-gate-turbo', context(ios=False, ts=True) | {f'needs.{job}.result': result}, False)
 for job in artifacts:
-    assert 'detect-turbo-ts-checks' in turbo[job]['needs']
+    assert 'preflight' in turbo[job]['needs']
     assert condition(turbo[job], context(ios=False, ts=True)), job
     assert condition(turbo[job], context(ios=False, ts=False)), job  # crates-only is unchanged.
     assert condition(turbo[job], context(ios=False, ts=True, event='push')), job
     released = context(ios=False, ts=True, event='merge_group', release=True)
-    released['needs.detect-turbo-ts-checks.result'] = 'skipped'
-    released['needs.detect-turbo-ts-checks.outputs.ios-only'] = ''
+    released['needs.preflight.outputs.ios-only'] = ''
+    released['needs.preflight.outputs.turbo-ts-checks-needed'] = ''
     assert condition(turbo[job], released), job
     assert not condition(turbo[job], released, cancelled=True), job
     for result in ['failure', 'cancelled', 'skipped']:
         broken = context(ios=False, ts=True)
-        broken['needs.detect-turbo-ts-checks.result'] = result
+        broken['needs.preflight.result'] = result
         assert not condition(turbo[job], broken), (job, result)
+        assert not condition(turbo[job], broken | {'needs.preflight.outputs.skip': 'true'}), (job, result)
 
 for job in ts_jobs + artifacts:
     native[f'needs.{job}.result'] = 'skipped'
@@ -190,7 +208,7 @@ for event in ['pull_request', 'merge_group']:
     ]:
         assert condition(turbo['test-subscription-usage-cli-parity'], selected)
         for job in ts_jobs:
-            if selected['needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed'] == 'false':
+            if selected['needs.preflight.outputs.turbo-ts-checks-needed'] == 'false':
                 selected[f'needs.{job}.result'] = 'skipped'
         gate(turbo, 'ci-gate-turbo', selected, True)
         for result in ['failure', 'cancelled', 'skipped']:
@@ -207,11 +225,11 @@ for event in ['pull_request', 'merge_group']:
         for result in ['failure', 'cancelled', 'skipped']:
             gate(turbo, 'ci-gate-turbo', selected | {'needs.lint-runtime-api-compat.result': result}, False)
 for failure in ['failure', 'cancelled', 'skipped']:
-    gate(turbo, 'ci-gate-turbo', native | {'needs.detect-turbo-ts-checks.result': failure}, False)
+    gate(turbo, 'ci-gate-turbo', native | {'needs.preflight.result': failure}, False)
 for ios in ['false', '']:
-    gate(turbo, 'ci-gate-turbo', native | {'needs.detect-turbo-ts-checks.outputs.ios-only': ios}, False)
+    gate(turbo, 'ci-gate-turbo', native | {'needs.preflight.outputs.ios-only': ios}, False)
 for needed in ['true', '']:
-    gate(turbo, 'ci-gate-turbo', native | {'needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed': needed}, False)
+    gate(turbo, 'ci-gate-turbo', native | {'needs.preflight.outputs.turbo-ts-checks-needed': needed}, False)
 released = context(ios=False, ts=True, event='merge_group', release=True)
 for value in ['', 'false', '1']:
     gate(turbo, 'ci-gate-turbo', released | {'vars.PRODUCTION_RELEASE_FREEZE': value}, True)
@@ -230,7 +248,7 @@ e2e = ['cli-e2e-02-browser', 'cli-e2e-02-playwright',
 runner_e2e = e2e[2:]
 for needed in ['false', 'true']:
     selected = context(ios=False, ts=True) | {
-        'needs.prepare.outputs.turbo-runner-consumer-needed': needed,
+        'needs.preflight.outputs.turbo-runner-consumer-needed': needed,
     }
     for job in e2e:
         for failure in ['failure', 'cancelled']:
@@ -323,17 +341,19 @@ for event in ['pull_request', 'merge_group', 'push']:
 # Android must publish a result even when detection fails or native work is skipped.
 android = workflow('android')
 android_gate = android['ci-gate-android']
-validation_jobs = ['build', 'lint', 'build-test', 'node', 'instrumentation', 'release-smoke', 'play-bundle']
+validation_jobs = [
+    'module-tests', 'lint', 'app-jvm-tests', 'node', 'instrumentation',
+    'release-smoke-apk', 'release-smoke-aab',
+]
 assert {'detect', *validation_jobs} <= set(android_gate['needs'])
-for needed, play in [(True, True), (True, False), (False, False)]:
+for needed in (True, False):
     selected = dict.fromkeys(validation_jobs, needed)
-    selected['play-bundle'] = play
     values = {
         'github.event_name': 'pull_request',
         'needs.detect.result': 'success',
         'needs.detect.outputs.skip': 'false',
+        'needs.detect.outputs.android-release': '',
         'needs.detect.outputs.needed': str(needed).lower(),
-        'needs.detect.outputs.play-needed': str(play).lower(),
         'needs.detect.outputs.bypass-android-test': 'false',
         **{f'needs.{job}.result': 'success' if enabled else 'skipped' for job, enabled in selected.items()},
     }
@@ -351,35 +371,116 @@ for needed, play in [(True, True), (True, False), (False, False)]:
         for result in ['failure', 'cancelled', 'skipped' if selected[job] else 'success']:
             blocked = values | {f'needs.{job}.result': result}
             if job == 'node':
-                for consumer in ['instrumentation', 'release-smoke', 'play-bundle']:
+                for consumer in ['instrumentation', 'release-smoke-apk', 'release-smoke-aab']:
                     assert not condition(android[consumer], blocked)
             assert condition(android_gate, blocked)
             gate(android, 'ci-gate-android', blocked, False)
     for invalid in ['', 'unknown']:
         gate(android, 'ci-gate-android', values | {'needs.detect.outputs.needed': invalid}, False)
-        gate(android, 'ci-gate-android', values | {'needs.detect.outputs.play-needed': invalid}, False)
         gate(android, 'ci-gate-android', values | {'needs.detect.outputs.bypass-android-test': invalid}, False)
 
 bypass_android = {
     'github.event_name': 'merge_group',
     'needs.detect.result': 'success',
     'needs.detect.outputs.skip': 'false',
+    'needs.detect.outputs.android-release': 'false',
     'needs.detect.outputs.needed': 'true',
-    'needs.detect.outputs.play-needed': 'true',
     'needs.detect.outputs.bypass-android-test': 'true',
     **{f'needs.{job}.result': 'skipped' for job in validation_jobs},
 }
 for job in validation_jobs:
     assert not condition(android[job], bypass_android), job
 gate(android, 'ci-gate-android', bypass_android, True)
-gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.play-needed': 'false'}, True)
-gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed': 'false'}, True)
 for event in ['pull_request', 'push', 'workflow_dispatch']:
     gate(android, 'ci-gate-android', bypass_android | {'github.event_name': event}, False)
-gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed': 'false', 'needs.detect.outputs.play-needed': 'false'}, False)
+gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.needed': 'false'}, False)
 for job in validation_jobs:
     for result in ['success', 'failure', 'cancelled']:
         gate(android, 'ci-gate-android', bypass_android | {f'needs.{job}.result': result}, False)
+
+# A release must run the full suite even when release-please lookup failed
+# and the ordinary merge queue is bypassed.
+outputs = android['detect']['outputs']
+for flag in ['true', '1', 'false']:
+    for skip, target in [('true', 'true'), ('false', 'true'), ('false', 'false')]:
+        inputs = {
+            'github.event_name': 'merge_group',
+            'steps.release.outputs.skip': skip,
+            'steps.target.outputs.android': target,
+            'steps.changes.outputs.needed': 'true',
+            'vars.CI_BYPASS_ANDROID_TEST': flag,
+        }
+        bypass = condition({'if': outputs['bypass-android-test']}, inputs)
+        assert bypass == (target == 'false' and flag != 'false')
+
+release_android = bypass_android | {
+    'needs.detect.outputs.skip': 'true',
+    'needs.detect.outputs.android-release': 'true',
+    'needs.detect.outputs.bypass-android-test': 'false',
+    **{f'needs.{job}.result': 'success' for job in validation_jobs},
+}
+for job in validation_jobs:
+    assert condition(android[job], release_android), job
+    for result in ['skipped', 'failure', 'cancelled']:
+        gate(android, 'ci-gate-android', release_android | {f'needs.{job}.result': result}, False)
+gate(android, 'ci-gate-android', release_android, True)
+gate(android, 'ci-gate-android', release_android | {'needs.detect.outputs.skip': 'false'}, True)
+gate(android, 'ci-gate-android', bypass_android | {'needs.detect.outputs.android-release': 'true'}, False)
+other_release = bypass_android | {
+    'needs.detect.outputs.skip': 'true',
+    'needs.detect.outputs.bypass-android-test': 'false',
+    'needs.detect.outputs.needed': '',
+}
+gate(android, 'ci-gate-android', other_release, True)
+for target in ['', 'unknown', 'true']:
+    gate(android, 'ci-gate-android', other_release | {'needs.detect.outputs.android-release': target}, False)
+
+# ci-gate-android and ci-gate-ios steps follow CI_BYPASS_ANDROID_TEST / CI_BYPASS_IOS_TEST
+# via continue-on-error on non-release runs (including pull_request) while keeping releases
+# and failed detect hard-gated.
+android_validate = next(s for s in android_gate['steps'] if s.get('name') == 'Validate CI results')
+android_download = next(s for s in android_gate['steps'] if s.get('name') == 'Download Debug device shard results')
+android_coverage = next(s for s in android_gate['steps'] if s.get('name') == 'Verify complete Debug device coverage')
+assert android_validate.get('id') == 'validate'
+assert android_download.get('id') == 'download'
+for step in [android_validate, android_download, android_coverage]:
+    for detect_result in ['success', 'failure']:
+        for release_flag in ['', 'false', 'true']:
+            for bypass_flag in ['true', '1', 'false', '']:
+                inputs = {
+                    'needs.detect.result': detect_result,
+                    'needs.detect.outputs.android-release': release_flag,
+                    'vars.CI_BYPASS_ANDROID_TEST': bypass_flag,
+                }
+                expected_coe = (
+                    detect_result == 'success'
+                    and release_flag != 'true'
+                    and bypass_flag in ('true', '1')
+                )
+                assert condition({'if': step['continue-on-error']}, inputs) == expected_coe, (step['name'], inputs)
+for step in android_gate['steps'][1:]:
+    assert "steps.validate.outcome == 'success'" in step['if'], step
+
+ios = workflow('ios')
+ios_gate = ios['ci-gate-ios']
+ios_validate = next(s for s in ios_gate['steps'] if s.get('name') == 'Validate iOS check results')
+ios_receipt = next(s for s in ios_gate['steps'] if s.get('name') == 'Record ordinary queue test evidence')
+assert ios_validate.get('id') == 'validate'
+assert "steps.validate.outcome == 'success'" in ios_receipt['if']
+for detect_result in ['success', 'failure']:
+    for release_flag in ['false', 'true', '']:
+        for bypass_flag in ['true', '1', 'false', '']:
+            inputs = {
+                'needs.detect.result': detect_result,
+                'needs.detect.outputs.release': release_flag,
+                'vars.CI_BYPASS_IOS_TEST': bypass_flag,
+            }
+            expected_coe = (
+                detect_result == 'success'
+                and release_flag == 'false'
+                and bypass_flag in ('true', '1')
+            )
+            assert condition({'if': ios_validate['continue-on-error']}, inputs) == expected_coe, inputs
 
 print('native-only workflow selection and gates: ok')
 PY

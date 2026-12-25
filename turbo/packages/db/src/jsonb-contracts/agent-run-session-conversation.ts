@@ -36,8 +36,12 @@ export interface AgentRunLaunchSnapshotV5 {
   schemaVersion: 5;
   /** Pinned at admission so terminal diagnostics use the same decision as dispatch. */
   debugRun?: true;
+  /** Only the first short prompt's successful completion can replace its provisional title. */
+  titleOnCompletion?: true;
   chatLaunch?: ChatLaunchTail;
   creditSteerThreshold?: number;
+  /** HKDF-keyed HMAC-SHA256 digest of the Codex binding's normalized member identity at launch. */
+  codexMemberDigest?: string;
   framework: "claude-code" | "codex" | "pi" | "antigravity";
   runnerProfile: string;
 }

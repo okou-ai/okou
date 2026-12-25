@@ -1,13 +1,12 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouCategoricalPalette
+import ai.okou.android.settings.CreditUsageDisplayLabel as UsageLabel
+import ai.okou.android.settings.CreditUsageKind as Kind
+import ai.okou.android.settings.UsagePackGrantType as GrantType
 import java.util.Locale
 import kotlin.time.Instant
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class CreditUsagePresentationTest {
@@ -24,14 +23,7 @@ class CreditUsagePresentationTest {
     fun earliestUsagePackExpiryPicksSoonestRemainingNonPerpetualGrant() {
         val now = Instant.parse("2026-12-20T00:00:00Z").toEpochMilliseconds()
         fun grant(id: String, amount: Long, remaining: Long, createdAt: String, expiresAt: String) =
-            UsagePackCreditGrant(
-                id,
-                UsagePackGrantType.PURCHASED,
-                amount,
-                remaining,
-                createdAt,
-                expiresAt,
-            )
+            UsagePackCreditGrant(id, GrantType.PURCHASED, amount, remaining, createdAt, expiresAt)
         val grants =
             listOf(
                 grant("g-zero", 100, 0, "2026-11-01T00:00:00Z", "2026-12-21T00:00:00Z"),
@@ -39,11 +31,9 @@ class CreditUsagePresentationTest {
                 grant("g-later", 200, 150, "2026-12-01T00:00:00Z", "2027-02-01T00:00:00Z"),
                 grant("g-sooner", 100, 50, "2026-11-15T00:00:00Z", "2027-01-10T00:00:00Z"),
             )
-        assertEquals(
-            Instant.parse("2027-01-10T00:00:00Z"),
-            earliestUsagePackExpiry(grants, UsagePackGrantType.PURCHASED, now),
-        )
-        assertNull(earliestUsagePackExpiry(grants, UsagePackGrantType.BONUS, now))
+        val expected = Instant.parse("2027-01-10T00:00:00Z")
+        assertEquals(expected, earliestUsagePackExpiry(grants, GrantType.PURCHASED, now))
+        assertNull(earliestUsagePackExpiry(grants, GrantType.BONUS, now))
     }
 
     @Test
@@ -115,7 +105,7 @@ class CreditUsagePresentationTest {
         val breakdown =
             listOf(
                 CreditUsageKindBreakdown(
-                    CreditUsageKind.MODEL,
+                    Kind.MODEL,
                     50.0,
                     listOf(
                         provider("auto", 30.0, "model"),
@@ -123,7 +113,7 @@ class CreditUsagePresentationTest {
                     ),
                 ),
                 CreditUsageKindBreakdown(
-                    CreditUsageKind.OTHER,
+                    Kind.OTHER,
                     25.0,
                     listOf(
                         provider("exa", 15.0, "web-search"),
@@ -133,25 +123,17 @@ class CreditUsagePresentationTest {
             )
 
         val segments = buildCreditUsageDisplaySegments(breakdown)
-        assertEquals(
-            listOf(CreditUsageKind.MODEL, CreditUsageKind.OTHER, CreditUsageKind.CONNECTOR),
-            segments.map { it.kind },
-        )
+        assertEquals(listOf(Kind.MODEL, Kind.OTHER, Kind.CONNECTOR), segments.map { it.kind })
         assertEquals(50.0, segments[0].credits, 0.001)
-        assertEquals(
-            CreditUsageDisplayLabel.Managed(CreditUsageManagedLabel.AppName),
-            segments[0].rows[0].label,
-        )
-        assertEquals(CreditUsageDisplayLabel.Name("Claude Sonnet 4"), segments[0].rows[1].label)
+        assertEquals(UsageLabel.Managed(CreditUsageManagedLabel.AppName), segments[0].rows[0].label)
+        assertEquals(UsageLabel.Name("Claude Sonnet 4"), segments[0].rows[1].label)
 
         assertEquals(10.0, segments[1].credits, 0.001)
-        assertEquals(CreditUsageDisplayLabel.Name("Custom Tool"), segments[1].rows.single().label)
+        assertEquals(UsageLabel.Name("Custom Tool"), segments[1].rows.single().label)
 
         assertEquals(15.0, segments[2].credits, 0.001)
-        assertEquals(
-            CreditUsageDisplayLabel.Managed(CreditUsageManagedLabel.DataSearch),
-            segments[2].rows.single().label,
-        )
+        val expected = UsageLabel.Managed(CreditUsageManagedLabel.DataSearch)
+        assertEquals(expected, segments[2].rows.single().label)
     }
 
     @Test
@@ -165,10 +147,8 @@ class CreditUsagePresentationTest {
                     CreditUsageDisplayEntry("video", "dreamina-seedance-2-5-260628", null, 40.0),
                 ),
             )
-        assertEquals(
-            listOf("Nano Banana 3", "Seedream 5.5", "FLUX 3.1 Image", "Seedance 2.5"),
-            rows.map { (it.label as CreditUsageDisplayLabel.Name).value },
-        )
+        val expected = listOf("Nano Banana 3", "Seedream 5.5", "FLUX 3.1 Image", "Seedance 2.5")
+        assertEquals(expected, rows.map { (it.label as UsageLabel.Name).value })
     }
 
     @Test
@@ -310,20 +290,16 @@ class CreditUsagePresentationTest {
             for (i in 0 until ordered.lastIndex) {
                 val leftEnd = ordered[i].leftPx + widths[ordered[i].index]
                 val nextStart = ordered[i + 1].leftPx
-                assertTrue(
-                    "Labels overlapped in rtl=$rtl: $leftEnd + 8 > $nextStart",
-                    leftEnd + 8f <= nextStart,
-                )
+                val diagnostic = "Labels overlapped in rtl=$rtl: $leftEnd + 8 > $nextStart"
+                assertTrue(diagnostic, leftEnd + 8f <= nextStart)
             }
         }
     }
 
     @Test
     fun projectUrlAcceptsOnlyCredentialFreeHttpsUrls() {
-        assertEquals(
-            "https://example.com/project",
-            licenseEntry(website = "https://example.com/project").projectUrl?.toString(),
-        )
+        val actual = licenseEntry(website = "https://example.com/project").projectUrl?.toString()
+        assertEquals("https://example.com/project", actual)
         listOf(
                 null,
                 "http://example.com/project",

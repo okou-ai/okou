@@ -35,6 +35,7 @@ import { queryBootstrapSkeleton } from "../../../test/bootstrap-skeleton.ts";
 import { SECOND_ATTACHMENT_THREAD_ID } from "./chat-attachment-test-helpers.ts";
 import {
   continuityAttachment,
+  continuityEventRow,
   continuityThread,
   installContinuityWorkspace,
 } from "./chat-continuity-test-helpers.ts";
@@ -64,6 +65,7 @@ import {
   assistantEvent,
   completedEvent,
   promptEvent,
+  publishRunUpdate,
   RUN_PATH,
   RUN_THREAD_ID,
 } from "./chat-run-test-fixtures.ts";
@@ -741,6 +743,61 @@ test("chat-continuity-history-006 acknowledging a steer replaces the main pendin
   });
   expect(within(other).queryByText(text)).toBeNull();
   expect(within(other).getByText("Side answer")).toBeInTheDocument();
+});
+
+test("Both panes keep their own prompts and replies when their histories advance to the same sequence", async () => {
+  const main = continuityThread(798, 1, "Launch");
+  const side = continuityThread(798, 2, "Budget");
+  function turn(threadId: string, question: string, answer: string) {
+    const runId = crypto.randomUUID();
+    return {
+      prompt: continuityEventRow(798, 1, threadId, "input.prompt", {
+        runId,
+        payload: {
+          userMessage: {
+            version: 1,
+            parts: [{ type: "text", text: question }],
+          },
+        },
+      }),
+      reply: continuityEventRow(798, 2, threadId, "output.message", {
+        runId,
+        payload: { content: answer },
+      }),
+    };
+  }
+  const launch = turn(main.id, "When is launch?", "Next Tuesday");
+  const budget = turn(side.id, "Who approves?", "Finance");
+  const prompts = [launch.prompt, budget.prompt];
+  const view = installContinuityWorkspace(context, {
+    caseId: 798,
+    threads: [main, side],
+    chatEventRows: prompts,
+  });
+  await setupPage({
+    context,
+    path: "/chats/" + main.id + "?pnl_type=chat&pnl_threadId=" + side.id,
+    ...view.pageOptions,
+  });
+  await screen.findByText("When is launch?");
+  await screen.findByText("Who approves?");
+  const left = within(
+    requiredElement(`[data-chat-thread-container-id="${main.id}"]`),
+  );
+  const right = within(
+    requiredElement(`[data-chat-thread-container-id="${side.id}"]`),
+  );
+  view.setChatEventRows([...prompts, budget.reply]);
+  publishRunUpdate(side.id);
+  await right.findByText("Finance");
+  view.setChatEventRows([...prompts, budget.reply, launch.reply]);
+  publishRunUpdate(main.id);
+  await left.findByText("Next Tuesday");
+  expect(left.getByText("When is launch?")).toBeInTheDocument();
+  expect(left.queryByText("Finance")).toBeNull();
+  expect(right.getByText("Who approves?")).toBeInTheDocument();
+  expect(right.getByText("Finance")).toBeInTheDocument();
+  expect(right.queryByText("Next Tuesday")).toBeNull();
 });
 
 test("chat-continuity-history-007 a thread opened in the side pane shows its own follow-up", async () => {

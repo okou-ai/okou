@@ -1,18 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_RUN
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant1
-import ai.okou.android.api.generated.SendRequestVariant4DestinationVariant2
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.runStep
-import ai.okou.android.settleAfter
-import ai.okou.android.testConfirmedChat
+import ai.okou.android.chat.ComposerInlineContent as InlineContent
 import java.io.IOException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -25,7 +17,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
-    private val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
+    private val thread = testConfirmedChat(title = "Planning")
     private val reply =
         testReply("Original output", id = CHAT_EVENT, runId = HISTORY_RUN, sourceSeqId = 3)
 
@@ -171,11 +163,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val original = service.firstInputs.single()
         assertEquals(CanonicalOptional.Present(null), original.model)
 
-        val rejection = service.gate()
-        service.firstWrite = {
-            rejection.await()
-            throw httpError(422)
-        }
+        val rejection = service.holdFirstInput { throw httpError(422) }
         val second = create(true, identity)
         runCurrent()
         val resumed = second.openFork()
@@ -244,11 +232,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         check { service, _, create ->
             val model = create(false, identity)
             runCurrent()
-            val receipt = service.gate()
-            service.firstWrite = {
-                receipt.await()
-                AcceptedInput(it.clientThreadId)
-            }
+            val receipt = service.holdFirstInput()
             val target = model.openFork()
             model.edit(target, "Branch")
             runStep { model.send(target) }
@@ -303,7 +287,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val target = ComposerTarget()
         val remote = ServerDraftTarget()
         val model = openModel(create, target)
-        model.edit(target, ComposerInlineContent(mentionChat.displayToken(), listOf(chatSpan)))
+        model.edit(target, InlineContent(mentionChat.displayToken(), listOf(chatSpan)))
         settleAfter { model.receiveShare("Shared text", emptyList()) }
         val state = model.uiState.value
         assertEquals("${mentionChat.displayToken()}\n\nShared text", state.entry(target).text)
@@ -325,7 +309,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
 
             val sameTitle = ComposerMentionTarget.Project(CHAT_PROJECT, mentionChat.title)
             val rebound = chatSpan.copy(target = sameTitle)
-            model.edit(existing, ComposerInlineContent(mentionChat.displayToken(), listOf(rebound)))
+            model.edit(existing, InlineContent(mentionChat.displayToken(), listOf(rebound)))
             advanceUntilIdle()
             assertTrue(service.saves.isEmpty())
             assertEquals(listOf(rebound), service.drafts[serverTarget]?.editableContent()?.mentions)
@@ -339,10 +323,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     fun firstInputSendsProjectReferenceWithoutPlainText() = check { service, _, create ->
         val target = ComposerTarget()
         val model = openModel(create, target)
-        model.edit(
-            target,
-            ComposerInlineContent(mentionProject.displayToken(), listOf(projectSpan)),
-        )
+        model.edit(target, InlineContent(mentionProject.displayToken(), listOf(projectSpan)))
         assertTrue(model.uiState.value.canSend(target))
         settleAfter { model.send(target) }
 
@@ -361,7 +342,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         val model = openModel(create)
         val text = "Read ${mentionChat.displayToken()} before starting"
         val spans = listOf(chatSpan.shiftedBy(5))
-        model.edit(existing, ComposerInlineContent(text, spans))
+        model.edit(existing, InlineContent(text, spans))
         settleAfter { model.send(existing) }
 
         val send = service.requests.single()
@@ -374,26 +355,17 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     fun rejectedFirstInputRestoresReferencesAlongsideNewerEdits() =
         check { service, store, create ->
             val target = ComposerTarget()
-            val release = service.gate()
-            service.firstWrite = {
-                release.await()
-                throw httpError(404, "NOT_FOUND")
-            }
+            val release = service.holdFirstInput { throw httpError(404, "NOT_FOUND") }
             val model = openModel(create, target)
-            model.edit(
-                target,
-                ComposerInlineContent(mentionProject.displayToken(), listOf(projectSpan)),
-            )
+            model.edit(target, InlineContent(mentionProject.displayToken(), listOf(projectSpan)))
             runStep { model.send(target) }
-            model.edit(target, ComposerInlineContent(mentionChat.displayToken(), listOf(chatSpan)))
+            model.edit(target, InlineContent(mentionChat.displayToken(), listOf(chatSpan)))
             settleAfter { release.complete(Unit) }
 
             val expected = listOf(projectSpan, chatSpan.shiftedBy(projectSpan.end + 2))
             val state = model.uiState.value
-            assertEquals(
-                "${mentionProject.displayToken()}\n\n${mentionChat.displayToken()}",
-                state.entry(target).text,
-            )
+            val expectedText = "${mentionProject.displayToken()}\n\n${mentionChat.displayToken()}"
+            assertEquals(expectedText, state.entry(target).text)
             assertEquals(expected, state.mentions(target))
             assertEquals(expected, store.load(identity).journal.drafts[target.key]?.mentions)
             assertFalse(state.entry(target).destinationUnavailable)
@@ -404,15 +376,11 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
     fun acceptedFirstInputMovesTheNextDraftAndItsSpansToTheExistingChat() =
         check { service, _, create ->
             val target = ComposerTarget()
-            val release = service.gate()
-            service.firstWrite = {
-                release.await()
-                AcceptedInput(it.clientThreadId)
-            }
+            val release = service.holdFirstInput()
             val model = openModel(create, target)
             model.edit(target, "First message")
             runStep { model.send(target) }
-            model.edit(target, ComposerInlineContent(mentionChat.displayToken(), listOf(chatSpan)))
+            model.edit(target, InlineContent(mentionChat.displayToken(), listOf(chatSpan)))
             settleAfter { release.complete(Unit) }
 
             val created = ComposerTarget(threadId = service.firstInputs.single().clientThreadId)
@@ -433,10 +401,8 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         assertEquals(ComposerPrefillResult.Ready, model.prefillNew(command))
         advanceUntilIdle()
         assertEquals(command + mentionChat.displayToken(), model.uiState.value.entry(target).text)
-        assertEquals(
-            listOf(chatSpan.shiftedBy(command.length)),
-            service.drafts[remote]?.editableContent()?.mentions,
-        )
+        val expectedList = listOf(chatSpan.shiftedBy(command.length))
+        assertEquals(expectedList, service.drafts[remote]?.editableContent()?.mentions)
     }
 
     @Test

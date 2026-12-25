@@ -110,6 +110,7 @@ internal data class InlineGalleryPage(
     val selected: Boolean,
     val imageRatio: Float?,
     val placeholder: Bitmap?,
+    val layout: MarkdownImageLayout = MarkdownImageLayout.Gallery,
 )
 
 @Composable
@@ -337,9 +338,12 @@ internal fun ConversationInlineImage(
         ) {
             if (bitmap != null) {
                 val ratio = bitmap.width.toFloat() / bitmap.height
-                val topCrop = gallery && !isVideo && ratio < MinimumGalleryRatio.toFloat()
+                val list = page?.layout == MarkdownImageLayout.List
+                val grid = page?.layout == MarkdownImageLayout.Grid
+                val topCrop =
+                    gallery && !list && !grid && !isVideo && ratio < MinimumGalleryRatio.toFloat()
                 val image =
-                    if (gallery)
+                    if (gallery && !list && !grid)
                         Modifier.aspectRatio(ratio.coerceAtLeast(MinimumGalleryRatio.toFloat()))
                             .align(if (isVideo) Alignment.Center else Alignment.CenterStart)
                             .clip(shape)
@@ -348,7 +352,7 @@ internal fun ConversationInlineImage(
                     remember(bitmap) { bitmap.asImageBitmap() },
                     contentDescription = null,
                     modifier = image.graphicsLayer { alpha = imageOpacity },
-                    contentScale = if (topCrop) ContentScale.Crop else ContentScale.Fit,
+                    contentScale = if (topCrop || list) ContentScale.Crop else ContentScale.Fit,
                     alignment = if (topCrop) Alignment.TopCenter else Alignment.Center,
                 )
                 if (playableVideo) {

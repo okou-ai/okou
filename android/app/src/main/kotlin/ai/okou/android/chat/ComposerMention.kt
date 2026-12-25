@@ -29,9 +29,20 @@ sealed interface ComposerMentionTarget {
 
     @Serializable
     @SerialName("remote_device")
-    data class Computer(val deviceId: String, val nameSnapshot: String) : Suggestion {
+    data class Computer(
+        val deviceId: String,
+        val nameSnapshot: String,
+        val chromeProfiles: List<ComputerChromeProfile> = emptyList(),
+    ) : Suggestion {
+        constructor(
+            reference: ComputerReference,
+        ) : this(reference.deviceId, reference.nameSnapshot, reference.chromeProfiles)
+
         override val title: String
             get() = nameSnapshot
+
+        fun toComputerReference(): ComputerReference =
+            ComputerReference(deviceId, nameSnapshot, chromeProfiles)
     }
 
     @Serializable
@@ -138,8 +149,7 @@ private fun String.hasValidMentionLength(maxCodePoints: Int) =
 internal fun ComposerMentionTarget.isValidMention(): Boolean =
     when (this) {
         is ComposerMentionTarget.Chat -> isStrictUuid(threadId) && titleSnapshot.isNotEmpty()
-        is ComposerMentionTarget.Computer ->
-            isStrictUuid(deviceId) && nameSnapshot.hasValidMentionLength(120)
+        is ComposerMentionTarget.Computer -> toComputerReference().isValid
         is ComposerMentionTarget.Project ->
             isStrictUuid(projectId) && nameSnapshot.hasValidMentionLength(120)
         is ComposerMentionTarget.Artifact -> isStrictUuid(artifactId) && titleSnapshot.isNotEmpty()
@@ -201,16 +211,21 @@ private fun JsonObject.isValidTemplate(): Boolean {
 
 // The serial names and fields of bound references match their message parts. Decode strictly
 // so a newer field (including a forwarded chat's runId) cannot disappear on the next save.
-internal fun JsonObject.mentionTarget(): ComposerMentionTarget? =
-    try {
+internal fun JsonObject.mentionTarget(): ComposerMentionTarget? {
+    if (stringField("type") == ComputerReferenceType) {
+        return decodeComputerReference()?.let(ComposerMentionTarget::Computer)
+    }
+    return try {
         Json.decodeFromJsonElement<ComposerMentionTarget>(this)
             .takeIf(ComposerMentionTarget::isValidMention)
     } catch (_: IllegalArgumentException) {
         null
     }
+}
 
 internal fun ComposerMentionTarget.messagePart() =
-    Json.encodeToJsonElement<ComposerMentionTarget>(this).jsonObject
+    if (this is ComposerMentionTarget.Computer) toComputerReference().toMessagePart()
+    else Json.encodeToJsonElement<ComposerMentionTarget>(this).jsonObject
 
 internal data class ComposerTextChange(val start: Int, val removed: String, val inserted: String)
 

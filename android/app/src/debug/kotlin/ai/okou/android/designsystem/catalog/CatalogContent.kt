@@ -10,8 +10,6 @@ import ai.okou.android.chat.MarkdownBlocks
 import ai.okou.android.chat.markdownBlocks
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.content.ChatCardActions
-import ai.okou.android.designsystem.components.content.ChatCardButton
-import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
 import ai.okou.android.designsystem.components.content.ChatCardHeader
 import ai.okou.android.designsystem.components.content.ChatCardSummary
 import ai.okou.android.designsystem.components.content.ChatCardSurface
@@ -113,12 +111,13 @@ internal fun CatalogContent() {
                         Text("Draft · waiting for you")
                     }
                     ChatCardActions {
-                        ChatCardButton(
-                            "Send",
+                        OkouActionButton("Send", onClick = {})
+                        OkouActionButton(
+                            "Discard",
                             onClick = {},
-                            emphasis = ChatCardButtonEmphasis.Primary,
+                            treatment = OkouActionTreatment.Outline,
+                            destructive = true,
                         )
-                        ChatCardButton("Discard", onClick = {}, destructive = true)
                     }
                 }
             }

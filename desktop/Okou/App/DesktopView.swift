@@ -1207,6 +1207,9 @@ struct DesktopView: View {
         settingsPermissionRow(
           "Screen Recording", granted: model.permissions["screenRecording"].bool == true,
           screen: true)
+        if let hooks = model.localAgentHooks, hooks.hasDetectedTools {
+          codingAgentsPermissionRow(hooks)
+        }
       } header: {
         Text("Permissions")
       } footer: {
@@ -1296,6 +1299,82 @@ struct DesktopView: View {
         }
       }
     }
+  }
+  @ViewBuilder
+  private func codingAgentsPermissionRow(_ hooks: LocalAgentHooksHealth) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+      LabeledContent {
+        if model.localAgentHooksBusy {
+          ProgressView().controlSize(.small)
+        } else if hooks.allReady {
+          HStack(spacing: 8) {
+            Label {
+              Text("Enabled")
+            } icon: {
+              Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            Menu {
+              Button("Re-check") { model.refreshLocalAgentHooks() }
+              Divider()
+              Button("Disable", role: .destructive) { model.disableLocalAgentHooks() }
+            } label: {
+              Image(systemName: "ellipsis.circle")
+                .foregroundStyle(.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel(String(localized: "Manage Coding Agents"))
+          }
+        } else {
+          HStack(spacing: 8) {
+            Button(hooks.needsUpdate ? String(localized: "Update") : String(localized: "Enable")) {
+              model.enableLocalAgentHooks()
+            }
+            if hooks.anyReady {
+              Button("Disable", role: .destructive) {
+                model.disableLocalAgentHooks()
+              }
+            }
+          }
+        }
+      } label: {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Coding Agents")
+          Text(codingAgentsSubtitle(hooks))
+            .font(.system(size: 11.5))
+            .foregroundStyle(.secondary)
+        }
+      }
+      if let notice = model.localAgentHooksNotice {
+        Text(notice)
+          .font(.system(size: 11.5))
+          .foregroundStyle(.secondary)
+      }
+      if let error = model.localAgentHooksError {
+        Text(error)
+          .font(.system(size: 11.5))
+          .foregroundStyle(.red)
+          .lineLimit(2)
+      }
+    }
+  }
+  private func codingAgentsSubtitle(_ hooks: LocalAgentHooksHealth) -> String {
+    let tools = hooks.detectedNames.joined(separator: ", ")
+    if hooks.allReady {
+      return String(
+        format: String(localized: "%@ · Live status and approvals in Okou."),
+        tools)
+    }
+    if hooks.needsUpdate {
+      let pending = hooks.pendingNames.joined(separator: ", ")
+      return String(
+        format: String(localized: "Update %@ to sync status and approve requests from Okou."),
+        pending)
+    }
+    return String(
+      format: String(localized: "Sync %@ status and approve permission requests from Okou."),
+      tools)
   }
   private var diagnostics: some View {
     VStack(alignment: .leading, spacing: 16) {

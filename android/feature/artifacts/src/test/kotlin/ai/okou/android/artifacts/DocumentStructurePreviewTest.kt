@@ -6,25 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasStateDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -159,10 +145,8 @@ internal class DocumentStructurePreviewTest : ArtifactPreviewFixture() {
             checkNotNull(documentStructure("xml", content)).nodes.filter {
                 !it.value.isNullOrBlank()
             }
-        assertEquals(
-            listOf(content.indexOf("first"), content.indexOf("last")),
-            texts.map { it.sourceOffset },
-        )
+        val expected = listOf(content.indexOf("first"), content.indexOf("last"))
+        assertEquals(expected, texts.map { it.sourceOffset })
         assertEquals("\n  \n  \n  first & second", texts.first().copy())
         val multiline = "<x>\n  <item\n    title='literal id=value'\n    id='target'/>\n</x>"
         val id = checkNotNull(documentStructure("xml", multiline)).nodes.last()

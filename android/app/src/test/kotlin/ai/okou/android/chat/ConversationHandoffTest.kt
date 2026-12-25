@@ -1,18 +1,15 @@
 package ai.okou.android.chat
 
+import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.SuspendGate
-import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.httpError
+import ai.okou.android.chat.FollowupDelivery as Delivery
 import ai.okou.android.chat.FollowupState.*
-import ai.okou.android.completeOnExit
-import ai.okou.android.runStep
 import ai.okou.android.settings.WorkspaceBillingSummary
-import ai.okou.android.settleAfter
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -37,7 +34,7 @@ class ConversationHandoffTest {
     private fun authorized(id: String = authorization) =
         HandoffResult(HandoffStatus.Authorized, authorizationId = id)
 
-    private fun receipt(delivery: FollowupDelivery = FollowupDelivery.Sent) =
+    private fun receipt(delivery: Delivery = Delivery.Sent) =
         historyWithInput(thread, authorization, delivery)
 
     private inner class Env(
@@ -143,13 +140,8 @@ class ConversationHandoffTest {
             request(relativePaywall),
         )
         val malformedPaywall = "/?settings=billing&billingView=plans&presentationPaywallRun=invalid"
-        assertEquals(
-            ConversationHandoff.Plan(
-                "${BuildConfig.WEB_ORIGIN}$malformedPaywall",
-                presentationPaywall = false,
-            ),
-            request(malformedPaywall),
-        )
+        val expected = ConversationHandoff.Plan("${BuildConfig.WEB_ORIGIN}$malformedPaywall")
+        assertEquals(expected, request(malformedPaywall))
     }
 
     @Test
@@ -433,19 +425,16 @@ class ConversationHandoffTest {
             activate(consentReq)
             cont()
             assertEquals(Failed, observed().followup)
-            history.value = receipt(FollowupDelivery.Sent)
+            history.value = receipt(Delivery.Sent)
             assertEquals(Sent, observed().followup)
-            history.value = receipt(FollowupDelivery.Revoked)
+            history.value = receipt(Delivery.Revoked)
             assertEquals(Revoked, observed().followup)
         }
-        handoffTest(
-            { authorized() },
-            history = MutableStateFlow(receipt(FollowupDelivery.Rejected)),
-        ) {
+        handoffTest({ authorized() }, history = MutableStateFlow(receipt(Delivery.Rejected))) {
             activate(consentReq)
             assertEquals(Rejected, observed().followup)
             // Final rejected disposition survives older Sent history evidence.
-            history.value = receipt(FollowupDelivery.Sent)
+            history.value = receipt(Delivery.Sent)
             assertEquals(Rejected, observed().followup)
         }
     }
@@ -462,7 +451,7 @@ class ConversationHandoffTest {
         ) {
             activate(consentReq)
             cont("Continue")
-            history.value = receipt(FollowupDelivery.Revoked)
+            history.value = receipt(Delivery.Revoked)
             release(sendGate, settle = true)
             history.value = ConversationUiState()
             assertEquals(Revoked, followup())

@@ -523,9 +523,7 @@ class ConnectorPolicyApprovalStoreTest {
             val visible = policy.observeEntry(id, request).stateIn(backgroundScope)
             assertFalse(ready.needsPolicyChange)
 
-            fun advanceMinute() {
-                runStep { advanceTimeBy(60.seconds) }
-            }
+            fun advanceMinute() = runStep { advanceTimeBy(60.seconds) }
 
             advanceMinute()
             assertEquals(setOf(calendar), visible.value?.permissionsNeedingChange)
@@ -743,8 +741,7 @@ class ConnectorPolicyApprovalStoreTest {
                         requestId = id,
                     ),
                 )
-            val ready = policy.activateReady(id, request)
-            assertTrue(ready.needsPolicyChange)
+            assertTrue(policy.activateReady(id, request).needsPolicyChange)
 
             policy.chooseAndAssert(id, Dur.Week)
             policy.deactivate(id)
@@ -752,8 +749,7 @@ class ConnectorPolicyApprovalStoreTest {
             assertEquals(Dur.Week, restored.chosenDuration)
 
             policy.confirmPolicy(id, restored)
-            val applied = policy.awaitPhase(id, Phase.Applied)
-            assertNull(applied.chosenDuration)
+            assertNull(policy.awaitPhase(id, Phase.Applied).chosenDuration)
             assertEquals(listOf(account to "7d"), fixture.memberApprovalDurations.toList())
         }
 }

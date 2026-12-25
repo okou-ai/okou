@@ -6,17 +6,9 @@ import ai.okou.android.api.generated.ChatResponseFeedbackRequest
 import ai.okou.android.api.generated.ChatResponseFeedbackRequestReasonsItem as Reason
 import ai.okou.android.api.httpError
 import ai.okou.android.runStep
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -144,14 +136,21 @@ internal class ResponseFeedbackModelTest {
             assertTrue(owner.state.value.canRate)
         }
 
+    private fun TestScope.leaveWithPendingVote(
+        owner: ResponseFeedbackModel,
+    ): CompletableDeferred<Unit> {
+        val release = CompletableDeferred<Unit>()
+        service.beforeWrite = { release.await() }
+        runStep { owner.rate("reply", Rating.UP) }
+        owner.endVisit()
+        return release
+    }
+
     @Test
     fun reopeningWaitsForEachPendingVoteAndRemovalBeforeRefreshing() = feedbackTest { owner ->
         open(owner, "reply")
         for (expected in listOf(Rating.UP, null)) {
-            val release = CompletableDeferred<Unit>()
-            service.beforeWrite = { release.await() }
-            runStep { owner.rate("reply", Rating.UP) }
-            owner.endVisit()
+            val release = leaveWithPendingVote(owner)
             load(owner)
             assertFalse(owner.state.value.canRate)
             owner.rate("reply", Rating.UP)
@@ -165,10 +164,7 @@ internal class ResponseFeedbackModelTest {
     @Test
     fun anotherChatCanLoadWhileTheOriginalChatWaitsForItsSave() = feedbackTest { owner ->
         open(owner, "reply")
-        val release = CompletableDeferred<Unit>()
-        service.beforeWrite = { release.await() }
-        runStep { owner.rate("reply", Rating.UP) }
-        owner.endVisit()
+        val release = leaveWithPendingVote(owner)
         open(owner, "another", thread = "other")
         assertTrue(owner.state.value.canRate)
         assertTrue(owner.state.value.ratings.isEmpty())
@@ -186,10 +182,7 @@ internal class ResponseFeedbackModelTest {
     fun aSaveCompletingOnAnotherChatCannotChangeItsSelectionOrDismissItsDraft() =
         feedbackTest { owner ->
             open(owner, "reply")
-            val release = CompletableDeferred<Unit>()
-            service.beforeWrite = { release.await() }
-            runStep { owner.rate("reply", Rating.UP) }
-            owner.endVisit()
+            val release = leaveWithPendingVote(owner)
             open(owner, "another", thread = "other")
             owner.rate("another", Rating.DOWN)
             runStep { release.complete(Unit) }

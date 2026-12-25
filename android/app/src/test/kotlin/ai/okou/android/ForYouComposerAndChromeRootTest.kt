@@ -9,41 +9,11 @@ import ai.okou.android.foryou.ForYouCard
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertTouchWidthIsEqualTo
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.waitUntilExactlyOneExists
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -125,10 +95,8 @@ internal class ForYouRetainedActionRootTest : ForYouRootFixture() {
         awaitText(NEXT_SUGGESTION_TITLE)
         assertEquals(1, feed.consumes.size)
         assertEquals(1, feed.composer.created.size)
-        assertEquals(
-            "Organize the interview notes.",
-            feed.composer.inputs.values.single().string("prompt"),
-        )
+        val actual = feed.composer.inputs.values.single().string("prompt")
+        assertEquals("Organize the interview notes.", actual)
     }
 
     @Test
@@ -213,10 +181,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         input.performTextInput("@pers")
         val choice = str(R.string.composer_mention_chat_item, "Personal chat")
         awaitDescription(choice, 8_000).performClick()
-        assertEquals(
-            "@Personal chat ",
-            input.fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-        )
+        input.assertRawDraft("@Personal chat ")
         input.assertTextContains("Chat", substring = true)
         send.assertIsEnabled().performClick()
         awaitText(NEXT_SUGGESTION_TITLE)
@@ -253,7 +218,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val menu = tag("workspace_popup")
         val anchor = dockDismiss.getUnclippedBoundsInRoot()
         // The menu opens at the button instead of covering the page.
-        assertTrue(menu.assertIsDisplayed().getUnclippedBoundsInRoot().right <= anchor.right + 4.dp)
+        assertTrue(menu.displayedBounds().right <= anchor.right + 4.dp)
         releaseLatches(requestGate.release) {
             text(label(R.string.for_you_feedback_dismiss)).performScrollTo().performTouchInput {
                 click()
@@ -296,7 +261,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val title = tag("for_you_card_title")
         val option = text("Start a new chat and send")
         val restingTitle = title.getUnclippedBoundsInRoot()
-        val restingOption = option.assertIsDisplayed().getUnclippedBoundsInRoot()
+        val restingOption = option.displayedBounds()
         val restingDock = dockWrite.getUnclippedBoundsInRoot()
         val input = tag("message_input")
         compose.runWithManualClock {
@@ -305,11 +270,9 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
             advanceFrame()
             advance(96)
             // Part way, the directions are still leaving while the input is already growing.
-            option.assertExists()
-            input.assertExists()
+            assertExists(option, input)
             advance(1_000)
-            option.assertDoesNotExist()
-            dockWrite.assertDoesNotExist()
+            assertMissing(option, dockWrite)
             compose.runOnIdle { forYouModel().closeDirection(FIRST_SUGGESTION) }
             advanceFrame()
             advance(96)
@@ -399,7 +362,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertConversationTitleStyle(node(newChatTitle))
         desc(label(UiR.string.okou_back)).performClick()
         awaitTagNode("for_you_entry").performClick()
-        val forYouTitle = hasText(label(R.string.for_you)).and(hasClickAction().not())
+        val forYouTitle = hasText(label(UiR.string.for_you)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(forYouTitle, 10_000)
         assertTitleStyle(node(forYouTitle), OkouTypography.titleLarge)
         desc(label(UiR.string.okou_back)).performClick()
@@ -419,7 +382,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         compose.waitUntilExactlyOneExists(welcomeTitle, 10_000)
         assertConversationTitleStyle(node(welcomeTitle))
         tag("for_you_entry").performClick()
-        val forYouTitle = hasText(label(R.string.for_you)).and(hasClickAction().not())
+        val forYouTitle = hasText(label(UiR.string.for_you)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(forYouTitle, 10_000)
         assertTitleStyle(node(forYouTitle), OkouTypography.titleLarge)
     }
@@ -568,8 +531,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertEquals(fixture.feedback[0], fixture.feedback[1])
     }
 
-    private fun nonClickableText(label: String) = hasText(label) and hasClickAction().not()
-
     private fun await(matcher: SemanticsMatcher) {
         awaitMatch(matcher).assertIsDisplayed()
     }
@@ -604,26 +565,6 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         assertEquals(GeistFontFamily, layout.layoutInput.style.fontFamily)
     }
 
-    private fun assertTextStyle(node: SemanticsNodeInteraction, style: TextStyle) =
-        assertTextStyle(node, style.fontSize, style.lineHeight, style.fontWeight)
-
-    private fun assertTextStyle(
-        node: SemanticsNodeInteraction,
-        fontSize: TextUnit,
-        lineHeight: TextUnit,
-        fontWeight: FontWeight?,
-        letterSpacing: TextUnit? = null,
-    ) {
-        val layout = node.assertIsDisplayed().textLayoutResult()
-        val style = layout.layoutInput.style
-        assertEquals(1, layout.lineCount)
-        assertEquals(fontSize, style.fontSize)
-        assertEquals(lineHeight, style.lineHeight)
-        if (letterSpacing != null) assertEquals(letterSpacing, style.letterSpacing)
-        assertEquals(fontWeight, style.fontWeight)
-        assertEquals(GeistFontFamily, style.fontFamily)
-    }
-
     private fun assertMatchingFrames(
         twoPanes: Boolean = false,
         imeHeight: Dp = 0.dp,
@@ -635,16 +576,15 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         val card = tag("chat_input_card")
         val back = desc(label(UiR.string.okou_back))
         fun frame(action: Int): DpRect {
-            val bounds = card.assertIsDisplayed().getUnclippedBoundsInRoot()
+            val bounds = card.displayedBounds()
             val plusNode = tag("chat-options-button").assertIsDisplayed()
             plusNode.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
             val plus = plusNode.getUnclippedBoundsInRoot()
-            val editor = tag("message_input").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val editor = tag("message_input").displayedBounds()
             val actionNode = desc(label(action)).assertIsDisplayed()
             actionNode.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
             val button = actionNode.getUnclippedBoundsInRoot()
-            val send =
-                desc(label(UiR.string.composer_send)).assertIsDisplayed().getUnclippedBoundsInRoot()
+            val send = desc(label(UiR.string.composer_send)).displayedBounds()
             // The compact capsule (iOS OkouComposerSurface): `+` flush at its start, the text
             // 8 dp after it, then the microphone and send, whose 48 dp targets end flush.
             assertEquals(bounds.left, plus.left)
@@ -661,11 +601,11 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         // (`expandsInput` includes `writesDirection`): `+` sits on the open toolbar row, 4 dp from
         // the rounded edge, and the text at the open inset.
         fun openFrame(action: Int): DpRect {
-            val bounds = card.assertIsDisplayed().getUnclippedBoundsInRoot()
+            val bounds = card.displayedBounds()
             val plusNode = tag("chat-options-button").assertIsDisplayed()
             plusNode.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
             val plus = plusNode.getUnclippedBoundsInRoot()
-            val editor = tag("message_input").assertIsDisplayed().getUnclippedBoundsInRoot()
+            val editor = tag("message_input").displayedBounds()
             desc(label(action))
                 .assertIsDisplayed()
                 .assertTouchWidthIsEqualTo(48.dp)
@@ -729,7 +669,7 @@ internal class ForYouComposerAndChromeRootTest : ForYouRootFixture() {
         // The input stands on the dock's edges, which are the card's, at its readable width.
         assertEquals(dockStart, forYou.left)
         assertEquals(dockEnd, forYou.right)
-        val chip = tag("composer_destination").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val chip = tag("composer_destination").displayedBounds()
         assertEquals(forYou.left, chip.left)
     }
 

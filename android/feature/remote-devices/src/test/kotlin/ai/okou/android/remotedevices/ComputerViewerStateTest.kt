@@ -1,25 +1,16 @@
 package ai.okou.android.remotedevices
 
+import ai.okou.android.remotedevices.ComputerViewerState as ViewerState
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComputerViewerStateTest {
-    private val viewer = ComputerViewerState()
+    private val viewer = ViewerState()
 
-    private fun open(mode: ComputerMode): ComputerViewerState.Attempt {
+    private fun open(mode: ComputerMode): ViewerState.Attempt {
         viewer.open(mode)
         return checkNotNull(viewer.page.value).attempt
     }
@@ -35,15 +26,15 @@ internal class ComputerViewerStateTest {
                 }
             }
         viewer.toggleFullscreen()
-        assertTrue((viewer.page.value as ComputerViewerState.Active).fullscreen)
+        assertTrue((viewer.page.value as ViewerState.Active).fullscreen)
         viewer.back()
-        assertFalse((viewer.page.value as ComputerViewerState.Active).fullscreen)
+        assertFalse((viewer.page.value as ViewerState.Active).fullscreen)
         assertTrue(connection.isActive)
 
         viewer.toggleFullscreen()
         viewer.interrupt()
         assertTrue(connection.isCancelled)
-        val recovery = viewer.page.value as ComputerViewerState.Recovery
+        val recovery = viewer.page.value as ViewerState.Recovery
         assertEquals(ViewerFailure.Disconnected, recovery.reason)
         viewer.back()
         assertNull(viewer.page.value)
@@ -53,12 +44,9 @@ internal class ComputerViewerStateTest {
     fun verificationMayPauseButAClosedAttemptCannotAcquireAHost() = runTest {
         val attempt = open(ComputerMode.Terminal)
         viewer.interrupt()
-        assertTrue(viewer.page.value is ComputerViewerState.Verifying)
+        assertTrue(viewer.page.value is ViewerState.Verifying)
         viewer.connect(attempt) { throw CancellationException("verification dismissed") }
-        assertEquals(
-            ViewerFailure.Access,
-            (viewer.page.value as ComputerViewerState.Recovery).reason,
-        )
+        assertEquals(ViewerFailure.Access, (viewer.page.value as ViewerState.Recovery).reason)
         viewer.close()
         viewer.connect(attempt) { error("closed attempt restarted") }
         assertNull(viewer.page.value)
@@ -92,7 +80,7 @@ internal class ComputerViewerStateTest {
             }
         finish.complete(Unit)
         old.join()
-        assertSame(desktop, (viewer.page.value as ComputerViewerState.Active).attempt)
+        assertSame(desktop, (viewer.page.value as ViewerState.Active).attempt)
         viewer.interrupt()
         assertTrue(active.isCancelled)
         val retry = open(ComputerMode.Desktop)
@@ -110,20 +98,14 @@ internal class ComputerViewerStateTest {
             viewer.toggleFullscreen()
         }
         viewer.toggleFullscreen()
-        assertEquals(
-            ViewerFailure.Disconnected,
-            (viewer.page.value as ComputerViewerState.Recovery).reason,
-        )
+        assertEquals(ViewerFailure.Disconnected, (viewer.page.value as ViewerState.Recovery).reason)
         viewer.connect(first) { error("failed attempt restarted") }
         val retry = open(ComputerMode.Desktop)
         viewer.connect(retry) { acquired ->
             acquired("screen")
-            assertFalse((viewer.page.value as ComputerViewerState.Active).fullscreen)
+            assertFalse((viewer.page.value as ViewerState.Active).fullscreen)
             throw SessionException(ViewerFailure.Unsupported)
         }
-        assertEquals(
-            ViewerFailure.Unsupported,
-            (viewer.page.value as ComputerViewerState.Recovery).reason,
-        )
+        assertEquals(ViewerFailure.Unsupported, (viewer.page.value as ViewerState.Recovery).reason)
     }
 }

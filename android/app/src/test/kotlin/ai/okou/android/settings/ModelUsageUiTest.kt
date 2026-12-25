@@ -1,39 +1,16 @@
 package ai.okou.android.settings
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.SettingsApiFixture
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.closeAndDrainReadyJobs
-import ai.okou.android.completeOnExit
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.openChatListSettings
 import ai.okou.android.preferences.MemberPreferences
-import ai.okou.android.testPreferences
-import ai.okou.android.withKeyboardInput
 import android.content.Intent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
@@ -75,11 +52,7 @@ class ModelUsageApplication : TestOkouApplication() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ModelUsageApplication::class,
-)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = ModelUsageApplication::class)
 internal class ModelUsageUiTest : MainActivityFixture() {
     private val app
         get() = compose.activity.application as ModelUsageApplication
@@ -202,10 +175,8 @@ internal class ModelUsageUiTest : MainActivityFixture() {
         compose.waitForIdle()
         compose.waitUntil(10_000) { app.fixture.modelUsageReads.size >= 2 }
         awaitText("170K")
-        assertEquals(
-            listOf("today" to "Asia/Tokyo", "today" to "America/Los_Angeles"),
-            app.fixture.modelUsageReads.toList(),
-        )
+        val expectedList = listOf("today" to "Asia/Tokyo", "today" to "America/Los_Angeles")
+        assertEquals(expectedList, app.fixture.modelUsageReads.toList())
     }
 
     @Test

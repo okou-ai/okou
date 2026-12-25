@@ -32,7 +32,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -142,23 +142,32 @@ fun <T : Any> WorkspaceFilterRow(
     CompositionLocalProvider(LocalBringIntoViewSpec provides revealSpec) {
         Row(
             modifier
-                .drawWithContent {
-                    drawContent()
-                    val rtl = layoutDirection == LayoutDirection.Rtl
-                    val transparent = ground.copy(alpha = 0f)
-                    if (if (rtl) scroll.canScrollForward else scroll.canScrollBackward) {
-                        drawRect(
-                            Brush.horizontalGradient(listOf(ground, transparent), endX = fade),
-                            size = Size(fade, size.height),
-                        )
+                .drawWithCache {
+                    if (size.width <= 0f || size.height <= 0f) {
+                        return@drawWithCache onDrawWithContent { drawContent() }
                     }
-                    if (if (rtl) scroll.canScrollBackward else scroll.canScrollForward) {
-                        val x = size.width - fade
-                        drawRect(
-                            Brush.horizontalGradient(listOf(transparent, ground), startX = x),
-                            topLeft = Offset(x, 0f),
-                            size = Size(fade, size.height),
+                    val transparent = ground.copy(alpha = 0f)
+                    val fadeWidth = fade.coerceAtMost(size.width)
+                    val leadingBrush =
+                        Brush.horizontalGradient(listOf(ground, transparent), endX = fadeWidth)
+                    val trailingX = size.width - fadeWidth
+                    val trailingBrush =
+                        Brush.horizontalGradient(
+                            listOf(transparent, ground),
+                            startX = trailingX,
+                            endX = size.width,
                         )
+                    val fadeSize = Size(fadeWidth, size.height)
+                    val trailingOffset = Offset(trailingX, 0f)
+                    onDrawWithContent {
+                        drawContent()
+                        val rtl = layoutDirection == LayoutDirection.Rtl
+                        if (if (rtl) scroll.canScrollForward else scroll.canScrollBackward) {
+                            drawRect(leadingBrush, size = fadeSize)
+                        }
+                        if (if (rtl) scroll.canScrollBackward else scroll.canScrollForward) {
+                            drawRect(trailingBrush, topLeft = trailingOffset, size = fadeSize)
+                        }
                     }
                 }
                 .horizontalScroll(scroll, enabled = enabled)

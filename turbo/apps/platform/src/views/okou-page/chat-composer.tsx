@@ -1459,7 +1459,7 @@ function PresentationTemplateThemeSwatch({
   return (
     <span
       aria-hidden
-      className="flex h-5 w-8 shrink-0 flex-col justify-between rounded p-1 ring-1 ring-inset ring-black/10"
+      className="flex h-5 w-8 shrink-0 flex-col justify-between rounded p-1 ring-1 ring-inset ring-foreground/10"
       style={{ backgroundColor: theme.colors[0] }}
     >
       <span
@@ -1947,8 +1947,8 @@ function BrandGuideGallery({
   readonly pages: readonly string[];
 }) {
   const index = useGet(signals.template.imagePage$);
-  const select = useSet(signals.template.imagePage$);
-  const startSwipe = useSet(signals.template.swipeStart$);
+  const select = useSet(signals.template.selectImagePage$);
+  const startSwipe = useSet(signals.template.beginImageSwipe$);
   const endSwipe = useSet(signals.template.swipeImagePage$);
   const focus = useSet(signals.template.focusTemplatePreviewRef$);
   return (

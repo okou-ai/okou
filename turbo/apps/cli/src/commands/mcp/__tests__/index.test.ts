@@ -24,6 +24,7 @@ import {
 } from "vitest";
 
 import { server } from "../../../mocks/server";
+import { controlledDeadline } from "../../../test-fixtures/deadline";
 import { registerRequestedCommand } from "../../../okou";
 import {
   customConnector,
@@ -31,7 +32,7 @@ import {
   stubCustomConnectors,
   stubRunMcpConnectors,
 } from "../../__tests__/helpers/custom-connectors";
-import { mcpCommand } from "../index";
+import { createMcpCallCommand, mcpCommand } from "../index";
 
 const CONNECTOR_ID = "44444444-4444-4444-8444-444444444444";
 const MCP_ENDPOINT = "https://mcp.example.test/server";
@@ -72,6 +73,23 @@ async function waitForRequestAbort(request: Request): Promise<void> {
       { once: true },
     );
   });
+}
+
+// Expire the command's single budget only once the target request is in flight.
+function controlledCall() {
+  const deadline = controlledDeadline(1000);
+  const command = new Command("mcp").addCommand(
+    createMcpCallCommand(deadline.start),
+  );
+  return {
+    command,
+    async expire(request: Request) {
+      const aborted = waitForRequestAbort(request);
+      deadline.expire(request);
+      await aborted;
+    },
+    expectCancelled: deadline.expectCancelled,
+  };
 }
 
 function processExit(): never {
@@ -304,13 +322,14 @@ describe("okou mcp command", () => {
   it.each(["disconnect", "deadline", "gateway timeout"])(
     "stops before calling the provider when the permission check fails with a %s",
     async (reason) => {
+      const call = controlledCall();
       const { account, bodies } = stubAccountTool(async (request) => {
         if (reason === "gateway timeout")
           return new HttpResponse(null, { status: 504 });
-        if (reason === "deadline") await waitForRequestAbort(request);
+        if (reason === "deadline") await call.expire(request);
         return HttpResponse.error();
       });
-      await mcpCommand.parseAsync([
+      await call.command.parseAsync([
         "node",
         "okou",
         "call",
@@ -341,6 +360,7 @@ describe("okou mcp command", () => {
           arguments: { id: "123" },
         },
       ]);
+      if (reason === "deadline") call.expectCancelled();
     },
   );
 
@@ -1808,6 +1828,7 @@ describe("okou mcp command", () => {
   });
 
   it("keeps scope reauthorization inside the command deadline", async () => {
+    const call = controlledCall();
     stubConnectorList();
     const seen = stubMcpServer({
       era: "modern",
@@ -1819,7 +1840,7 @@ describe("okou mcp command", () => {
       http.post(
         "http://localhost:3000/api/mcp-connectors/oauth2/reauthorize",
         async ({ request }) => {
-          await waitForRequestAbort(request);
+          await call.expire(request);
           return HttpResponse.json({
             kind: "oauth",
             authorizationUrl: "https://authorize.example.test/consent",
@@ -1830,7 +1851,7 @@ describe("okou mcp command", () => {
     );
 
     await expect(
-      mcpCommand.parseAsync([
+      call.command.parseAsync([
         "node",
         "okou",
         "call",
@@ -1842,6 +1863,8 @@ describe("okou mcp command", () => {
         "1s",
       ]),
     ).rejects.toThrow("process.exit called");
+
+    call.expectCancelled();
 
     expect(outputText(consoleError)).toContain("timed out after 1s");
     expect(
@@ -2610,6 +2633,7 @@ describe("okou mcp command", () => {
   });
 
   it("preserves the primary failure when cleanup reaches the deadline", async () => {
+    const call = controlledCall();
     stubConnectorList();
     stubMcpServer({
       era: "legacy",
@@ -2622,13 +2646,13 @@ describe("okou mcp command", () => {
         ],
       ],
       deleteResponse: async (request) => {
-        await waitForRequestAbort(request);
+        await call.expire(request);
         return new HttpResponse(null, { status: 204 });
       },
     });
 
     await expect(
-      mcpCommand.parseAsync([
+      call.command.parseAsync([
         "node",
         "okou",
         "call",
@@ -2642,6 +2666,7 @@ describe("okou mcp command", () => {
     ).rejects.toThrow("process.exit called");
 
     const errors = outputText(consoleError);
+    call.expectCancelled();
     expect(errors).toContain('MCP tool "missing" was not found');
     expect(errors).not.toContain("timed out");
   });
@@ -2779,6 +2804,7 @@ describe("okou mcp command", () => {
   });
 
   it("cancels a stalled account lookup before any tool can run", async () => {
+    const call = controlledCall();
     const { bodies } = stubAccountTool(() => {
       return HttpResponse.json({
         kind: "ready",
@@ -2790,12 +2816,12 @@ describe("okou mcp command", () => {
       http.get(
         "http://localhost:3000/api/mcp-connectors",
         async ({ request }) => {
-          await waitForRequestAbort(request);
+          await call.expire(request);
           return HttpResponse.json({ connectors: [] });
         },
       ),
     );
-    await mcpCommand.parseAsync([
+    await call.command.parseAsync([
       "node",
       "okou",
       "call",
@@ -2807,6 +2833,7 @@ describe("okou mcp command", () => {
       "1s",
       "--json",
     ]);
+    call.expectCancelled();
     expect(process.exitCode).toBe(1);
     expect(JSON.parse(outputText(consoleLog))).toMatchObject({
       status: "error",
@@ -2816,8 +2843,54 @@ describe("okou mcp command", () => {
   });
 
   it("uses one overall deadline", async () => {
+    const call = controlledCall();
     stubConnectorList();
     server.use(
+      http.post(MCP_ENDPOINT, async ({ request }) => {
+        await call.expire(request);
+        return HttpResponse.json({});
+      }),
+    );
+
+    await expect(
+      call.command.parseAsync([
+        "node",
+        "okou",
+        "call",
+        "_acme-mcp",
+        "search",
+        "--input",
+        "{}",
+        "--timeout",
+        "1s",
+      ]),
+    ).rejects.toThrow("process.exit called");
+
+    call.expectCancelled();
+
+    expect(outputText(consoleError)).toContain("timed out after 1s");
+  });
+
+  it("reports command timeout when the SDK request timer fires just before Date.now reaches the deadline", async () => {
+    const base = 1_700_000_000_000;
+    let phase: "deadline" | "connect" | "catch" = "deadline";
+    using _clock = vi.spyOn(Date, "now").mockImplementation(() => {
+      if (phase === "deadline") {
+        return base;
+      }
+      if (phase === "connect") {
+        phase = "catch";
+        return base + 990;
+      }
+      return base + 999;
+    });
+    server.use(
+      http.get("http://localhost:3000/api/mcp-connectors", () => {
+        phase = "connect";
+        return HttpResponse.json({
+          connectors: [runMcpConnector()],
+        });
+      }),
       http.post(MCP_ENDPOINT, async ({ request }) => {
         await waitForRequestAbort(request);
         return HttpResponse.json({});

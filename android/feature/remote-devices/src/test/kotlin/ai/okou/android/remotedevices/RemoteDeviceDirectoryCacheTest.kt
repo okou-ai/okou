@@ -9,7 +9,9 @@ import ai.okou.android.chat.RemoteDevicePolicyService.EXEC
 import ai.okou.android.chat.RemoteDevicePolicyService.FORWARD
 import ai.okou.android.chat.RemoteDevicePolicyService.FS
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
-import ai.okou.android.chat.RemoteDeviceServicePolicy
+import ai.okou.android.chat.RemoteDeviceServicePolicy as ServicePolicy
+import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation as Invalidation
+import ai.okou.android.remotedevices.WorkspaceMemberSummary as MemberSummary
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
@@ -123,7 +125,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals(1, h.service.cloudUsageCalls)
         assertEquals(1, h.service.hostCalls.size)
 
-        runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true)) }
+        runStep { h.invalidations.emit(Invalidation(cloudUsage = true)) }
         assertEquals(1, h.service.listCalls)
         assertEquals(2, h.service.cloudUsageCalls)
         assertEquals(1, h.service.hostCalls.size)
@@ -133,7 +135,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals(2, h.service.hostCalls.size)
         assertEquals(2, h.service.cloudUsageCalls)
 
-        runStep { h.invalidations.emit(RemoteDeviceRealtimeInvalidation(resync = true)) }
+        runStep { h.invalidations.emit(Invalidation(resync = true)) }
         assertEquals(3, h.service.listCalls)
         assertEquals(3, h.service.cloudUsageCalls)
         assertEquals(3, h.service.hostCalls.size)
@@ -142,7 +144,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         // refresh on reentry without background reads, while remoteDevices permission updates
         // invalidate directoryConfirmedAt.
         h.model.setOpen(open = false)
-        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true, resync = true))
+        h.invalidations.emit(Invalidation(cloudUsage = true, resync = true))
         runCurrent()
         assertNotNull(h.ui.directoryConfirmedAt)
         assertNotNull(h.ui.cloudConfirmedAt)
@@ -189,7 +191,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
         // First orgMembers call stays in flight; a forced refresh supersedes it. Even if the
         // cancelled call surfaces a non-cancellation error, it must not clobber the newer read.
-        val secondMembers = CompletableDeferred<List<WorkspaceMemberSummary>>()
+        val secondMembers = CompletableDeferred<List<MemberSummary>>()
         var memberAttempts = 0
         h.service.orgMembersHandler = {
             if (++memberAttempts == 1) holdUntilCancelledThrowStale() else secondMembers.await()
@@ -201,8 +203,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertNotNull(h.ui.orgMembersStartedAt)
         assertFalse(h.ui.orgMembersFailed)
 
-        val freshMembers =
-            listOf(WorkspaceMemberSummary("u2", "bob@example.com", "Bob", null, "", false))
+        val freshMembers = listOf(MemberSummary("u2", "bob@example.com", "Bob", null, "", false))
         runStep { secondMembers.complete(freshMembers) }
         assertEquals(freshMembers, h.ui.orgMembers)
         assertFalse(h.ui.orgMembersLoading)
@@ -274,35 +275,26 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             ownedDevice(
                 services =
                     listOf(
-                        RemoteDeviceServicePolicy(EXEC, ALLOW, futureLate),
-                        RemoteDeviceServicePolicy(FS, ALLOW, futureEarly),
-                        RemoteDeviceServicePolicy(FORWARD, DENY),
+                        ServicePolicy(EXEC, ALLOW, futureLate),
+                        ServicePolicy(FS, ALLOW, futureEarly),
+                        ServicePolicy(FORWARD, DENY),
                     ),
-                resourcePolicy = RemoteDeviceResourcePolicy(ALLOW, null),
+                resourcePolicy = RemoteDeviceResourcePolicy(ALLOW),
             )
-        assertEquals(
-            RemoteDeviceControlPolicy.Allow(Instant.parse(futureEarly)),
-            allAllowed.controlPolicy(now),
-        )
+        val expected = RemoteDeviceControlPolicy.Allow(Instant.parse(futureEarly))
+        assertEquals(expected, allAllowed.controlPolicy(now))
 
         val partialExpired =
             ownedDevice(
                 services =
-                    listOf(
-                        RemoteDeviceServicePolicy(EXEC, ALLOW, past),
-                        RemoteDeviceServicePolicy(FS, ALLOW, futureEarly),
-                    ),
+                    listOf(ServicePolicy(EXEC, ALLOW, past), ServicePolicy(FS, ALLOW, futureEarly)),
                 resourcePolicy = null,
             )
         assertEquals(RemoteDeviceControlPolicy.Partial, partialExpired.controlPolicy(now))
 
         val denied =
             ownedDevice(
-                services =
-                    listOf(
-                        RemoteDeviceServicePolicy(EXEC, DENY),
-                        RemoteDeviceServicePolicy(FS, ASK),
-                    ),
+                services = listOf(ServicePolicy(EXEC, DENY), ServicePolicy(FS, ASK)),
                 resourcePolicy = null,
             )
         assertEquals(RemoteDeviceControlPolicy.Deny, denied.controlPolicy(now))
@@ -316,8 +308,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
                 accessDurations = listOf("1h", "14d", "always"),
                 unifiedAccess = true,
                 batchAccess = true,
-                services =
-                    listOf(RemoteDeviceServicePolicy(FORWARD, ALLOW, "2026-12-18T13:00:00Z")),
+                services = listOf(ServicePolicy(FORWARD, ALLOW, "2026-12-18T13:00:00Z")),
             )
         assertTrue(device.isForwardAccessAllowed(now))
         assertEquals(
@@ -330,7 +321,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         )
         assertFalse(device.effectiveUnifiedAccess)
 
-        val defaultDurations = ownedDevice(accessDurations = null, unifiedAccess = true)
+        val defaultDurations = ownedDevice(unifiedAccess = true)
         assertEquals(RemoteDeviceDuration.defaultChoices, defaultDurations.availableDurations)
         assertTrue(defaultDurations.effectiveUnifiedAccess)
     }
@@ -347,17 +338,13 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         h.service.listDevicesHandler = { directoryGate.await() }
         h.service.cloudUsageHandler = { cloudGate.await() }
 
-        h.invalidations.emit(
-            RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
-        )
+        h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true))
         runCurrent()
         assertEquals(2, h.service.listCalls)
         assertEquals(2, h.service.cloudUsageCalls)
 
         // Queue overlapping trailing refreshes while both reads are in flight.
-        h.invalidations.emit(
-            RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
-        )
+        h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true))
         runCurrent()
 
         val forbidden = httpError(403, "FORBIDDEN", message = "Denied")
@@ -378,8 +365,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     @Test
     fun unauthenticatedReadEvictsAllSnapshotsFailuresAndSetup() = runHarness { h ->
         val device = ownedDevice()
-        val member =
-            WorkspaceMemberSummary("u-2", "bob@example.com", "Bob", null, "", isAdmin = false)
+        val member = MemberSummary("u-2", "bob@example.com", "Bob", null, "", isAdmin = false)
         h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = "1.5.0") }
         h.service.orgMembersHandler = { listOf(member) }
         openCatalog(h, listOf(device))
@@ -388,7 +374,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
 
         // Populate transient cloud failure and detail feedback before 401 arrives.
         h.service.cloudUsageHandler = { throw httpError(400, message = "Bad request") }
-        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
+        h.invalidations.emit(Invalidation(cloudUsage = true))
         h.service.updateHandler = { _, _ -> throw httpError(409, message = "Offline") }
         runStep { h.model.requestRemoteUpdate(device.id) }
 
@@ -405,9 +391,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val siblingCloudGate = CompletableDeferred<CloudComputersUsage>()
         h.service.cloudUsageHandler = { siblingCloudGate.await() }
         h.service.listDevicesHandler = { throw httpError(401, message = "Unauthorized") }
-        h.invalidations.emit(
-            RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
-        )
+        h.invalidations.emit(Invalidation(remoteDevices = true, cloudUsage = true))
         runCurrent()
 
         siblingCloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4))
@@ -421,10 +405,8 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
     fun orgMembersUsesIndependentTenMinuteTtlAndJoinDeduplicatesConcurrentReads() =
         runHarness { h ->
             val device = ownedDevice()
-            val firstMember =
-                WorkspaceMemberSummary("u-1", "alice@example.com", "Alice", null, "", false)
-            val refreshedMember =
-                WorkspaceMemberSummary("u-2", "bob@example.com", "Bob", null, "", false)
+            val firstMember = MemberSummary("u-1", "alice@example.com", "Alice", null, "", false)
+            val refreshedMember = MemberSummary("u-2", "bob@example.com", "Bob", null, "", false)
             h.service.listDevicesHandler = { listOf(device) }
             h.service.orgMembersHandler = { listOf(firstMember) }
 
@@ -466,7 +448,7 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             // After orgMembers ages past 10m while open, non-forced loadOrgMembers refreshes and
             // overlapping calls join without queueing a duplicate read.
             h.clock += 11.minutes
-            val membersGate = CompletableDeferred<List<WorkspaceMemberSummary>>()
+            val membersGate = CompletableDeferred<List<MemberSummary>>()
             h.service.orgMembersHandler = { membersGate.await() }
             h.model.loadOrgMembers()
             loadMembers(h)

@@ -4,16 +4,9 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.ArtifactCatalogChanges
 import com.google.gson.JsonObject as GsonJsonObject
 import io.ably.pubsub.types.AblyException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class RealtimeTokenBridgeTest {
@@ -107,14 +100,14 @@ class RealtimeTokenBridgeTest {
 
     @Test
     fun walletInvalidationRequiresTheActiveWorkspace() {
-        assertEquals(
-            ChatChanges(wallet = true),
-            walletChange("""{"orgId":"workspace"}""", "workspace"),
-        )
-        assertEquals(
-            ChatChanges(wallet = true),
-            walletChange(GsonJsonObject().apply { addProperty("orgId", "workspace") }, "workspace"),
-        )
+        val json = GsonJsonObject().apply { addProperty("orgId", "workspace") }
+        for (data in listOf("""{"orgId":"workspace"}""", json)) {
+            assertEquals(
+                data.toString(),
+                ChatChanges(wallet = true),
+                walletChange(data, "workspace"),
+            )
+        }
         assertNull(walletChange("""{"orgId":"other"}""", "workspace"))
         assertNull(walletChange("""{"orgId":1}""", "1"))
         assertNull(walletChange(null, "workspace"))
@@ -122,18 +115,15 @@ class RealtimeTokenBridgeTest {
 
     @Test
     fun browserEventsValidateAndNormalizePayloadThreadIds() {
-        assertEquals(
-            ChatChanges(browserSessionThreads = setOf(threadId)),
-            browserSessionChange(
-                """{"threadId":"${threadId.uppercase()}","operationId":"ignored"}""",
-            ),
-        )
-        assertEquals(
-            ChatChanges(browserSessionThreads = setOf(threadId)),
-            browserSessionChange(
-                GsonJsonObject().apply { addProperty("threadId", threadId.uppercase()) },
-            ),
-        )
+        val json = GsonJsonObject().apply { addProperty("threadId", threadId.uppercase()) }
+        val payload = """{"threadId":"${threadId.uppercase()}","operationId":"ignored"}"""
+        for (data in listOf(payload, json)) {
+            assertEquals(
+                data.toString(),
+                ChatChanges(browserSessionThreads = setOf(threadId)),
+                browserSessionChange(data),
+            )
+        }
         for (data in
             listOf(
                 null,
@@ -146,27 +136,20 @@ class RealtimeTokenBridgeTest {
 
     @Test
     fun connectorEventsRouteStandardMailAndCustomSlugs() {
-        assertEquals(
-            ChatChanges(connectorSlugs = setOf("github")),
-            connectorChange("""{"connectorSlug":"github"}"""),
-        )
-        assertEquals(
-            ChatChanges(connectorSlugs = setOf("gmail"), mailConnectorSlugs = setOf("gmail")),
-            connectorChange("""{"connectorSlug":"gmail"}"""),
-        )
-        assertEquals(
-            ChatChanges(
-                connectorSlugs = setOf("outlook-mail"),
-                mailConnectorSlugs = setOf("outlook-mail"),
-            ),
-            connectorChange(
-                GsonJsonObject().apply { addProperty("connectorSlug", "outlook-mail") },
-            ),
-        )
-        assertEquals(
-            ChatChanges(connectorSlugs = setOf("custom:$threadId")),
-            connectorChange("""{"customConnectorId":"${threadId.uppercase()}"}"""),
-        )
+        fun check(data: Any, slug: String, mail: Boolean = false) {
+            val slugs = setOf(slug)
+            val expected =
+                ChatChanges(
+                    connectorSlugs = slugs,
+                    mailConnectorSlugs = if (mail) slugs else emptySet(),
+                )
+            assertEquals(slug, expected, connectorChange(data))
+        }
+        check("""{"connectorSlug":"github"}""", "github")
+        check("""{"connectorSlug":"gmail"}""", "gmail", mail = true)
+        val outlook = GsonJsonObject().apply { addProperty("connectorSlug", "outlook-mail") }
+        check(outlook, "outlook-mail", mail = true)
+        check("""{"customConnectorId":"${threadId.uppercase()}"}""", "custom:$threadId")
         for (data in listOf(null, "{}", """{"connectorSlug":"  "}""", "not json")) {
             assertNull(connectorChange(data))
         }

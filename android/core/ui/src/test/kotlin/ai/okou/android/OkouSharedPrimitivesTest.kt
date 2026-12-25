@@ -6,60 +6,19 @@ import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
 import ai.okou.android.designsystem.foundations.OkouLightColors
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ProgressIndicatorDefaults
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isHeading
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performMouseInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -67,9 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import kotlin.math.abs
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -450,10 +407,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         compose.mainClock.advanceTimeBy(150)
         val pressed = row.captureToImage().toPixelMap()
         row.performMouseInput { release() }
-        assertTrue(
-            "SettingsRow press should draw a visible ripple inside its bounds",
-            pressed[pressed.width / 2, 2].toArgb() != topCenterBefore,
-        )
+        val diagnostic = "SettingsRow press should draw a visible ripple inside its bounds"
+        assertTrue(diagnostic, pressed[pressed.width / 2, 2].toArgb() != topCenterBefore)
         assertEquals(
             "SettingsRow press ripple must stay clipped inside its 12dp rounded corners",
             topLeftBefore,
@@ -553,10 +508,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
     ) {
         val initialClicks = clicks()
         button.assertIsFocused().assertIsNotEnabled()
-        assertTrue(
-            "Pending Primary OkouActionButton should announce via live region",
-            SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config,
-        )
+        val diagnostic = "Pending Primary OkouActionButton should announce via live region"
+        assertTrue(diagnostic, SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config)
         val pendingImage = host.captureToImage()
         assertTrue(
             "Pending Primary OkouActionButton should retain an onSurface keyboard focus outline",
@@ -754,10 +707,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             }
         }
         val pixels = tag("block").captureToImage().toPixelMap()
-        assertEquals(
-            OkouLightColors.tokens.skeleton,
-            pixels[pixels.width / 2, pixels.height / 2],
-        )
+        assertEquals(OkouLightColors.tokens.skeleton, pixels[pixels.width / 2, pixels.height / 2])
         assertTrue(tag("line_slot").getUnclippedBoundsInRoot().height >= 30.dp)
         assertTrue(tag("measured_slot").getUnclippedBoundsInRoot().height >= 14.dp)
     }
@@ -801,10 +751,8 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             pending.value = true
         }
         button.assertIsFocused().assertIsNotEnabled()
-        assertTrue(
-            "A pending card action announces its progress",
-            SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config,
-        )
+        val diagnostic = "A pending card action announces its progress"
+        assertTrue(diagnostic, SemanticsProperties.LiveRegion in button.fetchSemanticsNode().config)
         val pendingBitmap = host.captureToImage().asAndroidBitmap()
         button.performMouseInput {
             moveTo(center)

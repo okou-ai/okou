@@ -81,29 +81,22 @@ function createTemplatePreviewReturnFocusSignals() {
   return { capture$, setFinalFocus$, finalFocus$ };
 }
 
-type TemplatePreviewKind =
-  "image" | "presentation" | "document" | "website" | "custom";
-
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.imagePreview$
-function createTemplatePreviewSignals(
-  presentation: ReturnType<typeof createPresentationTemplatePreviewSignals>,
-  document: ReturnType<typeof createDocumentTemplateSignals>,
-) {
-  const focus = createTemplatePreviewReturnFocusSignals();
-  const kind$ = state<TemplatePreviewKind | null>(null);
-  const open$ = state(false);
-  const templatePreviewKind$ = computed((get) => {
-    return get(kind$);
-  });
-  const templatePreviewMounted$ = computed((get) => {
-    return get(kind$) !== null;
-  });
-  const templatePreviewOpen$ = computed((get) => {
-    return get(open$);
-  });
+function createImageTemplatePreviewSignals() {
   const imagePreview$ = state<ComposerImagePreview | null>(null);
   const imagePage$ = state(0);
   const swipeStart$ = state<SwipePoint | null>(null);
+  const openImageTemplatePreview$ = command(
+    ({ set }, image: ComposerImagePreview) => {
+      set(imagePage$, 0);
+      set(imagePreview$, image);
+    },
+  );
+  const selectImagePage$ = command(({ set }, page: number) => {
+    set(imagePage$, page);
+  });
+  const beginImageSwipe$ = command(({ set }, start: SwipePoint | null) => {
+    set(swipeStart$, start);
+  });
   const swipeImagePage$ = command(({ get, set }, end: SwipePoint | null) => {
     const start = get(swipeStart$);
     set(swipeStart$, null);
@@ -123,6 +116,45 @@ function createTemplatePreviewSignals(
       );
     }
   });
+  const clearImagePreview$ = command(({ set }) => {
+    set(imagePreview$, null);
+    set(swipeStart$, null);
+  });
+  return {
+    imagePreview$: computed((get) => {
+      return get(imagePreview$);
+    }),
+    imagePage$: computed((get) => {
+      return get(imagePage$);
+    }),
+    openImageTemplatePreview$,
+    selectImagePage$,
+    beginImageSwipe$,
+    swipeImagePage$,
+    clearImagePreview$,
+  };
+}
+
+type TemplatePreviewKind =
+  "image" | "presentation" | "document" | "website" | "custom";
+
+function createTemplatePreviewSignals(
+  presentation: ReturnType<typeof createPresentationTemplatePreviewSignals>,
+  document: ReturnType<typeof createDocumentTemplateSignals>,
+) {
+  const focus = createTemplatePreviewReturnFocusSignals();
+  const kind$ = state<TemplatePreviewKind | null>(null);
+  const open$ = state(false);
+  const templatePreviewKind$ = computed((get) => {
+    return get(kind$);
+  });
+  const templatePreviewMounted$ = computed((get) => {
+    return get(kind$) !== null;
+  });
+  const templatePreviewOpen$ = computed((get) => {
+    return get(open$);
+  });
+  const { clearImagePreview$, ...image } = createImageTemplatePreviewSignals();
   const websiteItem$ = state<ComposerWebsitePreview | null>(null);
   const websiteLoaded$ = state(false);
   const websiteTemplatePreviewItem$ = computed((get) => {
@@ -145,8 +177,7 @@ function createTemplatePreviewSignals(
     set(document.closeDocumentPreview$);
     set(closeCustomTemplate$);
     set(cancelDeleteCustomTemplate$);
-    set(imagePreview$, null);
-    set(swipeStart$, null);
+    set(clearImagePreview$);
     set(websiteItem$, null);
     set(websiteLoaded$, false);
   });
@@ -193,10 +224,7 @@ function createTemplatePreviewSignals(
     setTemplatePreviewFinalFocus$: focus.setFinalFocus$,
     focusTemplatePreviewRef$,
     deleteCustomTemplate$,
-    imagePreview$,
-    imagePage$,
-    swipeStart$,
-    swipeImagePage$,
+    ...image,
     websiteTemplatePreviewItem$,
     websiteTemplatePreviewLoaded$,
     markWebsiteTemplatePreviewLoaded$,
@@ -218,7 +246,6 @@ function createPresentationTemplateThemeSignals() {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.addMenu.splitMenuRow$
 export function createComposerUiSignals() {
   const internalAddMenuRestoreFocus$ = state(true);
   const splitMenuRow$ = state<HTMLDivElement | null>(null);
@@ -247,7 +274,9 @@ export function createComposerUiSignals() {
     addMenu: {
       restoreFocus$,
       setRestoreFocus$,
-      splitMenuRow$,
+      splitMenuRow$: computed((get) => {
+        return get(splitMenuRow$);
+      }),
       splitMenuRowRef$,
     },
     template: {
@@ -289,8 +318,7 @@ export function createTemplateRecommendationPreviewCommand(
     set(template.openTemplatePreview$, preview.type);
     switch (preview.type) {
       case "image": {
-        set(template.imagePage$, 0);
-        set(template.imagePreview$, preview.item);
+        set(template.openImageTemplatePreview$, preview.item);
         break;
       }
       case "presentation": {

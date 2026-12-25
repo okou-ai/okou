@@ -20,13 +20,22 @@ import {
   sql,
 } from "drizzle-orm";
 
+import { object, string } from "zod";
+
 import {
   initialUsage,
+  matchesCodexMemberDigest,
+  unchangedCodexMember,
   usageColumns,
   usageForBinding,
   type AccountRow,
+  type CodexMemberIdentity,
 } from "./subscription-usage-storage";
-import { pgTextDecoder } from "../../lib/db-structured-result";
+import {
+  nullableDriverValueDecoder,
+  pgTextDecoder,
+  zodDriverValueDecoder,
+} from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import type { FirewallAuth } from "../../types/auth";
@@ -72,12 +81,17 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
   antigravity_quota_summary: "antigravity",
 };
 
+const bindingIdentity = Object.freeze({
+  type: modelProviderAccounts.type,
+  externalAccountId: modelProviderAccounts.externalAccountId,
+  accountEmail: modelProviderAccounts.accountEmail,
+});
+
 // Date is sufficient for observation times, but the write guard must also
 // distinguish account updates within the same millisecond.
 const reportFields = Object.freeze({
   binding: {
-    type: modelProviderAccounts.type,
-    externalAccountId: modelProviderAccounts.externalAccountId,
+    ...bindingIdentity,
     subscriptionUsageCache: modelProviderAccounts.subscriptionUsageCache,
     updatedAt: modelProviderAccounts.updatedAt,
   },
@@ -100,6 +114,54 @@ interface ReportState {
   readonly updatedAtText: string;
 }
 
+const codexMemberDigestColumn =
+  sql`${activeAgentRuns.launchSnapshot}->>'codexMemberDigest'`.mapWith(
+    nullableDriverValueDecoder(pgTextDecoder),
+  );
+
+const codexBindingIdentitySchema = object({
+  externalAccountId: string().nullable(),
+  accountEmail: string().nullable(),
+});
+
+function qualifiedColumn(
+  table: typeof activeAgentRuns | typeof modelProviderAccounts,
+  column: { readonly name: string },
+) {
+  return sql`${table}.${sql.identifier(column.name)}`;
+}
+
+// Projected onto the heartbeat UPDATE only when checkSubscriptionUsage is true.
+// Explicitly table-qualify columns because Drizzle omits table prefixes inside
+// UPDATE ... RETURNING, and both tables define `model_provider_id`/`org_id`/`user_id`.
+export function heartbeatSubscriptionMemberColumns() {
+  return {
+    codexMemberDigest: codexMemberDigestColumn,
+    codexBindingIdentity: sql`CASE
+      WHEN ${qualifiedColumn(activeAgentRuns, activeAgentRuns.status)} = 'running'
+        AND ${qualifiedColumn(activeAgentRuns, activeAgentRuns.modelProvider)} = 'codex-oauth-token'
+        AND ${qualifiedColumn(activeAgentRuns, activeAgentRuns.modelProviderCredentialScope)} = 'member'
+        AND ${qualifiedColumn(activeAgentRuns, activeAgentRuns.modelProviderId)} IS NOT NULL
+      THEN (
+        SELECT jsonb_build_object(
+          'externalAccountId', ${qualifiedColumn(modelProviderAccounts, modelProviderAccounts.externalAccountId)},
+          'accountEmail', ${qualifiedColumn(modelProviderAccounts, modelProviderAccounts.accountEmail)}
+        )
+        FROM ${modelProviderAccounts}
+        WHERE ${qualifiedColumn(modelProviderAccounts, modelProviderAccounts.id)} = ${qualifiedColumn(activeAgentRuns, activeAgentRuns.modelProviderId)}
+          AND ${qualifiedColumn(modelProviderAccounts, modelProviderAccounts.orgId)} = ${qualifiedColumn(activeAgentRuns, activeAgentRuns.orgId)}
+          AND ${qualifiedColumn(modelProviderAccounts, modelProviderAccounts.userId)} = ${qualifiedColumn(activeAgentRuns, activeAgentRuns.userId)}
+          AND ${qualifiedColumn(modelProviderAccounts, modelProviderAccounts.type)} = 'codex-oauth-token'
+          AND ${qualifiedColumn(modelProviderAccounts, modelProviderAccounts.disconnectedAt)} IS NULL
+      )
+    END`.mapWith(
+      nullableDriverValueDecoder(
+        zodDriverValueDecoder(codexBindingIdentitySchema.nullable()),
+      ),
+    ),
+  };
+}
+
 interface EligibleRunScope {
   readonly orgId: string;
   readonly userId: string;
@@ -107,15 +169,33 @@ interface EligibleRunScope {
   readonly providerType: SupportedWebhookProviderType;
 }
 
+interface HeartbeatClaimScope extends EligibleRunScope {
+  readonly codexMemberDigest?: string | null;
+  readonly codexBindingIdentity?: CodexMemberIdentity | null;
+}
+
 // One statement per eligible heartbeat. Skip a busy account rather than
 // waiting for a credential rotation or another refresh on the liveness path.
 export const claimRunSubscriptionUsage$ = command(
   async (
     { set },
-    scope: EligibleRunScope,
+    scope: HeartbeatClaimScope,
     nowMs: number,
     signal: AbortSignal,
   ) => {
+    let codexMember: CodexMemberIdentity | null = null;
+    if (scope.providerType === "codex-oauth-token") {
+      if (
+        !scope.codexBindingIdentity ||
+        !matchesCodexMemberDigest(
+          scope.codexBindingIdentity,
+          scope.codexMemberDigest,
+        )
+      ) {
+        return false;
+      }
+      codexMember = scope.codexBindingIdentity;
+    }
     const db = set(writeDb$);
     const cache = usage.subscriptionUsageCache;
     const cachedAt = usage.subscriptionUsageCachedAt;
@@ -124,13 +204,18 @@ export const claimRunSubscriptionUsage$ = command(
       db
         .select({
           id: modelProviderAccounts.id,
-          type: modelProviderAccounts.type,
-          externalAccountId: modelProviderAccounts.externalAccountId,
+          ...bindingIdentity,
         })
         .from(modelProviderAccounts)
         .where(
           and(
             reportingAccount(scope),
+            codexMember
+              ? unchangedCodexMember({
+                  type: scope.providerType,
+                  ...codexMember,
+                })
+              : undefined,
             sql`coalesce((${modelProviderAccounts.subscriptionUsageCache}->>'usageAuthRetryAfterMs')::bigint, 0) <= ${nowMs}`,
           ),
         )
@@ -358,9 +443,11 @@ const loadRunSubscription$ = command(
     { get },
     scope: EligibleRunScope & { readonly runId: string },
     signal: AbortSignal,
-  ): Promise<ReportState | undefined> => {
+  ): Promise<
+    (ReportState & { readonly codexMemberDigest: string | null }) | undefined
+  > => {
     const [state] = await get(db$)
-      .select(reportFields)
+      .select({ ...reportFields, codexMemberDigest: codexMemberDigestColumn })
       .from(activeAgentRuns)
       .innerJoin(
         modelProviderAccounts,
@@ -450,6 +537,7 @@ function unchangedBinding(
   return and(
     reportingAccount(scope),
     eq(reportFields.updatedAtText, updatedAtText),
+    unchangedCodexMember(binding),
     binding.subscriptionUsageCache
       ? eq(
           modelProviderAccounts.subscriptionUsageCache,
@@ -492,6 +580,8 @@ const persistUsageObservation$ = command(
       if (
         !state ||
         state.binding.externalAccountId !== initial.binding.externalAccountId ||
+        (scope.providerType === "codex-oauth-token" &&
+          state.binding.accountEmail !== initial.binding.accountEmail) ||
         shouldIgnoreRunObservation(state, parsed, nowMs)
       ) {
         return { status: "ignored" };
@@ -550,8 +640,7 @@ const persistUsageObservation$ = command(
         db
           .select({
             id: modelProviderAccounts.id,
-            type: modelProviderAccounts.type,
-            externalAccountId: modelProviderAccounts.externalAccountId,
+            ...bindingIdentity,
           })
           .from(modelProviderAccounts)
           .where(bindingMatches)
@@ -636,7 +725,11 @@ export const publishSubscriptionUsageWebhook$ = command(
       accountId: args.body.accountId,
     };
     const initial = await set(loadRunSubscription$, scope, signal);
-    if (!initial) {
+    if (
+      !initial ||
+      (scope.providerType === "codex-oauth-token" &&
+        !matchesCodexMemberDigest(initial.binding, initial.codexMemberDigest))
+    ) {
       return { status: "ignored" };
     }
 

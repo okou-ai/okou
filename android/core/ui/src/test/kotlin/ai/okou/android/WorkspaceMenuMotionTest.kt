@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.WorkspaceMenuItem as MenuItem
 import android.view.KeyEvent as AndroidKeyEvent
 import android.view.View
 import android.view.WindowManager
@@ -9,11 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -21,15 +18,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -81,7 +71,7 @@ internal class WorkspaceMenuMotionTest {
         setMenuContent {
             WorkspaceMenu(
                 expanded = open,
-                items = if (open) listOf(WorkspaceMenuItem("Rename") {}) else emptyList(),
+                items = if (open) listOf(MenuItem("Rename") {}) else emptyList(),
                 close = { open = false },
             )
         }
@@ -100,10 +90,7 @@ internal class WorkspaceMenuMotionTest {
             assertPopupFlags(focusable = false, touchable = false)
 
             advanceAndSettle()
-            assertTrue(
-                "Exiting menu window must tear down after settle",
-                popupWindows().isEmpty(),
-            )
+            assertTrue("Exiting menu window must tear down after settle", popupWindows().isEmpty())
         }
     }
 
@@ -118,8 +105,7 @@ internal class WorkspaceMenuMotionTest {
             setMenuContent(keyboard = true) {
                 WorkspaceMenu(
                     expanded = open,
-                    items =
-                        if (open) listOf(WorkspaceMenuItem(label) { clicks++ }) else emptyList(),
+                    items = if (open) listOf(MenuItem(label) { clicks++ }) else emptyList(),
                     close = {
                         closes++
                         open = false
@@ -192,9 +178,7 @@ internal class WorkspaceMenuMotionTest {
                     menu = { expanded, dismiss ->
                         WorkspaceMenu(
                             expanded = expanded,
-                            items =
-                                if (expanded) listOf(WorkspaceMenuItem("Option A") {})
-                                else emptyList(),
+                            items = if (expanded) listOf(MenuItem("Option A") {}) else emptyList(),
                             close = dismiss,
                         )
                     },
@@ -217,11 +201,8 @@ internal class WorkspaceMenuMotionTest {
                 compose.waitForIdle()
                 drawFrame()
                 compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
-                assertEquals(
-                    "Menu popup should still be exiting during focus restoration",
-                    1,
-                    popupWindows().size,
-                )
+                val diagnostic = "Menu popup should still be exiting during focus restoration"
+                assertEquals(diagnostic, 1, popupWindows().size)
                 compose.onNodeWithTag("menu_trigger").assertIsFocused()
 
                 advanceAndSettle()
@@ -236,7 +217,7 @@ internal class WorkspaceMenuMotionTest {
         setMenuContent {
             WorkspaceMenu(
                 expanded = open,
-                items = if (open) listOf(WorkspaceMenuItem("Instant") {}) else emptyList(),
+                items = if (open) listOf(MenuItem("Instant") {}) else emptyList(),
                 close = { open = false },
             )
         }
@@ -251,10 +232,8 @@ internal class WorkspaceMenuMotionTest {
             }
             drawFrame()
             compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
-            assertTrue(
-                "Zero animation scale must drop the popup window immediately",
-                popupWindows().isEmpty(),
-            )
+            val diagnostic = "Zero animation scale must drop the popup window immediately"
+            assertTrue(diagnostic, popupWindows().isEmpty())
 
             trigger { open = true }
             repeat(2) { drawFrame() }
@@ -268,11 +247,7 @@ internal class WorkspaceMenuMotionTest {
         var maxState by mutableStateOf(Lifecycle.State.RESUMED)
         setMenuContent {
             ScopedEntryLifecycleOwner(maxState) {
-                WorkspaceMenu(
-                    expanded = true,
-                    items = listOf(WorkspaceMenuItem("Paused") {}),
-                    close = {},
-                )
+                WorkspaceMenu(expanded = true, items = listOf(MenuItem("Paused") {}), close = {})
             }
         }
 
@@ -293,21 +268,19 @@ internal class WorkspaceMenuMotionTest {
     private val keyboardMode = keyboardInputModeManager()
 
     private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) =
-        compose.setContent {
-            OkouTheme(false) {
-                val wrapped: @Composable () -> Unit = { Box(Modifier.padding(24.dp)) { content() } }
-                if (keyboard) {
-                    CompositionLocalProvider(
-                        LocalPlatformAnimationScale provides scale,
-                        LocalInputModeManager provides keyboardMode,
-                        content = wrapped,
-                    )
-                } else {
-                    CompositionLocalProvider(
-                        LocalPlatformAnimationScale provides scale,
-                        content = wrapped,
-                    )
-                }
+        compose.setOkouContent {
+            val wrapped: @Composable () -> Unit = { Box(Modifier.padding(24.dp)) { content() } }
+            if (keyboard) {
+                CompositionLocalProvider(
+                    LocalPlatformAnimationScale provides scale,
+                    LocalInputModeManager provides keyboardMode,
+                    content = wrapped,
+                )
+            } else {
+                CompositionLocalProvider(
+                    LocalPlatformAnimationScale provides scale,
+                    content = wrapped,
+                )
             }
         }
 
@@ -320,11 +293,8 @@ internal class WorkspaceMenuMotionTest {
         val flags = popupFlags(popupWindows().single())
         val isFocusable = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0
         val isTouchable = (flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0
-        assertEquals(
-            "Popup focusable mismatch (flags=0x${flags.toString(16)})",
-            focusable,
-            isFocusable,
-        )
+        val diagnostic = "Popup focusable mismatch (flags=0x${flags.toString(16)})"
+        assertEquals(diagnostic, focusable, isFocusable)
         assertEquals(
             "Popup touchable mismatch (flags=0x${flags.toString(16)})",
             touchable,

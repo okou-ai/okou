@@ -35,10 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -382,10 +379,8 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                             assertTrue("Underlay must not fetch mail draft", mailReads.isEmpty())
                             assertEquals("Underlay must not confirm read", 0, markReads.get())
                             assertEquals("Underlay must not request follow-up", 0, followups.get())
-                            assertFalse(
-                                "Underlay must not consume find reveal",
-                                findTarget.positioned,
-                            )
+                            val diagnostic = "Underlay must not consume find reveal"
+                            assertFalse(diagnostic, findTarget.positioned)
                             assertTrue("Underlay must keep find highlight", findTarget.highlighted)
                         },
                         afterCommit = {
@@ -512,7 +507,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun inactiveLayerDefersTriggerFindHighlightAndDraftAttachmentSideEffects() {
+    fun inactiveLayerDefersTriggerFindHighlightAndDraftAttachmentSideEffects() =
         compose.withKeyboardInput {
             withComposerModels { viewModels, journal ->
                 var triggerRestored by mutableStateOf(0)
@@ -541,16 +536,12 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                                 restoreKey =
                                     if (triggerRestored == 0) "trigger_source_msg-1" else null,
                                 restored = { triggerRestored++ },
-                                canOpenTrigger = { true },
                             ),
                         )
                         Box(
                             Modifier.size(48.dp)
                                 .conversationFindHighlight(
-                                    ConversationFindHighlight(
-                                        findTarget,
-                                        reveal = { highlightReveals++ },
-                                    ),
+                                    ConversationFindHighlight(findTarget, { highlightReveals++ }),
                                 ),
                         )
                         ChatDraftAttachments(
@@ -575,10 +566,9 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 dragCancelThenCommit({ assertCounts(0) }) { compose.runOnIdle { assertCounts(1) } }
             }
         }
-    }
 
     @Test
-    fun imageViewerPageRestoresFailureAndUnavailableFocusAfterEntryFocus() {
+    fun imageViewerPageRestoresFailureAndUnavailableFocusAfterEntryFocus() =
         compose.withKeyboardInput {
             var interactive by mutableStateOf(true)
             var restorePending by mutableStateOf(false)
@@ -647,7 +637,6 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
             cycleInactive { interactive = it }
             val _ = unavailable.assertIsNotFocused()
         }
-    }
 
     @Test
     fun documentSequenceStillRestoresMissingSourceFocusAfterEntryFocus() {
@@ -724,7 +713,7 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                         interactive = false
                         page.restoreSourceArtifactId = fixture.summary.id
                     }
-                    compose.runOnIdle {
+                    onIdle {
                         assertEquals(fixture.summary.id, page.restoreSourceArtifactId)
                     }
                     updateAndSettle { interactive = true }
@@ -776,17 +765,15 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
                 },
                 afterCommit = {
                     waitForText("Launch batch")
-                    compose.runOnIdle {
+                    onIdle {
                         assertEquals(listOf(batchId), reads)
                     }
                 },
             )
             pushDetailAndVerifyDispose(
                 midTransition = {
-                    assertNotNull(
-                        "Exiting batch card should keep cached batch until disposed",
-                        mailModel.batches.value[batchId]?.batch,
-                    )
+                    val diagnostic = "Exiting batch card should keep cached batch until disposed"
+                    assertNotNull(diagnostic, mailModel.batches.value[batchId]?.batch)
                 },
                 afterDispose = {
                     assertNull(mailModel.batches.value[batchId])
@@ -796,51 +783,49 @@ internal class OkouLiveTransitionTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun inactiveUnderlayDefersWorkflowCreateFallbackFocus() {
-        compose.withKeyboardInput {
-            val fallbackFocus = FocusRequester()
-            val filterFocus = FocusRequester()
-            var restoreCreateFocus by mutableStateOf(true)
-            var restored = 0
-            renderNav(LocalInputModeManager provides keyboardMode) {
-                Column(Modifier.fillMaxSize()) {
-                    FocusProbeBox(fallbackFocus, "workflow-fallback")
-                    WorkflowCatalogBody(
-                        model = null,
-                        state = WorkflowState(catalog = emptyList()),
-                        scope = WorkflowScope.All,
-                        selectedId = null,
-                        keyword = "unmatched",
-                        hasPendingInput = false,
-                        position = rememberLazyListState(),
-                        announced = PaneReadAnnouncements(),
-                        canNavigate = true,
-                        canCreate = true,
-                        waitingForWorkspace = false,
-                        startupRecovery = null,
-                        keepCreateFocus = false,
-                        createError = null,
-                        onCreate = {},
-                        restoreCreateFocus = restoreCreateFocus,
-                        onCreateFocusRestored = {
-                            restoreCreateFocus = false
-                            restored++
-                        },
-                        onScope = {},
-                        onClearQuery = {},
-                        onSelect = {},
-                        rowStillPresent = { false },
-                        returnFocus = rememberDirectoryReturnFocus(),
-                        fallbackFocus = fallbackFocus,
-                        filterFocus = filterFocus,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+    fun inactiveUnderlayDefersWorkflowCreateFallbackFocus() = compose.withKeyboardInput {
+        val fallbackFocus = FocusRequester()
+        val filterFocus = FocusRequester()
+        var restoreCreateFocus by mutableStateOf(true)
+        var restored = 0
+        renderNav(LocalInputModeManager provides keyboardMode) {
+            Column(Modifier.fillMaxSize()) {
+                FocusProbeBox(fallbackFocus, "workflow-fallback")
+                WorkflowCatalogBody(
+                    model = null,
+                    state = WorkflowState(catalog = emptyList()),
+                    scope = WorkflowScope.All,
+                    selectedId = null,
+                    keyword = "unmatched",
+                    hasPendingInput = false,
+                    position = rememberLazyListState(),
+                    announced = PaneReadAnnouncements(),
+                    canNavigate = true,
+                    canCreate = true,
+                    waitingForWorkspace = false,
+                    startupRecovery = null,
+                    keepCreateFocus = false,
+                    createError = null,
+                    onCreate = {},
+                    restoreCreateFocus = restoreCreateFocus,
+                    onCreateFocusRestored = {
+                        restoreCreateFocus = false
+                        restored++
+                    },
+                    onScope = {},
+                    onClearQuery = {},
+                    onSelect = {},
+                    rowStillPresent = { false },
+                    returnFocus = rememberDirectoryReturnFocus(),
+                    fallbackFocus = fallbackFocus,
+                    filterFocus = filterFocus,
+                    modifier = Modifier.weight(1f),
+                )
             }
-            dragCancelThenCommit({ assertEquals(0, restored) }) {
-                compose.runOnIdle { assertEquals(1, restored) }
-                tag("workflow-fallback").assertIsFocused()
-            }
+        }
+        dragCancelThenCommit({ assertEquals(0, restored) }) {
+            compose.runOnIdle { assertEquals(1, restored) }
+            tag("workflow-fallback").assertIsFocused()
         }
     }
 
@@ -935,13 +920,11 @@ internal abstract class OkouLiveTransitionFixture : ActivityFileFixture() {
         }
     }
 
-    protected fun drag(progress: Float = 0.72f) {
-        updateAndSettle {
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backProgressed(
-                NavigationEvent(progress = progress, swipeEdge = NavigationEvent.EDGE_LEFT),
-            )
-        }
+    protected fun drag(progress: Float = 0.72f) = updateAndSettle {
+        input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+        input.backProgressed(
+            NavigationEvent(progress = progress, swipeEdge = NavigationEvent.EDGE_LEFT),
+        )
     }
 
     protected fun commitBack() = updateAndSettle { input.backCompleted() }

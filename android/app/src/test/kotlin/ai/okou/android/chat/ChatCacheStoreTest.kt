@@ -1,49 +1,20 @@
 package ai.okou.android.chat
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.ChatCacheSnapshot
-import ai.okou.android.ChatListApiFixture
+import ai.okou.android.*
 import ai.okou.android.api.expectFailure
-import ai.okou.android.api.generated.ApiHeaders
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.ProjectEvents
-import ai.okou.android.artifacts.ArtifactItem
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPage
-import ai.okou.android.artifacts.ConfirmedArtifactCatalog
-import ai.okou.android.artifacts.ConfirmedRelatedChatRead
-import ai.okou.android.artifacts.ConfirmedRelatedChats
-import ai.okou.android.artifacts.ConfirmedWorkflowResources
-import ai.okou.android.artifacts.RelatedChatResource
-import ai.okou.android.artifacts.WorkflowResource
+import ai.okou.android.api.generated.*
+import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.chatEventWire
-import ai.okou.android.jsonResponse
-import ai.okou.android.releaseLatches
-import ai.okou.android.testHistoryEvent
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.*
@@ -78,11 +49,10 @@ class ChatCacheStoreTest : AppFilesFixture() {
         }
     }
 
-    private fun execSql(root: File, vararg statements: String) {
+    private fun execSql(root: File, vararg statements: String): Unit =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { db ->
             statements.forEach { db.execSQL(it) }
         }
-    }
 
     private fun checkpoint(events: String = chatEventWire()): ChatCheckpoint {
         val page = json.decodeFromString<ChatEvents>("""{"events":[$events],"hasMore":false}""")
@@ -533,28 +503,25 @@ class ChatCacheStoreTest : AppFilesFixture() {
 
     @Test
     fun foregroundReadsSeeTheCommittedSnapshotWhileHistoryWarmingHoldsTheWriter() = runTest {
-        val store = cache()
-        val lease = store.open(identity) { true }
+        val lease = cache().open(identity) { true }
         val list = checkpoint()
         lease.save(list, 1234)
         val first = historyEvent("first", 1)
         val initial = historyCheckpoint(listOf(first))
         lease.saveHistory(initial, 1234)
         val next = historyEvent("next", 2)
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
+        val entered = RequestBarrier()
         val writer = async {
             lease.saveWarmedHistory(
                 historyCheckpoint(listOf(first, next)),
                 2345,
                 lease.warmBaselineFor(CHAT_PERSONAL),
             ) {
-                entered.complete(Unit)
-                check(release.await(5, TimeUnit.SECONDS))
+                entered.hold()
                 null
             }
         }
-        releaseLatches(release) {
+        entered.run {
             entered.await()
             assertEquals(initial, lease.loadHistory(CHAT_PERSONAL)?.checkpoint)
             assertEquals(list, lease.load()?.checkpoint)
@@ -566,8 +533,7 @@ class ChatCacheStoreTest : AppFilesFixture() {
     @Test
     fun retirementDuringAWriteRollsBackWithoutDeletingThePreviousConfirmedCache() = runTest {
         val root = temporary.newFolder()
-        val entered = CompletableDeferred<Unit>()
-        val release = CountDownLatch(1)
+        val entered = RequestBarrier()
         val holdInsert = AtomicBoolean(false)
         val driver = interceptingSqliteDriver { connection, sql ->
             val statement = connection.prepare(sql)
@@ -578,8 +544,7 @@ class ChatCacheStoreTest : AppFilesFixture() {
                             sql.contains("chat_thread_events") &&
                             holdInsert.compareAndSet(true, false)
                     ) {
-                        entered.complete(Unit)
-                        check(release.await(5, TimeUnit.SECONDS))
+                        entered.hold()
                     }
                     return statement.step()
                 }
@@ -605,13 +570,13 @@ class ChatCacheStoreTest : AppFilesFixture() {
                 withContext(Dispatchers.IO) {
                     val reading = async(start = CoroutineStart.UNDISPATCHED) { replacement.load() }
                     assertFalse(reading.isCompleted)
-                    release.countDown()
+                    entered.release()
                     assertTrue(writer.await().exceptionOrNull() is CancellationException)
                     assertEquals(original, checkNotNull(reading.await()).checkpoint)
                 }
             }
         } finally {
-            release.countDown()
+            entered.release()
             old.close()
         }
     }
@@ -662,10 +627,8 @@ class ChatCacheStoreTest : AppFilesFixture() {
             )
         }
         store.withLease(identity.copy(workspaceId = "org-b")) {
-            assertEquals(
-                "Personal chat",
-                replayChats(checkNotNull(it.load()).checkpoint).single().title,
-            )
+            val actual = replayChats(checkNotNull(it.load()).checkpoint).single().title
+            assertEquals("Personal chat", actual)
         }
     }
 

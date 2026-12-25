@@ -1,58 +1,18 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.OkouTheme
-import ai.okou.android.RecordingChatComposerService
-import ai.okou.android.api.generated.ConversationShareCreated
-import ai.okou.android.api.generated.ConversationShareVisibility
-import ai.okou.android.api.generated.CreateConversationShareRequest
-import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceChatModels
 import ai.okou.android.auth.workspaceChats
-import ai.okou.android.bounds
-import ai.okou.android.completedEventWire
-import ai.okou.android.inTag
-import ai.okou.android.jsonBody
-import ai.okou.android.jsonResponse
-import ai.okou.android.promptEventWire
-import ai.okou.android.releaseLatches
-import ai.okou.android.releaseLatchesResult
-import ai.okou.android.replyEventWire
-import ai.okou.android.runAllCleanups
-import ai.okou.android.setOkouContent
-import ai.okou.android.testModel
-import ai.okou.android.waitMainIdle
+import ai.okou.android.chat.ConversationLink as Link
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -67,9 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -214,8 +172,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         waitTag("options-action-prefill", 5_000)
         tag("conversation_finish_mark").assertIsDisplayed()
         compose.runOnIdle { assertNull(composerLink.followup) }
-        tag("options-action-selector").performClick()
-        text("Warm intro").performClick()
+        clickThrough(tag("options-action-selector"), text("Warm intro"))
         tag("options-action-prefill").performClick()
         compose.runOnIdle { assertEquals("Tweak Warm intro to sound more casual", inserted) }
         tag("options-action-confirm").performClick()
@@ -524,7 +481,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
 
     @Test
     fun nonMatchingTableAndUserMessageLinksStayOutOfNativeCardAndKeepChatLinksWorking() {
-        val opened = mutableListOf<ConversationLink>()
+        val opened = mutableListOf<Link>()
         val markdown =
             """
             | Attachment |
@@ -569,12 +526,7 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                     RenderMarkdown(
                         markdown,
                         "assistant-non-matches",
-                        links =
-                            ConversationLinkActions(
-                                open = { link, _ -> opened += link },
-                                restoreKey = null,
-                                restored = {},
-                            ),
+                        links = testLinkActions { link, _ -> opened += link },
                     )
                 }
             }
@@ -587,17 +539,11 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         partialText("Open run").performFirstLinkClick()
         compose.runOnIdle {
             assertEquals(5, opened.size)
-            assertTrue(opened[0] is ConversationLink.Web)
-            assertTrue(opened[1] is ConversationLink.Web)
-            assertEquals(ConversationLink.Chat(CHAT_IN_PROJECT, null), opened[2])
-            assertEquals(
-                ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("evt-1", false)),
-                opened[3],
-            )
-            assertEquals(
-                ConversationLink.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("run-1", true)),
-                opened[4],
-            )
+            assertTrue(opened[0] is Link.Web)
+            assertTrue(opened[1] is Link.Web)
+            assertEquals(Link.Chat(CHAT_IN_PROJECT, null), opened[2])
+            assertEquals(Link.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("evt-1", false)), opened[3])
+            assertEquals(Link.Chat(CHAT_IN_PROJECT, MessageLinkAnchor("run-1", true)), opened[4])
         }
     }
 

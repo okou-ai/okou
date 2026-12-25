@@ -2,49 +2,19 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.NativeSession
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.auth.awaitClerkWorkspaceSelection
+import ai.okou.android.api.generated.*
+import ai.okou.android.auth.*
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.entry.AppEntryAction
-import ai.okou.android.entry.AppEntryRequest
-import ai.okou.android.entry.DynamicChatShortcut
-import ai.okou.android.entry.DynamicShortcutStore
-import ai.okou.android.entry.OkouDynamicShortcutPublisher
-import ai.okou.android.entry.buildAppEntryIntent
-import ai.okou.android.entry.extractAppEntryRequest
+import ai.okou.android.entry.*
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.share.IncomingShare
-import ai.okou.android.widget.StatusChatsWidgetPublisher
-import ai.okou.android.widget.StatusChatsWidgetSnapshot
-import ai.okou.android.widget.WidgetChatRow
-import ai.okou.android.widget.WidgetChatState
-import ai.okou.android.widget.WidgetSnapshotStore
+import ai.okou.android.widget.*
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
@@ -54,10 +24,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.android.controller.ActivityController
@@ -238,11 +205,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
     ): RecordingWidgetSnapshotStore {
         app.widgetSnapshotStoreOverride = widgets
         app.widgetSnapshotPublisherOverride =
-            StatusChatsWidgetPublisher(
-                store = widgets,
-                untitledLabel = { "New chat" },
-                onChanged = {},
-            )
+            StatusChatsWidgetPublisher(widgets, untitledLabel = { "New chat" }, onChanged = {})
         return widgets
     }
 

@@ -4,65 +4,57 @@ import SwiftUI
 struct ZoomControls: View {
   let session: ViewerSession
   let controlling: Bool
-  @State private var expanded = false
+  @Environment(\.dismiss) private var dismiss
 
   private var factor: CGFloat {
-    if case .zoom(let value) = session.viewport.scale { return value }
-    return session.surface?.mapping?.factor ?? 1
-  }
-
-  private var label: String {
     switch session.viewport.scale {
-    case .fit: "Fit"
-    case .actual: "1:1"
-    case .zoom(let value): Double(value).formatted(.percent.precision(.fractionLength(0)))
+    case .fit: 1
+    case .actual: session.surface?.mapping?.actual ?? 1
+    case .zoom(let value): value
     }
   }
 
+  private var label: String {
+    let actual = session.surface?.mapping?.actual ?? 1
+    let scale = session.viewport.scale == .actual ? 1 : factor / actual
+    return Double(scale).formatted(.percent.precision(.fractionLength(0)))
+  }
+
   var body: some View {
-    HStack(spacing: 10) {
+    Text("Zoom").fontWeight(.medium)
+    HStack(spacing: 8) {
       Button("Zoom out", systemImage: "minus") { zoom(.zoom(factor - 0.25)) }
         .labelStyle(.iconOnly).help("Zoom out (⌘ −)").disabled(factor <= 1)
-      Button {
-        expanded.toggle()
-      } label: {
-        HStack(spacing: 3) {
-          Text(label).monospacedDigit()
-          Image(systemName: "chevron.down")
-        }.frame(width: 52)
-      }
-      .accessibilityLabel("Zoom").accessibilityValue(label)
-      .popover(isPresented: $expanded) {
-        VStack(alignment: .leading, spacing: 12) {
-          Text("Window zoom").font(.headline)
-          Slider(
-            value: Binding(
-              get: { min(5, max(1, Double(factor))) },
-              set: { zoom(.zoom(CGFloat($0))) }), in: 1...5
-          ).accessibilityLabel("Window zoom")
-          HStack {
-            Button("Fit to window") { zoom(.fit) }
-            Button("Actual size · 1:1") { zoom(.actual) }
-          }.buttonStyle(.bordered)
-          Text("Pinch to zoom. Use the hand tool to pan while controlling.")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }.padding().frame(width: 270)
-      }
+      Text(label).monospacedDigit().frame(minWidth: 46)
       Button("Zoom in", systemImage: "plus") { zoom(.zoom(factor + 0.25)) }
         .labelStyle(.iconOnly).help("Zoom in (⌘ +)").disabled(factor >= 5)
-      Divider().frame(height: 14)
-      if session.viewport.scale != .fit {
-        Button("Fit") { zoom(.fit) }.help("Fit to window (⌘ 0)")
-      }
-      if session.viewport.scale != .actual {
-        Button("1:1") { zoom(.actual) }.help("Actual size (⌘ 1)")
-      }
-      if controlling {
-        Button("Pan", systemImage: session.hand ? "hand.raised.fill" : "hand.raised") {
-          session.hand.toggle()
-        }.labelStyle(.iconOnly).help("Pan without sending input")
-      }
-    }.buttonStyle(.plain)
+      Spacer()
+      Button("Fit") { zoom(.fit) }.help("Fit to window (⌘ 0)")
+        .disabled(session.viewport.scale == .fit)
+      Button("1:1") { zoom(.actual) }.help("Actual size (⌘ 1)")
+        .disabled(session.viewport.scale == .actual)
+    }
+    Slider(
+      value: Binding(
+        get: { min(5, max(1, Double(factor))) },
+        set: { zoom(.zoom(CGFloat($0))) }), in: 1...5
+    ).accessibilityLabel("Window zoom").accessibilityValue(label)
+    if controlling && session.canPan {
+      Button(
+        session.hand ? "Resume input" : "Pan without sending input", systemImage: "hand.raised"
+      ) {
+        session.hand.toggle()
+        dismiss()
+        if !session.hand { session.resumeInput() }
+      }.buttonStyle(.borderless)
+    } else {
+      Text(
+        controlling
+          ? "Pinch to zoom. Use Pan to move without sending input."
+          : "Drag to pan when zoomed in, or use the map to move across the screen."
+      )
+      .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
   }
 
   private func zoom(_ scale: DesktopViewport.Scale) {
@@ -101,6 +93,11 @@ struct ViewportMap: View {
           }
         )
         .padding().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .onAppear { session.canPan = true }
+        .onDisappear {
+          session.canPan = false
+          session.hand = false
+        }
       }
     }
   }

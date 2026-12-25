@@ -1,6 +1,7 @@
 import {
   projectsContract,
   type Project,
+  type ProjectEvent,
 } from "@okouai/api-contracts/contracts/projects";
 import {
   chatThreadsContract,
@@ -143,6 +144,70 @@ test("project-cache-006 an expired persisted project cursor rebuilds the visible
   await title("Launch restored");
   expect(screen.queryByText("Launch ready")).toBeNull();
 });
+
+test("a delayed startup refresh keeps a deletion confirmed by a newer Project sync", async () => {
+  const auth = chatListAuth(908);
+  const launch = project("Launch");
+  const first = createTestRuntime(context);
+  snapshot(launch, 1);
+  const events: ProjectEvent[] = [];
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let reopening = false;
+  context.mocks.api(projectsContract.events, async ({ query, respond }) => {
+    const page = events.filter((event) => {
+      return event.seqId > query.sinceSeqId;
+    });
+    if (reopening && !started.settled()) {
+      started.resolve();
+      await release.promise;
+    }
+    return respond(200, { events: page, hasMore: false });
+  });
+  context.mocks.api(projectsContract.delete, ({ params, body, respond }) => {
+    events.push(
+      {
+        id: body.eventId,
+        seqId: 2,
+        projectId: params.id,
+        kind: "deleted",
+        name: null,
+        createdAt: time,
+      },
+      {
+        id: crypto.randomUUID(),
+        seqId: 3,
+        projectId: crypto.randomUUID(),
+        kind: "created",
+        name: "Research",
+        createdAt: time,
+      },
+    );
+    changeChatThreadList();
+    return respond(204);
+  });
+  await setupPage({ context: first, path: "/", auth });
+  await title(launch.name);
+  first.dispose();
+  cleanup();
+
+  reopening = true;
+  const page = await startPage({ context, path: "/", auth });
+  await page.content;
+  await started.promise;
+  click(await screen.findByLabelText("Options for Launch"));
+  click(await screen.findByText("Delete", { exact: true }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete Project?" });
+  click(await findFastControl("button", "Delete project only", dialog));
+  await title("Research");
+  release.resolve();
+  await page.ready;
+  expect(queryFastControl("button", "Show or hide chats in Launch")).toBeNull();
+  expect(
+    queryFastControl("button", "Show or hide chats in Research"),
+  ).toBeInTheDocument();
+});
+
 test.each(["projects", "chats"] as const)(
   "switching workspace cancels the old %s read even when both snapshots have the same cursor",
   async (dataset) => {

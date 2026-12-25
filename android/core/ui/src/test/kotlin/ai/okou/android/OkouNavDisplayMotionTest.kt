@@ -1,20 +1,17 @@
 package ai.okou.android
 
+import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEvent
@@ -90,10 +87,8 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             }
         }
         val (narrowEnter, narrowPushParallax) = measurePushTravel(300f)
-        assertTrue(
-            "Expected full-width push start near 300dp, saw ${narrowEnter}dp",
-            narrowEnter in 220f..301f,
-        )
+        val diagnostic = "Expected full-width push start near 300dp, saw ${narrowEnter}dp"
+        assertTrue(diagnostic, narrowEnter in 220f..301f)
         val narrowPopParallax = measurePopParallax(300f)
         compose.runOnIdle { containerWidth = 400.dp }
         pageNode(0).assertIsDisplayed()
@@ -198,10 +193,8 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             compose.mainClock.advanceTimeBy(MidSlideMillis)
             val popTopLeft = pageLeft(1, unmerged = true)
             val popUnderlayLeft = pageLeft(0)
-            assertTrue(
-                "Expected RTL pop to exit left of $initialLeft, saw $popTopLeft",
-                popTopLeft < initialLeft - 100f,
-            )
+            val diagnostic = "Expected RTL pop to exit left of $initialLeft, saw $popTopLeft"
+            assertTrue(diagnostic, popTopLeft < initialLeft - 100f)
             assertTrue(
                 "Expected RTL returning underlay to parallax from right of $initialLeft within " +
                     "25%, saw $popUnderlayLeft",
@@ -460,6 +453,40 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
             compose.waitForIdle()
             assertEquals(initial.left.value, pageLeft(1), 0.5f)
             assertEquals(Color.Blue, capturePixels().sample())
+        }
+    }
+
+    @Test
+    fun standardPushSettlesOffScreenAndAdvancesOnWallClockAcrossSlowFrames() {
+        render()
+        val initialLeft = pageLeft(0)
+        withManualClock {
+            navigateAndAwait(0, 1)
+            assertTrue(
+                "Expected entering page to wait off screen during settle frames",
+                pageLeft(1) > initialLeft + 220f,
+            )
+            // Finish settle frames and start SeekableTransitionState.animateTo before stalling.
+            compose.drawFrames(PageSettleFrames + 2)
+            assertTrue(
+                "Expected entering page to remain in motion before the slow frame",
+                pageLeft(1) > initialLeft + 100f,
+            )
+            // A single slow frame past 24 ms must complete on wall-clock time.
+            val pageMillis = OkouMotion.pageMillis.toLong()
+            compose.mainClock.advanceTimeBy(pageMillis, ignoreFrameDuration = true)
+            compose.drawFrame()
+            assertEquals(initialLeft, pageLeft(1), 0.5f)
+            pageNode(0, unmerged = true).assertDoesNotExist()
+
+            // Half-scale pop finishes within half the nominal duration plus settle frames.
+            applyOnIdle { scale.floatValue = 0.5f }
+            navigateAndAwait(0)
+            val halfSlideMillis = OkouMotion.pageMillis / 2L + PageSettleFrames * 16L + 48L
+            compose.mainClock.advanceTimeBy(halfSlideMillis)
+            assertEquals(initialLeft, pageLeft(0), 0.5f)
+            pageNode(1, unmerged = true).assertDoesNotExist()
+            applyOnIdle { scale.floatValue = 1f }
         }
     }
 

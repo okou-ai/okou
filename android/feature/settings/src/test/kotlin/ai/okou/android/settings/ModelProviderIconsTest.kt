@@ -8,21 +8,12 @@ import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.auth.WorkspaceIdentity
 import android.graphics.Insets
 import android.view.WindowInsets as PlatformInsets
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.MutableIntState
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
@@ -31,44 +22,11 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertRangeInfoEquals
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isHeading
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
@@ -76,17 +34,12 @@ import org.robolectric.shadows.ShadowDialog
 internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    @After
-    fun closeOwner() {
-        scope.cancel()
-    }
+    @After fun closeOwner() = scope.cancel()
 
     @Test
     fun imageToolCatalogCoversEveryVendorWithLoadableDrawables() {
-        assertEquals(
-            ImageToolVendor.entries.toSet(),
-            publicImageToolOptions.mapNotNull { it.vendor }.toSet(),
-        )
+        val expected = ImageToolVendor.entries.toSet()
+        assertEquals(expected, publicImageToolOptions.mapNotNull { it.vendor }.toSet())
         for (option in imageToolOptions.filter { it.showWhenSaved }) {
             val vendor = checkNotNull(option.vendor) { "Missing vendor for ${option.id}" }
             assertNotNull(compose.activity.getDrawable(imageToolVendorIcon(vendor)))
@@ -222,12 +175,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         val state = mutableStateOf(WorkspaceSettingsState())
         compose.setContent {
             ScaledColumn(width.intValue, fontScale.floatValue) {
-                ModelAccounts(
-                    workspace = "Test workspace",
-                    state = state.value,
-                    viewportHeight = 800.dp,
-                    activateAccount = {},
-                )
+                ModelAccounts("Test workspace", state.value, 800.dp, {})
             }
         }
         for (title in listOf("ChatGPT", "Claude")) {
@@ -235,24 +183,18 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         }
         val chatGpt =
             accountItem(
-                id = "chatgpt-1",
-                type = ModelAccountType.CODEX_OAUTH_TOKEN,
-                framework = ModelAccountFramework.CODEX,
-                email = "chatgpt@example.test",
+                "chatgpt-1",
+                ModelAccountType.CODEX_OAUTH_TOKEN,
+                ModelAccountFramework.CODEX,
+                "chatgpt@example.test",
             )
-        val claude =
-            accountItem(
-                id = "claude-1",
-                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
-                framework = ModelAccountFramework.CLAUDE_CODE,
-                email = "claude@example.test",
-            )
+        val claude = claudeAccount("claude-1")
         val googleAi =
             accountItem(
-                id = "google-1",
-                type = ModelAccountType.ANTIGRAVITY,
-                framework = ModelAccountFramework.CODEX,
-                email = "google@example.test",
+                "google-1",
+                ModelAccountType.ANTIGRAVITY,
+                ModelAccountFramework.CODEX,
+                "google@example.test",
             )
         compose.runOnIdle {
             state.value =
@@ -396,14 +338,7 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
     fun fullProviderExplainsLimitAndRestoresWholeConnectRowAfterDisconnect() {
-        val template =
-            accountItem(
-                id = "claude-active",
-                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
-                framework = ModelAccountFramework.CLAUDE_CODE,
-                email = "claude@example.test",
-                planType = "max",
-            )
+        val template = claudeAccount("claude-active", planType = "max")
         val accounts =
             List(10) { index ->
                 template.copy(
@@ -520,21 +455,14 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         }
     }
 
+    private fun window(used: Double, resetAt: String?, seconds: Double) =
+        SubscriptionQuotaWindow(used, 100.0 - used, resetAt, windowSeconds = seconds)
+
     private fun fiveHour(used: Double = 20.0, resetAt: String? = null) =
-        SubscriptionQuotaWindow(
-            usedPercent = used,
-            remainingPercent = 100.0 - used,
-            resetAt = resetAt,
-            windowSeconds = 18_000.0,
-        )
+        window(used, resetAt, seconds = 18_000.0)
 
     private fun weekly(used: Double = 40.0, resetAt: String? = null) =
-        SubscriptionQuotaWindow(
-            usedPercent = used,
-            remainingPercent = 100.0 - used,
-            resetAt = resetAt,
-            windowSeconds = 604_800.0,
-        )
+        window(used, resetAt, seconds = 604_800.0)
 
     private fun modelWindow(key: String, label: String, used: Double, resetAt: String? = null) =
         SubscriptionModelWindow(
@@ -556,18 +484,10 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             accounts =
                 SettingsRead(
                     listOf(
-                        accountItem(
-                                id = "claude-active",
-                                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
-                                framework = ModelAccountFramework.CLAUDE_CODE,
-                                email = "claude@example.test",
+                        claudeAccount(
+                                "claude-active",
                                 planType = "max",
-                                subscriptionUsage =
-                                    SubscriptionUsage(
-                                        fiveHour = fiveHour,
-                                        weekly = weekly,
-                                        modelWindows = modelWindows,
-                                    ),
+                                usage = SubscriptionUsage(fiveHour, weekly, modelWindows),
                             )
                             .copy(subscriptionUsageCachedAt = cachedAt),
                     ),
@@ -657,10 +577,8 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
         for (index in 1 until boundsByLabel.size) {
             val (label, bounds) = boundsByLabel[index]
             val previousBottom = boundsByLabel[index - 1].second.bottom
-            assertTrue(
-                "$label overlapped prior $overlapKind",
-                bounds.top.value >= previousBottom.value - tolerance,
-            )
+            val diagnostic = "$label overlapped prior $overlapKind"
+            assertTrue(diagnostic, bounds.top.value >= previousBottom.value - tolerance)
         }
         for (label in labels) {
             val node = compose.onNode(matcherFor(label)).performScrollTo().assertIsDisplayed()
@@ -711,6 +629,20 @@ internal class ModelProviderIconsTest : SettingsLayoutFixture() {
             }
         }
     }
+
+    private fun claudeAccount(
+        id: String,
+        planType: String? = null,
+        usage: SubscriptionUsage? = null,
+    ) =
+        accountItem(
+            id,
+            ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+            ModelAccountFramework.CLAUDE_CODE,
+            "claude@example.test",
+            planType,
+            usage,
+        )
 
     private fun accountItem(
         id: String,

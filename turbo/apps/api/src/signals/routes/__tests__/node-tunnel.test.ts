@@ -13,6 +13,7 @@ import {
   nodeTunnelContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 import { describe, expect, it } from "vitest";
@@ -23,6 +24,7 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 
+import { auditEventsRoutes } from "../audit-events";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { serveAblyPresence } from "./helpers/ably-publications";
@@ -540,6 +542,51 @@ describe("node tunnel routes", () => {
         directAddrs: identity.transport.directAddrs,
       },
     });
+  });
+
+  it("records a host kind on stream failure only after authorization", async () => {
+    const owner = member();
+    // Desktop can advertise terminal support without a fresh transport proof.
+    const { hostId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      hostName: "Office Mac",
+      supportedCapabilities: serviceCapabilities("node.terminal.v1"),
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const sessionId = randomUUID();
+    for (const operation of ["desktop", "terminal"] as const) {
+      const result = await accept(
+        nodeTunnelApi.authorizeStream({
+          headers,
+          body: { connectionId: hostId, operation, sessionId },
+        }),
+        [409],
+      );
+      expect(result.body.error.code).toBe("HOST_UNSUPPORTED");
+    }
+
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const history = await accept(
+      audit.list({ headers, query: { connectionId: hostId } }),
+      [200],
+    );
+    expect(history.body.events).toMatchObject([
+      {
+        outcome: "failure",
+        connectionKind: "desktop",
+        deviceName: "Office Mac",
+        details: { operation: "terminal", status: 409 },
+      },
+      {
+        outcome: "failure",
+        connectionKind: null,
+        deviceName: null,
+        details: { operation: "remote_desktop", status: 409 },
+      },
+    ]);
   });
 
   it("signs a terminal grant for one browser session on the current host generation", async () => {
@@ -1333,5 +1380,74 @@ describe("node tunnel routes", () => {
         entitledPubKey,
       ).scopes,
     ).toStrictEqual(entitledScopes);
+  });
+
+  it("gates svc:local-agent on node.local-agent.v1 without breaking older nodes", async () => {
+    setupOkouRelayEnv();
+    const owner = member();
+    await publicPlanLifecycle(context, owner).update("active");
+    const hosts = createComputerUseBddApi(context);
+    const oldInstall = randomUUID();
+    const newInstall = randomUUID();
+    const oldHost = await hosts.startComputerUseHost(owner, {
+      installationId: oldInstall,
+      supportedCapabilities: serviceCapabilities(),
+      irohTransport: makeIrohTransport(oldInstall).transport,
+    });
+    const newHost = await hosts.startComputerUseHost(owner, {
+      installationId: newInstall,
+      supportedCapabilities: serviceCapabilities("node.local-agent.v1"),
+      irohTransport: makeIrohTransport(newInstall).transport,
+    });
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+
+    const newTicket = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: newHost.hostId,
+          services: ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
+        },
+      }),
+      [200],
+    );
+    expect(decodeSegment(newTicket.body.ticket.split(".")[1])).toMatchObject({
+      operations: expect.arrayContaining(["fs", "local-agent"]),
+    });
+
+    // Older nodes omit local-agent from mixed browser tickets instead of rejecting the session.
+    const oldMixed = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: oldHost.hostId,
+          services: ["svc:meta", "svc:fs", "svc:resources", "svc:local-agent"],
+        },
+      }),
+      [200],
+    );
+    const oldPayload = decodeSegment(oldMixed.body.ticket.split(".")[1]) as {
+      operations: string[];
+    };
+    expect(oldPayload.operations).toContain("fs");
+    expect(oldPayload.operations).not.toContain("local-agent");
+
+    // Requesting svc:local-agent alone on an older node reports unsupported.
+    await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: {
+          connectionId: oldHost.hostId,
+          services: ["svc:local-agent"],
+        },
+      }),
+      [409],
+    );
   });
 });

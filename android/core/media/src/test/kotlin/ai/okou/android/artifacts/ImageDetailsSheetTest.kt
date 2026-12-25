@@ -1,6 +1,8 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.LocalPagerSettled
+import ai.okou.android.artifacts.LocalFileState as FileState
+import ai.okou.android.artifacts.MediaImageSource as ImageSource
 import ai.okou.android.core.media.R
 import ai.okou.android.keyboardInputModeManager
 import android.graphics.Bitmap
@@ -10,18 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
 import com.github.panpf.zoomimage.compose.rememberZoomState
 import org.junit.Rule
 import org.junit.Test
@@ -43,9 +35,9 @@ class ImageDetailsSheetTest {
     @get:Rule val compose = createComposeRule()
     @get:Rule val temporary = TemporaryFolder()
     private val settled = mutableStateOf(true)
-    private val source = mutableStateOf(MediaImageSource())
+    private val source = mutableStateOf(ImageSource())
 
-    private fun showViewer(initial: MediaImageSource, keyboard: Boolean = false) {
+    private fun showViewer(initial: ImageSource, keyboard: Boolean = false) {
         val keyboardMode = keyboardInputModeManager()
         source.value = initial
         compose.setContent {
@@ -95,9 +87,7 @@ class ImageDetailsSheetTest {
     @Test
     fun reducedMotionKeepsAnimatedFactsAndMovingOffThePageDiscardsThePanel() {
         val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.animatedGif) }
-        showViewer(
-            MediaImageSource(isLocalSource = true, localFileState = LocalFileState.Ready(file)),
-        )
+        showViewer(ImageSource(isLocalSource = true, localFileState = FileState.Ready(file)))
         openDetails()
         compose.waitUntilExactlyOneExists(hasText("Animated image"), 5_000)
         compose.onNodeWithText("1 × 1 px").assertExists()
@@ -114,9 +104,7 @@ class ImageDetailsSheetTest {
     fun detailsStayOpenWhenThePinnedOriginalReplacesTheStagedAttachment() {
         val staged = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.animatedGif) }
         val downloaded = staged.copyTo(temporary.root.resolve("downloaded"))
-        showViewer(
-            MediaImageSource(hasCatalog = true, localFileState = LocalFileState.Ready(staged)),
-        )
+        showViewer(ImageSource(hasCatalog = true, localFileState = FileState.Ready(staged)))
         openDetails()
         compose.waitUntilExactlyOneExists(hasText("Animated image"), 5_000)
 
@@ -143,7 +131,7 @@ class ImageDetailsSheetTest {
     fun keyboardMenuFocusReturnsAfterDismissingDetails() {
         val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
         showViewer(
-            MediaImageSource(isLocalSource = true, localFileState = LocalFileState.Ready(file)),
+            ImageSource(isLocalSource = true, localFileState = FileState.Ready(file)),
             keyboard = true,
         )
         val actions = compose.onNodeWithContentDescription("Image actions")
@@ -161,7 +149,7 @@ class ImageDetailsSheetTest {
     @Test
     fun renderedSvgHasNoFixedResolutionOrBitmapMetadata() {
         showViewer(
-            MediaImageSource(
+            ImageSource(
                 hasCatalog = true,
                 fallbackBitmap = Bitmap.createBitmap(48, 24, Bitmap.Config.ARGB_8888),
                 originalName = "Coast.svg",
@@ -182,7 +170,7 @@ class ImageDetailsSheetTest {
     fun previewOnlyImageShowsAccessInDetailsWhileDownloadableOmitsIt() {
         val file = temporary.newFile().apply { writeBytes(AnimatedImageTestFixtures.staticPng) }
         showViewer(
-            MediaImageSource(
+            ImageSource(
                 sourceFile = PinnedDiskFile(file, "preview-only-png", { null }, {}),
                 previewOnly = true,
             ),
@@ -202,7 +190,7 @@ class ImageDetailsSheetTest {
     @Test
     fun thumbnailOnlyFailureDoesNotRevealPreviewDimensionsAndDenialDismissesDetails() {
         showViewer(
-            MediaImageSource(
+            ImageSource(
                 hasCatalog = true,
                 thumbnail = Bitmap.createBitmap(48, 24, Bitmap.Config.ARGB_8888),
                 problem = ArtifactProblem.Temporary,

@@ -1,9 +1,6 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
-import ai.okou.android.recordingWebOpener
+import ai.okou.android.*
 import ai.okou.android.state.SavedStatePolicy
 import ai.okou.android.web.AuthenticatedWebOpener
 import ai.okou.android.web.LocalAuthenticatedWebOpener
@@ -17,25 +14,11 @@ import android.text.TextPaint
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.core.os.BundleCompat
 import androidx.lifecycle.ViewModelStore
 import androidx.pdf.PdfDocument
@@ -508,11 +491,7 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
 
         compose.runOnIdle {
             preview.value =
-                ArtifactPreviewState(
-                    item.id,
-                    item = item,
-                    content = ArtifactContent.Text("Not a PDF"),
-                )
+                ArtifactPreviewState(item.id, item, content = ArtifactContent.Text("Not a PDF"))
         }
         waitForText("No preview is available for this file")
         assertNoTag("artifact_pdf_loading_skeleton")
@@ -636,10 +615,10 @@ internal class ArtifactPdfViewerTest : ArtifactPreviewFixture() {
                 .callActivityOnSaveInstanceState(compose.activity, savedState)
         }
         SavedStatePolicy.verify(savedState)
-        val hierarchy = savedState.getBundle("android:viewHierarchyState")
-        val views = hierarchy?.let {
-            BundleCompat.getSparseParcelableArray(it, "android:views", Parcelable::class.java)
-        }
+        val views =
+            savedState.getBundle("android:viewHierarchyState")?.let {
+                BundleCompat.getSparseParcelableArray(it, "android:views", Parcelable::class.java)
+            }
         assertNull(views?.get(pdfView.id))
     }
 

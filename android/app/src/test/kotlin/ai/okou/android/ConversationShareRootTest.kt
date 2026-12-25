@@ -12,34 +12,14 @@ import android.provider.Settings
 import android.view.KeyEvent
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -288,8 +268,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("2 selected")
         // The audience stands beside the button that makes the link.
         val audience = tag("conversation_share_audience").assertTextEquals("Only me")
-        audience.performClick()
-        text("Anyone with the link").performClick()
+        clickThrough(audience, text("Anyone with the link"))
         audience.assertTextEquals("Anyone with the link").performClick()
         compose.onNode(hasText("Only me") and hasClickAction()).performClick()
         audience.assertTextEquals("Only me")
@@ -323,10 +302,8 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Link created")
         linkAccess("People in this workspace · Workspace A").assertIsDisplayed()
         assertShown(url, "Share link")
-        assertEquals(
-            UpdateConversationShareVisibilityRequestAudience.ORGANIZATION,
-            sharing.edits.single().audience,
-        )
+        val actualAudience = sharing.edits.single().audience
+        assertEquals(UpdateConversationShareVisibilityRequestAudience.ORGANIZATION, actualAudience)
         closeToDraft()
         desc("Chat actions").assertIsDisplayed()
         assertEquals(1, sharing.creates.size)
@@ -372,7 +349,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                     }
                 }
                 openAccess(awaitTitle = true)
-                compose.runOnIdle {
+                onIdle {
                     (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
                 }
                 awaitText("Link created")
@@ -429,10 +406,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h460dp")
     fun returningToThePreviewChoicesKeepsFocusOnTheCurrentAction() {
-        ConversationShareApiFixture(
-            app.fixture,
-            precedingPrompts = List(8) { "Earlier request ${it + 1}" },
-        )
+        ConversationShareApiFixture(app.fixture, List(8) { "Earlier request ${it + 1}" })
         withEnvironment(nonTouch = true, fontScale = 2f) {
             openReplyPreview()
             val onlyMe = text("Only me").assertIsFocused()
@@ -516,8 +490,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         assertMissing("Current access · Only me")
         panelBack().performClick()
         awaitText("Link created")
-        assertDisplayed("Last confirmed access · Only me")
-        assertMissing("Copy link", "Share link")
+        assertDisplayedWithout("Last confirmed access · Only me", "Copy link", "Share link")
         openAccess()
         text("Anyone with the link").assertIsSelected()
         panelAction("Save").performClick()
@@ -651,8 +624,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun startShareSelection() {
-        desc("Chat actions").performClick()
-        text("Share chat").performClick()
+        clickThrough(desc("Chat actions"), text("Share chat"))
         awaitText("0 selected")
     }
 }

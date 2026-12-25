@@ -33,6 +33,10 @@ struct MessageAttachmentsView: View {
 
 extension ChatMessageAttachment {
   var isStackImage: Bool { !isVoiceRecording && contentType.lowercased().hasPrefix("image/") }
+
+  var previewArtifact: ChatArtifact {
+    ChatArtifact(source: .file(id), filename: filename, contentType: contentType, size: size)
+  }
 }
 
 private struct MessageAttachmentRows: View {
@@ -54,7 +58,7 @@ private struct MessageAttachmentRows: View {
         } label: {
           OkouImageStack(count: files.count) { offset in
             thumbnail(for: files[files.startIndex + offset], reads: reads) { value in
-              OkouResultTile(state: value.tileState)
+              OkouResultTile(state: value.tileState())
             }
           }
         }
@@ -75,7 +79,7 @@ private struct MessageAttachmentRows: View {
     for attachment: ChatMessageAttachment, reads: MessageAttachmentResources,
     @ViewBuilder content: @escaping (Loadable<MessageAttachmentThumbnail>) -> Content
   ) -> some View {
-    if list.loadsThumbnail, attachment.isStackImage || attachment.contentType.hasPrefix("video/") {
+    if list.loadsThumbnail, attachment.isStackImage || attachment.previewArtifact.kind == .video {
       MessageAttachmentValue(read: reads.thumbnail(attachment), reads: reads, content: content)
         .id(attachment.id)
     } else {
@@ -107,9 +111,12 @@ private struct MessageAttachmentValue<Content: View>: View {
 
 @MainActor
 extension Loadable<MessageAttachmentThumbnail> {
-  fileprivate var tileState: OkouPreviewState {
+  fileprivate func tileState(for artifact: ChatArtifact? = nil) -> OkouPreviewState {
     if let image = data?.image { return .image(image) }
-    if error != nil || state == .hasData { return .placeholder(icon: "circle-arrow-down") }
+    if error != nil || state == .hasData {
+      if let artifact, artifact.kind == .video { return .placeholder(icon: artifact.symbol) }
+      return .placeholder(icon: "circle-arrow-down")
+    }
     return .loading
   }
 }
@@ -119,7 +126,8 @@ private struct MessageAttachmentContent: View {
   let viewer: MessageAttachmentStore
   let value: Loadable<MessageAttachmentThumbnail>
 
-  private var thumbnailMessage: String? {
+  private func thumbnailMessage(for artifact: ChatArtifact) -> String? {
+    guard artifact.kind != .video else { return nil }
     if let error = value.error {
       return ChatRequestFailure.isTransient(error)
         ? String(localized: "Tap to download preview") : MessageAttachmentStore.message(for: error)
@@ -127,33 +135,22 @@ private struct MessageAttachmentContent: View {
     return value.state == .hasData && value.data?.image == nil ? "Tap to download preview" : nil
   }
 
-  private var isMedia: Bool {
-    attachment.isStackImage || attachment.contentType.hasPrefix("video/")
-  }
-
-  /// The attachment in a result's terms, so a file reads the same whether the user or Okou
-  /// added it ("Slides · PPTX · 2 MB").
-  private var result: ChatArtifact {
-    ChatArtifact(
-      source: .file(attachment.id), filename: attachment.filename,
-      contentType: attachment.contentType, size: attachment.size)
-  }
-
   var body: some View {
+    let result = attachment.previewArtifact
     // The same shapes as a result in the transcript: a picture is a fixed tile, a file is the
     // result card's header.
     Button {
       viewer.open(attachment)
     } label: {
-      if isMedia {
-        OkouResultTile(state: value.tileState, isVideo: attachment.contentType.hasPrefix("video/"))
+      if attachment.isStackImage || result.kind == .video {
+        OkouResultTile(state: value.tileState(for: result), isVideo: result.kind == .video)
       } else {
         OkouResultCard(title: attachment.filename, detail: result.subtitle, icon: result.symbol)
       }
     }
     .buttonStyle(.plain)
     .accessibilityLabel("Preview \(attachment.filename)")
-    .accessibilityHint(thumbnailMessage ?? result.subtitle)
+    .accessibilityHint(thumbnailMessage(for: result) ?? result.subtitle)
     .accessibilityIdentifier("message-attachment-\(attachment.id)")
   }
 }

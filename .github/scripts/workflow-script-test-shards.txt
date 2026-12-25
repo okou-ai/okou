@@ -35,14 +35,16 @@
 1 crate-changed-test.sh
 1 crates/runner/tests/behavior/tests/runner-behavior-process-containment-submit-test.sh
 1 wait-production-deploy-queue-test.sh
+1 check-release-refresh-ready-test.sh
 1 prepare-okou-app-worker-shell-test.sh
 1 cleanup-okou-app-artifacts-test.sh
 1 runner-guest-binaries-test.sh
 1 resolve-app-preview-url-test.sh
 1 install-subscription-usage-clis-test.sh
 
-# Shard 2 (20 tests, est sum 134.0s)
+# Shard 2 (21 tests, est sum 134.0s)
 2 cleanup-stale-runners-test.sh
+2 cleanup-stale-github-test.sh
 2 runner-binary-publication-test.sh
 2 runner-native-test-artifact-test.sh
 2 changed-environment-test.sh

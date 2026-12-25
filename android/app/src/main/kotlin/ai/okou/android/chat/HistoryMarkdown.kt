@@ -79,8 +79,10 @@ private fun conversationParseHooks(
     optionsText: OptionsText? = null,
     optionsPreviewHooks: MarkdownParseHooks? = null,
     gmailAction: GmailActionLink? = null,
+    inlineMediaLinks: Boolean = false,
 ): MarkdownParseHooks {
-    if (actionContext == null && optionsText == null) return BaseConversationParseHooks
+    if (actionContext == null && optionsText == null && !inlineMediaLinks)
+        return BaseConversationParseHooks
     val threadId = optionsText?.threadId ?: actionContext?.takeIf { it.chatFormsEnabled }?.threadId
     val optionsFence: ((String, Int) -> MarkdownContent?)? =
         if (threadId != null && messageKey != null) {
@@ -95,6 +97,7 @@ private fun conversationParseHooks(
             parseArtifact = BaseConversationParseHooks.parseArtifact,
             resolveInlineImage = BaseConversationParseHooks.resolveInlineImage,
             optionsFence = optionsFence,
+            inlineMediaLinks = inlineMediaLinks,
         )
     return MarkdownParseHooks(
         parseArtifact = BaseConversationParseHooks.parseArtifact,
@@ -108,6 +111,7 @@ private fun conversationParseHooks(
         resolveRootQuery = resolvePlanQuery,
         resolveInlineImage = BaseConversationParseHooks.resolveInlineImage,
         optionsFence = optionsFence,
+        inlineMediaLinks = inlineMediaLinks,
     )
 }
 
@@ -234,6 +238,7 @@ internal class ReplyMarkdown(
     messageId: String? = null,
     readOnlyOptions: OptionsText? = null,
     readOnlyHtmlPreview: Boolean = false,
+    inlineMediaLinks: Boolean = false,
 ) {
     private val gmailAction =
         if (
@@ -264,6 +269,7 @@ internal class ReplyMarkdown(
                         readOnlyOptions,
                         optionsPreviewHooks = SharePreviewHooks,
                         gmailAction = gmailAction?.takeIf { it.source == block.text },
+                        inlineMediaLinks = inlineMediaLinks,
                     ),
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,
@@ -378,6 +384,7 @@ internal class ReplyMarkdownCache(
         val interactiveLinks: Boolean,
         val showCode: Boolean,
         val readOnlyHtmlPreview: Boolean,
+        val inlineMediaLinks: Boolean = false,
     ) {
         internal val threadId: String?
             get() =
@@ -515,12 +522,14 @@ internal fun rememberReplyMarkdown(
             interactiveLinks = interactiveLinks,
             showCode = showCode,
             readOnlyHtmlPreview = readOnlyHtmlPreview,
+            inlineMediaLinks = artifacts?.mediaGalleryEnabled == true && interactiveLinks,
         )
     return key(
         cache,
         messageId,
         artifactCards,
         inlineImages,
+        cacheKey.inlineMediaLinks,
         interactiveLinks,
         showCode,
         readOnlyImageLabel,
@@ -557,6 +566,7 @@ internal fun rememberReplyMarkdown(
                 messageId = input.messageId,
                 readOnlyOptions = input.readOnlyOptions,
                 readOnlyHtmlPreview = input.readOnlyHtmlPreview,
+                inlineMediaLinks = input.inlineMediaLinks,
             )
         }
     }
@@ -716,12 +726,18 @@ internal fun HistoryMarkdownBlocks(
             )
         }
     val highlights =
-        MarkdownHighlightSlots(
-            isHighlighted = { path -> path == hit && highlight?.target?.highlighted == true },
-            applyModifier = { base, path, padding ->
-                base.conversationFindHighlight(highlight.takeIf { path == hit }, padding)
-            },
-        )
+        if (hit == null) NoOpMarkdownHighlightSlots
+        else
+            remember(hit, highlight) {
+                MarkdownHighlightSlots(
+                    isHighlighted = { path ->
+                        path == hit && highlight?.target?.highlighted == true
+                    },
+                    applyModifier = { base, path, padding ->
+                        base.conversationFindHighlight(highlight.takeIf { path == hit }, padding)
+                    },
+                )
+            }
     val wholeHighlightPadding =
         if (
             wholeHighlight != null &&

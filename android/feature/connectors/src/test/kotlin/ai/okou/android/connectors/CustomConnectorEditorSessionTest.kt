@@ -1,9 +1,7 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.OkouCategoricalPalette
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.VALID_CUSTOM_CONNECTOR_PNG_DATA_URL
-import ai.okou.android.resolvePalette
+import ai.okou.android.*
+import ai.okou.android.connectors.CustomConnectorHeaderInjection as HeaderInjection
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.nio.ByteBuffer
 import java.util.Base64
@@ -36,7 +34,7 @@ internal class CustomConnectorEditorSessionTest {
                 ),
             headerInjections =
                 listOf(
-                    CustomConnectorHeaderInjection(
+                    HeaderInjection(
                         name = "Authorization",
                         valueTemplate = "Bearer {{secrets.secret}}",
                     ),
@@ -57,7 +55,7 @@ internal class CustomConnectorEditorSessionTest {
             fields = emptyList(),
             headerInjections =
                 listOf(
-                    CustomConnectorHeaderInjection(
+                    HeaderInjection(
                         name = "Authorization",
                         valueTemplate = "Bearer {{oauth.access_token}}",
                     ),
@@ -153,10 +151,8 @@ internal class CustomConnectorEditorSessionTest {
             listOf("https://billing.example.com/v1", "https://billing.example.com/v2"),
             payload.prefixTemplates,
         )
-        assertEquals(
-            listOf(CustomConnectorHeaderInjection("Authorization", "Bearer {{secrets.secret}}")),
-            payload.headerInjections,
-        )
+        val expectedList = listOf(HeaderInjection("Authorization", "Bearer {{secrets.secret}}"))
+        assertEquals(expectedList, payload.headerInjections)
         assertEquals(
             listOf(CustomConnectorQueryInjection("tenant", "acme")),
             payload.queryInjections,
@@ -186,8 +182,7 @@ internal class CustomConnectorEditorSessionTest {
                                 null,
                             ),
                         ),
-                    headerInjections =
-                        listOf(CustomConnectorHeaderInjection("X-Api-Key", "{{secrets.api_key}}")),
+                    headerInjections = listOf(HeaderInjection("X-Api-Key", "{{secrets.api_key}}")),
                     queryInjections =
                         listOf(CustomConnectorQueryInjection("tenant", "{{vars.tenant}}")),
                 )
@@ -234,10 +229,8 @@ internal class CustomConnectorEditorSessionTest {
         assertTrue(session.canSubmit)
         val nonBreaking = session.buildWriteInput()
         assertNull(nonBreaking.oauthConfig?.clientSecret)
-        assertEquals(
-            mapOf("custom_flag" to "yes", "resource" to "https://api.example.com"),
-            nonBreaking.oauthConfig?.authorizationParams,
-        )
+        val expectedMap = mapOf("custom_flag" to "yes", "resource" to "https://api.example.com")
+        assertEquals(expectedMap, nonBreaking.oauthConfig?.authorizationParams)
         assertFalse(session.disconnectsOAuthConnections(nonBreaking))
 
         // Overlong authorization parameter blocks submission.
@@ -305,10 +298,7 @@ internal class CustomConnectorEditorSessionTest {
             serverUpdated.copy(
                 headerInjections =
                     listOf(
-                        CustomConnectorHeaderInjection(
-                            name = "X-Api-Key",
-                            valueTemplate = "{{secrets.secret}}",
-                        ),
+                        HeaderInjection(name = "X-Api-Key", valueTemplate = "{{secrets.secret}}"),
                     ),
             )
         assertTrue(session.receiveConfirmed(injectionsUpdated))
@@ -329,18 +319,14 @@ internal class CustomConnectorEditorSessionTest {
         session.setIcon(VALID_CUSTOM_CONNECTOR_PNG_DATA_URL)
         assertEquals(CustomConnectorIconUpdate.Unchanged, session.buildWriteInput().iconUpdate)
         session.setIcon("data:image/png;base64,other")
-        assertEquals(
-            CustomConnectorIconUpdate.Set("data:image/png;base64,other"),
-            session.buildWriteInput().iconUpdate,
-        )
+        val expectedSet = CustomConnectorIconUpdate.Set("data:image/png;base64,other")
+        assertEquals(expectedSet, session.buildWriteInput().iconUpdate)
     }
 
     @Test
     fun redirectUrlBuildsCanonicalCallbackPath() {
-        assertEquals(
-            "https://app.okou.ai/connectors/custom/callback",
-            customConnectorOAuthRedirectUrl("https://app.okou.ai"),
-        )
+        val actual = customConnectorOAuthRedirectUrl("https://app.okou.ai")
+        assertEquals("https://app.okou.ai/connectors/custom/callback", actual)
         assertEquals(
             "https://staging.vm0.ai/connectors/custom/callback",
             customConnectorOAuthRedirectUrl("https://staging.vm0.ai/some/path?foo=bar"),
@@ -377,14 +363,11 @@ internal class CustomConnectorEditorSessionTest {
                 managedStatus = null,
                 headerInjections =
                     listOf(
-                        CustomConnectorHeaderInjection(
-                            "Authorization",
-                            "Basic {{secrets.api_auth}}",
-                        ),
-                        CustomConnectorHeaderInjection("X-Alt", "  basic   {{ secrets.token_1 }} "),
-                        CustomConnectorHeaderInjection("X-Bearer", "Bearer {{secrets.bearer_key}}"),
-                        CustomConnectorHeaderInjection("X-Var", "Basic {{variables.user_pair}}"),
-                        CustomConnectorHeaderInjection("X-Invalid", "Basic {{secrets.1invalid}}"),
+                        HeaderInjection("Authorization", "Basic {{secrets.api_auth}}"),
+                        HeaderInjection("X-Alt", "  basic   {{ secrets.token_1 }} "),
+                        HeaderInjection("X-Bearer", "Bearer {{secrets.bearer_key}}"),
+                        HeaderInjection("X-Var", "Basic {{variables.user_pair}}"),
+                        HeaderInjection("X-Invalid", "Basic {{secrets.1invalid}}"),
                     ),
             )
         assertEquals(setOf("api_auth", "token_1"), basicAuthSecretKeys(connector))

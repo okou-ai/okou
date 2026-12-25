@@ -2,76 +2,20 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ComposerDraft
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.Organization
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.auth.scopeHash
-import ai.okou.android.chat.AssistantRecoveryService
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ChatCheckpoint
-import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ChatCursor
-import ai.okou.android.chat.ChatListSource
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ConversationHistorySync
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chat.SearchRead
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.cursor
-import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.chat.stubAttachmentService
+import ai.okou.android.auth.*
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.preferences.CachedMemberPreferences
-import ai.okou.android.preferences.MemberColorTheme
-import ai.okou.android.preferences.MemberPreferences
-import ai.okou.android.preferences.MemberTheme
-import ai.okou.android.settings.DefaultModelPreference
-import ai.okou.android.settings.ModelCatalogItem
-import ai.okou.android.settings.ModelProvider
-import ai.okou.android.settings.UserModelCatalog
-import ai.okou.android.updates.ControlledUpdates
-import ai.okou.android.updates.UpdateCheck
-import ai.okou.android.updates.UpdateInfo
-import ai.okou.android.updates.updateRelease
+import ai.okou.android.preferences.*
+import ai.okou.android.settings.*
+import ai.okou.android.updates.*
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertContentDescriptionEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpRect
 import androidx.lifecycle.Lifecycle
@@ -349,7 +293,7 @@ internal abstract class PendingWorkspaceStartupFixture : MainActivityFixture() {
         )
     }
 
-    protected fun sessionState() = compose.runOnIdle {
+    protected fun sessionState() = onIdle {
         compose.activity.sessionModel().uiState.value
     }
 }
@@ -453,8 +397,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
         text(CACHED_CHAT).assertIsDisplayed()
         filter.performClick()
         val newProject = text("New project").assertIsEnabled()
-        text("Chats").performClick()
-        settingsEntry.performClick()
+        clickThrough(text("Chats"), settingsEntry)
         assertNotEnabled(text("Appearance"), text("Language"), text("Time zone"))
         val creditBalance = text("Credit balance").assertIsEnabled()
         val creditBounds = creditBalance.bounds()
@@ -472,8 +415,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             app.listResponse.complete(Unit)
         }
         await { listState()?.source == ChatListSource.Network }
-        assertDisplayed("Synced startup chat")
-        text(CACHED_CHAT).assertDoesNotExist()
+        assertDisplayedWithout(text("Synced startup chat"), text(CACHED_CHAT))
         assertEquals(searchBounds, search.bounds())
         assertEquals(avatarBounds, avatar.bounds())
         assertEquals(listBounds, list.bounds())
@@ -592,7 +534,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
             repeat(3) { advanceFrame() }
             skeleton.assertIsDisplayed()
         }
-        val empty = str(R.string.chat_empty)
+        val empty = str(ChatListR.string.chat_empty)
         text(empty).assertDoesNotExist()
         assertEnabled(desc("Filter"), desc("Settings"))
         complete(list = true)
@@ -620,7 +562,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
                 state?.source == ChatListSource.Network &&
                     state.projectsPhase == ChatReadPhase.Ready
             }
-            val empty = str(R.string.chat_empty)
+            val empty = str(ChatListR.string.chat_empty)
             await {
                 advanceFrame()
                 skeleton.assertDoesNotExist()
@@ -936,10 +878,7 @@ internal class PendingWorkspaceRootTest : PendingWorkspaceStartupFixture() {
 
     private fun await(predicate: () -> Boolean) = compose.waitUntil(10_000, predicate)
 
-    private fun openFilter(label: String) {
-        desc("Filter").performClick()
-        text(label).performClick()
-    }
+    private fun openFilter(label: String) = clickThrough(desc("Filter"), text(label))
 
     private fun complete(
         auth: Boolean = false,

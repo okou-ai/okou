@@ -6,22 +6,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -86,9 +76,7 @@ class MarkdownFootnoteReaderTest {
         // Wide enough that the fitted columns still run past the page.
         val wide = "W".repeat(150)
         val stream =
-            render(
-                "| $wide | $wide | $wide | Last |\n" + "| --- | --- | --- | --- |\n\nSee[^n]",
-            )
+            render("| $wide | $wide | $wide | Last |\n" + "| --- | --- | --- | --- |\n\nSee[^n]")
         val last = compose.onNodeWithText("Last")
         last.assertIsNotDisplayed()
         last.performScrollTo().assertIsDisplayed()

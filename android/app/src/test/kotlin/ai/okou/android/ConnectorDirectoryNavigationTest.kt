@@ -3,21 +3,8 @@ package ai.okou.android
 import ai.okou.android.chat.ComposerJournalStore
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.runBlocking
@@ -143,8 +130,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
         val back = PredictiveBackGesture(compose)
         back.assertSlides(permissionsScreen)
         back.commit()
-        assertDisplayed("Permissions")
-        permissionsScreen.assertDoesNotExist()
+        assertDisplayedWithout(text("Permissions"), permissionsScreen)
     }
 
     @Test
@@ -183,9 +169,7 @@ internal class ConnectorDirectoryNavigationTest : MainActivityComposeFixture {
     }
 
     private fun permissionsBack() =
-        node(
-            hasContentDescription("Back") and inTag("connector-permissions-screen"),
-        )
+        node(hasContentDescription("Back") and inTag("connector-permissions-screen"))
 
     private fun directoryPermissionRow(
         slug: String = CONNECTOR_CALENDAR,

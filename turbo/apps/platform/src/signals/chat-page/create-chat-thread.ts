@@ -1470,7 +1470,6 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.internalUserMessageDocuments$
 function createUserMessageRenderDocumentSignals(
   artifactCardSignals: ArtifactCardSignalsRegistry,
   eventTrees$: Computed<ReadonlyMap<string, Root>>,
@@ -1478,6 +1477,9 @@ function createUserMessageRenderDocumentSignals(
   const internalUserMessageDocuments$ = state<
     ReadonlyMap<string, UserMessageRenderDocument>
   >(new Map());
+  const userMessageDocuments$ = computed((get) => {
+    return get(internalUserMessageDocuments$);
+  });
   // The window owns first registration. Keep prepared documents and their
   // shared card identities when an event leaves the window.
   const ensureUserMessageDocuments$ = command(
@@ -1522,7 +1524,7 @@ function createUserMessageRenderDocumentSignals(
       }
     },
   );
-  return { internalUserMessageDocuments$, ensureUserMessageDocuments$ };
+  return { userMessageDocuments$, ensureUserMessageDocuments$ };
 }
 
 function createCardInputReceipts(
@@ -1671,12 +1673,12 @@ function createPagedEventResources({
     imageLoads,
   });
 
-  const { internalUserMessageDocuments$, ensureUserMessageDocuments$ } =
+  const { userMessageDocuments$, ensureUserMessageDocuments$ } =
     createUserMessageRenderDocumentSignals(artifactCardSignals, eventTrees$);
   const eventRenderResources$ = computed((get): ChatEventRenderResources => {
     return {
       trees: get(eventTrees$),
-      userMessageDocuments: get(internalUserMessageDocuments$),
+      userMessageDocuments: get(userMessageDocuments$),
     };
   });
   return {
@@ -1819,7 +1821,6 @@ function createMarkThreadReadIfNeeded({
   });
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.resourceCatalog.copyId$
 function createEventChangeEffects({
   threadId,
   chatEvents,
@@ -1984,7 +1985,6 @@ interface ChatThreadMessagePipelineOptions {
   prefillComposer$: Command<void, [string]>;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.resourceCatalog.copyId$
 function createChatThreadMessagePipeline({
   chatActionContext,
   chatEvents,
@@ -2127,40 +2127,45 @@ function createThreadDraftOwner(threadId: string): ThreadDraftOwner {
 // Keep the working set of recent drafts. Live panes, unfinished transfers
 // and edits still waiting for persistence are never evicted.
 const MAX_RECENT_DRAFTS = 24;
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return
-const draftCache$ = computed((get) => {
+function createEnsureThreadDraftCommand() {
+  const cache$ = state(new Map<string, ThreadDraftOwner>());
+  return command(({ get, set }, threadId: string) => {
+    const cache = get(cache$);
+    const existing = cache.get(threadId);
+    const entry = existing ?? createThreadDraftOwner(threadId);
+    const next = new Map(cache);
+    next.delete(threadId);
+    next.set(threadId, entry);
+    if (next.size > MAX_RECENT_DRAFTS) {
+      const left = get(currentLeftThread$)?.threadId;
+      const right = get(currentRightThread$)?.threadId;
+      for (const [id, owner] of next) {
+        if (next.size <= MAX_RECENT_DRAFTS || id === threadId) {
+          break;
+        }
+        if (
+          id === left ||
+          id === right ||
+          get(owner.draft.composerDraftHandoff$) ||
+          get(get(owner.persistence$).hasUnsavedChanges$)
+        ) {
+          continue;
+        }
+        next.delete(id);
+      }
+    }
+    set(cache$, next);
+    return entry;
+  });
+}
+
+const sessionDrafts$ = computed((get) => {
   get(authenticatedSessionKey$);
-  return state(new Map<string, ThreadDraftOwner>());
+  return createEnsureThreadDraftCommand();
 });
 
 export const ensureThreadDraft$ = command(({ get, set }, threadId: string) => {
-  const cache$ = get(draftCache$);
-  const cache = get(cache$);
-  const existing = cache.get(threadId);
-  const entry = existing ?? createThreadDraftOwner(threadId);
-  const next = new Map(cache);
-  next.delete(threadId);
-  next.set(threadId, entry);
-  if (next.size > MAX_RECENT_DRAFTS) {
-    const left = get(currentLeftThread$)?.threadId;
-    const right = get(currentRightThread$)?.threadId;
-    for (const [id, owner] of next) {
-      if (next.size <= MAX_RECENT_DRAFTS || id === threadId) {
-        break;
-      }
-      if (
-        id === left ||
-        id === right ||
-        get(owner.draft.composerDraftHandoff$) ||
-        get(get(owner.persistence$).hasUnsavedChanges$)
-      ) {
-        continue;
-      }
-      next.delete(id);
-    }
-  }
-  set(cache$, next);
-  return entry;
+  return set(get(sessionDrafts$), threadId);
 });
 
 export const ensureDraft$ = command(
@@ -2907,7 +2912,6 @@ interface ChatThreadComposerContext {
   readonly onOptimisticSend?: (submission: ComposerSubmission) => void;
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createChatThreadComposerSignals(
   options: CreateChatThreadComposerSignalsOptions,
 ): ComposerSignals {
@@ -2965,7 +2969,6 @@ export const resumeThreadDraftHandoff$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.create.imageSize$
 function createThreadComposerSignalsWithContext(
   threadId: string,
   chatEvents: ChatEventSignals,
@@ -3024,7 +3027,6 @@ function createThreadComposerSignalsWithContext(
 /**
  * Forks a passage into a new Chat with the default executor.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.prepare$.result.composer.create.imageSize$
 const createChatForwardComposerSignals: ChatForwardComposerFactory = (
   target: ChatForwardTarget,
   forward: ChatForwardContext,
@@ -3037,7 +3039,6 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
     projectId,
   );
   const prepare$ = command(
-    // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
     ({ set }, signal: AbortSignal): ChatForwardComposerState => {
       signal.throwIfAborted();
       set(composer.setup$, signal);
@@ -3055,7 +3056,6 @@ const createChatForwardComposerSignals: ChatForwardComposerFactory = (
  * catches up the thread's events so the member can join running work there,
  * and it leaves that thread's saved draft untouched.
  */
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.composer.create.imageSize$
 export function createInPlaceThreadComposerSignals(
   threadId: string,
   onOptimisticSend: (submission: ComposerSubmission) => void,
@@ -3102,7 +3102,6 @@ function publicChatThreadScrollSignals(scroll: ChatThreadScrollSignals) {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 export function createChatPanelSignals(
   threadId: string,
   draft: DraftSignals,

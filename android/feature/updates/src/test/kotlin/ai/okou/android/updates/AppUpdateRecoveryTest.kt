@@ -5,27 +5,29 @@ import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppUpdateRecoveryTest {
+    private fun pendingVerification(
+        setup: ControlledUpdates.() -> Unit,
+    ): Pair<ControlledUpdates, CompletableDeferred<Unit>> {
+        val gate = CompletableDeferred<Unit>()
+        val service = ControlledUpdates().apply(setup)
+        service.heldRecovery = gate
+        return service to gate
+    }
+
     @Test
     fun strongerRejectionSurvivesRestartBeforeApkVerificationFinishes() = runTest {
         val selected = updateRelease()
         val latest = updateRelease("0.14.0")
         val saved = UpdateRecord("0.12.0", UpdateInfo(null, selected), target = selected)
         val store = MemoryUpdateStore(saved)
-        val verification = CompletableDeferred<Unit>()
-        val service =
-            ControlledUpdates().apply {
-                heldRecovery = verification
+        val (service, verification) =
+            pendingVerification {
                 downloaded = File("verified.apk")
                 response = UpdateInfo(null, latest)
             }
@@ -38,10 +40,8 @@ class AppUpdateRecoveryTest {
             assertNull(owner.ui.selectedRelease)
             assertFalse(owner.ui.canInstall)
             assertEquals(0, service.checks)
-            assertEquals(
-                saved.copy(blocked = true, minimum = latest.version, target = null),
-                store.record,
-            )
+            val expected = saved.copy(blocked = true, minimum = latest.version, target = null)
+            assertEquals(expected, store.record)
 
             createOwner(ControlledUpdates(), MemoryUpdateStore(store.record)).use { restarted ->
                 runCurrent()
@@ -67,13 +67,9 @@ class AppUpdateRecoveryTest {
         val selected = updateRelease()
         val latest = updateRelease("0.14.0")
         val store =
-            MemoryUpdateStore(
-                UpdateRecord("0.12.0", UpdateInfo(null, latest), target = selected),
-            )
-        val verification = CompletableDeferred<Unit>()
-        val service =
-            ControlledUpdates().apply {
-                heldRecovery = verification
+            MemoryUpdateStore(UpdateRecord("0.12.0", UpdateInfo(null, latest), target = selected))
+        val (service, verification) =
+            pendingVerification {
                 recoverFailure = UpdateProblem.Integrity
             }
         createOwner(service, store).use { owner ->
@@ -92,19 +88,12 @@ class AppUpdateRecoveryTest {
     fun rejectionDuringLoadMergesTheStrongerFloorAndKeepsAnEligiblePackage() = runTest {
         val selected = updateRelease("0.14.0")
         val optional =
-            UpdateRecord(
-                "0.12.0",
-                UpdateInfo(null, selected),
-                checkedAt = 123,
-                target = selected,
-            )
+            UpdateRecord("0.12.0", UpdateInfo(null, selected), checkedAt = 123, target = selected)
         for (saved in listOf(optional, optional.copy(blocked = true, minimum = selected.version))) {
             val load = CompletableDeferred<Unit>()
             val store = MemoryUpdateStore(saved).apply { heldLoad = load }
-            val verification = CompletableDeferred<Unit>()
-            val service =
-                ControlledUpdates().apply {
-                    heldRecovery = verification
+            val (service, verification) =
+                pendingVerification {
                     downloaded = File("verified.apk")
                 }
             createOwner(service, store).use { owner ->
@@ -139,10 +128,8 @@ class AppUpdateRecoveryTest {
             )
         val save = CompletableDeferred<Unit>()
         val store = MemoryUpdateStore(saved).apply { heldSave = save }
-        val verification = CompletableDeferred<Unit>()
-        val service =
-            ControlledUpdates().apply {
-                heldRecovery = verification
+        val (service, verification) =
+            pendingVerification {
                 checkRejection = ApiFailure.Http(403, null, null, null)
             }
         createOwner(service, store).use { owner ->
@@ -154,10 +141,8 @@ class AppUpdateRecoveryTest {
             assertEquals(1, service.checks)
 
             release(save)
-            assertEquals(
-                saved.copy(blocked = true, minimum = "0.14.0", target = null),
-                store.record,
-            )
+            val expected = saved.copy(blocked = true, minimum = "0.14.0", target = null)
+            assertEquals(expected, store.record)
             advanceTimeBy(600_000)
             assertEquals(1, service.checks)
             runCurrent()

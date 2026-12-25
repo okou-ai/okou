@@ -354,7 +354,9 @@ test.each([
     context.mocks.api(browserContract.get, ({ respond }) => {
       return respond(200, { browser, viewer: { ...viewer, browser } });
     });
-    context.mocks.api(browserContract.leaseByThread, ({ respond }) => {
+    const heartbeat = context.mocks.deferred<void>();
+    context.mocks.api(browserContract.leaseByThread, async ({ respond }) => {
+      await heartbeat.promise;
       return respond(200, { browser });
     });
     context.mocks.ably.trigger("browserSessionChanged", {
@@ -430,7 +432,8 @@ test("browser-automatic-recovery-098 Reconnecting on foreground return keeps one
   await screen.findByText("Viewing paused");
   live.cdp.disconnect({ code: 1006 });
   visibility.changeTo("visible");
-  live.time(0, 16);
+  await screen.findByText("Reconnecting…");
+  live.time(1000);
   const reload = await screen.findByText("Reload", { selector: "button" });
   await waitFor(() => {
     expect(reload).toBeEnabled();

@@ -8,7 +8,7 @@ import { panelRouteParams$, panelSearchParams$ } from "../route.ts";
 export const panelOwnerKeys = {
   image: ["threadId", "groupId"],
   chat: ["threadId"],
-  git: ["projectId"],
+  local: ["projectId"],
   mail: ["threadId"],
   mails: ["threadId"],
   "mail-batch": ["threadId"],

@@ -10,6 +10,7 @@ public enum NodeControlMessage: Sendable, Equatable {
     hostId: String?, workspaces: [String: String], permissions: JSONValue,
     installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
   case refreshIrohTransport
+  case refreshLocalAgentHooks
   case v3Presence(String)
   case v3Response(String, JSONValue)
   case chrome(String?)
@@ -48,6 +49,8 @@ public enum NodeControlMessage: Sendable, Equatable {
       value = .object(fields)
     case .refreshIrohTransport:
       value = .object(["type": .string("refreshIrohTransport")])
+    case .refreshLocalAgentHooks:
+      value = .object(["type": .string("refreshLocalAgentHooks")])
     case .v3Presence(let channel):
       value = .object(["type": .string("v3Presence"), "channel": .string(channel)])
     case .v3Response(let id, let body):
@@ -172,6 +175,139 @@ public struct ChromeRegistration: Sendable {
   }
 }
 
+public enum LocalAgentHookStatus: String, Decodable, Sendable, Equatable {
+  case ready
+  case missing
+  case outdated
+  case untrusted
+  case cliNotFound = "cli_not_found"
+}
+
+public struct LocalAgentHooksHealth: Decodable, Sendable, Equatable {
+  public let claude: LocalAgentHookStatus
+  public let codex: LocalAgentHookStatus
+  public let antigravity: LocalAgentHookStatus
+
+  public init(
+    claude: LocalAgentHookStatus = .cliNotFound,
+    codex: LocalAgentHookStatus = .cliNotFound,
+    antigravity: LocalAgentHookStatus = .cliNotFound
+  ) {
+    self.claude = claude
+    self.codex = codex
+    self.antigravity = antigravity
+  }
+
+  public var detectedHarnesses: [(name: String, status: LocalAgentHookStatus)] {
+    let all: [(String, LocalAgentHookStatus)] = [
+      ("Claude Code", claude),
+      ("Codex", codex),
+      ("Antigravity", antigravity),
+    ]
+    return all.filter { $0.1 != .cliNotFound }
+  }
+
+  public var hasDetectedTools: Bool { !detectedHarnesses.isEmpty }
+
+  public var allReady: Bool {
+    hasDetectedTools && detectedHarnesses.allSatisfy { $0.status == .ready }
+  }
+
+  public var anyReady: Bool {
+    detectedHarnesses.contains { $0.status == .ready }
+  }
+
+  public var needsUpdate: Bool {
+    detectedHarnesses.contains { $0.status == .outdated }
+  }
+
+  public var detectedNames: [String] {
+    detectedHarnesses.map(\.name)
+  }
+
+  public var pendingNames: [String] {
+    detectedHarnesses.filter { $0.status != .ready }.map(\.name)
+  }
+}
+
+public struct LocalAgentHooksInstallResult: Decodable, Sendable, Equatable {
+  public let health: LocalAgentHooksHealth
+  public let codexNeedsManualTrust: Bool
+
+  public init(health: LocalAgentHooksHealth, codexNeedsManualTrust: Bool = false) {
+    self.health = health
+    self.codexNeedsManualTrust = codexNeedsManualTrust
+  }
+}
+
+/// Runs the bundled `okou-node hooks <status|install|uninstall> --json` helper
+/// so Desktop can inspect and toggle local coding agent integration without a terminal.
+public struct LocalAgentHooksManager: Sendable {
+  private let helper: URL
+  private let helpersDirectory: URL
+  private let home: URL
+
+  public init(
+    helpersDirectory: URL,
+    home: URL = FileManager.default.homeDirectoryForCurrentUser
+  ) {
+    self.helpersDirectory = helpersDirectory
+    self.helper = helpersDirectory.appendingPathComponent("okou-node")
+    self.home = home
+  }
+
+  public func status() async throws -> LocalAgentHooksHealth {
+    let data = try await run(arguments: ["hooks", "status", "--json"])
+    return try JSONDecoder().decode(LocalAgentHooksHealth.self, from: data)
+  }
+
+  public func install() async throws -> LocalAgentHooksInstallResult {
+    let data = try await run(arguments: ["hooks", "install", "--json"])
+    return try JSONDecoder().decode(LocalAgentHooksInstallResult.self, from: data)
+  }
+
+  public func uninstall() async throws -> LocalAgentHooksHealth {
+    let data = try await run(arguments: ["hooks", "uninstall", "--json"])
+    return try JSONDecoder().decode(LocalAgentHooksHealth.self, from: data)
+  }
+
+  private func run(arguments: [String]) async throws -> Data {
+    let helperURL = helper
+    let helpersDir = helpersDirectory
+    let homeURL = home
+    return try await Task.detached(priority: .userInitiated) {
+      guard FileManager.default.isExecutableFile(atPath: helperURL.path) else {
+        throw DesktopFailure(
+          "missing_helper", "Reinstall Okou Desktop to manage local coding agents.")
+      }
+      let process = Process()
+      process.executableURL = helperURL
+      process.arguments = arguments
+      process.currentDirectoryURL = homeURL
+      process.environment = NodeProcessManager.buildEnvironment(
+        helpersDirectory: helpersDir, home: homeURL)
+      let stdoutPipe = Pipe()
+      let stderrPipe = Pipe()
+      process.standardInput = FileHandle.nullDevice
+      process.standardOutput = stdoutPipe
+      process.standardError = stderrPipe
+      try process.run()
+      let stdout = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+      let stderr = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+      process.waitUntilExit()
+      guard process.terminationStatus == 0 else {
+        let detail =
+          String(data: stderr, encoding: .utf8)?
+          .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        throw DesktopFailure(
+          "hooks_failed",
+          detail.isEmpty ? "Couldn’t update coding agent integration." : detail)
+      }
+      return stdout
+    }.value
+  }
+}
+
 /// Supervises the resident `okou-node desktop` child process.
 ///
 /// Okou.app launches the node directly, so macOS attributes the node's Screen
@@ -180,6 +316,7 @@ public struct ChromeRegistration: Sendable {
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
   public static let capabilities = [
+    "node.local-agent.v1",
     "node.resources.v1",
     "node.service.v1",
     "node.terminal.v1",
@@ -223,6 +360,11 @@ public actor NodeProcessManager {
   public func manageChrome(profile: String, name: String?) {
     guard chromeProfiles.contains(where: { $0.profileId == profile }) else { return }
     _ = send(.chromeManage(profile: profile, name: name))
+  }
+
+  public func refreshLocalAgentHooks() {
+    guard isReady else { return }
+    _ = send(.refreshLocalAgentHooks)
   }
   private var installationId: String?
   private var irohRelays: [String] = []
@@ -674,7 +816,8 @@ public actor NodeProcessManager {
     env["SHELL"] = "/bin/zsh"
     env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
     env["OKOU_HELPERS_DIR"] = helpersDirectory.path
-    let basePath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    let basePath =
+      "/opt/homebrew/bin:/usr/local/bin:\(home.path)/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     if let existing = env["PATH"], !existing.isEmpty {
       env["PATH"] = "\(helpersDirectory.path):\(existing):\(basePath)"
     } else {

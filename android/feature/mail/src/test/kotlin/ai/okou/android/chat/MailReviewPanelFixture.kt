@@ -12,42 +12,16 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.ProvidedValue
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.*
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
@@ -189,9 +163,9 @@ abstract class MailReviewPanelFixture {
         }
     }
 
-    protected fun withKeyboardInput(recreate: Boolean = true, block: () -> Unit) =
+    protected fun withKeyboardInput(block: () -> Unit) =
         withTouchMode(false) {
-            if (recreate) compose.activityRule.scenario.recreate()
+            compose.activityRule.scenario.recreate()
             block()
         }
 
@@ -291,12 +265,7 @@ abstract class MailReviewPanelFixture {
                 fun openUrl(url: String, focusKey: String) {
                     val review = fixture.model.reviewLink(url, TestWebOrigin, TestApiOrigin)
                     if (review != null) {
-                        open =
-                            TestMailVisit(
-                                review = review,
-                                focusKey = focusKey,
-                                url = url,
-                            )
+                        open = TestMailVisit(review, focusKey, url)
                     } else {
                         fixture.externalLinks += url
                     }
@@ -439,10 +408,8 @@ abstract class MailReviewPanelFixture {
         var includeUnavailable = true
         var showConversation by mutableStateOf(true)
         var showReview by mutableStateOf(true)
-        var partBytes: ByteArray? = null
         val externalLinks = mutableListOf<String>()
         var readPart: suspend () -> ByteArray = { error("Unexpected part") }
-        var downloadPartHandler: (suspend (String, String, File, Long) -> Unit)? = null
 
         init {
             onSwitches = {
@@ -451,15 +418,8 @@ abstract class MailReviewPanelFixture {
             }
             beforeDelete = { deleteGate?.await() }
             onPart = { _, _, _ -> readPart() }
-            onDownloadPart = { id, partId, file, maxBytes ->
-                val handler = downloadPartHandler
-                if (handler != null) {
-                    handler(id, partId, file, maxBytes)
-                } else {
-                    val bytes = partBytes
-                    if (bytes != null) file.writeBytes(bytes)
-                    else file.writeText(checkNotNull(partText) { "Unexpected part download" })
-                }
+            onDownloadPart = { _, _, file, _ ->
+                file.writeText(checkNotNull(partText) { "Unexpected part download" })
             }
         }
 
@@ -572,11 +532,7 @@ open class MailDraftServiceFixture(
             ids.map { id ->
                 val updated = checkNotNull(draftFor(id)).copy(status = MailDraftStatus.SENT)
                 storeDraft(id, updated)
-                MailDraftBatchSendResult(
-                    mailDraftId = id,
-                    outcome = MailDraftBatchSendOutcome.SENT,
-                    mailDraft = updated,
-                )
+                MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SENT, updated)
             },
         )
     }

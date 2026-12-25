@@ -9,27 +9,7 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.TouchInjectionScope
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -40,9 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.TimeSource
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -67,8 +45,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         desc("Collapse image viewer").assertIsDisplayed()
         assertTrue(viewport.bounds().width > paneWidth)
         back()
-        expand.assertIsDisplayed()
-        viewer.assertIsDisplayed()
+        assertDisplayed(expand, viewer)
         assertEquals(paneWidth, viewport.bounds().width)
         PredictiveBackGesture(compose).apply {
             assertSlides(desc("Back to artifact preview"))
@@ -80,12 +57,9 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     @Test
     fun documentImagesPageInOrderAndRefocusTheOpeningOccurrence() = compose.withKeyboardInput {
         val fixture = openDocument()
-        val badge = hasContentDescription("Release badge") and hasClickAction()
-        awaitMatch(badge).performClick()
-        assertEquals(
-            "https://example.com/report",
-            shadowOf(compose.activity).nextStartedActivity.dataString,
-        )
+        awaitMatch(hasContentDescription("Release badge") and hasClickAction()).performClick()
+        val actualDataString = shadowOf(compose.activity).nextStartedActivity.dataString
+        assertEquals("https://example.com/report", actualDataString)
         val first = hasContentDescription("Launch measurement") and hasClickAction()
         awaitMatch(first).performClick()
         val transform = hasTestTag("artifact_image_transform")
@@ -130,8 +104,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
         withQualifiers("+xhdpi", recreate = ::recreate) {
             text(fixture.summary.title).performClick()
             val image = hasContentDescription("Launch measurement")
-            val clickable = image and hasClickAction()
-            awaitMatch(clickable).performClick()
+            awaitMatch(image and hasClickAction()).performClick()
             waitExists(image and hasTestTag("artifact_image_transform"))
         }
     }
@@ -316,9 +289,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     }
 
     private fun awaitUnavailableImage() =
-        waitExists(
-            hasContentDescription("Launch measurement") and stateDesc("Image unavailable"),
-        )
+        waitExists(hasContentDescription("Launch measurement") and stateDesc("Image unavailable"))
 }
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -429,8 +400,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         listOf("Ready for review", "A paragraph.", "Another paragraph.").forEach {
             text(it).assertExists()
         }
-        tag("conversation_markdown_quote").assertExists()
-        tag("conversation_markdown_divider").assertExists()
+        assertExists(tag("conversation_markdown_quote"), tag("conversation_markdown_divider"))
         partialText("<script>literal</script>").assertExists()
         partialText("| Task |").assertDoesNotExist()
         val table = node(hasTableCopy).performScrollTo()
@@ -706,8 +676,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
         }
 
     private fun expandMermaidSource() {
-        waitExists(diagramSource)
-        node(diagramSource).performScrollTo().performClick()
+        awaitMatch(diagramSource).performScrollTo().performClick()
         waitExists(openDiagramSource)
     }
 

@@ -174,6 +174,14 @@ async function workflowOwner() {
         expect(sameThread(execution)).toBe(response.body.chatThreadId);
         return execution;
       },
+      async enable() {
+        return (
+          await accept(
+            automations.enable({ headers: session(), params }),
+            [200],
+          )
+        ).body;
+      },
       async cron() {
         return (
           await accept(
@@ -214,7 +222,7 @@ async function workflowOwner() {
 }
 
 test(
-  "official-workflows-005 keeps the edited cron recurrence after the in-flight automation finishes",
+  "official-workflows-005 keeps the edited cron occurrence even when a manual run finishes after it is due",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     timeAt(0);
@@ -237,7 +245,7 @@ test(
     await expect(schedule.read()).resolves.toMatchObject({
       enabled: true,
       schedule: configured,
-      nextRunAt: "2030-01-01T00:20:00.000Z",
+      nextRunAt: "2030-01-01T00:15:00.000Z",
     });
   },
 );
@@ -260,6 +268,8 @@ test(
     await expect(schedule.read()).resolves.toMatchObject({
       enabled: true,
     });
+    // Enabling an already active loop must preserve the two failures.
+    await expect(schedule.enable()).resolves.toMatchObject({ enabled: true });
 
     const third = await schedule.launch();
     await scene.finish(third, 1, null);

@@ -1,18 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouTheme
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.*
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.withMockApiTransport
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
@@ -71,7 +63,7 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
                 }
             }
             compose.waitForCardText("Read Gmail attachments?")
-            server.enqueue(jsonResponse("""{"kind":"ready"}"""))
+            server.enqueueJson("""{"kind":"ready"}""")
             compose.waitUntilAtLeastOneExists(hasText(approve) and isEnabled(), 5_000)
             val read = server.requireRequest()
             assertEquals("GET", read.method)
@@ -79,7 +71,7 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
 
             compose.runOnIdle { history.value = historyWithInput(thread, otherInput) }
             text(approve).assertIsEnabled()
-            compose.runOnIdle {
+            onIdle {
                 history.value = historyWithInput("b0000000-0000-4000-a000-000000000802", input)
             }
             text(approve).assertIsEnabled()
@@ -92,10 +84,9 @@ internal class GmailAttachmentCardTest : ActivityComposeFixture() {
             compose.runOnIdle { visible.value = true }
             compose.waitForCardText(submitted)
             compose.reenterForeground()
-            text(submitted).assertIsDisplayed()
-            text(approve).assertDoesNotExist()
+            assertDisplayedWithout(text(submitted), text(approve))
 
-            compose.runOnIdle {
+            onIdle {
                 history.value = historyWithInput(thread, input, FollowupDelivery.Revoked)
             }
             compose.waitForCardText("This request is closed.")

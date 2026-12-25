@@ -1,52 +1,18 @@
 package ai.okou.android.chat
 
+import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.LatchGate
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.RecoveryApiFixture
-import ai.okou.android.TestChatComposerService
-import ai.okou.android.TestMotionDurationScale
 import ai.okou.android.api.httpError
-import ai.okou.android.assertMissing
-import ai.okou.android.bounds
-import ai.okou.android.completeOnExit
-import ai.okou.android.focus
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.press
-import ai.okou.android.releaseLatches
-import ai.okou.android.resolvePalette
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withViewModelStore
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.unit.height
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -58,15 +24,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -290,10 +252,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             ->
             compose.waitForCardText("Current plan: Free")
             compose.onApprovalText("Action unavailable").assertIsDisplayed()
-            assertMissing(
-                partialText("presentationPaywallRun"),
-                text("Compare plans on Web"),
-            )
+            assertMissing(partialText("presentationPaywallRun"), text("Compare plans on Web"))
             emitTier("free")
             compose.waitUntilAtLeastOneExists(
                 hasText("Compare plans on Web") and isEnabled(),
@@ -315,8 +274,8 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             render(fixture, consentMarkdown, TestChatComposerService(), history = history)
             compose.waitForCardText("Link Wallet connected")
             text("Continue").assertIsEnabled()
-            compose.runOnIdle {
-                history.value = historyWithInput(threadId, authorizationId, FollowupDelivery.Sent)
+            onIdle {
+                history.value = historyWithInput(threadId, authorizationId)
             }
             compose.waitForCardText("Follow-up sent")
             assertMissing("Continue")
@@ -358,7 +317,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
     }
 
     @Test
-    fun streamingAndTableLinksKeepTheirBoundariesAndCurrentThreadOpensOriginalUrl() {
+    fun streamingAndTableLinksKeepTheirBoundariesAndCurrentThreadOpensOriginalUrl(): Unit =
         ChatListApiFixture().use { api ->
             api.interceptCommandPath("/api/chat-threads/$CHAT_PERSONAL/browser") {
                 jsonResponse(browserSessionWire())
@@ -393,10 +352,8 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 compose.waitUntilAtLeastOneExists(hasText("Live", substring = true), 5_000)
                 partialText("Research browser").assertIsDisplayed()
                 tag("browser-session-card").performClick()
-                assertEquals(
-                    "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL",
-                    shadowOf(compose.activity).nextStartedActivity.dataString,
-                )
+                val expected = "${BuildConfig.WEB_ORIGIN}/browsers/$CHAT_PERSONAL"
+                assertEquals(expected, shadowOf(compose.activity).nextStartedActivity.dataString)
                 compose.runOnIdle {
                     streaming.value = false
                     source.value = "| Browser |\n| --- |\n| [Open](/browsers/$CHAT_PERSONAL) |"
@@ -407,10 +364,9 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 compose.onAllNodesWithTag("browser-session-card").assertCountEquals(1)
             }
         }
-    }
 
     @Test
-    fun onlyStandaloneCurrentChatLinksPromoteAndTableLinkRemainsNavigable() {
+    fun onlyStandaloneCurrentChatLinksPromoteAndTableLinkRemainsNavigable(): Unit =
         BrowserUserActionFixture().use { api ->
             val opened = mutableListOf<ConversationLink>()
             withOwnedCards(
@@ -445,7 +401,6 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
                 assertEquals(1, api.requests.count { it.method == "GET" })
             }
         }
-    }
 
     @Test
     fun dismissingAccountReviewReturnsKeyboardFocusToOriginatingAction() =
@@ -643,7 +598,7 @@ internal class ConversationHandoffCardTest : ComposeRuleFixture {
             source = source,
             messageId = messageId,
             requireUrlTerminator = requireUrlTerminator,
-            links = ConversationLinkActions({ link, _ -> onOpenLink(link) }, null, {}),
+            links = testLinkActions { link, _ -> onOpenLink(link) },
             actionContext = ConversationActionContext(threadId),
         )
     }

@@ -1,52 +1,20 @@
 package ai.okou.android.push
 
-import ai.okou.android.AppEntryTestApplication
-import ai.okou.android.EmptyComposeFixture
-import ai.okou.android.MainActivity
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.SuspendGate
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestChatBackend
-import ai.okou.android.TestChatService
-import ai.okou.android.WorkspaceThreadSpec
+import ai.okou.android.WorkspaceThreadSpec as ThreadSpec
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.NativeSession
-import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.auth.awaitClerkWorkspaceSelection
+import ai.okou.android.auth.*
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chatEventWire
-import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.createdChatEvent
-import ai.okou.android.decodeChatEvents
-import ai.okou.android.inTag
-import ai.okou.android.openChatListSettings
-import ai.okou.android.readyWorkspaceId
-import ai.okou.android.replyEvent
-import ai.okou.android.replyPage
-import ai.okou.android.sessionModel
-import ai.okou.android.testAuthenticationState
-import ai.okou.android.waitMainIdle
-import ai.okou.android.waitMainNode
-import ai.okou.android.waitMainTag
-import ai.okou.android.waitMainText
-import ai.okou.android.withMainController
-import ai.okou.android.workspaceChatService
+import ai.okou.android.feature.chatlist.R as ChatListR
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Looper
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.IOException
@@ -54,9 +22,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -115,7 +81,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         beforeHistory: suspend () -> Unit = {},
     ): TestChatBackend =
         workspaceChatService(
-            listOf(WorkspaceThreadSpec(threadId, title, runId, replyText)),
+            listOf(ThreadSpec(threadId, title, runId, replyText)),
             beforeHistory = beforeHistory,
         )
 
@@ -123,7 +89,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         onHistoryRows: suspend (String, HistoryCursor) -> HistoryPage,
     ): TestChatBackend =
         workspaceChatService(
-            listOf(WorkspaceThreadSpec(THREAD_A, "Thread A", RUN_A, "")),
+            listOf(ThreadSpec(THREAD_A, "Thread A", RUN_A, "")),
             onHistoryRows = onHistoryRows,
         )
 
@@ -159,7 +125,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         setWorkspaceService(
             workspaceChatService(
                 emptyList(),
-                delayedThread = WorkspaceThreadSpec(THREAD_A, title, RUN_A, replyText),
+                delayedThread = ThreadSpec(THREAD_A, title, RUN_A, replyText),
                 beforeEvents = { read ->
                     if (read >= 2) {
                         catchupGate.hold()
@@ -293,7 +259,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             awaitClerkWorkspaceSelection(expected, workspaceId, sdkWorkspace, auth.state)
         }
         auth.state.value =
-            testAuthenticationState(user = "user-a", session = "session-a", workspace = "org-a")
+            testAuthenticationState()
                 .copy(
                     membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
                 )
@@ -306,12 +272,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                     workspaceChatService(
                         emptyList(),
                         delayedThread =
-                            WorkspaceThreadSpec(
-                                THREAD_B,
-                                "New Thread B",
-                                RUN_B,
-                                "Fresh reply in B",
-                            ),
+                            ThreadSpec(THREAD_B, "New Thread B", RUN_B, "Fresh reply in B"),
                     ),
             )
         withMainController { activity, sendNewIntent ->
@@ -358,7 +319,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             compose.waitForIdle()
             shadowOf(Looper.getMainLooper()).idle()
             assertNotNull(app.notificationTaps.pending.value)
-            auth.state.value = testAuthenticationState("user-a", "session-a", "org-a")
+            auth.state.value = testAuthenticationState("user-a", "session-a")
             waitMainText("Restored reply A", substring = true)
             // Mismatched userId tap must be dropped without leaving the workspace.
             sendNewIntent(notificationTapIntent("user-other", "org-b", THREAD_B, RUN_B))
@@ -374,9 +335,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                     runId = RUN_B,
                 ),
             )
-            waitMainNode(
-                hasText(switchFailure) and inTag("conversation_feedback"),
-            )
+            waitMainNode(hasText(switchFailure) and inTag("conversation_feedback"))
             text(switchFailure).assertIsDisplayed()
             assertNull(app.notificationTaps.pending.value)
             assertEquals("org-a", activity.readyWorkspaceId())
@@ -432,8 +391,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             holdHistory.complete(Unit)
             sendNewIntent(notificationTapIntent(runId = RUN_B))
             waitMainIdle { historyGate.started.isCompleted }
-            partialText("Known reply").assertIsDisplayed()
-            text(missingRun).assertDoesNotExist()
+            assertDisplayedWithout(partialText("Known reply"), text(missingRun))
 
             historyGate.release.complete(Unit)
             waitMainText(missingRun)
@@ -580,9 +538,9 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         )
         withMainController(notificationTapIntent()) { _, sendNewIntent ->
             waitMainText("Open reply A", substring = true)
-            val renameLabel = app.getString(R.string.chat_rename_confirm)
+            val renameLabel = app.getString(ChatListR.string.chat_rename_confirm)
             desc("Chat actions").performClick()
-            val manageLabel = app.getString(R.string.chat_manage)
+            val manageLabel = app.getString(ChatListR.string.chat_manage)
             awaitMainMatch(hasText(manageLabel)).performClick()
             awaitMainMatch(hasText(renameLabel)).assertIsDisplayed()
             secondRunReady = true
@@ -642,8 +600,8 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             workspaceChatService(
                 threads =
                     listOf(
-                        WorkspaceThreadSpec(THREAD_A, "Soon Deleted A", RUN_A, "Old reply in A"),
-                        WorkspaceThreadSpec(THREAD_B, "Arrived Thread B", RUN_B, "New reply in B"),
+                        ThreadSpec(THREAD_A, "Soon Deleted A", RUN_A, "Old reply in A"),
+                        ThreadSpec(THREAD_B, "Arrived Thread B", RUN_B, "New reply in B"),
                     ),
                 onChatEvents = { since ->
                     eventReadCount++

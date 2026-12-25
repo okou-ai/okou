@@ -1,10 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.BuiltinTemplates
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ComposerInlineContent
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.messageParts
+import ai.okou.android.chat.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -314,15 +311,13 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         val search = tag("composer-template-search")
         search.performClick().performTextInput("weekly")
         waitGone(hasText("周报"))
-        waitExists(hasText("Weekly Review"))
-        text("Weekly Review").performClick()
+        awaitLabel("Weekly Review").performClick()
         text("PPTX").performScrollTo().performClick()
         recreate()
         waitExists(hasText("Insert template") and isEnabled())
         node(hasContentDescription("Back") and hasAnyAncestor(sheet)).performClick()
         search.assertTextContains("weekly")
-        text("Weekly Review").assertIsDisplayed()
-        text("周报").assertDoesNotExist()
+        assertDisplayedWithout("Weekly Review", "周报")
         dismissByDragHandle()
         waitGone(sheet)
         input().assertIsFocused().assertTextContains("Use this!")
@@ -333,8 +328,7 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         assertTrue(fixture.inputs.isEmpty())
 
         templates()
-        waitExists(hasText("Weekly Review"))
-        text("Weekly Review").performClick()
+        awaitLabel("Weekly Review").performClick()
         text("HTML").assertIsSelected()
         text("PPTX").performScrollTo().performClick()
         text("Warm Sand").performScrollTo().performClick()
@@ -345,10 +339,8 @@ internal class ComposerTemplateRootTest : ChatComposerRootTestFixture() {
         text("Insert template").performClick()
         waitGone(sheet)
         input().assertIsFocused()
-        assertEquals(
-            "Use Weekly Review!",
-            input().fetchSemanticsNode().config[SemanticsProperties.InputText].text,
-        )
+        val actual = input().fetchSemanticsNode().config[SemanticsProperties.InputText].text
+        assertEquals("Use Weekly Review!", actual)
         val edited = input().textLayoutResult().layoutInput
         assertTrue(edited.text.text.contains("Template"))
         assertEquals(plain.fontSize, edited.style.fontSize)

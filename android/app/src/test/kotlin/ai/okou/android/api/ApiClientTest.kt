@@ -10,11 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import okio.Buffer
 import okio.GzipSink
 import okio.buffer
@@ -129,10 +125,8 @@ class ApiClientTest {
                     api.conversationShareVisibility("share-1")
                 }
                     .exceptionOrNull()
-                assertTrue(
-                    "Expected incompatible response for $body; actual=$result",
-                    result is ApiFailure.IncompatibleResponse,
-                )
+                val diagnostic = "Expected incompatible response for $body; actual=$result"
+                assertTrue(diagnostic, result is ApiFailure.IncompatibleResponse)
             }
         }
     }
@@ -291,10 +285,8 @@ class ApiClientTest {
                     .setResponseCode(426),
             )
             assertEquals(OrganizationRole.ADMIN, api.organization().role)
-            assertEquals(
-                "FIXTURE_ERROR",
-                expectFailure<ApiFailure.Http> { api.organization() }.code,
-            )
+            val actual = expectFailure<ApiFailure.Http> { api.organization() }.code
+            assertEquals("FIXTURE_ERROR", actual)
             val rejected = expectFailure<ApiFailure.Http> { api.organization() }
             assertEquals(500, rejected.status)
             assertNull(rejected.code)

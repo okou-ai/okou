@@ -3,14 +3,15 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.RecoveryApiFixture.Companion.FAILURE
 import ai.okou.android.RecoveryApiFixture.Companion.failure as recoveryFailure
 import ai.okou.android.RecoveryApiFixture.Companion.input as recoveryInput
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.auth.workspaceChats
+import ai.okou.android.chat.RecoveryResetOutcome as ResetOutcome
 import ai.okou.android.errorResponse
 import ai.okou.android.runChatApiTest
-import ai.okou.android.settings.SubscriptionResetOutcome as ResetOutcome
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
@@ -33,7 +34,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
 
     protected class Fixture(
         val api: ChatListApiFixture,
-        val remote: RecoveryApiFixture,
+        val remote: RecoveryApi,
         val history: ConversationHistoryModel,
         val recovery: AssistantRecoveryModel,
         val composer: ChatComposerModel,
@@ -50,7 +51,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
         modelSaving: (String) -> Boolean = { false },
         retryWhenActive: Flow<Boolean> = flowOf(true),
         waitForRecovery: Boolean = true,
-        before: suspend (ChatListApiFixture, RecoveryApiFixture, ComposerJournalStore) -> Unit =
+        before: suspend (ChatListApiFixture, RecoveryApi, ComposerJournalStore) -> Unit =
             { _, _, _ ->
             },
         block: suspend TestScope.(Fixture) -> Unit,
@@ -72,7 +73,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
         modelSaving: (String) -> Boolean = { false },
         retryWhenActive: Flow<Boolean> = flowOf(true),
         waitForRecovery: Boolean = true,
-        before: suspend (ChatListApiFixture, RecoveryApiFixture, ComposerJournalStore) -> Unit =
+        before: suspend (ChatListApiFixture, RecoveryApi, ComposerJournalStore) -> Unit =
             { _, _, _ ->
             },
         block: suspend TestScope.(Fixture) -> Unit,
@@ -106,7 +107,7 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
             val journal =
                 ComposerJournalStore(context, directory, dispatcher).also { journalRef = it }
             val api = sharedApi ?: ChatListApiFixture().also { ownedApi = it }
-            val remote = RecoveryApiFixture(api)
+            val remote = RecoveryApi(api)
             remote.set(recoveryInput(), recoveryFailure())
             before(api, remote, journal)
             val failure: (Exception) -> Unit = {
@@ -182,7 +183,8 @@ internal abstract class AssistantRecoveryTestFixture : AppFilesFixture() {
                         auth::get,
                         failure,
                         {},
-                        recovery,
+                        recovery.composerRecovery(),
+                        activeHistory.composerHistory(),
                         sendActions = list?.composerSendActions(),
                     )
                     .also {
@@ -632,11 +634,7 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
         recoveryTest(withList = true) { f ->
             val list = checkNotNull(f.list)
             val other =
-                chatEventWire(
-                        id = "77777777-7777-4777-8777-777777777777",
-                        seq = 18,
-                        thread = CHAT_IN_PROJECT,
-                    )
+                chatEventWire("77777777-7777-4777-8777-777777777777", 18, CHAT_IN_PROJECT)
                     .replace(CHAT_DATE, "2026-11-14T00:00:00.000Z")
             f.api.events = { request ->
                 val listJson =
@@ -983,7 +981,8 @@ internal class AssistantRecoveryModelTest : AssistantRecoveryTestFixture() {
                     f.auth::get,
                     { throw it },
                     {},
-                    f.recovery,
+                    f.recovery.composerRecovery(),
+                    f.history.composerHistory(),
                 )
                 .also { f.owners.put("peer", it) }
         peer.open(target)
@@ -1042,18 +1041,11 @@ class AssistantFailureTest {
             AssistantFailure.Output("late-legacy", "Ordinary output error"),
             latest(input, failure, recoveryInput(3), outputError("late-legacy", 4)),
         )
-        assertEquals(
-            AssistantFailure.Output("output", "Ordinary output error"),
-            latest(input, outputError("output", 3)),
-        )
+        val expected = AssistantFailure.Output("output", "Ordinary output error")
+        assertEquals(expected, latest(input, outputError("output", 3)))
         assertNull(latest(input, failure, recoveryInput(3)))
-        assertEquals(
-            FAILURE,
-            latest(input, failure, RecoveryApiFixture.queuedAutomation("queued"))?.id,
-        )
-        assertNull(
-            latest(input, failure, replyEventWire("answer", 3, "Later answer")),
-        )
+        assertEquals(FAILURE, latest(input, failure, RecoveryApi.queuedAutomation("queued"))?.id)
+        assertNull(latest(input, failure, replyEventWire("answer", 3, "Later answer")))
     }
 
     @Test
@@ -1082,9 +1074,7 @@ class AssistantFailureTest {
 
         assertFalse(hasNewer(input, failure))
         assertFalse(hasNewer(input, failure, cancelled, rejected))
-        assertTrue(
-            hasNewer(input, failure, RecoveryApiFixture.queuedAutomation("queued-automation")),
-        )
+        assertTrue(hasNewer(input, failure, RecoveryApi.queuedAutomation("queued-automation")))
         assertTrue(hasNewer(input, failure, queuedPrompt))
         assertTrue(hasNewer(input, failure, recoveryInput(3)))
     }

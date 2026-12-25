@@ -1,10 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.visibleSearchRows
-import ai.okou.android.workflows.WorkflowDirectoryState
 
 internal data class SlashSuggestions(
-    val directory: WorkflowDirectoryState,
+    val directory: ComposerWorkflowState,
     val candidates: WorkflowCandidates,
 )
 
@@ -13,7 +12,7 @@ internal class WorkflowSuggestionPresentation(private val query: String) {
     private var retained: SlashSuggestions? = null
 
     fun display(
-        current: WorkflowDirectoryState,
+        current: ComposerWorkflowState,
         skills: ComposerSkills?,
         hasPendingInput: Boolean = false,
     ): SlashSuggestions {

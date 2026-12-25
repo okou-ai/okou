@@ -99,9 +99,21 @@ pub struct NetworkLogSession {
     writer_failed: Arc<AtomicBool>,
 }
 
-pub(crate) enum DnsReadinessEvent {
-    Query,
-    Result,
+pub(crate) enum SourceEvent {
+    Packet {
+        bytes: u16,
+        emitted_at: runner_host::dmesg::Timestamp,
+    },
+    DnsQuery {
+        serial: u32,
+        readiness: bool,
+    },
+    DnsResult {
+        serial: u32,
+        readiness: bool,
+    },
+    #[cfg(any(test, feature = "test-support"))]
+    TestRow,
 }
 
 /// Resolver observations for one startup attempt. Results do not prove delivery to the Guest.
@@ -185,11 +197,12 @@ impl NetworkLogSession {
         } else {
             Default::default()
         };
-        let source =
-            self.manager
-                .inner
-                .state
-                .finalize_session(&self.source_ip, &self.path, self.generation);
+        let source = self.manager.inner.state.finalize_session(
+            &self.source_ip,
+            &self.path,
+            self.generation,
+            drain.outcome("dns") == Some(NetworkLogDrainOutcome::Acknowledged),
+        );
         if let Some(source) = &source
             && !matches!(
                 drain.outcome("kmsg"),
@@ -236,12 +249,12 @@ impl Drop for NetworkLogSession {
             return;
         }
 
-        if let Some(source) =
-            self.manager
-                .inner
-                .state
-                .finalize_session(&self.source_ip, &self.path, self.generation)
-        {
+        if let Some(source) = self.manager.inner.state.finalize_session(
+            &self.source_ip,
+            &self.path,
+            self.generation,
+            false,
+        ) {
             source.non_tcp.partial.store(true, Ordering::Relaxed);
         }
     }
@@ -323,6 +336,8 @@ impl NetworkLogManager {
         self.register_run_source(source_ip, path, Arc::default())
     }
 
+    /// An empty path keeps DNS readiness and packet accounting active without
+    /// admitting any rows to the writer.
     pub fn register_run_source(
         &self,
         source_ip: impl Into<String>,
@@ -356,20 +371,22 @@ impl NetworkLogManager {
     /// file when a complete snapshot of already accepted writes is required.
     /// `flush_path` does not close source acceptance; use `NetworkLogSession`
     /// when preparing a per-run file for upload.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn append_for_ip(&self, source_ip: &str, row: serde_json::Value) -> bool {
-        self.record_for_ip(source_ip, None, row).await
+        self.record_for_ip(source_ip, SourceEvent::TestRow, || row)
+            .await
     }
 
     pub(crate) async fn record_for_ip(
         &self,
         source_ip: &str,
-        packet_size: Option<u16>,
-        row: serde_json::Value,
+        event: SourceEvent,
+        row: impl FnOnce() -> serde_json::Value,
     ) -> bool {
-        let Some(snapshot) = self.inner.state.observe_source(source_ip, packet_size) else {
+        let Some(snapshot) = self.inner.state.observe_source(source_ip, event) else {
             return false;
         };
-        let line = match serde_json::to_string(&row) {
+        let line = match serde_json::to_string(&row()) {
             Ok(mut line) => {
                 line.push('\n');
                 line
@@ -436,10 +453,6 @@ impl NetworkLogManager {
         self.inner
             .state
             .is_current_session(source_ip, path, generation)
-    }
-
-    pub(crate) fn observe_dns_readiness(&self, source_ip: &str, event: DnsReadinessEvent) {
-        self.inner.state.observe_dns_readiness(source_ip, event);
     }
 
     /// Wait until all currently accepted Rust-side writes for `path` finish.

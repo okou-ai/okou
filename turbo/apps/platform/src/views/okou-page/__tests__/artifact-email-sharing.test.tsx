@@ -269,8 +269,10 @@ test("A catalog snapshot copies its immutable reference without offering permiss
   ).not.toBeInTheDocument();
 });
 
-test("A catalog publication replacing its file shares the current resource", async () => {
+test("Replacing a catalog file cancels its pending audience change and shares the new resource", async () => {
   const replacementFileId = "00000000-0000-4000-8000-000000000724";
+  const saving = context.mocks.deferred<void>();
+  const aborted = context.mocks.deferred<void>();
   let currentFileId = fileId;
   let title = summary.title;
   let audience: ArtifactVisibilityValue = "private";
@@ -329,7 +331,20 @@ test("A catalog publication replacing its file shares the current resource", asy
     );
     context.mocks.api(
       artifactAccessContract.updateVisibility,
-      ({ params, body, respond }) => {
+      async ({ params, body, request, respond }) => {
+        if (currentFileId === fileId) {
+          const previous = { ...status(), visibility: body.visibility };
+          request.signal.addEventListener(
+            "abort",
+            () => {
+              aborted.resolve();
+            },
+            { once: true },
+          );
+          saving.resolve();
+          await aborted.promise;
+          return respond(200, previous);
+        }
         if (
           params.artifactId !== summary.id ||
           currentFileId !== replacementFileId
@@ -346,21 +361,23 @@ test("A catalog publication replacing its file shares the current resource", asy
       },
     );
   });
-  await userEvent.setup().keyboard("{Escape}");
-  await waitFor(() => {
-    expect(menu).not.toBeInTheDocument();
-  });
+  chooseAudience("Workspace", menu);
+  await saving.promise;
+  expect(audienceControl(menu)).toHaveTextContent("Workspace");
   currentFileId = replacementFileId;
   title = "Updated field recording.mp4";
   await act(() => {
     context.mocks.ably.trigger("artifact:changed", { artifactId: summary.id });
   });
   await within(screen.getByTestId("artifact-sidebar")).findByText(title);
+  await aborted.promise;
   await waitFor(() => {
+    expect(menu).not.toBeInTheDocument();
     expect(getButtonByName("Share artifact")).toBeVisible();
   });
   click(getButtonByName("Share artifact"));
   const reopened = await screen.findByRole("dialog", { name: "Share" });
+  expect(audienceControl(reopened)).toHaveTextContent("Invited people");
   chooseAudience("Anyone", reopened);
   await screen.findByText("Access updated");
   expect(audienceControl(reopened)).toHaveTextContent("Anyone");

@@ -5,6 +5,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 SCRIPT_PATH = Path(__file__).resolve().with_name("check-compose-effects.py")
@@ -46,10 +47,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
         self.assertEqual(count, len(findings), findings)
         for item in findings:
             self.assertIn(message, item)
-
-    def test_repo_passes_audit(self) -> None:
-        android_root = Path(__file__).resolve().parent.parent
-        self.assertEqual([], MODULE.violations(android_root))
 
     def test_rejects_raw_back_handler_outside_allowlist(self) -> None:
         self.main_source(
@@ -125,8 +122,11 @@ class CheckComposeEffectsTest(unittest.TestCase):
         )
         self.start_effect("LocalActivityDates.kt", "Dates", module="core/ui")
         self.main_source(
-            "designsystem/components/statusandfeedback/OkouShimmer.kt",
-            "suspend fun ShimmerClock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+            "OkouMotion.kt",
+            "suspend fun ActiveClock(l: Lifecycle) {\n"
+            "    val active = l.currentState.isAtLeast(Lifecycle.State.STARTED)\n"
+            "    l.repeatOnLifecycle(Lifecycle.State.STARTED) {}\n"
+            "}\n",
             module="core/ui",
         )
         self.assert_findings(0)
@@ -402,7 +402,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
             ("core/markdown", "chat/ConversationHtmlPreview", "WebView(context)"),
             ("core/realtime", "chat/AblyRealtimeConnection", "runBlocking { work() }"),
             ("core/network", "api/OkouJson", "Json { ignoreUnknownKeys = true }"),
-            ("app", "chat/ChatCacheStore", "Json { encodeDefaults = true }"),
         ):
             self.main_source(f"{file}.kt", source, module=module)
         self.assert_findings(0)
@@ -413,7 +412,14 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "Json {}\nrunBlocking {}\nWebView(ctx)\nJSONObject()",
             module="core/network",
         )
-        self.assert_findings(5, "OkouActionButton", "SnackbarDuration", "runBlocking", "WebView", "org.json")
+        self.assert_findings(
+            5,
+            "OkouActionButton",
+            "SnackbarDuration",
+            "runBlocking",
+            "WebView",
+            "org.json",
+        )
 
     def test_distinguishes_aliased_calls_from_type_references(self) -> None:
         self.write_source(
@@ -542,11 +548,8 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "fun BadD() { GlobalScope.launch {} }\n",
         )
         findings = MODULE.violations(self.root)
-        self.assertTrue(any("BadScopes.kt:2:" in item for item in findings))
-        self.assertTrue(any("BadScopes.kt:4:" in item for item in findings))
-        self.assertTrue(any("BadScopes.kt:5:" in item for item in findings))
-        self.assertTrue(any("BadScopes.kt:6:" in item for item in findings))
-        self.assertTrue(any("BadScopes.kt:7:" in item for item in findings))
+        for line in (2, 4, 5, 6, 7):
+            self.assertTrue(any(f"BadScopes.kt:{line}:" in item for item in findings), (line, findings))
         self.assertTrue(all("structured owner scope" in item for item in findings))
 
     def test_rejects_raw_collect_as_state_prefs_sleep_storage_switch_and_exported_receiver(
@@ -560,10 +563,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "    OkouSwitch(checked = true, enabled = true, interactionSource = src)\n"
             "    ContextCompat.registerReceiver(ctx, r, f, ContextCompat.RECEIVER_NOT_EXPORTED)\n"
             "}\n",
-        )
-        self.write_source(
-            "app/src/apk/kotlin/ai/okou/android/AppUpdateHost.kt",
-            "fun LegacyMigration(ctx: Context) { val dir = File(ctx.filesDir, \"updates\") }\n",
         )
         self.main_source(
             "SettingsRows.kt",
@@ -688,11 +687,15 @@ class CheckComposeEffectsTest(unittest.TestCase):
         )
         # Same filename outside its allowlisted module/path must still be rejected.
         self.main_source(
-            "designsystem/components/statusandfeedback/OkouShimmer.kt",
-            "suspend fun UnlistedShimmer() { withInfiniteAnimationFrameMillis { it } }\n",
+            "OkouMotion.kt",
+            "suspend fun UnlistedMotion() { withInfiniteAnimationFrameMillis { it } }\n",
+        )
+        self.main_source(
+            "chat/VoicePlayback.kt",
+            "suspend fun Voice() { withInfiniteAnimationFrameMillis { it } }\n",
         )
         findings = MODULE.violations(self.root)
-        self.assertEqual(16, len(findings), findings)
+        self.assertEqual(17, len(findings), findings)
         for item in findings:
             self.assertIn("INFINITE_ANIMATION_ALLOWED", item)
             self.assertIn("rememberReducedMotion()", item)
@@ -713,7 +716,8 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "AliasedLoops.kt:7:",
             "AliasedLoops.kt:8:",
             "AliasedLoops.kt:9:",
-            "OkouShimmer.kt:1:",
+            "OkouMotion.kt:1:",
+            "VoicePlayback.kt:1:",
         ):
             self.assertTrue(any(expected in item for item in findings), (expected, findings))
         self.assertFalse(any("AliasedLoops.kt:10:" in item for item in findings), findings)
@@ -727,23 +731,14 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "suspend fun Wave() { while (true) withInfiniteAnimationFrameNanos { it } }\n",
         )
         self.main_source(
-            "designsystem/components/statusandfeedback/OkouShimmer.kt",
-            "suspend fun Shimmer() { withInfiniteAnimationFrameMillis { it } }\n",
-            module="core/ui",
-        )
-        self.main_source(
-            "designsystem/components/statusandfeedback/OkouRunningSpinner.kt",
-            "suspend fun Spinner() { withInfiniteAnimationFrameMillis { it } }\n",
+            "OkouMotion.kt",
+            "suspend fun Clock() { withInfiniteAnimationFrameMillis { it } }\n",
             module="core/ui",
         )
         self.main_source(
             "designsystem/components/statusandfeedback/OkouLiveWaveform.kt",
             "suspend fun LiveWave() { withInfiniteAnimationFrameNanos { it } }\n",
             module="core/ui",
-        )
-        self.main_source(
-            "chat/VoicePlayback.kt",
-            "suspend fun Voice() { withInfiniteAnimationFrameMillis { it } }\n",
         )
         self.write_source(
             "app/src/debug/kotlin/ai/okou/android/designsystem/catalog/CatalogStatusAndFeedback.kt",
@@ -782,6 +777,146 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "}\n",
         )
         self.assert_findings(0)
+
+    def test_rejects_modifier_composed_and_allows_non_matching_identifiers_and_replacements(self) -> None:
+        self.main_source(
+            "GoodModifiers.kt",
+            "import androidx.compose.ui.*\n"
+            "// Modifier.composed { Modifier } import androidx.compose.ui.composed\n"
+            "/* nested /* androidx.compose.ui.composed */ composed(\"k\") { Modifier } */\n"
+            "data class ComposeState(val composed: Boolean)\n"
+            "fun decomposed() = Unit\n"
+            "fun recomposed(block: () -> Unit) = block()\n"
+            "fun isComposed(): Boolean = true\n"
+            "@Composable\n"
+            "fun Modifier.goodChain(): Modifier {\n"
+            '    val literal = "Modifier.composed { Modifier } import androidx.compose.ui.composed"\n'
+            '    val raw = """composed("k") { Modifier }"""\n'
+            "    val composed = isComposed()\n"
+            "    if (composed) {\n"
+            "        decomposed()\n"
+            "        recomposed {}\n"
+            "    }\n"
+            "    return this\n"
+            "}\n"
+            "private class GoodNode : Modifier.Node()\n",
+        )
+        self.write_source(
+            "app/src/test/kotlin/ai/okou/android/ComposedModifierTest.kt",
+            "import androidx.compose.ui.composed\n"
+            "fun Modifier.testOnly(): Modifier = composed { Modifier }\n",
+        )
+        self.assert_findings(0)
+
+        self.main_source(
+            "BadDirectAndKeyed.kt",
+            "import androidx.compose.ui.composed\n"
+            "fun Modifier.a(): Modifier = Modifier.composed { Modifier }\n"
+            "fun Modifier.b(): Modifier = composed { Modifier }\n"
+            "fun Modifier.c(): Modifier = Modifier.`composed` { Modifier }\n"
+            "fun Modifier.d(): Modifier = Modifier.composed /* inline */ (\n"
+            "    \"myKey\",\n"
+            "    1,\n"
+            ") { Modifier }\n"
+            "fun Modifier.e(): Modifier = composed(inspectorInfo = {}, factory = { Modifier })\n"
+            "val template = \"${Modifier.composed { Modifier }}\"\n",
+        )
+        self.main_source(
+            "BadAliasedImport.kt",
+            "import androidx.compose.ui.composed as customComposed\n"
+            "import androidx . compose . ui . `composed` as spacedComposed\n"
+            "fun Modifier.aliased(): Modifier = customComposed { Modifier }\n",
+        )
+        self.main_source(
+            "BadQualified.kt",
+            "fun Modifier.q1(): Modifier = androidx.compose.ui.composed { Modifier }\n"
+            "fun Modifier.q2(): Modifier = androidx.compose.ui.composed(\"k\", 1) { Modifier }\n"
+            "fun Modifier.q3(): Modifier = androidx.compose.ui.`composed` { Modifier }\n",
+        )
+        self.main_source(
+            "BadWildcard.kt",
+            "import androidx.compose.ui.*\n"
+            "fun Modifier.w1(): Modifier = composed { Modifier }\n"
+            "fun Modifier.w2(): Modifier = Modifier.composed(\"k\") { Modifier }\n",
+        )
+        findings = MODULE.violations(self.root)
+        self.assertEqual(14, len(findings), findings)
+        expected_locations = (
+            "BadDirectAndKeyed.kt:1:",
+            "BadDirectAndKeyed.kt:2:",
+            "BadDirectAndKeyed.kt:3:",
+            "BadDirectAndKeyed.kt:4:",
+            "BadDirectAndKeyed.kt:5:",
+            "BadDirectAndKeyed.kt:9:",
+            "BadDirectAndKeyed.kt:10:",
+            "BadAliasedImport.kt:1:",
+            "BadAliasedImport.kt:2:",
+            "BadQualified.kt:1:",
+            "BadQualified.kt:2:",
+            "BadQualified.kt:3:",
+            "BadWildcard.kt:2:",
+            "BadWildcard.kt:3:",
+        )
+        for location in expected_locations:
+            self.assertTrue(any(location in item for item in findings), (location, findings))
+        for item in findings:
+            self.assertIn("Modifier.Node", item)
+            self.assertIn("@Composable fun Modifier.*", item)
+            self.assertIn("Modifier.composed", item)
+
+    def test_reports_stale_and_missing_allowlist_entries_including_custom_matchers(self) -> None:
+        active_back = Path("core/ui/src/main/kotlin/ai/okou/android/DestinationLifecycle.kt")
+        stale_back = Path("app/src/main/kotlin/ai/okou/android/StaleBack.kt")
+        missing_back = Path("app/src/main/kotlin/ai/okou/android/MissingBack.kt")
+        active_json = Path("core/network/src/main/kotlin/ai/okou/android/api/OkouJson.kt")
+        stale_json = Path("app/src/main/kotlin/ai/okou/android/StaleJson.kt")
+        stale_progress = Path("core/ui/src/main/kotlin/ai/okou/android/ContentReadProgress.kt")
+
+        self.write_source(str(active_back), "fun Back() { BackHandler {} }\n")
+        self.write_source(str(stale_back), "fun Clean() { LiveDestinationBackHandler {} }\n")
+        self.write_source(str(active_json), "val OkouJson = Json { ignoreUnknownKeys = true }\n")
+        self.write_source(str(stale_json), "fun parse(raw: String) = Json.parseToJsonElement(raw)\n")
+        self.write_source(
+            str(stale_progress),
+            "fun Bar(p: Float) { LinearProgressIndicator(progress = { p }) }\n",
+        )
+
+        custom_rules = (
+            (
+                MODULE.re.compile(r"\bBackHandler\b"),
+                frozenset({active_back, stale_back, missing_back}),
+                "use LiveDestinationBackHandler",
+                "BACK_HANDLER_ALLOWED",
+            ),
+        )
+        with (
+            mock.patch.object(MODULE, "RULES", custom_rules),
+            mock.patch.object(MODULE, "JSON_BUILDER_ALLOWED", frozenset({active_json, stale_json})),
+            mock.patch.object(MODULE, "LINEAR_PROGRESS_ALLOWED", frozenset({stale_progress})),
+        ):
+            self.assertEqual([], MODULE.violations(self.root))
+            stale_findings = MODULE.violations(self.root, check_stale_allowlists=True)
+
+        self.assertEqual(4, len(stale_findings), stale_findings)
+        for expected in (
+            f"{stale_back}: unused BACK_HANDLER_ALLOWED",
+            f"{missing_back}: unused BACK_HANDLER_ALLOWED",
+            f"{stale_json}: unused JSON_BUILDER_ALLOWED",
+            f"{stale_progress}: unused LINEAR_PROGRESS_ALLOWED",
+        ):
+            self.assertTrue(any(expected in item for item in stale_findings), (expected, stale_findings))
+
+    def test_allowlist_registry_covers_all_allowlisted_rules_with_unique_names(self) -> None:
+        registry = MODULE.allowlist_registry()
+        names = [name for name, _ in registry]
+        self.assertEqual(len(names), len(set(names)), names)
+        self.assertIn("JSON_BUILDER_ALLOWED", names)
+        self.assertIn("LINEAR_PROGRESS_ALLOWED", names)
+        for _, allowed, _, allowlist_name in MODULE.RULES:
+            if allowed:
+                self.assertIn(allowlist_name, names)
+            else:
+                self.assertIsNone(allowlist_name)
 
 
 if __name__ == "__main__":

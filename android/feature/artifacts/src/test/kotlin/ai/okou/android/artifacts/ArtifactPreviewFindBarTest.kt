@@ -13,11 +13,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -25,32 +21,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTouchHeightIsEqualTo
-import androidx.compose.ui.test.assertTouchWidthIsEqualTo
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import java.text.NumberFormat
 import java.util.Locale
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -192,11 +169,10 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
         if (query != null) findInput().performTextInput(query)
     }
 
-    private fun assertFindControlTargets(closeLabel: String = "Close find") {
+    private fun assertFindControlTargets(closeLabel: String = "Close find") =
         listOf(compose.desc(closeLabel), findPrev(), findNext()).forEach {
             it.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         }
-    }
 
     private fun assertFindCountFits() {
         val layout = compose.tag("artifact_find_count").textLayout()
@@ -344,12 +320,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h640dp-mdpi")
     fun twoRowReflowAt320dp200PercentPreserves48dpTargets() {
         val controller =
-            renderTextFindPreview(
-                pageKey = "narrow-1",
-                text = "match one match two",
-                dark = true,
-                fontScale = 2f,
-            )
+            renderTextFindPreview("narrow-1", "match one match two", dark = true, fontScale = 2f)
         openFindAndType(controller, query = "match", barTag = "artifact_find_bar_two_row")
         compose.awaitText("1 / 2")
         assertFindControlTargets()
@@ -659,11 +630,7 @@ internal class ArtifactPreviewFindBarTest : ArtifactPreviewFixture() {
     fun localizedLongSearchingAndCappedCounterReflowToTwoRowsWith48dpTargets() {
         val controller =
             renderFindPreview(pageKey = "fr-searching") { find ->
-                BindPreviewFindMode(
-                    find = find,
-                    enabled = true,
-                    mode = PreviewFindMode.NavigateMatches,
-                )
+                BindPreviewFindMode(find, enabled = true, mode = PreviewFindMode.NavigateMatches)
             }
         openFindAndType(controller, query = "test", barTag = "artifact_find_bar_two_row")
         findInput().performImeAction()

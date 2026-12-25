@@ -1,17 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.SignedTransferHttpException
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
-import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.runStep
-import ai.okou.android.settleAfter
+import ai.okou.android.chat.ComposerInlineMention as Mention
+import ai.okou.android.chat.ComposerTextController as TextController
 import ai.okou.android.state.JournalEditor
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
@@ -19,15 +15,11 @@ import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -98,7 +90,7 @@ internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
         onSend: () -> Boolean = { error("Unexpected send") },
     ) =
         VoiceInput(
-            ComposerTextController(editor, model, target),
+            TextController(editor, model, target),
             model.uiState.value.draftKey(target),
             speech,
             playback,
@@ -150,10 +142,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                     )
                     .jsonObject
             val model = openIdle(create, home)
-            val mentions =
-                listOf(
-                    ComposerInlineMention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat")),
-                )
+            val mentions = listOf(Mention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat")))
             val attachments = listOf(notesFile, sampleClip)
             val state = model.uiState.value
             assertEquals("See @Chat", state.entry(home).text)
@@ -164,10 +153,8 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             val saved = service.drafts.getValue(remote)
             assertEquals(plainDraftDocument("See @Chat!", attachments, mentions = mentions), saved)
             settleAfter { model.send(home) }
-            assertEquals(
-                wireMessage(checkNotNull(saved.messageParts())),
-                service.firstInputs.single().userMessage,
-            )
+            val expected = wireMessage(checkNotNull(saved.messageParts()))
+            assertEquals(expected, service.firstInputs.single().userMessage)
         }
 
     @Test
@@ -200,10 +187,8 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             )
 
             settleAfter { model.removeAttachment(clips[1].key) }
-            assertEquals(
-                plainDraftDocument("New\n\nOld", listOf(file, intro, sampleClip)),
-                service.drafts[existingRemote],
-            )
+            val expected = plainDraftDocument("New\n\nOld", listOf(file, intro, sampleClip))
+            assertEquals(expected, service.drafts[existingRemote])
             settleAfter { model.send(existing) }
             assertEquals(
                 wireMessage(
@@ -293,7 +278,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     fun convertingAClipWaitsForTheEditorToMatchTheRefreshedDraft() = check { service, _, create ->
         val skill =
             ComposerMentionTarget.WorkspaceSkill(CHAT_PERSONAL, "plan", "plan/SKILL.md", "personal")
-        val mentions = listOf(ComposerInlineMention(0, 5, skill))
+        val mentions = listOf(Mention(0, 5, skill))
         service.drafts[existingRemote] =
             plainDraftDocument("/plan", listOf(sampleClip), mentions = mentions)
         val model = openIdle(create)
@@ -330,7 +315,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         service.enableAttachments()
         val model = openModel(create)
         val report = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "Report")
-        val remote = ComposerInlineContent("Report", listOf(ComposerInlineMention(0, 6, report)))
+        val remote = ComposerInlineContent("Report", listOf(Mention(0, 6, report)))
         model.edit(existing, remote)
         val editor = JournalEditor(TextFieldState("@re", TextRange(3)))
         val voice = voiceInput(model, editor = editor, record = waveRecord())
@@ -357,7 +342,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         val transcript = CompletableDeferred<String>()
         val voice =
             VoiceInput(
-                ComposerTextController(editor, model, existing, blockId),
+                TextController(editor, model, existing, blockId),
                 state.draftKey(existing),
                 Speech(transcript::await) { wave },
                 playback = null,
@@ -379,8 +364,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
     fun editingDuringConversionKeepsTheClipAndRetryPreservesFilesAndMentions() =
         check { service, _, create ->
-            val mention =
-                ComposerInlineMention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat"))
+            val mention = Mention(4, 9, ComposerMentionTarget.Chat(CHAT_PERSONAL, "Chat"))
             val text = "Old @Chat"
             service.drafts[existingRemote] =
                 plainDraftDocument(text, listOf(notesFile, sampleClip), mentions = listOf(mention))
@@ -741,10 +725,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             // The workspace keeps this editor mounted while moving the shared draft back Home.
             assertTrue(model.recoverDeletedProjectDraft(project) { it == CHAT_PROJECT })
             openAndRun(model, home)
-            voice.bind(
-                ComposerTextController(editor, model, home),
-                model.uiState.value.draftKey(home),
-            )
+            voice.bind(TextController(editor, model, home), model.uiState.value.draftKey(home))
             completeAndRun(upload)
             val ready = model.awaitUploaded(home)
             advanceUntilIdle()
@@ -820,11 +801,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun aReceiptDuringRecordingCannotSendTheNextDraft() = check { service, _, create ->
         service.enableAttachments()
-        val receipt = service.gate()
-        service.write = {
-            receipt.await()
-            AcceptedInput(checkNotNull(it.threadId))
-        }
+        val receipt = service.holdWrite { AcceptedInput(checkNotNull(it.threadId)) }
         val model = openModel(create)
         editAndSend(model, existing, "First")
         val release = service.gate()
@@ -891,11 +868,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         check { service, _, create ->
             val label = "rebind=$rebind timing=$timing"
             service.enableAttachments { error("To text must not upload a voice draft") }
-            val otherReceipt = service.gate()
-            service.write = {
-                otherReceipt.await()
-                AcceptedInput(checkNotNull(it.threadId))
-            }
+            val otherReceipt = service.holdWrite { AcceptedInput(checkNotNull(it.threadId)) }
             val receipt = service.holdFirstInput()
             val model = openModel(create, existing)
             editAndSend(model, existing, "Other chat")
@@ -942,7 +915,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                     pending.entry(home).voiceKey(pending.draftKey(home)),
                     accepted.entry(thread).voiceKey(accepted.draftKey(thread)),
                 )
-                voice.bind(ComposerTextController(editor, model, thread), accepted.draftKey(thread))
+                voice.bind(TextController(editor, model, thread), accepted.draftKey(thread))
             }
             if (timing != Receipt.AfterRelease) releaseToText()
             if (!rebind) model.acknowledge(threadId)
@@ -1065,7 +1038,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             service.drafts[ServerDraftTarget(id)] = plainDraftDocument("Other device")
             openAndRun(model, thread)
             completeAndAck(receipt, model, id)
-            voice.bind(ComposerTextController(editor, model, thread), thread.key)
+            voice.bind(TextController(editor, model, thread), thread.key)
             editor.replace("Other device", TextRange(0))
             settleAfter { release.complete(Unit) }
 
@@ -1172,11 +1145,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         editAndSend(model, home, "Previous chat")
         val previous = service.firstInputs.single().clientThreadId
         model.acknowledge(previous)
-        val rejected = service.gate()
-        service.firstWrite = {
-            rejected.await()
-            throw httpError(400, "BAD_REQUEST")
-        }
+        val rejected = service.holdFirstInput { throw httpError(400, "BAD_REQUEST") }
         editAndSend(model, home, "Restore me")
         val release = service.gate()
         runStep { startDraftRecording(model, home, release) }
@@ -1198,11 +1167,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 val remote = ServerDraftTarget()
                 val original = List(MaxVoiceClips) { sampleClip }
                 service.drafts[remote] = plainDraftDocument("First", original)
-                val rejected = service.gate()
-                service.firstWrite = {
-                    rejected.await()
-                    throw httpError(400, "BAD_REQUEST")
-                }
+                val rejected = service.holdFirstInput { throw httpError(400, "BAD_REQUEST") }
                 val model = openModel(create, home)
                 runStep { model.send(home) }
                 val release = service.gate()

@@ -56,3 +56,12 @@
 "Retry update" = "重試更新";
 "Download latest" = "下載最新版";
 "Okou will finish any running command, then update and restart automatically." = "目前的指令執行完畢後，Okou 會自動更新並重新啟動。";
+"Coding Agents" = "本機程式 Agent";
+"Manage Coding Agents" = "管理本機程式 Agent";
+"Update" = "更新";
+"Disable" = "關閉";
+"Re-check" = "重新偵測";
+"%@ · Live status and approvals in Okou." = "%@ · 可在 Okou 查看即時狀態並遠端核准。";
+"Update %@ to sync status and approve requests from Okou." = "更新 %@ 以在 Okou 同步狀態並核准權限請求。";
+"Sync %@ status and approve permission requests from Okou." = "在 Okou 同步 %@ 的即時狀態，並遠端核准權限請求。";
+"Codex may ask you to approve Okou once next time it starts." = "下次啟動 Codex 時，可能需要確認允許 Okou 接入一次。";

@@ -1,32 +1,22 @@
 package ai.okou.android.chat
 
-import ai.okou.android.InitialSystemScale
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.resolvePalette
+import ai.okou.android.*
 import ai.okou.android.runWithManualClock
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LongState
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -232,12 +222,7 @@ class ChatRunningWaveTest {
 
     private fun renderIndicator(draw: DrawScope.() -> Unit): PixelMap {
         val bitmap = ImageBitmap(64, 64)
-        CanvasDrawScope().draw(
-            Density(4f),
-            LayoutDirection.Ltr,
-            Canvas(bitmap),
-            Size(64f, 64f),
-        ) {
+        CanvasDrawScope().draw(Density(4f), LayoutDirection.Ltr, Canvas(bitmap), Size(64f, 64f)) {
             drawRect(Color.Transparent)
             draw()
         }
@@ -293,6 +278,77 @@ class ChatRunningWaveComposeTest {
             assertTrue(sample() > firstFrame)
 
             compose.onNodeWithTag("list").performScrollToIndex(0)
+            assertEquals(STATIC_RUNNING_FRAME, sample())
+        }
+    }
+
+    @Test
+    fun sharedFramePausesWhenDestinationIsNotInteractiveAndResumesOnReturn() {
+        compose.runWithManualClock {
+            var interactive by mutableStateOf(true)
+            lateinit var frame: LongState
+            compose.setContent {
+                val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides lifecycle,
+                    LocalDestinationInteractive provides interactive,
+                ) {
+                    val list = rememberLazyListState()
+                    frame = rememberRunningWaveFrame(list, setOf("running"))
+                    LazyColumn(Modifier.height(52.dp).testTag("list"), state = list) {
+                        item(key = "running") { Spacer(Modifier.height(52.dp)) }
+                    }
+                }
+            }
+
+            fun sample(): Long {
+                compose.waitForIdle()
+                compose.mainClock.advanceTimeBy(80)
+                return compose.runOnIdle { frame.longValue }
+            }
+
+            fun nextFrame(): Long {
+                compose.mainClock.advanceTimeByFrame()
+                return compose.runOnIdle { frame.longValue }
+            }
+
+            val activeFrame = sample()
+            assertTrue(
+                "expected active frame while interactive, got $activeFrame",
+                activeFrame >= 0,
+            )
+
+            // Every vsync advances the shared clock without a frame-rate cap.
+            val firstFrame = nextFrame()
+            assertTrue(
+                "expected frame 1 to advance: $activeFrame -> $firstFrame",
+                firstFrame > activeFrame,
+            )
+            val secondFrame = nextFrame()
+            assertTrue(
+                "expected frame 2 to advance: $firstFrame -> $secondFrame",
+                secondFrame > firstFrame,
+            )
+
+            // Losing interactivity (back-stacked underlay) pauses the clock without snapping to
+            // static mid-transition once the recomposition frame applies the change.
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = false } }
+            val pausedFrame = nextFrame()
+            assertTrue(
+                "expected paused frame >= active ($secondFrame), got $pausedFrame",
+                pausedFrame >= secondFrame,
+            )
+            assertEquals(pausedFrame, sample())
+            assertEquals(pausedFrame, sample())
+
+            // Returning to foreground resumes advancing immediately.
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = true } }
+            assertTrue(sample() > pausedFrame)
+
+            // Reduced motion still resets to static even while paused on a back-stacked underlay.
+            compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = false } }
+            nextFrame()
+            compose.runOnIdle { Snapshot.withMutableSnapshot { scale.floatValue = 0f } }
             assertEquals(STATIC_RUNNING_FRAME, sample())
         }
     }

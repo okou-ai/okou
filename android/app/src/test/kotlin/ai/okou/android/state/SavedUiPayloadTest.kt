@@ -1,25 +1,11 @@
 package ai.okou.android.state
 
 import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactKind
-import ai.okou.android.artifacts.ArtifactPreviewMode
-import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.ExternalImagePreviewPrefix
-import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
-import ai.okou.android.chat.ComposerProjectNameInputLimit
-import ai.okou.android.chat.ConversationAnchor
-import ai.okou.android.chat.ConversationCodeTarget
-import ai.okou.android.chat.ConversationCodeVisit
-import ai.okou.android.chat.ConversationFindTarget
-import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.ConversationLinkSource
-import ai.okou.android.chat.DraftInput
-import ai.okou.android.chat.FollowUpDraft
-import ai.okou.android.chat.ProjectCreationEditor
-import ai.okou.android.chat.ProjectNameLimit
-import ai.okou.android.chat.SearchMessageAnchor
+import ai.okou.android.artifacts.*
+import ai.okou.android.artifacts.ArtifactFilter as Filter
+import ai.okou.android.artifacts.ArtifactPreviewMode as PreviewMode
+import ai.okou.android.chat.*
+import ai.okou.android.chat.ConversationLinkSource as LinkSource
 import android.os.Parcel
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
@@ -29,19 +15,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.setTextAndSelectAll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -184,8 +161,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 target = WorkspaceTarget.Chat("thread"),
                 settings = SettingsDestination.CreditBalance,
                 search = SearchRoute.OpenBeforeLink,
-                artifacts =
-                    ArtifactsDestination("source", "result", ArtifactPreviewMode.Presentation),
+                artifacts = ArtifactsDestination("source", "result", PreviewMode.Presentation),
                 chatResourcesId = "resources",
                 chatArtifactLink = "https://example.com/" + "x".repeat(520),
                 chatArtifactFocusKey = "artifact:result",
@@ -194,7 +170,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 settingsReturnDirectly = true,
             )
         val expected = nav.copy(chatArtifactLink = RetainedExternalImagePreview)
-        val src = ConversationLinkSource("message", ConversationAnchor("anchor", 17.5f))
+        val src = LinkSource("message", ConversationAnchor("anchor", 17.5f))
         val draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, true)
         val route =
             WorkflowsRoute(
@@ -216,11 +192,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                         sourceId = "chat-1",
                         searchResultId = "art-hub",
                         documentOrigin =
-                            ArtifactDocumentChatOrigin(
-                                artifactId = "art-hub",
-                                revision = revision,
-                                openingFocus = "link:peer-chat",
-                            ),
+                            ArtifactDocumentChatOrigin("art-hub", revision, "link:peer-chat"),
                     ),
             )
         fun originReturn(
@@ -235,7 +207,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
             ConversationLinkReturn(
                 WorkspaceNavigation(WorkspaceTarget.Chat(thread), chatArtifactLink = link),
                 thread,
-                ConversationLinkSource(key, anchor),
+                LinkSource(key, anchor),
                 fromPreview = true,
                 documentOrigin = ArtifactDocumentChatOrigin(artifact, rev, focus),
             )
@@ -299,9 +271,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(validReturn, links.value[0])
                 assertNull(links.value[1].documentOrigin)
                 assertEquals(
-                    ArtifactDocumentChatOrigin(
-                        artifactId = "art-keep",
-                    ),
+                    ArtifactDocumentChatOrigin(artifactId = "art-keep"),
                     links.value[2].documentOrigin,
                 )
             }
@@ -311,10 +281,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
     @Test
     fun restoredCreditUsageDropsTheDirectReturnInheritedFromBalance() {
         val usage =
-            WorkspaceNavigation(
-                target = WorkspaceTarget.Chat("thread"),
-                settings = SettingsDestination.CreditUsage,
-            )
+            WorkspaceNavigation(WorkspaceTarget.Chat("thread"), SettingsDestination.CreditUsage)
         withParcel({ rememberWorkspaceNavigation() }) {
             mutate { it.value = usage.copy(settingsReturnDirectly = true) }
             restore { assertEquals(usage, it.value) }
@@ -449,11 +416,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 mutate { (nav, host) ->
                     nav.value =
                         WorkspaceNavigation(
-                            artifacts =
-                                ArtifactsDestination(
-                                    sourceId = "source",
-                                    searchResultId = unsafeId,
-                                ),
+                            artifacts = ArtifactsDestination("source", searchResultId = unsafeId),
                         )
                     host.visit = findVisit()
                 }
@@ -485,12 +448,9 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
     @Test
     fun artifactPageRetainsMetadataAndResolvesPreviewKinds() {
         val imageOpening =
-            ArtifactCatalogOpening(
-                ArtifactQuery(ArtifactFilter.Images, "diagram"),
-                ArtifactPreviewMode.Image,
-            )
-        val demoQuery = ArtifactQuery(ArtifactFilter.All, "demo")
-        fun demoOpening(mode: ArtifactPreviewMode) = ArtifactCatalogOpening(demoQuery, mode)
+            ArtifactCatalogOpening(ArtifactQuery(Filter.Images, "diagram"), PreviewMode.Image)
+        val demoQuery = ArtifactQuery(Filter.All, "demo")
+        fun demoOpening(mode: PreviewMode) = ArtifactCatalogOpening(demoQuery, mode)
         withParcel({
             listOf(
                 rememberArtifactPageState { ArtifactKind.Video },
@@ -501,7 +461,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
         }) {
             mutate { pages ->
                 val (video, avatar, presentation, pptx) = pages
-                video.filter = ArtifactFilter.Files
+                video.filter = Filter.Files
                 video.selectedId = "video"
                 video.restoreSourceArtifactId = "source"
                 video.pickerArtifactId = "picker"
@@ -512,25 +472,19 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 presentation.selectedId = "slides-1"
                 presentation.catalogOpening = ArtifactCatalogOpening(demoQuery)
                 pptx.selectedId = "pptx-1"
-                pptx.catalogOpening = demoOpening(ArtifactPreviewMode.Presentation)
+                pptx.catalogOpening = demoOpening(PreviewMode.Presentation)
             }
             restore { pages ->
                 val (video, avatar, presentation, pptx) = pages
-                assertEquals(ArtifactFilter.Files, video.filter)
+                assertEquals(Filter.Files, video.filter)
                 assertEquals("video", video.selectedId)
                 assertEquals("source", video.restoreSourceArtifactId)
                 assertEquals("picker", video.pickerArtifactId)
                 assertEquals(DirectoryOpeningRow(5, 24), video.openingRow)
-                assertEquals(
-                    imageOpening.copy(mode = ArtifactPreviewMode.Video),
-                    video.catalogOpening,
-                )
-                assertEquals(demoOpening(ArtifactPreviewMode.Video), avatar.catalogOpening)
-                assertEquals(
-                    demoOpening(ArtifactPreviewMode.Presentation),
-                    presentation.catalogOpening,
-                )
-                assertEquals(demoOpening(ArtifactPreviewMode.Standard), pptx.catalogOpening)
+                assertEquals(imageOpening.copy(mode = PreviewMode.Video), video.catalogOpening)
+                assertEquals(demoOpening(PreviewMode.Video), avatar.catalogOpening)
+                assertEquals(demoOpening(PreviewMode.Presentation), presentation.catalogOpening)
+                assertEquals(demoOpening(PreviewMode.Standard), pptx.catalogOpening)
             }
         }
     }
@@ -570,7 +524,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                         ConversationLinkReturn(
                             nav,
                             id,
-                            ConversationLinkSource("message:$id", ConversationAnchor(id, 15f)),
+                            LinkSource("message:$id", ConversationAnchor(id, 15f)),
                             fromPreview = true,
                         )
                     }
@@ -666,11 +620,11 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
         withParcel({ rememberHubArtifactNavigation { null } }, throughParcel = false) {
             mutate { navigation ->
                 val original = navigation.active
-                original.page.filter = ArtifactFilter.Images
+                original.page.filter = Filter.Images
                 original.page.selectedId = "image"
                 navigation.suspendForWorkflowDraft("image")
                 assertNotSame(original.previews, navigation.active.previews)
-                navigation.active.page.filter = ArtifactFilter.Files
+                navigation.active.page.filter = Filter.Files
                 navigation.active.page.selectedId = "file"
             }
             restore { navigation ->
@@ -678,11 +632,11 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals("image", navigation.active.page.selectedId)
                 navigation.suspendForWorkflowDraft("image")
                 val current = navigation.active
-                current.page.filter = ArtifactFilter.Files
+                current.page.filter = Filter.Files
                 current.page.selectedId = "file"
                 assertTrue(navigation.finishWorkflowDraft(currentId = "file", restore = false))
                 assertSame(current, navigation.active)
-                assertEquals(ArtifactFilter.Files, current.page.filter)
+                assertEquals(Filter.Files, current.page.filter)
                 navigation.suspendForWorkflowDraft("file")
                 assertEquals(null, navigation.active.page.selectedId)
                 assertTrue(navigation.finishWorkflowDraft(currentId = null, restore = true))
@@ -787,10 +741,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                                 mode = WorkflowsMode.Chat,
                                 id = "wf-1",
                                 triggerSource =
-                                    ConversationLinkSource(
-                                        oversizedLinkKey,
-                                        ConversationAnchor("event-1", 8f),
-                                    ),
+                                    LinkSource(oversizedLinkKey, ConversationAnchor("event-1", 8f)),
                             )
                         returns =
                             listOf(
@@ -798,7 +749,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                                     navigation = WorkspaceNavigation(WorkspaceTarget.Chat("c-1")),
                                     threadId = "c-1",
                                     source =
-                                        ConversationLinkSource(
+                                        LinkSource(
                                             oversizedLinkKey,
                                             ConversationAnchor("event-2", 4f),
                                         ),

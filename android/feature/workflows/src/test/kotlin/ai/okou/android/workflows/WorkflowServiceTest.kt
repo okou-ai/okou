@@ -1,29 +1,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequest
-import ai.okou.android.api.generated.workflows.CreateSkillImportSessionRequestProvider
-import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1
-import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1
-import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestOrganizationRole
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestVisibility
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type
-import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11EventConfig
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11EventConfigEvent
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11EventConfigProvider
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11EventType
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant11Kind
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1Type
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3Type
-import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant3EventConfig
+import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.jsonResponse
 import ai.okou.android.preferences.timezoneOffsetLabel
 import ai.okou.android.requireRequest
@@ -32,11 +10,7 @@ import java.time.Instant
 import java.time.LocalDate
 import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -58,15 +32,11 @@ class WorkflowServiceTest {
             jsonResponse("""{"workflowIds":["$officialId","$workflowId"]}"""),
         ) { server, service ->
             val composer = service.composer
-            assertEquals(
-                listOf(ComposerWorkflow(workflowId, "review", null, "Review changes")),
-                composer.composerWorkflows(),
-            )
+            val expected = listOf(ComposerWorkflow(workflowId, "review", null, "Review changes"))
+            assertEquals(expected, composer.composerWorkflows())
             assertEquals(emptyList<String>(), composer.recentComposerWorkflows())
-            assertEquals(
-                listOf(officialId, workflowId),
-                composer.recordComposerWorkflowUse(listOf(workflowId)),
-            )
+            val expectedList = listOf(officialId, workflowId)
+            assertEquals(expectedList, composer.recordComposerWorkflowUse(listOf(workflowId)))
             server.assertRequest("GET", "/api/workflows/for-composer")
             server.assertRequest("GET", "/api/workflows/recent")
             val request = server.requireRequest("POST", "/api/workflows/recent/use")
@@ -122,9 +92,7 @@ class WorkflowServiceTest {
             val updated =
                 ops.updateWorkflow(
                     workflowId,
-                    UpdateWorkflowRequest(
-                        displayName = CanonicalOptional.Present("Updated title"),
-                    ),
+                    UpdateWorkflowRequest(displayName = CanonicalOptional.Present("Updated title")),
                 )
             assertEquals("Updated title", updated.displayName)
             val created =
@@ -163,8 +131,7 @@ class WorkflowServiceTest {
             val detail = ops.workflow(workflowId)
             assertEquals(workflowId, detail.id)
             assertEquals("Release checklist", detail.displayName)
-            val workspaceRules = ops.workflowAutomations()
-            assertEquals(ruleId, workspaceRules.single().automation.id)
+            assertEquals(ruleId, ops.workflowAutomations().single().automation.id)
             val updated =
                 ops.updateAutomation(
                     ruleId,
@@ -180,8 +147,7 @@ class WorkflowServiceTest {
                     ),
                 )
             assertEquals(ruleId, updated.id)
-            val disabled = ops.setAutomationEnabled(ruleId, enabled = false)
-            assertFalse(disabled.enabled)
+            assertFalse(ops.setAutomationEnabled(ruleId, enabled = false).enabled)
             server.assertRequest("GET", "/api/workflows/$workflowId")
             server.assertRequest("GET", "/api/workflow-automations")
             server.assertRequest("PATCH", "/api/workflow-automations/$ruleId")
@@ -447,10 +413,8 @@ class WorkflowServiceTest {
         assertNull(gap.once?.instant)
         val london =
             gap.copy(timezone = "Europe/London", date = LocalDate.of(2030, 10, 27), time = "01:15")
-        assertEquals(
-            listOf("UTC+1", "UTC+0"),
-            checkNotNull(london.once).offsets.map(::timezoneOffsetLabel),
-        )
+        val expectedList = listOf("UTC+1", "UTC+0")
+        assertEquals(expectedList, checkNotNull(london.once).offsets.map(::timezoneOffsetLabel))
         val shanghai = gap.copy(timezone = "asia/shanghai")
         assertEquals(Instant.parse("2030-03-09T18:15:00Z"), shanghai.once?.instant)
         assertNull(shanghai.copy(timezone = "Unknown/Region").once?.instant)

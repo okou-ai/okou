@@ -3,8 +3,11 @@ package ai.okou.android.chat
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.api.generated.CreateThreadRequestReasoningEffort
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.settings.DefaultModelChoice
+import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.DefaultModelState
+import ai.okou.android.settings.ModelEffort
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -13,6 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+internal data class ConversationModelControls(
+    val chats: ChatListModel,
+    val confirmed: ConfirmedChat,
+    val edits: ConversationModelEdits?,
+)
 
 /** The composer selection can change while a running task keeps its original model. */
 internal class ChatModelPickerState(
@@ -116,3 +125,50 @@ internal fun rememberChatModelPicker(
         ChatModelPickerState(defaults, conversation, draft, ready, editable)
     }
 }
+
+internal fun DefaultModelState.draftDefaults(): DraftModelSelection {
+    val confirmed = record?.confirmed
+    val model = confirmed?.selectedModel?.takeUnless(::isAutoDefaultModel)
+    return DraftModelSelection(
+        options?.resolve(model) ?: model,
+        confirmed
+            ?.modelSettings
+            .orEmpty()
+            .mapNotNull { (id, settings) ->
+                settings.effort?.let { id to CreateThreadRequestReasoningEffort.valueOf(it.name) }
+            }
+            .toMap(),
+        confirmed?.serviceTier != null,
+    )
+}
+
+internal fun DraftModelSelection.effortFor(choice: DefaultModelChoice): ModelEffort? =
+    choice.efforts.firstOrNull { it.name == efforts[choice.id]?.name } ?: choice.defaultEffort
+
+internal fun DraftModelSelection.withModel(
+    choice: DefaultModelChoice,
+    fast: Boolean,
+    effort: ModelEffort? = effortFor(choice),
+): DraftModelSelection =
+    copy(
+        model = choice.id,
+        efforts =
+            if (effort == null) efforts - choice.id
+            else efforts + (choice.id to CreateThreadRequestReasoningEffort.valueOf(effort.name)),
+        fast = fast && choice.fastMultiplier != null,
+    )
+
+internal fun DefaultModelOptions.asDraftModelPolicy(): DraftModelPolicy =
+    DraftModelPolicy { selection ->
+        val selected = resolve(selection.model) ?: selection.model
+        val capability = choices.firstOrNull { it.id == selected && it.canSelect }
+        val effort =
+            capability
+                ?.let { selection.effortFor(it) }
+                ?.let { CreateThreadRequestReasoningEffort.valueOf(it.name) }
+        ResolvedDraftModel(
+            model = selected,
+            reasoningEffort = effort,
+            fast = selected != null && selection.fast && capability?.fastMultiplier != null,
+        )
+    }

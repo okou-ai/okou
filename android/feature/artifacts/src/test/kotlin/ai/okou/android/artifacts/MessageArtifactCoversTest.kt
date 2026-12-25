@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.parseHttpsUrl
+import ai.okou.android.jsonResponse
 import android.graphics.Bitmap
 import android.graphics.Color
 import java.io.ByteArrayOutputStream
@@ -9,10 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,6 +20,22 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ArtifactsTestApplication::class)
 class MessageArtifactCoversTest {
+    private suspend fun MessageArtifactCovers.awaitCover(
+        ref: String,
+        withPicture: Boolean = true,
+        maxHeight: Int? = null,
+    ) =
+        observe(
+                MessageCoverRequest(
+                    "thread-1",
+                    "/artifacts/$ref",
+                    withPicture,
+                    maxWidth = if (withPicture) 640 else 0,
+                    maxHeight = maxHeight,
+                ),
+            )
+            .first { it.status != MessageCoverStatus.Loading }
+
     private fun withApi(block: suspend TestScope.(ArtifactsTestApi) -> Unit) = runTest {
         ArtifactsTestApi().use { block(it) }
     }
@@ -59,11 +73,11 @@ class MessageArtifactCoversTest {
             seen += path
             when (path) {
                 "/api/artifact-references/$refWithSize" ->
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"report.csv","contentType":"text/csv","sizeBytes":245760,"artifactId":"art-sized-1","target":{"kind":"file","id":"11111111-1111-4111-8111-111111111111"}}""",
                     )
                 "/api/artifact-references/$refLegacy" ->
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"url":"$fileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$fileUrl","downloadAllowed":true,"filename":"legacy.csv","contentType":"text/csv","artifactId":"art-legacy-1","target":{"kind":"file","id":"22222222-2222-4222-8222-222222222222"}}""",
                     )
                 else -> null
@@ -71,32 +85,12 @@ class MessageArtifactCoversTest {
         }
         val covers =
             MessageArtifactCovers(api.artifacts, backgroundScope) { ArtifactProblem.Temporary }
-        val sized =
-            covers
-                .observe(
-                    MessageCoverRequest(
-                        threadId = "thread-1",
-                        link = "/artifacts/$refWithSize",
-                        hasPicture = false,
-                        maxWidth = 0,
-                    ),
-                )
-                .first { it.status != MessageCoverStatus.Loading }
+        val sized = covers.awaitCover(refWithSize, withPicture = false)
         assertEquals(MessageCoverStatus.Missing, sized.status)
         assertEquals("report.csv", sized.filename)
         assertEquals(245760L, sized.sizeBytes)
 
-        val legacy =
-            covers
-                .observe(
-                    MessageCoverRequest(
-                        threadId = "thread-1",
-                        link = "/artifacts/$refLegacy",
-                        hasPicture = false,
-                        maxWidth = 0,
-                    ),
-                )
-                .first { it.status != MessageCoverStatus.Loading }
+        val legacy = covers.awaitCover(refLegacy, withPicture = false)
         assertEquals(MessageCoverStatus.Missing, legacy.status)
         assertEquals("legacy.csv", legacy.filename)
         assertNull(legacy.sizeBytes)
@@ -118,11 +112,11 @@ class MessageArtifactCoversTest {
         api.commandResponse = { req ->
             when (req.requestUrl?.encodedPath) {
                 "/api/artifact-references/$slideRef" ->
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"url":"$slideFileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$slideFileUrl","downloadAllowed":true,"filename":"deck.pptx","contentType":"application/vnd.openxmlformats-officedocument.presentationml.presentation","sizeBytes":1048576,"previewImageUrl":"$slideCoverUrl","target":{"kind":"file","id":"33333333-3333-4333-8333-333333333333"}}""",
                     )
                 "/api/artifact-references/$docRef" ->
-                    artifactJsonResponse(
+                    jsonResponse(
                         """{"url":"$docFileUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$docFileUrl","downloadAllowed":true,"filename":"spec.pdf","contentType":"application/pdf","sizeBytes":524288,"previewImageUrl":"$docCoverUrl","target":{"kind":"file","id":"44444444-4444-4444-8444-444444444444"}}""",
                     )
                 "/covers/slide.png" -> pngResponse(slideBytes)
@@ -132,36 +126,14 @@ class MessageArtifactCoversTest {
         }
         val covers =
             MessageArtifactCovers(api.artifacts, backgroundScope) { ArtifactProblem.Temporary }
-        val slide =
-            covers
-                .observe(
-                    MessageCoverRequest(
-                        threadId = "thread-1",
-                        link = "/artifacts/$slideRef",
-                        hasPicture = true,
-                        maxWidth = 640,
-                        maxHeight = 360,
-                    ),
-                )
-                .first { it.status != MessageCoverStatus.Loading }
+        val slide = covers.awaitCover(slideRef, maxHeight = 360)
         assertEquals(MessageCoverStatus.Ready, slide.status)
         assertEquals(1048576L, slide.sizeBytes)
         val slideBitmap = checkNotNull(slide.bitmap)
         assertEquals(480, slideBitmap.width)
         assertEquals(360, slideBitmap.height)
 
-        val doc =
-            covers
-                .observe(
-                    MessageCoverRequest(
-                        threadId = "thread-1",
-                        link = "/artifacts/$docRef",
-                        hasPicture = true,
-                        maxWidth = 640,
-                        maxHeight = null,
-                    ),
-                )
-                .first { it.status != MessageCoverStatus.Loading }
+        val doc = covers.awaitCover(docRef, maxHeight = null)
         assertEquals(MessageCoverStatus.Ready, doc.status)
         assertEquals(524288L, doc.sizeBytes)
         val docBitmap = checkNotNull(doc.bitmap)

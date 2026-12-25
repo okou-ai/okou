@@ -255,6 +255,75 @@ test("closing the mail sidebar cancels a pending Gmail attachment connection", a
   expect(requests).toStrictEqual([{ messageId: "message-1" }]);
 });
 
+test("Switching drafts cancels a late attachment read and opens the new draft’s same-named file", async () => {
+  const first = crypto.randomUUID();
+  const second = crypto.randomUUID();
+  const file = { filename: "notes.txt", partId: "2" };
+  const drafts = new Map<string, MailDraft>();
+  for (const [id, subject] of [
+    [first, "Planning"],
+    [second, "Results"],
+  ] as const) {
+    drafts.set(
+      id,
+      gmailDraft({
+        subject,
+        gmailDraftId: id,
+        gmailMessageId: "message-" + subject,
+        gmailReview: "ready",
+        gmailAttachmentMetadata: [file],
+      }),
+    );
+  }
+  mockMailDrafts(drafts);
+  const started = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.http.post(
+    /\/gmail-attachments\/content$/u,
+    async ({ request }) => {
+      const old = new URL(request.url).pathname.includes(first);
+      if (old) {
+        started.resolve(request.signal);
+        await release.promise;
+      }
+      return new HttpResponse(
+        new Blob([old ? "Old project notes" : "Final results"]),
+        { headers: { "Content-Type": "application/octet-stream" } },
+      );
+    },
+  );
+  installCapabilityChat({
+    events: completedConversation(`${mailUrl(first)}\n\n${mailUrl(second)}`),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const planning = await openMail("Open draft email: Planning");
+  click(await within(planning).findByText(file.filename));
+  const request = await started.promise;
+  try {
+    expect(request.aborted).toBeFalsy();
+    await openMail("Open draft email: Results");
+    await screen.findByRole("heading", { name: "Results" });
+    const results = screen.getByTestId("mail-draft-sidebar");
+    expect(request.aborted).toBeTruthy();
+    click(await within(results).findByText(file.filename));
+    click(await findPreview(results, "Open text preview for notes.txt"));
+  } finally {
+    release.resolve();
+  }
+  const dialog = await screen.findByRole("dialog", {
+    name: "notes.txt preview",
+  });
+  await expect(
+    within(dialog).findByText("Final results"),
+  ).resolves.toBeInTheDocument();
+});
+
 test("Open a trusted email card with safe, complete details", async () => {
   const id = "a0000000-0000-4000-a000-000000000721";
   mockMailDrafts(

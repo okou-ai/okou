@@ -68,7 +68,7 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun onlyConfirmedSourceEditsRefreshTheWorkspaceFeed() {
+    fun onlyConfirmedSourceEditsRefreshTheWorkspaceFeed(): Unit =
         ChatListApiFixture().use { api ->
             val sources = ProactiveSettingsApiFixture(api)
             val feed = Feed(api.service.forYou)
@@ -117,7 +117,6 @@ class WorkspaceForYouTest : SessionModelTestFixture() {
                 feed.assertReads(2, 0)
             }
         }
-    }
 
     @Test
     fun retiredWorkspaceSignalsCannotRefreshTheReplacement(): Unit =

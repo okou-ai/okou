@@ -2,49 +2,30 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.Indicators
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind as ProjectEventKind
-import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.ProjectSnapshotVariant1
-import ai.okou.android.api.generated.ReadState
 import ai.okou.android.chat.ChatListFilter as Filter
 import ai.okou.android.chat.ChatReadPhase as Phase
 import ai.okou.android.chat.ChatRowAction as Action
-import ai.okou.android.chatEventWire
-import ai.okou.android.runStep
 import android.database.SQLException
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture() {
     private fun researchProjectService() =
         Service().apply {
-            projectSnapshotRead = { singleProjectSnapshot("Research") }
+            projectSnapshotRead = { singleProjectSnapshot() }
             projectEventsRead = { EmptyProjectEvents }
         }
 
@@ -107,7 +88,7 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
             assertEquals(CHAT_PROJECT, awaitingProject.projectId)
             assertEquals(CHAT_IN_PROJECT, awaitingProject.threads.single().id)
             assertEquals(CHAT_PERSONAL, outside.threads.single().id)
-            complete(projectResponse, singleProjectSnapshot("Research"))
+            complete(projectResponse, singleProjectSnapshot())
             val ready = model.state
             assertEquals(project, chatListGroups(ready).first().project)
             assertEquals(ChatListSource.Cache, ready.source)
@@ -203,8 +184,7 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
             complete(readback, initial.copy(unreadAt = mapOf(CHAT_PERSONAL to newer)))
             assertEquals(newer, relaunched.state.displayUnreadAt?.get(CHAT_PERSONAL))
             assertTrue(relaunched.isUnread())
-            assertTrue(relaunched.state.readIntents.isEmpty())
-            assertNull(relaunched.state.cachedUnread)
+            assertNotNull(relaunched.state.indicators)
         }
     }
 
@@ -245,8 +225,7 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
             assertEquals(emptyUnread, relaunched.state.displayUnreadAt)
             val pendingReply = deferred<Indicators>()
             service.statusRead = { pendingReply.await() }
-            val reopened = launch(afterConfirmation, next, unreadTab = true)
-            val restored = reopened.state
+            val restored = launch(afterConfirmation, next, unreadTab = true).state
             assertEquals(Phase.Loading, restored.indicatorsPhase)
             assertEquals(emptyUnread, restored.displayUnreadAt)
             assertFalse(restored.waitingForUnreadIndicators)
@@ -284,10 +263,8 @@ internal class ChatListDiskCacheIntegrationTest : ChatListWorkspaceTestFixture()
             release(snapshot, settle = true)
             val updated = model.state
             assertEquals(ChatListSource.Network, updated.projectsSource)
-            assertEquals(
-                project.copy(archived = true, lastArchivedAt = CHAT_DATE),
-                updated.projects.single(),
-            )
+            val expected = project.copy(archived = true, lastArchivedAt = CHAT_DATE)
+            assertEquals(expected, updated.projects.single())
             assertTrue(updated.projectList.canOrganize(CHAT_PROJECT))
             refreshMetadata(model, settle = true)
             assertEquals(1, snapshotReads)

@@ -1,41 +1,10 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactCatalogModel
-import ai.okou.android.artifacts.ArtifactDetailPane
-import ai.okou.android.artifacts.ArtifactPreviewEdge
-import ai.okou.android.artifacts.ArtifactPreviewMode
-import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.previewMode
-import ai.okou.android.artifacts.rememberArtifactPreviewActions
-import ai.okou.android.artifacts.rememberArtifactSaveLauncher
-import ai.okou.android.chat.ChatListUiState
-import ai.okou.android.chat.WorkspaceSearchHeader
-import ai.okou.android.chat.WorkspaceSearchInputFocus
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.connectors.ConnectorDetailHost
-import ai.okou.android.connectors.ConnectorModel
-import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.connectors.ConnectorUiState
-import ai.okou.android.connectors.CustomConnectorDefinition
-import ai.okou.android.connectors.CustomConnectorIconResult
-import ai.okou.android.connectors.toConnectorEntry
-import ai.okou.android.remotedevices.ComputerDetailHost
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryUiState
-import ai.okou.android.remotedevices.computerRowKey
-import ai.okou.android.state.ArtifactCatalogOpening
-import ai.okou.android.state.ConnectorDirectoryScope
-import ai.okou.android.state.DirectoryOpeningRow
-import ai.okou.android.state.WorkflowTab
-import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.state.rememberArtifactPageState
-import ai.okou.android.state.rememberChatSearchHost
-import ai.okou.android.state.rememberComputersDirectory
-import ai.okou.android.state.rememberConnectorDirectory
-import ai.okou.android.state.rememberDirectoryOpeningRow
-import ai.okou.android.state.rememberDirectoryReturnFocus
-import ai.okou.android.state.rememberWorkflowsRoute
-import ai.okou.android.state.rememberWorkspacePageState
+import ai.okou.android.artifacts.*
+import ai.okou.android.chat.*
+import ai.okou.android.connectors.*
+import ai.okou.android.remotedevices.*
+import ai.okou.android.state.*
 import ai.okou.android.workflows.WorkflowDetailHost
 import ai.okou.android.workflows.WorkflowModel
 import android.content.Intent
@@ -43,31 +12,15 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -533,10 +486,7 @@ internal fun WorkspaceHubStandalone(
         list = { listModifier ->
             Column(
                 listModifier
-                    .observeReturnFocus(
-                        searchState.returnFocus,
-                        active = selectedDetail == null,
-                    )
+                    .observeReturnFocus(searchState.returnFocus, active = selectedDetail == null)
                     .testTag("chat_search"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -545,7 +495,6 @@ internal fun WorkspaceHubStandalone(
                     searchState,
                     searchInputFocus,
                     onClose = { guardConnectorEdit {} },
-                    enabled = true,
                 )
                 WorkspaceHubPane(
                     listState = listState,
@@ -738,8 +687,6 @@ internal fun WorkspaceHubStandalone(
                                 onViewConnection = null,
                                 connectionReturn = null,
                                 onConnectionFocusRestored = {},
-                                pendingDiscardAction = null,
-                                onClearPendingDiscard = {},
                                 handleSystemBack = workflowHandlesBack,
                             )
                         }

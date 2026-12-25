@@ -1,3 +1,4 @@
+import { browserRecoveryClock } from "../../../__tests__/browser-recovery-clock.ts";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { test, expect, vi } from "vitest";
@@ -249,6 +250,7 @@ test("browser-viewer-interaction-166 The remote viewport follows the measured 90
 });
 
 test("browser-viewer-interaction-030 Recovery retries the first image on the original blank target", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const remote = await openWindow(context);
   const creation = await startCreation(remote);
   const blank = created(remote);
@@ -259,6 +261,7 @@ test("browser-viewer-interaction-030 Recovery retries the first image on the ori
   first.release("!bad");
   const retry = remote.holdTargetFrames(blank.targetId);
   await screen.findByText("Reconnecting…");
+  advance(1000);
   await retry.received;
   expect(input()).toBeDisabled();
   retry.release();
@@ -417,6 +420,7 @@ test("browser-viewer-interaction-101 A second pause before paint retains the mul
 });
 
 test("browser-viewer-interaction-084 Resuming after a rejected stop requires a fresh picture", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const visibility = context.mocks.browser.visibilityState("visible");
   const remote = await openWindow(context);
   remote.failNext("Page.stopScreencast", "Stop failed");
@@ -427,6 +431,7 @@ test("browser-viewer-interaction-084 Resuming after a rejected stop requires a f
   visibility.changeTo("visible");
   await stop.release();
   await screen.findByText("Reconnecting…");
+  advance(1000);
   await image.received;
   expect(input()).toBeDisabled();
   image.release();
@@ -465,6 +470,7 @@ test("browser-viewer-interaction-099 Resume preserves the preview through fresh 
 });
 
 test("browser-viewer-interaction-075 Image retry waits for input and capture shutdown", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const remote = await openWindow(context);
   const original = remote.holdNext("Input.insertText");
   await userEvent.click(input());
@@ -479,6 +485,7 @@ test("browser-viewer-interaction-075 Image retry waits for input and capture shu
   expect(input()).toBeDisabled();
   const next = remote.holdTargetFrames("main");
   await cleanup.release();
+  advance(1000);
   await next.received;
   expect(input()).toBeDisabled();
   next.release();
@@ -498,6 +505,9 @@ test("browser-viewer-interaction-087 Navigation completion permits PNG after its
   await choosePng();
   await failure.received;
   await failure.release();
+  await waitFor(() => {
+    expect(input()).toBeDisabled();
+  });
   const png = remote.holdTargetFrames("main");
   remote.event(
     "Page.frameStoppedLoading",
@@ -512,11 +522,13 @@ test("browser-viewer-interaction-087 Navigation completion permits PNG after its
 });
 
 test("browser-viewer-interaction-096 A resumed owner accepts input after interrupted recovery preparation", async () => {
+  const advance = browserRecoveryClock(context.signal);
   const visibility = context.mocks.browser.visibilityState("visible");
   const remote = await openWindow(context);
   const prep = remote.holdNextMembership("main");
   remote.frame("!broken", remote.pageSession("main"));
   await screen.findByText("Reconnecting…");
+  advance(1000);
   await prep.received;
   visibility.changeTo("hidden");
   await waitFor(() => {

@@ -404,12 +404,12 @@ test("shared computers rank alongside personal computers in the nine-row mention
       "Team plan",
     ]);
   });
-  await click(within(panel).getByText("Plan shared Mac"));
+  click(within(panel).getByText("Plan shared Mac"));
   const chip = await findFastControl("button", "Plan shared Mac", editor);
-  await click(chip);
+  click(chip);
   await screen.findByText("Remove reference");
   await userEvent.setup({ delay: null }).keyboard("{Escape}");
-  await click(await findEnabledButton("Send"));
+  click(await findEnabledButton("Send"));
   expect((await sent.promise).userMessage?.parts).toContainEqual({
     type: "remote_device",
     deviceId: devices[0]?.id,

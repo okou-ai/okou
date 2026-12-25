@@ -5,59 +5,18 @@ import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerPersistence
-import ai.okou.android.chat.ComposerState
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.OkouComposerSurfaceDefaults
-import ai.okou.android.chat.PendingText
-import ai.okou.android.chat.RunControlPhase
-import ai.okou.android.chat.TextDisposition
-import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.chat.plainText
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.preferences.MemberPreferences
 import android.app.Activity
 import android.content.Intent
 import android.os.Looper
-import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isOff
-import androidx.compose.ui.test.isPopup
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.sp
@@ -71,16 +30,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.EmptyCoroutineContext
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
@@ -91,7 +42,6 @@ import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import org.robolectric.shadows.ShadowDialog
 
 open class ComposerRootApplication : TestOkouApplication() {
     lateinit var fixture: ComposerApiFixture
@@ -164,9 +114,7 @@ internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
         unmergedNode(hasText(text) and inTag("message_$eventId"))
 
     protected fun messageDelivery(eventId: String, status: String) =
-        unmergedNode(
-            stateDesc(status) and inTag("message_$eventId"),
-        )
+        unmergedNode(stateDesc(status) and inTag("message_$eventId"))
 
     /** The sending mark waits until a send turns out to be slow. */
     protected fun assertSlowSendShown(eventId: String) {
@@ -228,11 +176,6 @@ internal fun ChatComposerRootTestFixture.clickPickerBack() =
 internal fun ChatComposerRootTestFixture.dismissSheet() =
     node(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
         .performSemanticsAction(SemanticsActions.Dismiss)
-
-internal fun ChatComposerRootTestFixture.pressDialogBack() = compose.runOnIdle {
-    val dialog = ShadowDialog.getLatestDialog() as ComponentDialog
-    dialog.onBackPressedDispatcher.onBackPressed()
-}
 
 internal fun ChatComposerRootTestFixture.readySession(activity: MainActivity = compose.activity) =
     compose.runOnIdle {
@@ -305,9 +248,7 @@ private fun RecordedRequest.postChatEventBody(): JsonObject? =
 
 private fun historyPage(rows: List<String>, req: RecordedRequest, lastId: String): MockResponse {
     val since = req.requestUrl?.queryParameter("sinceSeqId")?.toInt() ?: 0
-    return jsonResponse(
-        """{"rows":[${rows.drop(since).joinToString(",")}],"cursor":{"lastEventId":"$lastId","lastSeqId":${rows.size}},"hasMore":false}""",
-    )
+    return historyRowsResponse(rows.drop(since).joinToString(","), lastId, rows.size.toLong())
 }
 
 private fun userEvent(id: String, seq: Long, type: String, partJson: String) =
@@ -524,9 +465,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         // The one-line composer keeps the mark composed but not placed.
         if (compose.onAllNodesWithTag("composer-model").fetchSemanticsNodes().none { it.isShown() })
             input().performClick()
-        val mark = hasTestTag("composer-model") and isEnabled()
-        waitExists(mark)
-        node(mark).performClick()
+        awaitMatch(hasTestTag("composer-model") and isEnabled()).performClick()
         waitExists(hasTestTag("model-picker"))
     }
 
@@ -1040,10 +979,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         assertEquals(initialBounds.bottom - initialBounds.top, finalBounds.bottom - finalBounds.top)
         val editor = input.fetchSemanticsNode().config
         assertEquals(draft, editor[SemanticsProperties.InputText].text)
-        assertEquals(
-            "First line Second line Third line Final line",
-            editor[SemanticsProperties.EditableText].text,
-        )
+        val expectedText = "First line Second line Third line Final line"
+        assertEquals(expectedText, editor[SemanticsProperties.EditableText].text)
         sendButton().shown().assertIsEnabled()
     }
 
@@ -1051,8 +988,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun ordinaryComposerOpensToTwoLinesAndPadsMultilineGrowth() {
         openPersonalChat()
-        val editor = hasTestTag("message_input") and isEnabled()
-        val input = awaitMatch(editor)
+        val input = awaitMatch(hasTestTag("message_input") and isEnabled())
         val card = tag("chat_input_card")
         // With text the surface opens (iOS): 17 dp above the text, the 62 dp toolbar row below,
         // and room for two lines even when the draft has one.
@@ -1152,7 +1088,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         // Hold both ways a confirmed queue entry can replace the accepted bubble.
         app.fixture.beforeInputStatusReturn = { history.await() }
         app.fixture.chats.historyCatchUp = {
-            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+            emptyCatchUpResponse()
         }
         // A list read can see the new chat while its create response is still held.
         app.fixture.beforeListReturn = { created ->
@@ -1192,10 +1128,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             val acceptedBody = messageText(pending.eventId, prompt).bounds()
             assertEquals(sendingBody.left, acceptedBody.left)
             assertEquals(sendingBody.right, acceptedBody.right)
-            assertEquals(
-                sendingBody.bottom - sendingBody.top,
-                acceptedBody.bottom - acceptedBody.top,
-            )
+            val expectedTop = sendingBody.bottom - sendingBody.top
+            assertEquals(expectedTop, acceptedBody.bottom - acceptedBody.top)
             assertEquals(1L, historyStarted.count)
             val input = input()
             val send = sendButton()
@@ -1365,7 +1299,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         // Keep history unavailable across the transition from pending to confirmed.
         app.fixture.chats.historyCatchUp = {
-            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+            emptyCatchUpResponse()
         }
         app.fixture.beforeHistoryReturn = { threadId ->
             if (
@@ -1547,8 +1481,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         waitTag("conversation_queue")
         tapUnavailableWorkspaceNotification()
         val failure = hasText(str(R.string.auth_switch_workspace_failed))
-        val inQueue = failure and inTag("queue_control_feedback")
-        awaitMatch(inQueue).shown()
+        awaitMatch(failure and inTag("queue_control_feedback")).shown()
         compose.onAllNodes(failure).assertCountEquals(1)
         advance(2_000)
         clickQueueBack()
@@ -1560,8 +1493,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun recoveredSkipFailureTakesPriorityAndMovesWithTheQueueSheet() {
-        val app = rootApp
-        val api = app.fixture.chats
+        val api = rootApp.fixture.chats
         val queuedId = UUID.randomUUID().toString()
         val prompt = "Restore this automation trigger"
         val queued =
@@ -1600,8 +1532,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val transcript = tag("conversation").shown()
         val readingBounds = transcript.bounds()
         val actions = desc("Chat actions")
-        actions.performClick()
-        clickThrough("Manage chat", "Archive chat")
+        clickThrough(actions, text("Manage chat"), text("Archive chat"))
         val undo = hasText("Undo")
         waitExists(undo)
         tag("open_conversation_queue").performClick()
@@ -1629,12 +1560,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         node(failure and conversationHost).shown()
         assertEquals(readingBounds, transcript.bounds())
         node(undo).gone()
-        actions.performClick()
-        text("Manage chat").performClick()
+        clickThrough(actions, text("Manage chat"))
         node(hasText("Mark as read") or hasText("Mark as unread")).performClick()
-        awaitConversation {
-            ready.chats.uiState.value.rowActionFailures.any { !it.action.updatesChat }
-        }
+        awaitConversation { ready.chats.uiState.value.hasRowActionFailures }
         val secondError = hasText("Couldn’t update the read status.") and conversationHost
         node(failure).shown()
         node(secondError).gone()

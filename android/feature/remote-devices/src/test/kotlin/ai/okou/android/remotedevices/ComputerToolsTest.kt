@@ -2,10 +2,7 @@ package ai.okou.android.remotedevices
 
 import java.nio.ByteBuffer
 import kotlinx.coroutines.test.runTest
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComputerToolsTest {
@@ -24,10 +21,8 @@ internal class ComputerToolsTest {
                             .array(),
                 )
             val wire = hello(limit.width)
-            assertEquals(
-                DisplaySpec(limit.width, limit.height, Avc),
-                wire.negotiateDesktop(Avc, limit),
-            )
+            val expectedDisplaySpec = DisplaySpec(limit.width, limit.height, Avc)
+            assertEquals(expectedDisplaySpec, wire.negotiateDesktop(Avc, limit))
             assertArrayEquals(byteArrayOf(expected[index].toByte(), 0, 0, 0, 0), wire.sent)
             assertTrue(
                 runCatching { hello(limit.width + 1).negotiateDesktop(Avc, limit) }.isFailure,

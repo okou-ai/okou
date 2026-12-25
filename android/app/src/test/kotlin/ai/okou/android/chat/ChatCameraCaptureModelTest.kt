@@ -1,15 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_RUN
+import ai.okou.android.*
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.expectFailure
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.runStep
-import ai.okou.android.settleAfter
-import ai.okou.android.testConfirmedChat
 import androidx.lifecycle.ViewModelStore
 import java.io.File
 import java.io.RandomAccessFile
@@ -251,7 +245,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
             val skip = checkNotNull(state.attachmentSkip(home))
             assertEquals(listOf(failed.key), skip.attachments.map { it.key })
 
-            settleAfter { composer.send(home, options = null, skip = skip) }
+            settleAfter { composer.send(home, modelPolicy = null, skip = skip) }
             assertEquals("Oversized photo test", service.firstInputs.single().prompt)
         }
 
@@ -260,7 +254,7 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         check { service, store, create ->
             service.enableAttachments()
             val composer = openIdle(create, existing)
-            val thread = testConfirmedChat(id = CHAT_PERSONAL, title = "Planning")
+            val thread = testConfirmedChat(title = "Planning")
             val reply =
                 testReply("Original output", id = CHAT_EVENT, runId = HISTORY_RUN, sourceSeqId = 3)
             assertTrue(composer.startFork(thread, reply))
@@ -322,10 +316,8 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
 
         val cache = temporary.newFolder("camera-cache")
         val valid = cameraCaptureFile(cache, id, generated)
-        assertEquals(
-            cameraCapturesRoot(cache).canonicalFile,
-            valid?.parentFile?.parentFile?.canonicalFile,
-        )
+        val expectedCanonicalFile = cameraCapturesRoot(cache).canonicalFile
+        assertEquals(expectedCanonicalFile, valid?.parentFile?.parentFile?.canonicalFile)
         assertNull(cameraCaptureFile(cache, "../escape", generated))
         assertNull(cameraCaptureFile(cache, id, "../evil.jpg"))
     }

@@ -195,12 +195,13 @@ Android:
 
 - `sync-design-assets.py` reads `foundations/icons.json`, mapping each module's drawable
   resource names to Lucide names across `core/ui`, `core/media`, `core/markdown`, `app`,
-  and feature modules. It verifies version (`1.49.0`), SHA-512
+  and feature modules, plus the `108dp` adaptive launcher shortcut foreground drawables
+  declared under `shortcuts`. It verifies version (`1.49.0`), SHA-512
   integrity, stroke width (`2`), and intrinsic size (`20dp`) match `ios/Okou/DesignSystem/Foundations/icons.json`,
   emits tinted VectorDrawables (preserving `android:autoMirrored`), and copies the ISC
   license to `app/src/main/assets/licenses/Lucide-LICENSE.txt`. `--check` fails on drift.
 - Material-era resource names remain stable while holding Lucide paths (for example,
-  `okou_ic_filter_list` → `list-filter`, `ic_edit_square` → `square-pen`,
+  `okou_ic_filter_list` → `list-filter`, `okou_ic_edit_square` → `square-pen`,
   `okou_ic_more_vert` → `ellipsis-vertical`). The specification names icons by Lucide name.
 - Transformed SVG groups fail the script; per-glyph optical scales from iOS are not ported.
 
@@ -272,7 +273,7 @@ cross-platform lookup for engineers maintaining mobile parity.
 
 | Android (`designsystem/components/actions/`)                                           | Source                                                   | iOS counterpart                                 | Engineering role                                                          |
 | -------------------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------- |
-| `OkouActionButton`, `OkouActionSurface`; `ChatCardButton`                              | `Material 3 · Button`, `FilledTonalButton`, `TextButton` | `OkouButtonStyle`                               | Amber primary, borderless `tonalFill` secondary, ink text; compact/pending |
+| `OkouActionButton`, `OkouActionSurface`                                                | `Material 3 · Button`, `FilledTonalButton`, `TextButton` | `OkouButtonStyle`                               | Amber primary, borderless `tonalFill` secondary, ink text; compact/pending |
 | `OkouCloseButton`                                                                      | `Material 3 · IconButton`                                | `OkouCloseButton`, `OkouCloseToolbarItem`       | Trailing Lucide `x` in sheets and viewers                                 |
 | `OkouProviderButton`                                                                   | `Material 3 · FilledTonalButton`                         | `OkouProviderButtonStyle` / `OkouProviderLabel` | Full-width 52 dp tonal button (`tonalFill`, 14 dp corners)                |
 | `swipeNeutral`, `swipeReadState`, `swipeDestructive` (`ChatRowSwipe`, `app`)           | `Okou`                                                   | `OkouSwipeTint`                                 | Icon-only swipe capsules with white glyphs                                |
@@ -334,7 +335,7 @@ and error-copy contracts, see
 | Hollow four-petal animated thinking mark (`app`)                                          | `Okou`                                                      | `OkouThinkingMark`                       | Active run status mark                                              |
 | `drawOkouRunningIndicator`; `ChatRunningWave` (`app`)                                     | `Okou`                                                      | `OkouRunningIndicator`                   | Breathing sky dot on shared clock                                   |
 | `OkouRunningSpinner`                                                                      | `Material 3 · CircularProgressIndicator` on frame clock     | `OkouRunningSpinner`                     | 14 dp `running` arc turning in phase; 70 % static arc at reduced motion |
-| `OkouRunningBadge`, `OkouUnreadBadge`                                                     | `Okou`; `Material 3 · Badge`                                | `OkouRunningBadge`, `OkouUnreadBadge`    | Folded Project folder badges (unread wins)                          |
+| `OkouActivityBadge`, `OkouUnreadBadge`                                                    | `Okou`; `Material 3 · Badge`                                | `OkouRunningBadge`, `OkouUnreadBadge`    | Folded Project folder badges and avatar update dot (unread wins)    |
 | `OkouLoadErrorRow`, `OkouLoadingRow`                                                      | `Okou`                                                      | `OkouLoadErrorRow` / `OkouLoadingRow`    | Quiet muted inline loading/failure rows (never red)                 |
 | `OkouChatSkeleton`, `OkouSkeletonBlock`, `OkouSkeletonLine`, `okouShimmer`                | `Okou`                                                      | `OkouChatSkeleton` / `OkouSkeletonBlock` | `skeleton` grey with window-coordinated shimmer                     |
 | `OkouBanner`, `OkouBannerAction`                                                          | `Okou`                                                      | `OkouBanner`                             | In-flow `tonalFill` status card (16 dp corners, never red)          |
@@ -350,7 +351,7 @@ and error-copy contracts, see
 | ---------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | `ChatCardSurface`, `ChatCardHeader`, `ChatCardDetails`, `ChatCardSummary`                                  | `Material 3 · Card`                                      | `ChatCardSurface` / `ChatCardHeader` / `ChatCardSummary`              | Borderless flat `cardFill` card (16 dp corners)                        |
 | `ChatActionCard`, `ChatCardActions`                                                                        | `Okou`                                                   | `ChatActionCard`                                                      | Responsive side-by-side (`>= 608dp`) or stacked action card            |
-| `ChatCardButton`                                                                                           | `Material 3 · Button`, `FilledTonalButton`, `TextButton` | `ChatCardButtonStyle`                                                 | Compact 8 dp card buttons (primary, tonal, detail, destructive, pending) |
+| `ChatCardButtonDefaults`, `LocalChatCardActions` (with `OkouActionButton` in `ChatCardActions`)            | `Material 3 · Button`, `FilledTonalButton`, `TextButton` | `ChatCardButtonStyle`                                                 | Compact 8 dp card button metrics (primary, tonal, text, destructive, pending) |
 | `OkouApprovalSheet`, `OkouSheetActionDock`, `OkouApprovalSection`, `OkouApprovalDetailRow`, `OkouApprovalLinkRow`, `OkouApprovalStatusRow` | `Material 3 · ModalBottomSheet` | `OkouApprovalSheet` / `OkouSheetActionDock` / `OkouApprovalDetailRow` | Grouped approval sheet with pinned action dock                         |
 | Inline code in `core/markdown` (`MarkdownDocument`, `ConversationCodeReader`)                              | `Okou`                                                   | `OkouInlineCodeChip`                                                  | 4 dp inline code chip; 8 dp borderless code card; tables keep hairline |
 | `OkouActionTile`, `OkouMediaThumbnail`, `OkouSelectionMark`, `OkouImageStack`                              | `Okou`                                                   | `OkouActionTile` / `OkouMediaThumbnail` / `OkouSelectionMark`         | 88 dp media strip tiles and selection marks                            |
@@ -377,17 +378,18 @@ and error-copy contracts, see
 
 ## Patterns
 
-Screen-level product contracts live in `android/design/features/` rather than in `docs/`.
+Screen-level product contracts live in
+[the mobile design specification](../../mobile/design/README.md) rather than in `docs/`.
 This table maps each product pattern to its owning feature code, Debug Catalog page, and
 normative specification:
 
 | Pattern                 | Owning Android code                                                                    | Catalog page (`app/src/debug/.../catalog/`) | Normative specification                                                                                                          |
 | ----------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Chat & composer         | `app/.../chat/` (`OkouComposerSurface`, `ChatComposerField`, `ConversationGreeting`)   | `CatalogChat.kt`, `CatalogChatCards.kt`     | [Conversation](../../android/design/features/conversation.md), [Composer](../../android/design/features/composer.md), [Cards](../../android/design/features/conversation-cards.md) |
-| Inbox & bottom bar      | `app/.../chat/` (`ChatListScreen`, `ChatListViewport`), `core/ui` (`WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`               | [Inbox](../../android/design/features/inbox.md), [Workspace search](../../android/design/features/workspace-search.md)           |
+| Inbox & bottom bar      | `feature/chat-list/.../chat/` (`ChatListScreen`, `ChatListViewport`), `core/ui` (`WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`               | [Inbox](../../android/design/features/inbox.md), [Workspace search](../../android/design/features/workspace-search.md)           |
 | For you                 | `app/.../foryou/` (`ForYouScreen`, `ForYouDeck`, `ForYouCard`)                         | `CatalogMaterials.kt` (warm ground)         | [For You](../../android/design/features/for-you.md)                                                                              |
-| Sign-in & account       | `app/.../auth/` (`SessionEntryScreen`), `feature/settings/`                            | `CatalogSignInAndAccount.kt`                | [Workspace](../../android/design/features/workspace.md), [Settings](../../android/design/features/settings.md)                   |
-| Subscriptions & usage   | `feature/settings/` (with `OkouUsageMeter` in `core/ui`)                               | `CatalogStatusAndFeedback.kt`               | [Models](../../android/design/features/models.md), [Credits](../../android/design/features/credits.md)                           |
+| Sign-in & account       | `app/.../auth/` (`SessionEntryScreen`), `feature/settings/`                            | `CatalogSignInAndAccount.kt`                | [Workspace](../../android/design/features/workspace.md), [Settings](../../mobile/design/features/settings.md), [Notifications](../../mobile/design/features/notifications.md) |
+| Subscriptions & usage   | `feature/settings/` (with `OkouUsageMeter` in `core/ui`)                               | `CatalogStatusAndFeedback.kt`               | [Models](../../mobile/design/features/models.md), [Credits](../../mobile/design/features/credits.md)                                                                         |
 | Connectors & computers  | `feature/connectors/`, `feature/remote-devices/`                                       | `CatalogConnectors.kt`                      | [Connectors](../../android/design/features/connectors.md), [Computers](../../android/design/features/computers.md)               |
 
 ## Platform-native boundaries and SDK constraints

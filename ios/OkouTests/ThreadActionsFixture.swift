@@ -244,7 +244,7 @@ final class ThreadActionsFixture: Sendable {
     case "/api/chat-threads/\(Self.createdThread)/event-rows":
       return try chatEventRowsResponse(request, threadID: Self.createdThread, rows: [])
     case "/api/chat-threads/\(Self.createdThread)":
-      return ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
+      return ChatHTTPResponse.noReadMarker
     case "/api/chat-threads/\(Self.thread)/event-rows":
       if state.value.withLock({ $0.parentStatus == 404 }) { return missingThread }
       let rows = [
@@ -317,7 +317,7 @@ final class ThreadActionsFixture: Sendable {
     if status != 200 {
       return ChatHTTPResponse(status: status, body: #"{"error":{"message":"Unavailable"}}"#)
     }
-    return ChatHTTPResponse(body: "{\"lastReadAt\":null}")
+    return ChatHTTPResponse.noReadMarker
   }
 
   private static var missingThread: ChatHTTPResponse {

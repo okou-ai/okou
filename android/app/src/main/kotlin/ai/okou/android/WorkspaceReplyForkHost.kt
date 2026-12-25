@@ -16,6 +16,7 @@ import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.settings.DefaultModelSettings
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -87,7 +88,7 @@ internal fun WorkspaceReplyForkHost(
         target.projectId?.let { id ->
             ComposerDestination(
                 projects.firstOrNull { it.id == id }?.name
-                    ?: stringResource(R.string.chat_project_name),
+                    ?: stringResource(ChatListR.string.chat_project_name),
                 UiR.drawable.okou_ic_folder,
             )
         }

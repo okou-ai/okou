@@ -7,12 +7,7 @@ import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
 import ai.okou.android.workflows.WorkflowModel
 import androidx.compose.ui.platform.InterceptPlatformTextInput
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import org.junit.Assert.assertTrue
@@ -44,7 +39,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
     fun removedWorkflowDropsOutOfTheDirectoryWhileComposing() =
         checkWorkflowRemoval(WorkspaceSearchType.Workflows)
 
-    private fun checkWorkflowRemoval(type: WorkspaceSearchType) {
+    private fun checkWorkflowRemoval(type: WorkspaceSearchType): Unit =
         WorkflowApiFixture().use { fixture ->
             val model = compose.runOnUiThread {
                 compose.activity.viewModelStore
@@ -66,8 +61,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             val original = fixture.releaseTitle
             fun checkBoth() {
                 waitExists(hasText(original))
-                text(original).assertIsDisplayed()
-                text(fixture.sharedTitle).assertIsDisplayed()
+                assertDisplayed(text(original), text(fixture.sharedTitle))
                 if (type == WorkspaceSearchType.All) assertSearchCount("Workflows", 2)
             }
             startComposing("elease", ::checkBoth)
@@ -89,7 +83,6 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             text(fixture.sharedTitle).assertIsDisplayed()
             tag("chat_search_query").assertTextContains("eleasebu").assertIsFocused()
         }
-    }
 
     @Test
     fun withdrawnComputerLeavesAllWhileComposing() = checkComputerRemoval(WorkspaceSearchType.All)
@@ -136,8 +129,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
         waitGone(hasText(shared.displayName))
         if (type == WorkspaceSearchType.All) assertSearchCount("Computers", 1)
         text(mine.displayName).assertIsDisplayed()
-        text(shared.displayName).assertDoesNotExist()
-        text(added.displayName).assertDoesNotExist()
+        assertMissing(text(shared.displayName), text(added.displayName))
         tag("chat_search_query").assertTextContains("acbu").assertIsFocused()
         ime.runConnection { commitText("", 1) }
         waitExists(hasText(added.displayName))
@@ -175,7 +167,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             }
             fixture.removeCustomConnector(custom.id)
             fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-            compose.runOnIdle {
+            onIdle {
                 model.invalidateRealtime(emptySet(), accountAccessChanged = true, resync = false)
             }
 
@@ -185,8 +177,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             } else {
                 waitExists(hasText("No matching connectors"))
             }
-            text(custom.displayName).assertDoesNotExist()
-            text("Google Calendar").assertDoesNotExist()
+            assertMissing(text(custom.displayName), text("Google Calendar"))
             tag("chat_search_query").assertTextContains("Quarterlybu").assertIsFocused()
         }
     }
@@ -252,7 +243,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
                 text(custom.displayName).assertIsDisplayed()
             }
             fixture.rejectCustomConnectorsStatus = 403
-            compose.runOnIdle {
+            onIdle {
                 model.invalidateRealtime(emptySet(), accountAccessChanged = true, resync = false)
             }
 

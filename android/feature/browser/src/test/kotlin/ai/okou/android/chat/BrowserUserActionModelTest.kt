@@ -1,26 +1,18 @@
 package ai.okou.android.chat
 
-import ai.okou.android.SuspendGate
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
-import ai.okou.android.completeOnExit
-import ai.okou.android.errorResponse
-import ai.okou.android.releaseLatches
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.SocketPolicy
@@ -54,10 +46,8 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             api.apply = { errorJson("BROWSER_USER_ACTION_INVALID_VALUE", "Invalid", 409) }
             model.editPasswordAndSubmit()
             val rejected = model.settled { it.editor?.problem == BrowserEditorProblem.InvalidValue }
-            assertEquals(
-                BrowserFieldEdit.Text("fixture secret"),
-                rejected.editor?.form?.edits?.get("password"),
-            )
+            val expected = BrowserFieldEdit.Text("fixture secret")
+            assertEquals(expected, rejected.editor?.form?.edits?.get("password"))
             model.submit(request)
             model.preflight(request)
             model.settled { it.editor?.form != null && it.editor.problem == null }
@@ -132,10 +122,8 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             model.settled { it.followup == FollowupState.Sent }
             assertEquals(listOf(request.threadId), accepted)
             assertEquals(1, api.requestCount("/apply"))
-            assertEquals(
-                setOf(api.response.callbackIds.success.clientEventId),
-                api.continuation.sends.mapTo(mutableSetOf()) { it.actionId },
-            )
+            val expected = setOf(api.response.callbackIds.success.clientEventId)
+            assertEquals(expected, api.continuation.sends.mapTo(mutableSetOf()) { it.actionId })
         }
     }
 
@@ -170,10 +158,8 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             val input = api.continuation.sends.single { it.actionId == callback.clientEventId }
             assertEquals(callback.chatThreadSortEventId, input.sortEventId)
             assertEquals("The user cancelled the browser input request.", input.prompt)
-            assertEquals(
-                setOf(callback.clientEventId),
-                api.continuation.sends.mapTo(mutableSetOf()) { it.actionId },
-            )
+            val expected = setOf(callback.clientEventId)
+            assertEquals(expected, api.continuation.sends.mapTo(mutableSetOf()) { it.actionId })
             assertEquals(1, api.requestCount("/cancel"))
         }
 

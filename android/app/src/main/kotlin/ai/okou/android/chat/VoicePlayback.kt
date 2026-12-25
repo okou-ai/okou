@@ -6,8 +6,8 @@ import ai.okou.android.R
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.artifacts.MediaStream
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
-import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
-import androidx.compose.foundation.layout.size
+import ai.okou.android.rememberDestinationResumed
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
@@ -24,8 +24,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.compose.state.ProgressStateWithTickCount
+import androidx.media3.ui.compose.state.ProgressStateWithTickInterval
+import androidx.media3.ui.compose.state.rememberProgressStateWithTickCount
+import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 import java.io.File
-import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -84,6 +88,7 @@ internal fun VoiceMessagePlayer(ids: List<String>) {
  *
  * With [onRetry] the recording has not reached the server, and the pill retries that instead.
  */
+@OptIn(UnstableApi::class)
 @Composable
 internal fun VoicePlayer(
     ids: List<String>,
@@ -105,10 +110,12 @@ internal fun VoicePlayer(
         if (playback != null && playback.active === owner) playback.active = null
     }
     DisposableEffect(owner, interactive, enabled) { onDispose { stop() } }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { stop() }
     val position = remember(owner, index) { mutableLongStateOf(0L) }
     var playing by remember(owner) { mutableStateOf(false) }
     if (!active && playing) playing = false
+    var liveTime: ProgressStateWithTickInterval? = null
+    var liveBars: ProgressStateWithTickCount? = null
+    var savePosition: (() -> Unit)? = null
     if (active) {
         val clipIndex = index
         key(owner, clipIndex) {
@@ -174,6 +181,7 @@ internal fun VoicePlayer(
                 )
             val player = controller.player
             if (player != null) {
+                savePosition = controller.savePosition
                 DisposableEffect(player) {
                     fun updatePlayback() {
                         if (playback.active !== owner || index != clipIndex) return
@@ -190,6 +198,7 @@ internal fun VoicePlayer(
                         } else if (
                             !player.playWhenReady && player.playbackState == Player.STATE_READY
                         ) {
+                            controller.savePosition()
                             stop()
                         }
                     }
@@ -204,18 +213,26 @@ internal fun VoicePlayer(
                     updatePlayback()
                     onDispose { player.removeListener(listener) }
                 }
-                if (playing)
-                    LaunchedWhenInteractive(player) {
-                        while (true) withInfiniteAnimationFrameMillis {
-                            val now = player.currentPosition
-                            if (abs(now - position.longValue) >= VoicePositionStepMillis)
-                                position.longValue = now
-                        }
-                    }
+                if (rememberDestinationResumed()) {
+                    liveTime =
+                        rememberProgressStateWithTickInterval(
+                            player = player,
+                            tickIntervalMs = VoiceTimeTickMillis,
+                        )
+                    liveBars =
+                        rememberProgressStateWithTickCount(
+                            player = player,
+                            totalTickCount = style.bars,
+                        )
+                }
             }
         }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
+            savePosition?.invoke()
+            stop()
+        }
     }
-    val elapsed by
+    val pausedElapsed by
         remember(position) {
             derivedStateOf { if (position.longValue > 0L) position.longValue / 1000L else null }
         }
@@ -224,10 +241,17 @@ internal fun VoicePlayer(
             onRetry != null || failed -> VoiceClipState.Failed
             active && !playing -> VoiceClipState.Loading
             active -> VoiceClipState.Playing
-            elapsed != null -> VoiceClipState.Paused
+            pausedElapsed != null -> VoiceClipState.Paused
             else -> VoiceClipState.Ready
         }
     val length = seconds
+    val displaySeconds =
+        when (state) {
+            VoiceClipState.Playing ->
+                (liveTime?.currentPositionMs?.div(1000L) ?: pausedElapsed ?: 0L).toInt()
+            VoiceClipState.Paused -> (pausedElapsed ?: 0L).toInt()
+            else -> length
+        }
     val description =
         listOfNotNull(
                 if (failed) stringResource(R.string.voice_play_failed) else null,
@@ -238,15 +262,15 @@ internal fun VoicePlayer(
     VoiceClip(
         style = style,
         state = state,
-        seconds =
-            if (state == VoiceClipState.Playing || state == VoiceClipState.Paused)
-                (elapsed ?: 0L).toInt()
-            else length,
+        seconds = displaySeconds,
         onClick = {
             if (!interactive) return@VoiceClip
-            if (onRetry != null) onRetry()
-            else if (active) stop()
-            else if (playback != null && !playback.recording) {
+            if (onRetry != null) {
+                onRetry()
+            } else if (active) {
+                savePosition?.invoke()
+                stop()
+            } else if (playback != null && !playback.recording) {
                 failed = false
                 playback.active = owner
             }
@@ -258,10 +282,17 @@ internal fun VoicePlayer(
                     playback != null && !playback.recording && (ids.isNotEmpty() || local != null)),
         description = description.ifEmpty { null },
         progress = {
-            if (length == null || length <= 0) 0f else position.longValue / (length * 1000f)
+            val bars = liveBars
+            if (bars != null && bars.durationMs > 0L) {
+                bars.currentPositionProgress
+            } else if (length == null || length <= 0) {
+                0f
+            } else {
+                position.longValue / (length * 1000f)
+            }
         },
     )
 }
 
-/** The pill repaints at most this often: about one bar of a five second clip. */
-private const val VoicePositionStepMillis = 50L
+/** Elapsed time text ticks once per media second via Media3's progress state. */
+private const val VoiceTimeTickMillis = 1_000L

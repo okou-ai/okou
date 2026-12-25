@@ -1,5 +1,7 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.artifacts.ZipArchiveReader as ZipReader
+import ai.okou.android.artifacts.ZipTextExtractResult as TextResult
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
@@ -10,10 +12,7 @@ import java.util.zip.CRC32
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import org.junit.Assert.assertArrayEquals
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -140,7 +139,7 @@ class ZipArchiveReaderTest {
     }
 
     private fun inspectReady(file: File): ZipArchiveIndex {
-        val result = ZipArchiveReader.inspect(file)
+        val result = ZipReader.inspect(file)
         assertTrue("Expected Ready, got $result", result is ZipInspectResult.Ready)
         return (result as ZipInspectResult.Ready).index
     }
@@ -163,7 +162,7 @@ class ZipArchiveReaderTest {
         file: File,
         entry: ZipArchiveEntry = inspectReady(file).entries.single(),
         maxBytes: Long = MAX_ZIP_TEXT_BYTES,
-    ) = ZipArchiveReader.extractEntryToText(file, entry, maxBytes = maxBytes)
+    ) = ZipReader.extractEntryToText(file, entry, maxBytes = maxBytes)
 
     @Test
     fun directoryGroupedFlatOrderingRootFirstAndAlphabeticalSubdirectories() {
@@ -181,10 +180,8 @@ class ZipArchiveReaderTest {
 
         val index = inspectReady(file)
 
-        assertEquals(
-            listOf("", "assets", "assets/images", "docs"),
-            index.groups.map { it.directoryPath },
-        )
+        val expected = listOf("", "assets", "assets/images", "docs")
+        assertEquals(expected, index.groups.map { it.directoryPath })
         assertTrue(index.groups[0].isRoot)
         assertEquals(listOf("alpha.txt", "zeta.txt"), index.groups[0].entries.map { it.filename })
         assertEquals(listOf("icon.webp"), index.groups[1].entries.map { it.filename })
@@ -226,8 +223,8 @@ class ZipArchiveReaderTest {
         assertEquals("报告", entry.directoryPath)
         assertEquals("季度总结.txt", entry.filename)
 
-        val text = ZipArchiveReader.extractEntryToText(legacyFile, entry)
-        assertEquals(ZipTextExtractResult.Ready("中文内容"), text)
+        val text = ZipReader.extractEntryToText(legacyFile, entry)
+        assertEquals(TextResult.Ready("中文内容"), text)
     }
 
     @Test
@@ -252,22 +249,14 @@ class ZipArchiveReaderTest {
         val index = inspectReady(file)
         assertEquals(4, index.encryptedCount)
         assertFalse(index.allEncrypted)
-        assertEquals(
-            setOf("flag.bin", "aes.docx", "central.txt", "aes-central.pdf"),
-            index.entries.filter { it.isEncrypted }.map { it.filename }.toSet(),
-        )
+        val expected = setOf("flag.bin", "aes.docx", "central.txt", "aes-central.pdf")
+        assertEquals(expected, index.entries.filter { it.isEncrypted }.map { it.filename }.toSet())
         val byName = index.entries.associateBy { it.filename }
-        assertEquals(
-            ZipTextExtractResult.Ready("ok"),
-            extractText(file, byName.getValue("plain.txt")),
-        )
-        assertEquals(
-            ZipTextExtractResult.Encrypted,
-            extractText(file, byName.getValue("central.txt")),
-        )
+        assertEquals(TextResult.Ready("ok"), extractText(file, byName.getValue("plain.txt")))
+        assertEquals(TextResult.Encrypted, extractText(file, byName.getValue("central.txt")))
         assertEquals(
             ZipExtractResult.Encrypted,
-            ZipArchiveReader.extractEntryToFile(
+            ZipReader.extractEntryToFile(
                 file,
                 byName.getValue("aes-central.pdf"),
                 temporary.newFolder("enc-out"),
@@ -294,7 +283,7 @@ class ZipArchiveReaderTest {
                 "__MACOSX/._a" to byteArrayOf(0),
                 ".DS_Store" to byteArrayOf(1),
             )
-        assertEquals(ZipInspectResult.Empty, ZipArchiveReader.inspect(onlyMeta))
+        assertEquals(ZipInspectResult.Empty, ZipReader.inspect(onlyMeta))
     }
 
     @Test
@@ -315,18 +304,15 @@ class ZipArchiveReaderTest {
 
         val onlyUnsafe =
             writeStandardZip("zipslip-only.zip", "../escape.txt" to "bad".toByteArray())
-        assertEquals(ZipInspectResult.Corrupt, ZipArchiveReader.inspect(onlyUnsafe))
+        assertEquals(ZipInspectResult.Corrupt, ZipReader.inspect(onlyUnsafe))
     }
 
     @Test
     fun enforcesMaxEntriesLimit() {
         val entries = Array(6) { i -> "file-${i + 1}.txt" to "x".toByteArray() }
         val file = writeStandardZip("many.zip", entries = entries)
-        assertEquals(
-            ZipInspectResult.TooManyEntries,
-            ZipArchiveReader.inspect(file, maxEntries = 5),
-        )
-        assertTrue(ZipArchiveReader.inspect(file, maxEntries = 6) is ZipInspectResult.Ready)
+        assertEquals(ZipInspectResult.TooManyEntries, ZipReader.inspect(file, maxEntries = 5))
+        assertTrue(ZipReader.inspect(file, maxEntries = 6) is ZipInspectResult.Ready)
     }
 
     @Test
@@ -334,26 +320,23 @@ class ZipArchiveReaderTest {
         val file = temporary.newFile("oversized")
         RandomAccessFile(file, "rw").use { it.setLength(MAX_ZIP_BYTES + 1) }
         for (format in ArchiveFormat.entries) {
-            assertEquals(
-                ZipInspectResult.Oversized,
-                ZipArchiveReader.inspect(file, format = format),
-            )
+            assertEquals(ZipInspectResult.Oversized, ZipReader.inspect(file, format = format))
         }
     }
 
     @Test
     fun returnsEmptyOrCorruptForEmptyAndMalformedArchives() {
         val empty = writeStandardZip("empty.zip")
-        assertEquals(ZipInspectResult.Empty, ZipArchiveReader.inspect(empty))
+        assertEquals(ZipInspectResult.Empty, ZipReader.inspect(empty))
 
         val dirsOnly = writeStandardZip("dirs.zip", "a/" to ByteArray(0), "a/b/" to ByteArray(0))
-        assertEquals(ZipInspectResult.Empty, ZipArchiveReader.inspect(dirsOnly))
+        assertEquals(ZipInspectResult.Empty, ZipReader.inspect(dirsOnly))
 
         val corrupt = temporary.newFile("corrupt.zip").apply { writeText("not a zip archive") }
-        assertEquals(ZipInspectResult.Corrupt, ZipArchiveReader.inspect(corrupt))
+        assertEquals(ZipInspectResult.Corrupt, ZipReader.inspect(corrupt))
 
         val missing = File(temporary.root, "does-not-exist.zip")
-        assertEquals(ZipInspectResult.Corrupt, ZipArchiveReader.inspect(missing))
+        assertEquals(ZipInspectResult.Corrupt, ZipReader.inspect(missing))
     }
 
     @Test
@@ -363,7 +346,7 @@ class ZipArchiveReaderTest {
         val entry = inspectReady(file).entries.single()
         val targetDir = temporary.newFolder("extract-synthetic")
 
-        val extracted = ZipArchiveReader.extractEntryToFile(file, entry, targetDir)
+        val extracted = ZipReader.extractEntryToFile(file, entry, targetDir)
         val outFile = (extracted as ZipExtractResult.Ready).file
         assertEquals(targetDir.canonicalFile, outFile.canonicalFile.parentFile)
         assertTrue(outFile.name.matches(Regex("^entry-\\d+\\.png$")))
@@ -371,7 +354,7 @@ class ZipArchiveReaderTest {
 
         val streamed = ByteArrayOutputStream()
         val streamResult =
-            ZipArchiveReader.extractEntryToStream(
+            ZipReader.extractEntryToStream(
                 archiveFile = file,
                 entry = entry,
                 maxBytes = 1024L,
@@ -389,8 +372,7 @@ class ZipArchiveReaderTest {
         val layer = temporary.newFolder()
 
         fun extract() =
-            (ZipArchiveReader.extractEntryToFile(outer, entry, layer) as ZipExtractResult.Ready)
-                .file
+            (ZipReader.extractEntryToFile(outer, entry, layer) as ZipExtractResult.Ready).file
 
         val previous = extract()
         val reopened = extract()
@@ -407,14 +389,10 @@ class ZipArchiveReaderTest {
             writeStandardZip("text-cases.zip", "bom.txt" to bomUtf8, "binary.txt" to binaryTxt)
         val byName = inspectReady(file).entries.associateBy { it.filename }
 
-        assertEquals(
-            ZipTextExtractResult.Ready("Hello UTF-8"),
-            ZipArchiveReader.extractEntryToText(file, byName.getValue("bom.txt")),
-        )
-        assertEquals(
-            ZipTextExtractResult.Binary,
-            ZipArchiveReader.extractEntryToText(file, byName.getValue("binary.txt")),
-        )
+        val expected = TextResult.Ready("Hello UTF-8")
+        assertEquals(expected, ZipReader.extractEntryToText(file, byName.getValue("bom.txt")))
+        val actual = ZipReader.extractEntryToText(file, byName.getValue("binary.txt"))
+        assertEquals(TextResult.Binary, actual)
     }
 
     @Test
@@ -432,25 +410,13 @@ class ZipArchiveReaderTest {
         val extractDir = temporary.newFolder("bomb-out")
         assertEquals(
             ZipExtractResult.Unsafe,
-            ZipArchiveReader.extractEntryToFile(
-                archiveFile = bombZip,
-                entry = entry,
-                targetDir = extractDir,
-                maxBytes = 10 * 1024 * 1024L,
-            ),
+            ZipReader.extractEntryToFile(bombZip, entry, extractDir, maxBytes = 10 * 1024 * 1024L),
         )
         assertTrue(extractDir.listFiles().orEmpty().isEmpty())
 
         // Also enforce strict maxBytes limit.
-        assertEquals(
-            ZipExtractResult.TooLarge,
-            ZipArchiveReader.extractEntryToFile(
-                archiveFile = bombZip,
-                entry = entry,
-                targetDir = extractDir,
-                maxBytes = 1024L,
-            ),
-        )
+        val actual = ZipReader.extractEntryToFile(bombZip, entry, extractDir, maxBytes = 1024L)
+        assertEquals(ZipExtractResult.TooLarge, actual)
     }
 
     @Test
@@ -473,7 +439,7 @@ class ZipArchiveReaderTest {
             )
         for ((expectedKind, names) in kindCases) {
             for (name in names.split(' ')) {
-                assertEquals(name, expectedKind, ZipArchiveReader.classifyEntry(name))
+                assertEquals(name, expectedKind, ZipReader.classifyEntry(name))
             }
         }
 
@@ -507,7 +473,7 @@ class ZipArchiveReaderTest {
                 "archive.bin" to "application/octet-stream",
             )
         for ((name, expectedMime) in mimeCases) {
-            assertEquals(name, expectedMime, ZipArchiveReader.mimeTypeForEntry(name))
+            assertEquals(name, expectedMime, ZipReader.mimeTypeForEntry(name))
         }
     }
 
@@ -528,7 +494,7 @@ class ZipArchiveReaderTest {
         val out = ByteArrayOutputStream()
         assertEquals(
             ZipStreamResult.Failed,
-            ZipArchiveReader.extractEntryToStream(
+            ZipReader.extractEntryToStream(
                 archiveFile = mismatched,
                 entry = index.entries.single(),
                 maxBytes = 1024L,
@@ -544,7 +510,7 @@ class ZipArchiveReaderTest {
         val dataPos = validEntry.localHeaderOffset.toInt() + 30 + "data.txt".length
         bytes[dataPos] = (bytes[dataPos].toInt() xor 0xFF).toByte()
         valid.writeBytes(bytes)
-        assertEquals(ZipTextExtractResult.Failed, extractText(valid, validEntry))
+        assertEquals(TextResult.Failed, extractText(valid, validEntry))
     }
 
     @Test
@@ -561,7 +527,7 @@ class ZipArchiveReaderTest {
                 ),
             )
         for (entry in inspectReady(zip).entries) {
-            val result = extractText(zip, entry, maxBytes = 30L) as ZipTextExtractResult.Ready
+            val result = extractText(zip, entry, maxBytes = 30L) as TextResult.Ready
             assertTrue(entry.filename, result.truncated)
             assertEquals(30L, result.previewBytes)
             assertEquals(payload.size.toLong(), result.totalBytes)
@@ -573,7 +539,7 @@ class ZipArchiveReaderTest {
     fun extractEntryToTextRejectsBinaryPrefixAndSpoofedOrPrematurelyEndedOversizedEntries() {
         val binaryPayload = ByteArray(64) { if (it == 10) 0 else 'x'.code.toByte() }
         val binaryZip = writeStandardZip("oversized-bin.zip", "fake.log" to binaryPayload)
-        assertEquals(ZipTextExtractResult.Binary, extractText(binaryZip, maxBytes = 32L))
+        assertEquals(TextResult.Binary, extractText(binaryZip, maxBytes = 32L))
 
         val prematureZip =
             writeRawZip(
@@ -587,7 +553,7 @@ class ZipArchiveReaderTest {
                     ),
                 ),
             )
-        assertEquals(ZipTextExtractResult.Failed, extractText(prematureZip, maxBytes = 32L))
+        assertEquals(TextResult.Failed, extractText(prematureZip, maxBytes = 32L))
 
         val spoofedZip =
             writeRawZip(
@@ -601,6 +567,6 @@ class ZipArchiveReaderTest {
                     ),
                 ),
             )
-        assertEquals(ZipTextExtractResult.TooLarge, extractText(spoofedZip, maxBytes = 32L))
+        assertEquals(TextResult.TooLarge, extractText(spoofedZip, maxBytes = 32L))
     }
 }

@@ -194,7 +194,7 @@ function TemplatePageSearch({
 }) {
   const { t } = useTranslation();
   const query = useGet(signals.taskChips.home.templateQuery$);
-  const setQuery = useSet(signals.taskChips.home.templateQuery$);
+  const searchTemplates = useSet(signals.taskChips.home.searchTemplates$);
   const label =
     selected === "website"
       ? t(($) => {
@@ -212,7 +212,7 @@ function TemplatePageSearch({
       <SearchField
         label={label}
         value={query}
-        onChange={setQuery}
+        onChange={searchTemplates}
         className="w-full"
       />
     </div>

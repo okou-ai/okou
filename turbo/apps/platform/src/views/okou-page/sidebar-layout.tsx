@@ -149,7 +149,6 @@ function InviteButtonLeaf() {
   );
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.responseFeedback.draft$
 function useCurrentThread() {
   const leftThread = useGet(currentLeftThread$);
   const rightThread = useGet(currentRightThread$);

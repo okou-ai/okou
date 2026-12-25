@@ -1,54 +1,17 @@
 package ai.okou.android.instructions
 
-import ai.okou.android.InstructionsApiFixture
-import ai.okou.android.MainActivity
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.OkouTypography
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.TestRealtimeService
-import ai.okou.android.assertMissing
+import ai.okou.android.*
 import ai.okou.android.auth.SessionModel
-import ai.okou.android.bounds
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.components.statusandfeedback.OkouEmptyStateDefaults
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.openChatListSettings
-import ai.okou.android.pressSystemBack
-import ai.okou.android.recreate
-import ai.okou.android.releaseLatches
-import ai.okou.android.runAllCleanups
-import ai.okou.android.runWithCleanups
-import ai.okou.android.selectionRange
-import ai.okou.android.sessionModel
-import ai.okou.android.str
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withLargeText
-import ai.okou.android.withQualifiers
 import android.content.Intent
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.AbstractApplier
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Composition
-import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDisplayed
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextClearance
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -63,10 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -152,10 +112,8 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
                     checkNotNull(firstSession.uiState.value.ready).identity,
                 )
             }
-            assertEquals(
-                "Keep editing after the other Activity closes",
-                first.uiState.value.content,
-            )
+            val expectedText = "Keep editing after the other Activity closes"
+            assertEquals(expectedText, first.uiState.value.content)
             assertEquals(null, restored.draft)
         }
     }
@@ -178,8 +136,7 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
             app.readGate.countDown()
             awaitState(editor) { !it.busy }
             assertEquals(InstructionsPhase.Ready, editor.uiState.value.phase)
-            val input = tag("instructions_editor")
-            input
+            tag("instructions_editor")
                 .performScrollTo()
                 .assertIsDisplayed()
                 .assertWidthIsEqualTo(editorWidth)
@@ -379,10 +336,8 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val feedback = stringNode(SettingsR.string.instructions_refresh_failed)
         feedback.assertIsDisplayed()
         val snackbarBounds = feedback.bounds()
-        assertTrue(
-            "Refresh feedback $snackbarBounds stays above Save $initialSave",
-            snackbarBounds.bottom <= initialSave.top,
-        )
+        val diagnostic = "Refresh feedback $snackbarBounds stays above Save $initialSave"
+        assertTrue(diagnostic, snackbarBounds.bottom <= initialSave.top)
         input.assertTextEquals("Keep editing when the read fails")
         save.assertIsEnabled()
         assertEquals(initialEditor, input.bounds())
@@ -518,16 +473,6 @@ internal class PersonalInstructionsSettingsTest : MainActivityFixture() {
         val gate = CountDownLatch(1)
         app.fixture.beforeSave = { gate.await() }
         releaseLatches(gate, block = block)
-    }
-
-    private fun runCleanups(failures: MutableList<Throwable>, vararg cleanups: () -> Unit) {
-        for (cleanup in cleanups) {
-            try {
-                cleanup()
-            } catch (error: Throwable) {
-                failures += error
-            }
-        }
     }
 
     /** Reads a theme-dependent value under the app's type, outside the activity's composition. */

@@ -2,117 +2,24 @@
 
 package ai.okou.android.auth
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
-import ai.okou.android.CONNECTOR_CALENDAR
-import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.SuspendGate
-import ai.okou.android.TEST_APP_VERSION
-import ai.okou.android.TestAndroidPushService
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestChatBackend
-import ai.okou.android.TestChatComposerService
-import ai.okou.android.TestChatService
-import ai.okou.android.advanceAndRun
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.expectFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.api.generated.Organization
-import ai.okou.android.api.generated.OrganizationRole
-import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.SendRequestVariant4
-import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.api.httpError
-import ai.okou.android.chat.ApprovedRemoteDevice
-import ai.okou.android.chat.CachedUnread
-import ai.okou.android.chat.ChatCacheStore
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ChatCheckpoint
-import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ChatCursor
-import ai.okou.android.chat.ChatListFilter
-import ai.okou.android.chat.ChatReadPhase
-import ai.okou.android.chat.CodexResetModel
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.ConversationWorkspaceRequest
-import ai.okou.android.chat.FollowupState
-import ai.okou.android.chat.HistoryBatch
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.HistoryPage
-import ai.okou.android.chat.HistoryPhase
-import ai.okou.android.chat.InputObservation
-import ai.okou.android.chat.ProjectExpansionStore
-import ai.okou.android.chat.RemoteDeviceAccessTarget
-import ai.okou.android.chat.RemoteDeviceActionModel
-import ai.okou.android.chat.RemoteDeviceActionService
-import ai.okou.android.chat.RemoteDeviceDirectoryEntry
-import ai.okou.android.chat.RemoteDeviceDirectorySnapshot
-import ai.okou.android.chat.RemoteDeviceRequest
-import ai.okou.android.chat.RunControlOwners
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.TextDisposition
-import ai.okou.android.chat.WorkspaceConversationActionService
-import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.chat.useCache
+import ai.okou.android.*
+import ai.okou.android.api.*
+import ai.okou.android.api.generated.*
+import ai.okou.android.chat.*
+import ai.okou.android.chat.ChatListFilter as Filter
+import ai.okou.android.chat.RemoteDeviceActionModel as ActionModel
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorResult
 import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.drainScopeJobs
-import ai.okou.android.historyEventWire
 import ai.okou.android.instructions.InstructionsPhase
 import ai.okou.android.instructions.PersonalInstructions
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
-import ai.okou.android.jsonResponse
-import ai.okou.android.preferences.CachedMemberPreferences
-import ai.okou.android.preferences.MemberColorTheme
-import ai.okou.android.preferences.MemberLocale
-import ai.okou.android.preferences.MemberPreferencesCache
-import ai.okou.android.preferences.MemberPreferencesUpdate
-import ai.okou.android.preferences.MemberTheme
-import ai.okou.android.promptEventWire
-import ai.okou.android.push.AndroidPushRegistrar
-import ai.okou.android.push.AndroidPushStore
-import ai.okou.android.push.NotificationDestination
-import ai.okou.android.push.NotificationTapInbox
-import ai.okou.android.push.PushApplicationId
-import ai.okou.android.push.PushForegroundTracker
-import ai.okou.android.push.PushRegistrationRequest
-import ai.okou.android.push.PushRegistrationState
-import ai.okou.android.push.PushTokenResult
-import ai.okou.android.push.PushUnregistrationRequest
-import ai.okou.android.releaseLatches
+import ai.okou.android.preferences.*
+import ai.okou.android.push.*
 import ai.okou.android.remotedevices.RemoteDeviceDuration
-import ai.okou.android.runStep
-import ai.okou.android.settings.DefaultModelPreferenceUpdate
-import ai.okou.android.settings.DefaultModelStore
-import ai.okou.android.settings.EnabledFeatureSwitches
-import ai.okou.android.settings.ModelUsageRange
-import ai.okou.android.settings.UsagePackCredits
-import ai.okou.android.settings.UsagePackCreditsResponse
+import ai.okou.android.settings.*
 import ai.okou.android.state.SettingsDestination
-import ai.okou.android.testAuthenticationState
-import ai.okou.android.testConfirmedChat
 import ai.okou.android.testImageContext
-import ai.okou.android.testModel
-import ai.okou.android.testOrganization
-import ai.okou.android.testPreferences
-import ai.okou.android.withTestMain
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -123,26 +30,13 @@ import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -579,7 +473,7 @@ class SessionWorkspaceSendTest : SessionModelTestFixture() {
         check(workspaceFactory = factory) { session, _ ->
             runCurrent()
             val history = session.readyWorkspace().history
-            history.open(testConfirmedChat(id = CHAT_PERSONAL))
+            history.open(testConfirmedChat())
             history.uiState.first {
                 it.phase == HistoryPhase.Ready && it.detailPhase == ChatReadPhase.Ready
             }
@@ -692,7 +586,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
         )
 
     @Test
-    fun transcriptAndMailInvalidateSharedDirectoryAfterAuthorization() {
+    fun transcriptAndMailInvalidateSharedDirectoryAfterAuthorization(): Unit =
         ConnectorApiFixture().use { fixture ->
             val trackedScopes = mutableListOf<Job>()
             check(
@@ -759,7 +653,6 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 }
             }
         }
-    }
 
     private fun instructionsSnapshot(content: String) =
         PersonalInstructions("org-a", "user-a", content, "2026-12-07T00:00:00Z", "v1")
@@ -911,22 +804,16 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
             step { actions.activate(remoteDeviceRequest) }
 
-            assertEquals(
-                RemoteDeviceActionModel.Status.Allowed,
-                actions.currentState(remoteDeviceRequest).status,
-            )
+            val actualStatus = actions.currentState(remoteDeviceRequest).status
+            assertEquals(ActionModel.Status.Allowed, actualStatus)
             step { actions.continueAccess(remoteDeviceRequest) }
 
-            assertEquals(
-                RemoteDeviceActionModel.Status.Allowed,
-                actions.currentState(remoteDeviceRequest).status,
-            )
+            val actual = actions.currentState(remoteDeviceRequest).status
+            assertEquals(ActionModel.Status.Allowed, actual)
             assertEquals(FollowupState.Sent, actions.currentState(remoteDeviceRequest).followup)
             assertEquals(listOf(remoteDeviceRequest.deviceId), backend.grants)
-            assertEquals(
-                listOf(remoteDeviceRequest.actionId, remoteDeviceRequest.actionId),
-                backend.sends,
-            )
+            val expected = listOf(remoteDeviceRequest.actionId, remoteDeviceRequest.actionId)
+            assertEquals(expected, backend.sends)
         }
     }
 
@@ -949,10 +836,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             val actions = requireNotNull(original.actionCards?.remoteDeviceActions)
             step { actions.activate(remoteDeviceRequest) }
             step { actions.allow(remoteDeviceRequest) }
-            assertEquals(
-                RemoteDeviceActionModel.Status.Approving,
-                actions.currentState(remoteDeviceRequest).status,
-            )
+            val actualStatus = actions.currentState(remoteDeviceRequest).status
+            assertEquals(ActionModel.Status.Approving, actualStatus)
 
             step { original.preferences.selectColorTheme(MemberColorTheme.BLUE_HORIZON) }
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
@@ -965,10 +850,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             val recovered = requireNotNull(ready.actionCards?.remoteDeviceActions)
             assertEquals(original.identity, ready.identity)
             step { recovered.activate(remoteDeviceRequest) }
-            assertEquals(
-                RemoteDeviceActionModel.Status.Allowed,
-                recovered.currentState(remoteDeviceRequest).status,
-            )
+            val actual = recovered.currentState(remoteDeviceRequest).status
+            assertEquals(ActionModel.Status.Allowed, actual)
             assertEquals(listOf(remoteDeviceRequest.deviceId), backend.grants)
             assertTrue(backend.sends.isEmpty())
         }
@@ -991,10 +874,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertNotEquals(original.identity.authorizationScope, ready.identity.authorizationScope)
             step { actions.activate(remoteDeviceRequest) }
 
-            assertEquals(
-                RemoteDeviceActionModel.Status.Ready,
-                actions.currentState(remoteDeviceRequest).status,
-            )
+            assertEquals(ActionModel.Status.Ready, actions.currentState(remoteDeviceRequest).status)
             assertEquals(listOf(remoteDeviceRequest.actionId), backend.sends)
         }
     }
@@ -1019,7 +899,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
         override suspend fun remoteDeviceDirectory() =
             RemoteDeviceDirectorySnapshot(
-                listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", accessAllowed, null)),
+                listOf(RemoteDeviceDirectoryEntry(deviceId, "Desktop", accessAllowed)),
             )
 
         override suspend fun hostPresence(hostId: String) = error("Unexpected host $hostId")
@@ -1031,7 +911,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             grants += deviceId
             beforeGrantResponse()
             accessAllowed = true
-            return ApprovedRemoteDevice(deviceId, "Desktop", true, null)
+            return ApprovedRemoteDevice(deviceId, "Desktop", true)
         }
 
         override suspend fun approveRemoteDeviceService(
@@ -1439,7 +1319,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
     private fun TestScope.rememberWorkspace(model: SessionModel) {
         val ready = model.readyWorkspace()
-        ready.chats.selectFilter(ChatListFilter.Muted)
+        ready.chats.selectFilter(Filter.Muted)
         step { ready.preferences.selectTimezone("Asia/Tokyo") }
         ready.preferences.selectTimezone("Asia/Shanghai")
         assertWorkspaceMemory(model, retained = true)
@@ -1447,10 +1327,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
     private fun assertWorkspaceMemory(model: SessionModel, retained: Boolean) {
         val ready = model.readyWorkspace()
-        assertEquals(
-            if (retained) ChatListFilter.Muted else ChatListFilter.Inbox,
-            ready.chats.uiState.value.filter,
-        )
+        assertEquals(if (retained) Filter.Muted else Filter.Inbox, ready.chats.uiState.value.filter)
         assertEquals(
             if (retained) "Asia/Shanghai" else "UTC",
             ready.preferences.uiState.value.timezone,
@@ -1479,7 +1356,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
     @Test
     fun sessionModelSignOutFencesDeleteBeforeAuthSignOutAndDoesNotTrapOfflineUsers() {
         val events = mutableListOf<String>()
-        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a", "org-a"))
+        val auth = TestAuthentication(testAuthenticationState("user-a", "sess-a"))
         val service = RecordingPushService()
         val foreground = PushForegroundTracker()
         lateinit var store: AndroidPushStore
@@ -1562,10 +1439,8 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
             assertNotNull(model.uiState.value.entryFailure)
             assertTrue(foreground.shouldSuppress("user-b", "org-b"))
             assertNotNull(foreground.warmerFor("user-b", "org-b"))
-            assertEquals(
-                PushRegistrationState.Registered("install-signout", 5L),
-                registrar.state.value,
-            )
+            val expected = PushRegistrationState.Registered("install-signout", 5L)
+            assertEquals(expected, registrar.state.value)
             assertEquals(5L, service.registered.last().second.revision)
 
             // An in-flight onNewToken POST is cancelled immediately when Sign Out starts so it
@@ -1602,7 +1477,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
 
             // A workspace stuck in SessionStage.Unavailable must not suppress foreground banners.
             auth.refreshAction = { throw ApiFailure.IncompatibleResponse() }
-            step { auth.state.value = testAuthenticationState("user-c", "sess-c", "org-a") }
+            step { auth.state.value = testAuthenticationState("user-c", "sess-c") }
             assertEquals(SessionStage.Unavailable, model.uiState.value.stage)
             assertFalse(foreground.shouldSuppress("user-c", "org-a"))
         }
@@ -1727,7 +1602,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
 
     @Test
     fun sameWorkspaceNotificationTapClearsWhenWorkspaceStartupBecomesUnavailable() {
-        val auth = TestAuthentication(testAuthenticationState("user-a", "session-a", "org-a"))
+        val auth = TestAuthentication(testAuthenticationState("user-a", "session-a"))
         auth.refreshAction = { throw IOException("offline") }
         val taps = NotificationTapInbox().apply { submit(notificationTap(workspaceId = "org-a")) }
         check(auth, notificationTaps = taps) { model, _ ->
@@ -1774,7 +1649,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             val cached = model.state.opening as OpeningWorkspace.Cached
             val lease = checkNotNull(model.workspaceCache)
             assertEquals(chat.id, cached.chats.uiState.value.threads.single().id)
-            assertEquals(unread, cached.chats.uiState.value.cachedUnread)
+            assertEquals(unread.unreadAt, cached.chats.uiState.value.displayUnreadAt)
 
             open(verification)
             assertSame(cached.chats, model.readyWorkspace().chats)
@@ -1977,7 +1852,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             auth.selectAction = { _, _ -> selections++ }
             step { model.chooseWorkspace("org-a") }
             assertEquals(Stage.LoadingWorkspace, model.stage)
-            step { auth.state.value = testAuthenticationState(workspace = "org-a") }
+            step { auth.state.value = testAuthenticationState() }
             assertEquals(Stage.LoadingWorkspace, model.stage)
             assertNull(model.state.opening)
             open(allowFirstRead)
@@ -2059,7 +1934,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             step { auth.state.value = inactiveAuthState() }
             assertEquals(Stage.SignIn, model.stage)
             assertNull(model.notificationSwitchFailureId.value)
-            step { auth.state.value = testAuthenticationState(workspace = "org-a") }
+            step { auth.state.value = testAuthenticationState() }
             assertUnauthorizedTap("tap-unauthorized-3")
             failOrganization = true
             step { auth.setAccess(memberAccess()) }
@@ -2349,7 +2224,7 @@ class SessionModelTest : SessionModelTestFixture() {
         val token = CompletableDeferred<String>()
         start {
             val original = model.readyWorkspace()
-            original.chats.selectFilter(ChatListFilter.Muted)
+            original.chats.selectFilter(Filter.Muted)
             auth.tokenAction = { withContext(NonCancellable) { token.await() } }
             val request = step { async { runCatching { resources.first().tokens.token() } } }
             model.chooseWorkspace("not-a-membership")
@@ -2358,14 +2233,14 @@ class SessionModelTest : SessionModelTestFixture() {
             assertTrue(resources.first().closed)
             val next = model.readyWorkspace()
             assertNotSame(original.chats, next.chats)
-            assertEquals(ChatListFilter.Inbox, next.chats.uiState.value.filter)
+            assertEquals(Filter.Inbox, next.chats.uiState.value.filter)
             step { token.complete("old-token") }
             assertTrue(request.await().exceptionOrNull() is CancellationException)
             step { model.chooseWorkspace("org-a") }
             val restored = model.readyWorkspace()
             assertEquals("org-a", restored.identity.workspaceId)
             assertNotSame(original.chats, restored.chats)
-            assertEquals(ChatListFilter.Muted, restored.chats.uiState.value.filter)
+            assertEquals(Filter.Muted, restored.chats.uiState.value.filter)
         }
     }
 

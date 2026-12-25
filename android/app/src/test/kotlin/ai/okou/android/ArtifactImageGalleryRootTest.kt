@@ -1,31 +1,12 @@
 package ai.okou.android
 
-import ai.okou.android.artifacts.ArtifactCatalogRead
-import ai.okou.android.artifacts.ArtifactContent
-import ai.okou.android.artifacts.ArtifactFilter
-import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.previewBitmap
+import ai.okou.android.artifacts.*
 import ai.okou.android.chat.ChatListReadFailure
 import ai.okou.android.chat.ChatReadPhase
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.height
 import coil3.EventListener
 import coil3.SingletonImageLoader
@@ -292,8 +273,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
         val back = desc("Back to artifact preview").assertIsDisplayed()
         failPath("/api/artifacts/catalog/${denied.id}", 403)
         back.performClick()
-        val unavailable = hasContentDescription("Image unavailable")
-        awaitMatch(unavailable).assertIsFocused()
+        awaitMatch(hasContentDescription("Image unavailable")).assertIsFocused()
         desc("Image actions").assertDoesNotExist()
         pageTo(fixture.image.title, Key.DirectionLeft)
     }
@@ -332,8 +312,7 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun filesFilterOpensFileBackedPhotosInTheImageViewer() {
-        val fixture = installGallery()
-        val fileBackedImage = fixture.galleryImages.first()
+        val fileBackedImage = installGallery().galleryImages.first()
         openHubItem(fileBackedImage.title, filter = "Files", awaitImg = true)
         tag("artifact_preview_title").assertTextEquals(fileBackedImage.title)
         desc("Back to artifacts").performClick()
@@ -520,10 +499,8 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
             awaitText("Check the release notes", partial = true)
             val heading = tag("artifact_preview_title").assertTextEquals(fixture.checklist.title)
             waitIdle { requests.size >= 2 }
-            assertEquals(
-                setOf("/artifact-bytes/checklist", "/artifact-bytes/summary"),
-                requests.toSet(),
-            )
+            val expectedSet = setOf("/artifact-bytes/checklist", "/artifact-bytes/summary")
+            assertEquals(expectedSet, requests.toSet())
             val model = artifactModel
             val pager = tag("image_viewer_pager")
             pager.performTouchInput {

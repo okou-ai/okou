@@ -1,9 +1,6 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.LocalPlatformAnimationScale
-import ai.okou.android.PagerSettlement
-import ai.okou.android.keyboardInputModeManager
-import ai.okou.android.rememberPagerSettlement
+import ai.okou.android.*
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
@@ -13,16 +10,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -33,31 +21,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,15 +72,6 @@ class ImageViewerPagerContainmentTest {
             }
         }
         return null
-    }
-
-    private inline fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
     }
 
     private fun renderImagePager(
@@ -233,10 +195,8 @@ class ImageViewerPagerContainmentTest {
             compose.mainClock.advanceTimeBy(16L)
 
             assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
-            assertTrue(
-                "Expected non-zero offset mid-fling",
-                kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f,
-            )
+            val diagnostic = "Expected non-zero offset mid-fling"
+            assertTrue(diagnostic, kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f)
             assertFalse(
                 "Expected settlement to stay unsettled mid-fling",
                 latestSettlement.isSettled,

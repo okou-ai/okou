@@ -1,35 +1,11 @@
 package ai.okou.android.auth
 
-import ai.okou.android.ContentComposeFixture
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestAuthentication
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.withKeyboardInput
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -110,13 +86,10 @@ internal class WorkspaceChooserRootTest : MainActivityFixture() {
                 current.assertIsSelected().assertIsNotEnabled()
                 target.assertIsNotSelected().assertIsNotEnabled()
                 val pendingBounds = targetLabel.getUnclippedBoundsInRoot()
-                assertEquals(
-                    initialBounds.right - initialBounds.left,
-                    pendingBounds.right - pendingBounds.left,
-                )
+                val expectedLeft = initialBounds.right - initialBounds.left
+                assertEquals(expectedLeft, pendingBounds.right - pendingBounds.left)
                 allowFailure.complete(Unit)
-                val message = label(R.string.auth_switch_workspace_failed)
-                awaitLabel(message, 5_000).assertIsDisplayed()
+                awaitLabel(label(R.string.auth_switch_workspace_failed), 5_000).assertIsDisplayed()
                 option("Workspace 47").assertIsNotDisplayed()
                 current.assertIsSelected()
                 target.assertIsFocused().press(Key.Enter)

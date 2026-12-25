@@ -1,46 +1,18 @@
 package ai.okou.android.settings
 
-import ai.okou.android.FreshWorkspaceAccessApplication
-import ai.okou.android.MainActivityFixture
-import ai.okou.android.PendingWorkspaceApplication
-import ai.okou.android.UnscopedSettingsColdStartApplication
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
-import ai.okou.android.openChatListSettings
-import ai.okou.android.sessionModel
-import ai.okou.android.textLayoutResult
-import ai.okou.android.waitMainIdle
-import ai.okou.android.withKeyboardInput
-import ai.okou.android.withTestFontScale
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
@@ -75,7 +47,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
     }
 
     @Test
-    fun opensThePackagedReaderAfterStartupFailureAndRestoresBothKeyboardAnchors() {
+    fun opensThePackagedReaderAfterStartupFailureAndRestoresBothKeyboardAnchors() =
         compose.withKeyboardInput {
             val session = compose.runOnIdle {
                 val app = compose.activity.application as PendingWorkspaceApplication
@@ -107,9 +79,7 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             val libraryBounds = library.assertIsFocused().getUnclippedBoundsInRoot()
             library.performKeyInput { pressKey(Key.Enter) }
             text("License text").performScrollTo().assertIsDisplayed()
-            assertTrue(
-                hasAny(hasText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)),
-            )
+            assertTrue(hasAny(hasText("Copyright (c) 2015, Atlassian Pty Ltd", substring = true)))
             val app = compose.activity.application as PendingWorkspaceApplication
             val android = shadowOf(app)
             android.checkActivities(true)
@@ -130,7 +100,6 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
             entry.assertIsFocused().assertIsDisplayed()
             assertEquals(entryBounds, entry.getUnclippedBoundsInRoot())
         }
-    }
 
     @Test
     @Config(
@@ -168,13 +137,10 @@ internal class OpenSourceLicensesRootTest : MainActivityFixture() {
     @Test
     @Config(application = FreshWorkspaceAccessApplication::class)
     fun returnsToListWhenRecreatedDetailIdIsAbsentFromInstalledCatalog() {
-        val search = openReadyWorkspaceLicenses()
-        search.performTextReplacement("Unicode-3.0")
+        openReadyWorkspaceLicenses().performTextReplacement("Unicode-3.0")
         text("Mermaid Native").performClick()
         text("Notices").performScrollTo().assertIsDisplayed()
-        assertTrue(
-            hasAny(hasText("Copyright © 1991-2026 Unicode, Inc.", substring = true)),
-        )
+        assertTrue(hasAny(hasText("Copyright © 1991-2026 Unicode, Inc.", substring = true)))
         val installed = checkNotNull(PackagedOpenSourceLicenses.cached)
         PackagedOpenSourceLicenses.setCachedForTest(
             installed.copy(entries = installed.entries.filterNot { it.name == "Mermaid Native" }),

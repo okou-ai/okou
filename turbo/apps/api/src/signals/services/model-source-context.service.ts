@@ -21,6 +21,7 @@ import {
 import { db$ } from "../external/db";
 import { usagePricingByKey } from "./built-in-route-pricing";
 import { personalSubscriptionAccountAccessCondition } from "./model-provider-account.service";
+import { codexMemberDigest } from "./subscription-usage-storage";
 import type { ModelSourceSnapshot } from "./execution-model-source.service";
 import type { MemberModelBootstrap } from "./model-bootstrap.service";
 
@@ -79,6 +80,7 @@ const accountSourceColumns = Object.freeze({
   isActive: modelProviderAccounts.isActive,
   needsReconnect: modelProviderAccounts.needsReconnect,
   externalAccountId: modelProviderAccounts.externalAccountId,
+  accountEmail: modelProviderAccounts.accountEmail,
 });
 
 type AccountSourceRow = Pick<
@@ -167,6 +169,9 @@ export function memberAccountSourceFromSnapshot(
       kind: "member",
       accountId,
       externalAccountId: first.account.externalAccountId,
+      ...(first.account.type === "codex-oauth-token"
+        ? { codexMemberDigest: codexMemberDigest(first.account) }
+        : {}),
     },
     configuration: {
       providerType: first.account.type,

@@ -14,11 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -53,10 +49,8 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         openWith(h, device)
 
         assertEquals(Cancelled, renameAndRun(h, device.id, "   "))
-        assertEquals(
-            Cancelled,
-            renameAndRun(h, device.id, "a".repeat(RemoteDeviceNameMaxLength + 1)),
-        )
+        val actual = renameAndRun(h, device.id, "a".repeat(RemoteDeviceNameMaxLength + 1))
+        assertEquals(Cancelled, actual)
         assertTrue(h.service.renameCalls.isEmpty())
 
         assertEquals(Succeeded, renameAndRun(h, device.id, "  Studio Pro  "))
@@ -69,7 +63,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
     fun renameDeviceRejectsSharedDevicesAndReturnsInlineFailureWithoutPaneFeedback() =
         runHarness { h ->
             val mine = ownedDevice(id = "dev-mine")
-            val shared = sharedDevice(id = "dev-shared")
+            val shared = sharedDevice()
             h.service.renameHandler = { _, _ -> throw httpError(500, message = "boom") }
             openWith(h, mine, shared)
 
@@ -154,10 +148,8 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
         runStep { h.model.requestRemoteUpdate(device.id) }
         assertEquals(2, h.service.listCalls)
         val first = h.ui.detailFeedback.single()
-        assertEquals(
-            RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateOffline),
-            first.value,
-        )
+        val expected = RemoteDeviceDetailFeedback(device.id, RemoteDeviceFeedbackKind.UpdateOffline)
+        assertEquals(expected, first.value)
         h.model.dismissFeedback(first)
 
         h.service.updateHandler = { _, _ -> throw httpError(503, message = "Unconfirmed") }
@@ -277,11 +269,7 @@ internal class RemoteDeviceManagementActionsTest : RemoteDeviceDirectoryFixture(
                 h.model.select(null)
             }
             // In-flight failure completing after closing Computers emits no zombie feedback.
-            assertDetailFeedbackDropsOn(
-                h,
-                devA.id,
-                httpError(503, message = "Unconfirmed"),
-            ) {
+            assertDetailFeedbackDropsOn(h, devA.id, httpError(503, message = "Unconfirmed")) {
                 h.model.setOpen(open = false)
             }
         }

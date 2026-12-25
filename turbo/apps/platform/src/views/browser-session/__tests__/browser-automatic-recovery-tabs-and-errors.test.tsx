@@ -202,7 +202,7 @@ test("browser-automatic-recovery-021 A new blank tab accepts the keystroke after
   await creating.received;
   live.cdp.frame("!missing", live.cdp.pageSession(primary.targetId));
   await screen.findByText("Reconnecting…");
-  live.time(0, 8);
+  live.time(1000);
   live.cdp.move(primary.targetId, foreign.windowId);
   await creating.release();
   await expectStreamingAt("");
@@ -406,8 +406,8 @@ test("browser-automatic-recovery-073 An empty reconnected window offers New tab 
   live.cdp.event("Target.targetDestroyed", { targetId: primary.targetId });
   live.cdp.event("Target.targetDestroyed", { targetId: sibling.targetId });
   live.cdp.disconnect({ code: 1006 });
-  live.time(0, 8);
   await screen.findByText("Reconnecting…");
+  live.time(1000);
   await screen.findByText("No tabs open");
   await waitFor(() => {
     return expect(newTab()).toBeEnabled();

@@ -610,7 +610,7 @@ test("Computers separates workspace capacity from personal chats and opens a dev
   expect(
     screen.getByText(/Only recent active chats appear here/),
   ).toBeVisible();
-  await click(await findFastControl("link", /Build Mac.*Online/));
+  click(await findFastControl("link", /Build Mac.*Online/));
   await screen.findByRole("region", { name: "Build Mac" });
   expect(location.pathname).toBe("/computers");
   expect(new URLSearchParams(location.search).get("keywords")).toBe("Build");
@@ -676,7 +676,7 @@ async function openComputerChat() {
   }
   const newChat = await findFastControl("button", "New chat", row);
   expect(newChat).toHaveTextContent(/^$/);
-  await click(newChat);
+  click(newChat);
   const dialog = await screen.findByRole("dialog", { name: "New chat" });
   return { dialog, expiresAt, extended };
 }
@@ -707,8 +707,8 @@ test("starting a computer chat seeds a removable reference and shows its grant d
   });
   expect(editor).toHaveTextContent("Inspect disk space");
   const chip = await findFastControl("button", "Build Mac", dialog);
-  await click(chip);
-  await click(await screen.findByText("Remove reference"));
+  click(chip);
+  click(await screen.findByText("Remove reference"));
   await waitFor(() => {
     expect(chip).not.toBeInTheDocument();
   });

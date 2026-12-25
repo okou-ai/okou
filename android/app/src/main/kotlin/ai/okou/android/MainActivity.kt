@@ -28,9 +28,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.ChecksSdkIntAtLeast
@@ -123,7 +121,7 @@ class MainActivity : AppCompatActivity() {
             finish()
             return
         }
-        enableEdgeToEdge()
+        enableOkouEdgeToEdge()
         if (savedInstanceState == null) {
             openDesignSystemCatalogIfRequested(intent)
             ingestNotificationTap(intent)
@@ -181,16 +179,7 @@ class MainActivity : AppCompatActivity() {
             val systemDark = isSystemInDarkTheme()
             val theme = preferences?.theme ?: cachedPreferences?.theme
             val dark = theme?.toUiThemeMode()?.resolveDark(systemDark) ?: systemDark
-            LaunchedEffect(dark) {
-                val style =
-                    if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    else
-                        SystemBarStyle.light(
-                            android.graphics.Color.TRANSPARENT,
-                            android.graphics.Color.BLACK,
-                        )
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-            }
+            LaunchedEffect(dark) { enableOkouEdgeToEdge(dark) }
             OkouTheme(
                 dark,
                 (preferences?.colorTheme ?: cachedPreferences?.colorTheme)?.toUiColorPalette()

@@ -1,55 +1,25 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ConversationFind
-import ai.okou.android.chat.ConversationFindVisit
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.projectEvents
+import ai.okou.android.chat.*
 import ai.okou.android.state.DirectoryOpeningRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
@@ -552,7 +522,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             )
         }
 
-        val frame = compose.onRoot().captureToImage().toPixelMap()
+        val frame = compose.onRoot().pixels()
         val revealed = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
         assertTrue(
             "Expected live two-pane list underlay (red) to appear during drag, saw $revealed",
@@ -605,14 +575,7 @@ private fun Directory(
     val fallback = remember { FocusRequester() }
     OkouTheme(false) {
         Column(
-            modifier.restoreDirectoryFocus(
-                returnFocus,
-                ready,
-                position,
-                row,
-                fallback,
-                rowEnabled,
-            ),
+            modifier.restoreDirectoryFocus(returnFocus, ready, position, row, fallback, rowEnabled),
         ) {
             Button(onClick = {}, modifier = Modifier.focusRequester(fallback).testTag("fallback")) {
                 Text("Fallback")

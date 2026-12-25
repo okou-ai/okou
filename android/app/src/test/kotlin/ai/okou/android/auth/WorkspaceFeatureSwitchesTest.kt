@@ -16,9 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -77,10 +75,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             tempPrefix = "switches-unrelated",
             readEnabled = {
                 if (failRead) throw ApiFailure.Network(IOException("offline"))
-                setOf(
-                    "usageSubscriptionTokens",
-                    "futureFeature",
-                )
+                setOf("usageSubscriptionTokens", "futureFeature")
             },
         ) { switches, settings ->
             // Seed a confirmed full snapshot, then force subsequent visits to fail.
@@ -128,10 +123,8 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
                 populated.conversationOptions.value,
             )
             runStep { switches.applyEffective(mapOf("_geminiAntigravity" to true)) }
-            assertEquals(
-                checkNotNull(populated.conversationOptions.value).copy(googleAi = true),
-                settings.uiState.value.conversationOptions.value,
-            )
+            val expected = checkNotNull(populated.conversationOptions.value).copy(googleAi = true)
+            assertEquals(expected, settings.uiState.value.conversationOptions.value)
         }
     }
 }

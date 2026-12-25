@@ -3,28 +3,13 @@ package ai.okou.android.chat
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
+import ai.okou.android.chat.MailDraftStatus as Status
 import ai.okou.android.resolvePalette
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -67,13 +52,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
 
     @Test
     fun singleDraftDeleteConfirmationAndAttachmentPreviewSurvivePanelRecreation() {
-        val attachment =
-            MailDraftAttachment(
-                filename = "report.txt",
-                contentType = "text/plain",
-                size = 64L,
-                partId = "att-1",
-            )
+        val attachment = MailDraftAttachment("report.txt", "text/plain", 64L, "att-1")
         withMailFixture(
             draft = mailDraft().copy(attachments = listOf(attachment)),
             standalone = true,
@@ -192,16 +171,14 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
 
     @Test
     fun mixedBatchShowsQueuedAndSentProgressAndDropsTheCountOnceSending() {
-        val queued = mailDraft().copy(status = MailDraftStatus.QUEUED)
+        val queued = mailDraft().copy(status = Status.QUEUED)
         val inCard = hasAnyAncestor(mailCard)
         val queuedProgress = hasText("1 queued")
         val sentProgress = hasText("1 of 3 sent")
         withMailFixture(
             draft = queued,
             configure = {
-                it.setSecondDraft(
-                    mailDraft("Quarterly follow-up").copy(status = MailDraftStatus.SENT),
-                )
+                it.setSecondDraft(mailDraft("Quarterly follow-up").copy(status = Status.SENT))
             },
         ) { fixture ->
             waitNode(campaignCard and queuedProgress)
@@ -214,7 +191,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
             openBatch()
             node(inPanel and sentProgress).assertIsDisplayed().assert(politeLiveRegion)
             node(inPanel and queuedProgress).assertIsDisplayed().assert(politeLiveRegion)
-            onIdle { fixture.replaceFirstDraft(queued.copy(status = MailDraftStatus.SENDING)) }
+            onIdle { fixture.replaceFirstDraft(queued.copy(status = Status.SENDING)) }
             node(inPanel and queuedProgress).assertDoesNotExist()
             node(inPanel and sentProgress).assertIsDisplayed()
             node(campaignCard and queuedProgress).assertDoesNotExist()
@@ -224,7 +201,7 @@ class MailReviewOverlayStateTest : MailReviewPanelFixture() {
     @Test
     fun allQueuedBatchHasQueuedStatusInBothSummaries() =
         withMailFixture(
-            draft = mailDraft().copy(status = MailDraftStatus.QUEUED),
+            draft = mailDraft().copy(status = Status.QUEUED),
             singleMemberBatch = true,
         ) {
             waitNode(campaignCard and hasText("Queued to send"))

@@ -164,6 +164,11 @@ public enum ChatExecutionState: String, Equatable, Sendable {
   }
 }
 
+/// Delivery of an original chat input, independent of the outcome of a run that consumed it.
+public enum ChatInputReceipt: Equatable, Sendable {
+  case sent, rejected, revoked
+}
+
 public struct ChatHistory: Equatable, Sendable {
   /// The final terminal in event order and the time covered by that prefix.
   public struct ReadBoundary: Equatable, Sendable {
@@ -187,6 +192,7 @@ public struct ChatHistory: Equatable, Sendable {
   public private(set) var activityRunID: String?
   public private(set) var queuedEventIDs: [String]
   public var persistedEventIDs: Set<String> = []
+  public let inputReceipts: [String: ChatInputReceipt]
   public let readBoundary: ReadBoundary?
   public let latestFailureID: String?
   public let retiredFailureIDs: Set<String>
@@ -205,6 +211,7 @@ public struct ChatHistory: Equatable, Sendable {
     latestRunID: String? = nil,
     queuedEventIDs: [String],
     persistedEventIDs: Set<String> = [],
+    inputReceipts: [String: ChatInputReceipt] = [:],
     workSections: [ChatWorkSection] = [],
     readBoundary: ReadBoundary? = nil,
     latestFailureID: String? = nil,
@@ -231,6 +238,7 @@ public struct ChatHistory: Equatable, Sendable {
     self.latestRunID = latestRunID
     self.queuedEventIDs = queuedEventIDs
     self.persistedEventIDs = persistedEventIDs
+    self.inputReceipts = inputReceipts
   }
 
   public func interrupting(_ runIDs: Set<String>) -> ChatHistory {

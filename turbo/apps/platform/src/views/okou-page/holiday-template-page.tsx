@@ -212,8 +212,8 @@ function HolidaySeasonControl({
   const itemClass = cn(
     "px-2.5 text-xs @lg:px-3.5 @lg:text-sm",
     newYear
-      ? "text-white/85 not-data-checked:hover:bg-white/15 not-data-checked:hover:text-white data-checked:bg-white data-checked:text-slate-900"
-      : "text-emerald-950/75 not-data-checked:hover:bg-white/40 not-data-checked:hover:text-emerald-950 data-checked:bg-white data-checked:text-emerald-950",
+      ? "text-on-filled/85 not-data-checked:hover:bg-on-filled/15 not-data-checked:hover:text-on-filled data-checked:bg-on-filled data-checked:text-slate-900"
+      : "text-emerald-950/75 not-data-checked:hover:bg-on-filled/40 not-data-checked:hover:text-emerald-950 data-checked:bg-on-filled data-checked:text-emerald-950",
   );
   return (
     <SegmentControl<typeof season>
@@ -223,7 +223,7 @@ function HolidaySeasonControl({
       className={cn(
         "h-8 p-0.5 backdrop-blur-sm @lg:h-9",
         newYear
-          ? "bg-white/16 ring-1 ring-inset ring-white/20"
+          ? "bg-on-filled/16 ring-1 ring-inset ring-on-filled/20"
           : "bg-emerald-950/10 ring-1 ring-inset ring-emerald-950/8",
       )}
     >
@@ -253,7 +253,7 @@ export function HolidayTemplatePage({
   const newYear = season === "newYear";
   const asset = newYear ? newYearAsset : holidayAsset;
   const query = useGet(signals.taskChips.home.templateQuery$);
-  const setQuery = useSet(signals.taskChips.home.templateQuery$);
+  const searchTemplates = useSet(signals.taskChips.home.searchTemplates$);
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const copy = t(
     ($) => {
@@ -301,7 +301,9 @@ export function HolidayTemplatePage({
       <div
         className={cn(
           "relative isolate flex aspect-[3.5] items-center overflow-hidden rounded-surface px-[5%] py-3 @lg:aspect-[5.6]",
-          newYear ? "bg-slate-950 text-white" : "bg-sky-100 text-emerald-950",
+          newYear
+            ? "bg-slate-950 text-on-filled"
+            : "bg-sky-100 text-emerald-950",
           mode === "both" && "min-h-28 @lg:min-h-32",
         )}
       >
@@ -337,7 +339,7 @@ export function HolidayTemplatePage({
             return $.chat.templates.search;
           })}
           value={query}
-          onChange={setQuery}
+          onChange={searchTemplates}
         />
         {closeButton}
       </div>

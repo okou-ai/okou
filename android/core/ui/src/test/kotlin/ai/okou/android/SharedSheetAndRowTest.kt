@@ -1,23 +1,17 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
-import ai.okou.android.designsystem.components.content.ChatCardButton
-import ai.okou.android.designsystem.components.content.ChatCardButtonEmphasis
-import ai.okou.android.designsystem.components.listsandrows.OkouCheckRow
-import ai.okou.android.designsystem.components.listsandrows.OkouRowChevron
-import ai.okou.android.designsystem.components.listsandrows.OkouRowIcon
-import ai.okou.android.designsystem.components.listsandrows.OkouSectionHeader
-import ai.okou.android.designsystem.components.listsandrows.OkouSectionNote
+import ai.okou.android.designsystem.components.content.LocalChatCardActions
+import ai.okou.android.designsystem.components.listsandrows.*
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouColors
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -25,23 +19,16 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.width
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import androidx.compose.ui.unit.*
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -59,15 +46,13 @@ class SharedSheetAndRowTest {
 
     @Test
     fun sheetTitleSectionLabelRowAndNoteStartOnOneEdge() {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                SettingsSheet(title = "Chat options", onDismiss = {}) {
-                    OkouSectionHeader("Model")
-                    SettingsGroup {
-                        OkouCheckRow("Balanced", selected = true, onClick = {})
-                    }
-                    OkouSectionNote("Applies to new messages.")
+        compose.setOkouContent {
+            SettingsSheet(title = "Chat options", onDismiss = {}) {
+                OkouSectionHeader("Model")
+                SettingsGroup {
+                    OkouCheckRow("Balanced", selected = true, onClick = {})
                 }
+                OkouSectionNote("Applies to new messages.")
             }
         }
 
@@ -79,23 +64,21 @@ class SharedSheetAndRowTest {
     @Test
     fun choiceSheetDrawsItsOptionsOnOneCardOverTheGroupedGround() {
         lateinit var okou: OkouColors
-        compose.setContent {
-            OkouTheme(dark = false) {
-                okou = LocalOkouColors.current
-                SettingsChoiceSheet(
-                    title = "Repeat",
-                    dismiss = {},
-                    options = listOf("Never", "Daily", "Weekly"),
-                    selectedIndex = 1,
-                    optionKey = { it },
-                ) { option, position ->
-                    OkouCheckRow(
-                        option,
-                        selected = option == "Daily",
-                        onClick = {},
-                        modifier = position.testTag(option),
-                    )
-                }
+        compose.setOkouContent {
+            okou = LocalOkouColors.current
+            SettingsChoiceSheet(
+                title = "Repeat",
+                dismiss = {},
+                options = listOf("Never", "Daily", "Weekly"),
+                selectedIndex = 1,
+                optionKey = { it },
+            ) { option, position ->
+                OkouCheckRow(
+                    option,
+                    selected = option == "Daily",
+                    onClick = {},
+                    modifier = position.testTag(option),
+                )
             }
         }
 
@@ -168,17 +151,17 @@ class SharedSheetAndRowTest {
     @Test
     fun cardButtonsDeepenUnderAFingerAndRecover() {
         lateinit var okou: OkouColors
-        compose.setContent {
-            OkouTheme(dark = false) {
-                okou = LocalOkouColors.current
+        compose.setOkouContent {
+            okou = LocalOkouColors.current
+            CompositionLocalProvider(LocalChatCardActions provides true) {
                 Column(Modifier.background(okou.tokens.background)) {
-                    ChatCardButton(
-                        "Send",
+                    OkouActionButton("Send", onClick = {}, modifier = Modifier.testTag("Send"))
+                    OkouActionButton(
+                        "Edit",
                         onClick = {},
-                        modifier = Modifier.testTag("Send"),
-                        emphasis = ChatCardButtonEmphasis.Primary,
+                        modifier = Modifier.testTag("Edit"),
+                        treatment = OkouActionTreatment.Outline,
                     )
-                    ChatCardButton("Edit", onClick = {}, modifier = Modifier.testTag("Edit"))
                 }
             }
         }
@@ -205,6 +188,9 @@ class SharedSheetAndRowTest {
             assertTrue("$tag reaches its pressed fill", fill(tag).sum() <= pressed.sum() + 0.01f)
             button.performTouchInput { up() }
             compose.mainClock.advanceTimeBy(1_000)
+            // Material's Android RippleDrawable fades out on the main Looper/SystemClock rather
+            // than Compose's virtual mainClock, so advance both clocks before sampling pixels.
+            compose.runOnIdle { shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS) }
             compose.waitForIdle()
             assertEquals(tag, rest.toArgb(), fill(tag).toArgb())
         }

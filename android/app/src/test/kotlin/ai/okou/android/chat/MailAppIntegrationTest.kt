@@ -1,49 +1,24 @@
 package ai.okou.android.chat
 
+import ai.okou.android.*
 import ai.okou.android.BuildConfig
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.FixtureHttpsServer
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.assertDisplayed
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorBrandIcon
 import ai.okou.android.connectors.ConnectorResult
-import ai.okou.android.inTag
-import ai.okou.android.releaseLatches
-import ai.okou.android.withKeyboardInput
 import android.os.Looper
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -202,8 +177,7 @@ internal class MailAppIntegrationTest : MailAppPanelFixture() {
                 waitNode(hasText("Queued to send") and inPanel)
                 text("Queued to send shortly. Status updates automatically once sent.")
                     .assertIsDisplayed()
-                assertDisplayed("Check status")
-                assertMissing("Reconnect", "Send")
+                assertDisplayedWithout("Check status", "Reconnect", "Send")
                 release.complete(Unit)
                 waitNode(hasText("Review this email before sending."))
                 node(hasText("Queued to send") and hasText("Status") and inPanel).assertExists()

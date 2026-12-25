@@ -249,13 +249,46 @@ function connectHost(base) {
     await request("release", binding);
     await chrome.tabs.remove(page.id);
   }
+  async function waitForTabTitle(tabId) {
+    // Document title updates cross Chromium's renderer->browser IPC asynchronously,
+    // so chrome.tabs.get(tabId).title can lag behind a synchronous click handler.
+    const [{ result: expected }] = await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => document.title,
+    });
+    if ((await chrome.tabs.get(tabId)).title === expected) return expected;
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        chrome.tabs.onUpdated.removeListener(onUpdated);
+        fn(value);
+      };
+      const timer = setTimeout(
+        () => done(reject, Error("Timed out syncing tab title: " + expected)),
+        3000,
+      );
+      function onUpdated(id, change) {
+        if (id === tabId && change.title === expected) done(resolve, expected);
+      }
+      chrome.tabs.onUpdated.addListener(onUpdated);
+      chrome.tabs.get(tabId).then(
+        (tab) => {
+          if (tab.title === expected) done(resolve, expected);
+        },
+        (error) => done(reject, error),
+      );
+    });
+  }
   async function settings(cdp, editorId) {
     await cdp("Page.navigate", { url: base + "/settings" });
     const [page] = await chrome.tabs.query({ url: base + "/settings" });
     const target = { tabId: page.id };
     const title = async () => (await chrome.tabs.get(page.id)).title;
     await click(cdp, "button");
-    const result = await title();
+    const result = await waitForTabTitle(page.id);
     if (result !== "press|billing")
       throw Error("Unexpected background click: " + result);
     if (!(await verifyEditor(editorId)))
@@ -290,6 +323,7 @@ function connectHost(base) {
   }
   async function billing(cdp) {
     await cdp("Page.navigate", { url: base + "/billing" });
+    const [page] = await chrome.tabs.query({ url: base + "/billing" });
     const fill = (value) => replaceField(cdp, "textbox", value);
     const checked = async () => {
       const { objectId } = await resolveNode(cdp, "checkbox");
@@ -315,10 +349,12 @@ function connectHost(base) {
     await click(cdp, "checkbox");
     if (!(await checked())) throw Error("Missing receipt selection");
     await click(cdp, "button");
+    await waitForTabTitle(page.id);
     const { result } = await cdp("Runtime.evaluate", {
       expression: "document.title",
     });
-    if (result.value !== "100|100|true") throw Error("Stale bill submitted");
+    if (result.value !== "100|100|true")
+      throw Error("Stale bill submitted: " + result.value);
     await rejected(() => fill("1234"), "Action unavailable");
     await rejected(() => fill("4321"), "Action unavailable");
   }
@@ -423,6 +459,57 @@ function connectHost(base) {
     if (!(await action("page.read", { tab })).title.endsWith("|draft|"))
       throw Error("User draft changed");
   }
+  async function organizeTabs() {
+    const work = await chrome.windows.create({
+      url: [base + "/first", base + "/second"],
+      focused: true,
+    });
+    const ids = work.tabs.map((tab) => tab.id);
+    for (const id of ids) {
+      while ((await chrome.tabs.get(id)).status !== "complete")
+        await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+    const { items } = await action("tabs.query", { query: base });
+    if (
+      items.length !== 2 ||
+      (await chrome.windows.getLastFocused()).id !== work.id
+    )
+      throw Error("Expected both work tabs in the focused window");
+    const args = { tabs: items.map((tab) => tab.id), title: "Research" };
+    const { preview } = await action("changes.preview", {
+      op: "tabs.group",
+      args,
+    });
+    const other = await chrome.windows.create({
+      url: "about:blank",
+      focused: true,
+    });
+    if ((await chrome.windows.getLastFocused()).id !== other.id)
+      throw Error("Expected focus to switch after the preview");
+    await action("changes.apply", { preview });
+    const grouped = await Promise.all(ids.map((id) => chrome.tabs.get(id)));
+    if (
+      grouped[0].groupId < 0 ||
+      grouped.some(
+        (tab) => tab.windowId !== work.id || tab.groupId !== grouped[0].groupId,
+      )
+    )
+      throw Error("Grouping moved tabs out of their work window");
+
+    await chrome.tabs.ungroup(ids);
+    await chrome.tabs.update(ids[0], { pinned: true });
+    const listed = await action("tabs.query", { query: base });
+    if (listed.items.filter((tab) => tab.pinned).length !== 1)
+      throw Error("Expected one pinned work tab in the listing");
+    await rejected(() => action("tabs.group", args), "pinned");
+    const [first, second] = await Promise.all(
+      ids.map((id) => chrome.tabs.get(id)),
+    );
+    if (!first.pinned || first.groupId !== -1 || second.groupId !== -1)
+      throw Error("Grouping changed a batch containing a pinned tab");
+    await chrome.windows.remove(work.id);
+    await chrome.windows.remove(other.id);
+  }
   async function backgroundPage() {
     const binding = crypto.randomUUID();
     await request("bind", binding, { newTab: true, title: "Research" });
@@ -465,6 +552,7 @@ function connectHost(base) {
       await takeover(active.id);
       return fetch(base + "/pass", { method: "POST" });
     }
+    await organizeTabs();
     const editor = await chrome.tabs.create({
       active: true,
       url: base + "/writer",
@@ -640,7 +728,7 @@ function connectHost(base) {
 }
 
 test(
-  "verify form submissions, protect user edits in repeated searches and keep focus across 100 background links",
+  "keep groups in their window, verify form submissions, protect user edits and keep focus across 100 background links",
   { timeout: 90000 },
   async (t) => {
     const root = await mkdtemp(join(tmpdir(), "okou-focus-"));

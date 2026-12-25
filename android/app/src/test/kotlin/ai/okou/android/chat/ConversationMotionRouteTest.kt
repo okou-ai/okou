@@ -11,7 +11,6 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.stateDesc
 import android.content.Context
-import android.graphics.drawable.AnimatedVectorDrawable
 import android.os.Looper
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -19,23 +18,26 @@ import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.core.view.descendants
 import androidx.lifecycle.*
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -108,10 +110,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             val enteringTop = newest.bounds().top
             advance(224)
             val settledTop = newest.bounds().top
-            assertTrue(
-                "Expected $enteringTop to glide from $previousTop toward $settledTop",
-                enteringTop > settledTop,
-            )
+            val diagnostic = "Expected $enteringTop to glide from $previousTop toward $settledTop"
+            assertTrue(diagnostic, enteringTop > settledTop)
         }
 
         scrollTo(4)
@@ -132,58 +132,80 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     }
 
     @Test
-    fun workingHeaderStaysWithItsDisplayedPromptUntilTheTerminalReplyIsPresented() {
-        open(1, running = true)
-        val working = label(R.string.conversation_processing).assertIsDisplayed()
-        val (bounds, animation) = activeAvatar()
-        holdControls(true)
-        publish(2)
-        row(2).assertDoesNotExist()
-        working.assertIsDisplayed()
-        assertEquals(bounds, avatar().displayedBounds())
-
-        holdControls(false)
-        waitTag("message_${eventId(2)}", 5_000)
-        working.assertDoesNotExist()
-        // The newest avatar keeps moving after its run ends, without a restart.
-        assertEquals(bounds, avatar().assertIsDisplayed().bounds())
-        assertSame(animation, playingAvatar())
-    }
-
-    @Test
-    fun activeAvatarResumesWithTheActivityAndStopsWhenMotionIsDisabled() {
-        open(1, running = true)
-        val (bounds, animation) = activeAvatar()
-        val scenario = compose.activityRule.scenario
-        scenario.moveToState(Lifecycle.State.CREATED)
-        try {
-            advanceFrame()
-            assertFalse(shadowOf(animation).isStartInitiated)
-        } finally {
-            scenario.moveToState(Lifecycle.State.RESUMED)
-        }
-        val resumed = playingAvatar()
-        compose.runOnIdle { scale.floatValue = 0f }
-        assertAvatarStopped(bounds, resumed)
-    }
-
-    @Test
-    fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() {
-        open(1, running = true)
-        val (before, animation) = activeAvatar()
-        val footer = label(R.string.conversation_processing)
-        val opening = "Opening paragraph"
+    fun workingHeaderStaysWithItsDisplayedPromptUntilTheTerminalReplyIsPresented() =
         compose.runWithManualClock {
+            open(1, running = true)
+            val working = label(R.string.conversation_processing).assertIsDisplayed()
+            val bounds = avatar().displayedBounds()
+            assertEquals(0, avatarImageViewCount())
+            val rest = avatarPixels()
+            assertAvatarAnimates()
+            holdControls(true)
+            publish(2)
+            advanceFrame()
+            row(2).assertDoesNotExist()
+            working.assertIsDisplayed()
+            assertEquals(bounds, avatar().displayedBounds())
+
+            holdControls(false)
+            appear(2)
+            nextFrameAndSettle()
+            working.assertDoesNotExist()
+            // The newest avatar keeps moving after its run ends without restarting to rest.
+            assertEquals(bounds, avatar().displayedBounds())
+            assertEquals(0, avatarImageViewCount())
+            val diagnostic = "Expected continuous handoff instead of resetting to the initial frame"
+            assertFalse(diagnostic, rest.contentEquals(avatarPixels()))
+            assertAvatarAnimates()
+        }
+
+    @Test
+    fun activeAvatarResumesWithTheActivityAndStopsWhenMotionIsDisabled() =
+        compose.runWithManualClock {
+            open(1, running = true)
+            val bounds = avatar().displayedBounds()
+            assertEquals(0, avatarImageViewCount())
+            val beforeStop = assertAvatarAnimates()
+            val scenario = compose.activityRule.scenario
+            scenario.moveToState(Lifecycle.State.CREATED)
+            try {
+                advance(2_000)
+            } finally {
+                scenario.moveToState(Lifecycle.State.RESUMED)
+            }
+            nextFrameAndSettle()
+            val diagnostic = "Expected avatar playback to stay frozen while the Activity is stopped"
+            assertTrue(diagnostic, beforeStop.contentEquals(avatarPixels()))
+            assertAvatarAnimates()
+
+            compose.runOnIdle { Snapshot.withMutableSnapshot { scale.floatValue = 0f } }
+            nextFrameAndSettle()
+            assertEquals(bounds, avatar().displayedBounds())
+            assertEquals(0, avatarImageViewCount())
+            assertAvatarStill()
+        }
+
+    @Test
+    fun growingFirstReplyKeepsItsTopAndPlacesTheStatusOnTheSameFrame() =
+        compose.runWithManualClock {
+            open(1, running = true)
+            val before = avatar().displayedBounds()
+            val footer = label(R.string.conversation_processing)
+            val opening = "Opening paragraph"
+            assertEquals(0, avatarImageViewCount())
+            val rest = avatarPixels()
+            assertAvatarAnimates()
             streamChunk(0, opening)
             assertEquals(before, avatar().displayedBounds())
-            assertSame(animation, playingAvatar())
+            assertEquals(0, avatarImageViewCount())
+            val diagnostic = "Expected streaming reply handoff to preserve animation progress"
+            assertFalse(diagnostic, rest.contentEquals(avatarPixels()))
             val body = text(opening)
             val enteringTop = body.bounds().top
             val firstStatus = footer.bounds()
             advance(224)
             assertTrue(enteringTop > body.bounds().top)
             assertEquals(firstStatus, footer.bounds())
-            assertSame(animation, playingAvatar())
 
             val reply = row(2)
             val steadyTop = reply.bounds().top
@@ -198,32 +220,233 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 assertEquals("chunk $index frame top", steadyTop, reply.bounds().top)
                 assertEquals("chunk $index frame status", grownStatus, footer.bounds())
             }
+            assertAvatarAnimates()
         }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h320dp")
+    fun replyAvatarStopsOutsideTheViewportAndRestartsOnReturn() = compose.runWithManualClock {
+        open(1, running = true)
+        streamChunk(0, "Opening paragraph")
+        assertEquals(0, avatarImageViewCount())
+        assertAvatarAnimates()
+
+        // Keep the reply itself on screen while its header leaves the viewport.
+        streamChunk(1, (1..12).joinToString("") { "\n\nParagraph $it" }, "Paragraph 12")
+        assertDisplayed("Paragraph 12")
+        avatar().assertExists().assertIsNotDisplayed()
+        assertEquals(0, avatarImageViewCount())
+        advanceAndSettle(2_000)
+
+        // The reversed list starts with the end spacer, activity, reply and prompt.
+        scrollTo(3)
+        nextFrameAndSettle()
+        row(1).assertIsDisplayed()
+        avatar().assertIsDisplayed()
+        assertEquals(0, avatarImageViewCount())
+        assertAvatarAnimates()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
-    fun replyAvatarStopsOutsideTheViewportAndRestartsOnReturn() {
-        open(1, running = true)
-        streamChunk(0, "Opening paragraph")
-        val animation = activeAvatar().second
+    fun latestAssistantAvatarAnimatesWhileEarlierGroupsStayStaticAndPauseDuringScroll() =
+        compose.runWithManualClock {
+            open(10)
+            assertEquals(0, avatarImageViewCount())
+            val earlierAvatar =
+                node(hasTestTag("conversation_reply_avatar") and inTag("message_${eventId(9)}"))
+                    .assertIsDisplayed()
+            val latestAvatar =
+                node(hasTestTag("conversation_reply_avatar") and inTag("message_${eventId(10)}"))
+                    .assertIsDisplayed()
+            val conversation = tag("conversation")
+            val earlierBefore = avatarPixels(earlierAvatar)
+            assertAvatarAnimates(latestAvatar)
+            val diagnostic = "Expected earlier assistant group avatar to remain static"
+            assertTrue(diagnostic, earlierBefore.contentEquals(avatarPixels(earlierAvatar)))
 
-        // Keep the reply itself on screen while its header leaves the viewport.
-        streamChunk(
-            1,
-            (1..12).joinToString("") { "\n\nParagraph $it" },
-            visibleText = "Paragraph 12",
-        )
-        assertDisplayed("Paragraph 12")
-        avatar().assertExists().assertIsNotDisplayed()
-        assertSame(animation, animatedAvatars().single())
-        assertFalse(shadowOf(animation).isStartInitiated)
+            conversation.performTouchInput {
+                down(center)
+                moveBy(Offset(x = 0f, y = 22.dp.toPx()))
+            }
+            try {
+                nextFrameAndSettle()
+                latestAvatar.assertIsDisplayed()
+                assertAvatarStill(latestAvatar)
+            } finally {
+                conversation.performTouchInput { cancel() }
+            }
+            nextFrameAndSettle()
+            latestAvatar.assertIsDisplayed()
+            assertAvatarAnimates(latestAvatar)
+        }
 
-        // The reversed list starts with the end spacer, activity, reply and prompt.
-        scrollTo(3)
-        row(1).assertIsDisplayed()
-        avatar().assertIsDisplayed()
-        assertSame(animation, playingAvatar())
+    @Test
+    fun replyAvatarPlaybackFollowsFramesAndPausesOnScrollOffscreenLifecycleAndReducedMotion() {
+        val scrolling = mutableStateOf(false)
+        val reduced = mutableStateOf(false)
+        val interactive = mutableStateOf(true)
+        val showPrimary = mutableStateOf(true)
+        val showReplacement = mutableStateOf(false)
+        lateinit var lifecycle: TestLifecycleOwner
+        lateinit var playback: ReplyAvatarPlayback
+        lateinit var greetingPlayback: ReplyAvatarPlayback
+        compose.runWithManualClock {
+            compose.setOkouContent {
+                lifecycle = remember { TestLifecycleOwner(Lifecycle.State.STARTED) }
+                playback = remember {
+                    ReplyAvatarPlayback(
+                        isScrolling = { scrolling.value },
+                        isReducedMotion = { reduced.value },
+                    )
+                }
+                CompositionLocalProvider(
+                    LocalLifecycleOwner provides lifecycle,
+                    LocalDestinationInteractive provides interactive.value,
+                ) {
+                    greetingPlayback = rememberReplyAvatarPlayback()
+                    LaunchedEffect(playback, lifecycle) {
+                        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            playback.playWhileVisible()
+                        }
+                    }
+                    Column {
+                        OkouAvatar(ReplyAvatarSize, playback = greetingPlayback)
+                        if (showPrimary.value) {
+                            OkouAvatar(
+                                ReplyAvatarSize,
+                                Modifier.testTag("avatar_primary"),
+                                playback = playback,
+                            )
+                        }
+                        if (showReplacement.value) OkouAvatar(ReplyAvatarSize, playback = playback)
+                    }
+                }
+            }
+
+            fun updateState(block: () -> Unit) {
+                compose.runOnIdle { Snapshot.withMutableSnapshot(block) }
+                nextFrameAndSettle()
+            }
+
+            compose.mainClock.advanceTimeUntil(500) {
+                playback.elapsedNanos > 0L && greetingPlayback.elapsedNanos > 0L
+            }
+            val baseline = playback.elapsedNanos
+            // Playback advances on every frame without an artificial frame-rate cap.
+            nextFrameAndSettle()
+            val afterFirstFrame = playback.elapsedNanos
+            val diagnostic = "Expected frame 1 to advance playback: $baseline -> $afterFirstFrame"
+            assertTrue(diagnostic, afterFirstFrame > baseline)
+            nextFrameAndSettle()
+            val afterSecondFrame = playback.elapsedNanos
+            assertTrue(
+                "Expected frame 2 to advance playback: $afterFirstFrame -> $afterSecondFrame",
+                afterSecondFrame > afterFirstFrame,
+            )
+            assertAvatarAnimates(tag("avatar_primary"))
+
+            // Overlapping host handoff preserves elapsed time without restarting.
+            val beforeHandoff = playback.elapsedNanos
+            updateState { showReplacement.value = true }
+            updateState { showPrimary.value = false }
+            advanceAndSettle(100)
+            assertTrue(playback.elapsedNanos > beforeHandoff)
+
+            // Active scroll pauses ticks and resumes where it left off.
+            updateState { scrolling.value = true }
+            val pausedScroll = playback.elapsedNanos
+            advanceAndSettle(1_000)
+            assertEquals(pausedScroll, playback.elapsedNanos)
+            updateState { scrolling.value = false }
+            advanceAndSettle(100)
+            assertTrue(
+                "Expected scroll resume: $pausedScroll -> ${playback.elapsedNanos}",
+                playback.elapsedNanos > pausedScroll,
+            )
+            assertTrue(playback.elapsedNanos < pausedScroll + 500_000_000L)
+
+            // Activity stop (CREATED) pauses ticks and resumes on STARTED.
+            updateState { lifecycle.currentState = Lifecycle.State.CREATED }
+            val pausedStop = playback.elapsedNanos
+            advanceAndSettle(1_000)
+            assertEquals(pausedStop, playback.elapsedNanos)
+            updateState { lifecycle.currentState = Lifecycle.State.STARTED }
+            advanceAndSettle(100)
+            assertTrue(playback.elapsedNanos > pausedStop)
+
+            // Removing all visible hosts pauses ticks and resumes when visible again.
+            updateState { showReplacement.value = false }
+            val pausedOffscreen = playback.elapsedNanos
+            advanceAndSettle(1_000)
+            assertEquals(pausedOffscreen, playback.elapsedNanos)
+            updateState { showPrimary.value = true }
+            advanceAndSettle(100)
+            assertTrue(playback.elapsedNanos > pausedOffscreen)
+
+            // Back-stacked NavDisplay underlays pause even while lifecycle remains STARTED.
+            updateState { interactive.value = false }
+            val pausedUnderlay = greetingPlayback.elapsedNanos
+            assertTrue(pausedUnderlay > 0L)
+            advanceAndSettle(1_000)
+            assertEquals(pausedUnderlay, greetingPlayback.elapsedNanos)
+            updateState { interactive.value = true }
+            advanceAndSettle(100)
+            assertTrue(greetingPlayback.elapsedNanos > pausedUnderlay)
+
+            // Reduced motion resets playback to the rest pose and stops ticking.
+            updateState { reduced.value = true }
+            assertEquals(0L, playback.elapsedNanos)
+            advanceAndSettle(500)
+            assertEquals(0L, playback.elapsedNanos)
+        }
+
+        // Verify keyframe evaluation matches avd_okou_idle_avatar.xml and wraps cleanly at 0 and 1.
+        val rest = evaluateOkouIdlePose(0f)
+        assertEquals(1f, rest.breathingScaleX, 1e-4f)
+        assertEquals(1f, rest.breathingScaleY, 1e-4f)
+        assertEquals(0f, rest.headFloatY, 1e-4f)
+        assertEquals(0f, rest.headTurnDeg, 1e-4f)
+        assertEquals(0f, rest.backHairDeg, 1e-4f)
+        assertEquals(0f, rest.bunBounceDeg, 1e-4f)
+        assertEquals(1f, rest.bunScaleX, 1e-4f)
+        assertEquals(1f, rest.bunScaleY, 1e-4f)
+        assertEquals(0f, rest.faceIdleX, 1e-4f)
+        assertEquals(0f, rest.faceIdleY, 1e-4f)
+        assertEquals(1f, rest.eyeBlinkScaleY, 1e-4f)
+        assertEquals(0f, rest.smileDeg, 1e-4f)
+        assertEquals(0f, rest.fringeDeg, 1e-4f)
+        assertEquals(rest, evaluateOkouIdlePose(1f))
+
+        assertEquals(-3.8f, evaluateOkouIdlePose(0.18f).headTurnDeg, 1e-4f)
+        assertEquals(3.8f, evaluateOkouIdlePose(0.68f).headTurnDeg, 1e-4f)
+        assertEquals(0.09f, evaluateOkouIdlePose(0.246f).eyeBlinkScaleY, 1e-4f)
+        assertEquals(0.09f, evaluateOkouIdlePose(0.671f).eyeBlinkScaleY, 1e-4f)
+        assertEquals(0.09f, evaluateOkouIdlePose(0.741f).eyeBlinkScaleY, 1e-4f)
+
+        val quarter = evaluateOkouIdlePose(0.25f)
+        assertEquals(1.008f, quarter.breathingScaleX, 1e-4f)
+        assertEquals(1.045f, quarter.breathingScaleY, 1e-4f)
+        assertEquals(-4.2f, quarter.headFloatY, 1e-4f)
+        assertEquals(1.8f, quarter.backHairDeg, 1e-4f)
+        assertEquals(4.2f, quarter.bunBounceDeg, 1e-4f)
+        assertEquals(0.98f, quarter.bunScaleX, 1e-4f)
+        assertEquals(1.025f, quarter.bunScaleY, 1e-4f)
+        assertEquals(-2f, quarter.faceIdleX, 1e-4f)
+        assertEquals(-0.7f, quarter.faceIdleY, 1e-4f)
+        assertEquals(0.09f, quarter.eyeBlinkScaleY, 1e-4f)
+        assertEquals(-1.2f, quarter.smileDeg, 1e-4f)
+        assertEquals(0.65f, quarter.fringeDeg, 1e-4f)
+
+        val threeQuarter = evaluateOkouIdlePose(0.75f)
+        assertEquals(-1.7f, threeQuarter.backHairDeg, 1e-4f)
+        assertEquals(-3.8f, threeQuarter.bunBounceDeg, 1e-4f)
+        assertEquals(1.02f, threeQuarter.bunScaleX, 1e-4f)
+        assertEquals(0.985f, threeQuarter.bunScaleY, 1e-4f)
+        assertEquals(2f, threeQuarter.faceIdleX, 1e-4f)
+        assertEquals(0.3f, threeQuarter.faceIdleY, 1e-4f)
+        assertEquals(1.2f, threeQuarter.smileDeg, 1e-4f)
+        assertEquals(-0.65f, threeQuarter.fringeDeg, 1e-4f)
     }
 
     @Test
@@ -261,17 +484,13 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 Box(Modifier.background(Color.White)) {
                     ConversationReplyActions(
                         actions =
-                            ResolvedTurnActions(
-                                usageRunId = run.value,
-                                usageResult = result.value,
-                            ),
+                            ResolvedTurnActions(usageRunId = run.value, usageResult = result.value),
                     )
                 }
             }
         }
         val row = tag("conversation_reply_actions")
-        fun darkestPixel() =
-            row.captureToImage().toPixelMap().buffer.minOf { android.graphics.Color.red(it) }
+        fun darkestPixel() = row.pixels().buffer.minOf { android.graphics.Color.red(it) }
 
         fun display(id: String, next: RunUsageResult?) {
             compose.runOnIdle {
@@ -293,10 +512,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             val entering = darkestPixel()
             advance(150)
             val settled = darkestPixel()
-            assertTrue(
-                "Expected a fade for $id from 255 through $entering to $settled",
-                entering in (settled + 1)..254,
-            )
+            val diagnostic = "Expected a fade for $id from 255 through $entering to $settled"
+            assertTrue(diagnostic, entering in (settled + 1)..254)
             return settled
         }
 
@@ -344,12 +561,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             }
         }
         fun bounds() =
-            listOf(
-                    tag("conversation_reply_actions"),
-                    desc("Copy reply"),
-                    desc("Share reply"),
-                )
-                .map { it.bounds() }
+            listOf(tag("conversation_reply_actions"), desc("Copy reply"), desc("Share reply")).map {
+                it.bounds()
+            }
 
         val pending = bounds()
         compose.runOnIdle { result.value = RunUsageResult(0, null) }
@@ -431,11 +645,21 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     .setResponseCode(404)
             }
             val images = InlineArtifactImages(api.service.artifacts, scope) { artifactProblem(it) }
-            val artifacts = ChatArtifactActions({ _, _ -> }, null, {}, images, CHAT_PERSONAL)
+            val artifacts = testArtifactActions(images = images, threadId = CHAT_PERSONAL)
             val items =
                 listOf(
-                    MarkdownMediaItem("/artifacts/aaaaaaaaaa.png", "First", "first"),
-                    MarkdownMediaItem("/artifacts/bbbbbbbbbb.png", "Second", "second"),
+                    MarkdownMediaItem(
+                        "/artifacts/aaaaaaaaaa.png",
+                        "First",
+                        "first",
+                        imageRatio = 1.0,
+                    ),
+                    MarkdownMediaItem(
+                        "/artifacts/bbbbbbbbbb.png",
+                        "Second",
+                        "second",
+                        imageRatio = 1.0,
+                    ),
                 )
             val platformScale = mutableFloatStateOf(1f)
             var multiple by mutableStateOf(false)
@@ -462,15 +686,14 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     ),
             )
             fun stripPixels(): IntArray {
-                val pixels = tag("gallery").captureToImage().toPixelMap()
+                val pixels = tag("gallery").pixels()
                 return pixels.buffer.copyOfRange(pixels.width * pixels.width, pixels.buffer.size)
             }
             fun toggle() {
                 compose.runOnIdle { multiple = !multiple }
                 // Start sampling on the frame that applies the new item count.
                 repeat(5) {
-                    advanceFrame()
-                    compose.waitForIdle()
+                    nextFrameAndSettle()
                     val present =
                         compose
                             .onAllNodesWithContentDescription("Second")
@@ -544,9 +767,9 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 compose.runWithManualClock {
                     releaseThumbnail.countDown()
                     awaitLoadedByFrame(loaded)
-                    val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                    val firstFrame = container.pixels().buffer.copyOf()
                     advanceAndSettle(300)
-                    val settledFrame = container.captureToImage().toPixelMap().buffer
+                    val settledFrame = container.pixels().buffer
                     assertTrue(
                         "Expected inline image to snap to full opacity without intermediate fade frames",
                         firstFrame.contentEquals(settledFrame),
@@ -583,16 +806,14 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             compose.runWithManualClock {
                 compose.runOnUiThread { source.value = readySource }
                 awaitLoadedByFrame(loaded)
-                val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                val firstFrame = container.pixels().buffer.copyOf()
                 advance(64)
-                val midFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                val midFrame = container.pixels().buffer.copyOf()
                 advanceAndSettle(300)
-                val settledFrame = container.captureToImage().toPixelMap().buffer
+                val settledFrame = container.pixels().buffer
                 assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
-                assertTrue(
-                    "Expected cached inline image to snap to full opacity on frame 1",
-                    firstFrame.contentEquals(settledFrame),
-                )
+                val diagnostic = "Expected cached inline image to snap to full opacity on frame 1"
+                assertTrue(diagnostic, firstFrame.contentEquals(settledFrame))
                 assertTrue(
                     "Expected cached inline image to stay at full opacity without fading",
                     midFrame.contentEquals(settledFrame),
@@ -632,14 +853,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     }
                 val source = mutableStateOf("/artifacts/${fixture.readyReference}")
                 val images = InlineArtifactImages(api.service.artifacts, imageScope, onImageFailure)
-                val artifacts =
-                    ChatArtifactActions(
-                        threadId = "t-1",
-                        open = { _, _ -> },
-                        restoreKey = null,
-                        restored = {},
-                        images = images,
-                    )
+                val artifacts = testArtifactActions(images = images, threadId = "t-1")
                 compose.setOkouContent {
                     CompositionLocalProvider(
                         LocalPlatformAnimationScale provides platformScale,
@@ -672,7 +886,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
 
     private fun label(@StringRes id: Int) = text(compose.activity.getString(id))
 
-    private fun holdControls(hold: Boolean) = compose.runOnIdle {
+    private fun holdControls(hold: Boolean) = onIdle {
         heldControls.value = if (hold) checkNotNull(latestControls) else null
     }
 
@@ -691,25 +905,38 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         assertEquals(initial, node.bounds())
     }
 
-    private fun animatedAvatars() = compose.runOnIdle {
+    private fun avatarImageViewCount() = compose.runOnIdle {
         (compose.activity.window.decorView as ViewGroup)
             .descendants
             .filterIsInstance<ImageView>()
-            .map { it.drawable }
-            .filterIsInstance<AnimatedVectorDrawable>()
-            .toList()
+            .count()
     }
 
-    // The ImageView can stay mounted while playback is stopped.
-    private fun playingAvatar() =
-        animatedAvatars().single().also { assertTrue(shadowOf(it).isStartInitiated) }
+    private fun avatarPixels(node: SemanticsNodeInteraction = avatar()): IntArray =
+        node.pixels().buffer.copyOf()
 
-    private fun activeAvatar() = avatar().displayedBounds() to playingAvatar()
+    private fun assertAvatarAnimates(
+        node: SemanticsNodeInteraction = avatar(),
+        stepMillis: Long = 2_000L,
+    ): IntArray {
+        val before = avatarPixels(node)
+        advanceAndSettle(stepMillis)
+        val after = avatarPixels(node)
+        val diagnostic = "Expected avatar pixels to change after ${stepMillis}ms"
+        assertFalse(diagnostic, before.contentEquals(after))
+        return after
+    }
 
-    private fun assertAvatarStopped(bounds: DpRect, animation: AnimatedVectorDrawable) {
-        assertEquals(bounds, avatar().displayedBounds())
-        assertTrue(animatedAvatars().isEmpty())
-        assertFalse(shadowOf(animation).isStartInitiated)
+    private fun assertAvatarStill(
+        node: SemanticsNodeInteraction = avatar(),
+        stepMillis: Long = 2_000L,
+    ): IntArray {
+        val before = avatarPixels(node)
+        advanceAndSettle(stepMillis)
+        val after = avatarPixels(node)
+        val diagnostic = "Expected avatar pixels to remain static over ${stepMillis}ms"
+        assertTrue(diagnostic, before.contentEquals(after))
+        return after
     }
 
     private fun streamChunk(index: Long, text: String, visibleText: String? = text) {
@@ -745,7 +972,7 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
         cache = ChatCacheStore(compose.activity.application, temporary.newFolder())
         val identity = WorkspaceIdentity("https://fixture.example", "user", "session", "workspace")
         lease = cache.open(identity) { true }
-        val chat = testConfirmedChat(id = CHAT_PERSONAL, title = "Conversation")
+        val chat = testConfirmedChat(title = "Conversation")
         model = compose.runOnUiThread {
             ConversationHistoryModel(service, lease, scope, { true }, {}, {}).also { it.open(chat) }
         }
@@ -773,11 +1000,26 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 )
             }
         }
-        waitTag("message_${eventId(initialRows)}", 5_000)
-        row(initialRows).assertIsDisplayed()
-        waitIdle(5_000) {
-            model.uiState.value.phase == HistoryPhase.Ready &&
-                model.readSessionFor(CHAT_PERSONAL) != null
+        if (compose.mainClock.autoAdvance) {
+            waitTag("message_${eventId(initialRows)}", 5_000)
+            row(initialRows).assertIsDisplayed()
+            waitIdle(5_000) {
+                model.uiState.value.phase == HistoryPhase.Ready &&
+                    model.readSessionFor(CHAT_PERSONAL) != null
+            }
+        } else {
+            compose.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                advanceFrame()
+                hasAny(hasTestTag("message_${eventId(initialRows)}")) &&
+                    compose.runOnIdle {
+                        model.uiState.value.phase == HistoryPhase.Ready &&
+                            model.readSessionFor(CHAT_PERSONAL) != null
+                    }
+            }
+            nextFrameAndSettle()
+            nextFrameAndSettle()
+            row(initialRows).assertIsDisplayed()
         }
     }
 

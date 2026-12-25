@@ -1,19 +1,12 @@
 package ai.okou.android.push
 
-import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.NativeSession
-import ai.okou.android.auth.WorkspaceMembership
+import ai.okou.android.auth.*
 import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockWebServer
@@ -42,9 +35,6 @@ internal class FakePushAuthentication(initial: AuthenticationState = testPushAut
     var sessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
         super.sessionToken(userId, sessionId)
     }
-    var renewSessionTokenAction: suspend (String, String) -> String? = { userId, sessionId ->
-        super.renewSessionToken(userId, sessionId)
-    }
 
     override fun initialize() = initializeAction()
 
@@ -61,9 +51,6 @@ internal class FakePushAuthentication(initial: AuthenticationState = testPushAut
 
     override suspend fun sessionToken(userId: String, sessionId: String): String? =
         sessionTokenAction(userId, sessionId)
-
-    override suspend fun renewSessionToken(userId: String, sessionId: String): String? =
-        renewSessionTokenAction(userId, sessionId)
 
     override suspend fun signOut(expected: NativeSession) {
         state.value = AuthenticationState(initialized = true)
@@ -160,8 +147,7 @@ internal suspend fun withCanonicalServer(
         if (dispatcher != null) server.dispatcher = dispatcher
         server.start()
         val origin = server.url("/").toString().trimEnd('/')
-        val auth =
-            FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a")).apply(setupAuth)
+        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a")).apply(setupAuth)
         CanonicalAndroidPushService(
                 origin,
                 auth,

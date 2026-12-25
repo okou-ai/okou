@@ -1,13 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.RecoveryApiFixture
-import ai.okou.android.errorResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.own
-import ai.okou.android.runStep
-import ai.okou.android.settings.SubscriptionResetOutcome
-import ai.okou.android.settleAfter
+import ai.okou.android.*
+import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -16,10 +10,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -70,15 +61,13 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 remote.provider = "antigravity"
                 remote.subscriptions =
                     subscriptionsBody(
-                        antigravitySubscription("google-a", resetAt = resetA, isActive = true),
+                        antigravitySubscription("google-a", resetAt = resetA),
                         antigravitySubscription("google-b", resetAt = resetB, isActive = false),
                     )
             },
         ) { f ->
-            assertEquals(
-                "google-a@example.test",
-                f.recovery.uiState.value.data?.account?.accountEmail,
-            )
+            val actualAccountEmail = f.recovery.uiState.value.data?.account?.accountEmail
+            assertEquals("google-a@example.test", actualAccountEmail)
             assertEquals(listOf(resetA), f.recovery.uiState.value.data?.resetTimes)
 
             val observed = mutableListOf<FailureRecoveryState>()
@@ -89,7 +78,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             f.remote.subscriptions =
                 subscriptionsBody(
                     antigravitySubscription("google-a", resetAt = resetA, isActive = false),
-                    antigravitySubscription("google-b", resetAt = resetB, isActive = true),
+                    antigravitySubscription("google-b", resetAt = resetB),
                 )
             f.recovery.showConversation(true)
             val updated =
@@ -155,8 +144,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         recoveryTest(
             before = { _, remote, _ ->
                 remote.set(
-                    RecoveryApiFixture.input(selectedModel = "previous-model"),
-                    RecoveryApiFixture.failure("provider_model_restricted"),
+                    RecoveryApi.input(selectedModel = "previous-model"),
+                    RecoveryApi.failure("provider_model_restricted"),
                 )
             },
         ) { f ->
@@ -195,7 +184,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 errorResponse("FORBIDDEN", "Access denied", 403).also { rejected.set(true) }
             if (denyChat) f.api.historyRows = { deny() }
             else f.api.interceptCommandPath("/api/me/3rd-party-subscriptions") { deny() }
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.composer.recover(target, RecoveryApi.FAILURE)
             f.idle()
             assertTrue(rejected.get())
             assertTrue(f.remote.inputs.isEmpty())
@@ -219,7 +208,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         ) { entered, release ->
             assertEquals(2L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
             val initialGeneration = f.recovery.generation
-            f.composer.recover(target, RecoveryApiFixture.FAILURE)
+            f.composer.recover(target, RecoveryApi.FAILURE)
             entered.await()
 
             f.remote.credits = 1
@@ -245,10 +234,7 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         recoveryTest(
             retryWhenActive = foreground,
             before = { api, remote, _ ->
-                remote.set(
-                    RecoveryApiFixture.input(),
-                    RecoveryApiFixture.failure("reconnect_required"),
-                )
+                remote.set(RecoveryApi.input(), RecoveryApi.failure("reconnect_required"))
                 countRecoveryReads(api, recoveryReads)
             },
         ) { f ->
@@ -262,10 +248,10 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             // Static Retryable failure cards also avoid redundant reads on revisit.
             val retryableRun = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
             f.remote.set(
-                RecoveryApiFixture.input(1),
-                RecoveryApiFixture.failure("reconnect_required", seq = 2),
-                RecoveryApiFixture.input(3, run = retryableRun),
-                RecoveryApiFixture.failure(
+                RecoveryApi.input(1),
+                RecoveryApi.failure("reconnect_required", seq = 2),
+                RecoveryApi.input(3, run = retryableRun),
+                RecoveryApi.failure(
                     "provider_server_error",
                     seq = 4,
                     id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
@@ -300,10 +286,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 countRecoveryReads(api, recoveryReads)
             },
         ) { f ->
-            assertEquals(
-                "google-a@example.test",
-                f.recovery.uiState.value.data?.account?.accountEmail,
-            )
+            val actualAccountEmail = f.recovery.uiState.value.data?.account?.accountEmail
+            assertEquals("google-a@example.test", actualAccountEmail)
             val initialReads = recoveryReads.get()
 
             // Hide conversation, then swap the failure while hidden: zero recovery reads while
@@ -311,10 +295,10 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             runStep { f.recovery.showConversation(false) }
             val secondRun = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
             f.remote.set(
-                RecoveryApiFixture.input(1),
-                RecoveryApiFixture.failure("usage_limit", seq = 2),
-                RecoveryApiFixture.input(3, run = secondRun),
-                RecoveryApiFixture.failure(
+                RecoveryApi.input(1),
+                RecoveryApi.failure("usage_limit", seq = 2),
+                RecoveryApi.input(3, run = secondRun),
+                RecoveryApi.failure(
                     "usage_limit",
                     seq = 4,
                     id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
@@ -355,10 +339,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 runStep { foreground.value = false }
                 settleAfter { release.countDown() }
                 // Cancelled refresh must not publish google-b while backgrounded.
-                assertEquals(
-                    "google-a@example.test",
-                    f.recovery.uiState.value.data?.account?.accountEmail,
-                )
+                val actual = f.recovery.uiState.value.data?.account?.accountEmail
+                assertEquals("google-a@example.test", actual)
 
                 // Returning to foreground refreshes cleanly.
                 f.api.commandResponse = previous
@@ -388,13 +370,13 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
 
             // Write-time validation remains unaffected by background gating.
             val validated = f.recovery.validate(checkNotNull(f.recovery.selection()))
-            assertEquals(RecoveryApiFixture.FAILURE, validated.failure.id)
+            assertEquals(RecoveryApi.FAILURE, validated.failure.id)
             assertTrue(recoveryReads.get() > 0)
 
             // Foregrounding completes the deferred read cleanly.
             foreground.value = true
             val ready = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
-            assertEquals(RecoveryApiFixture.FAILURE, ready.selection?.failureId)
+            assertEquals(RecoveryApi.FAILURE, ready.selection?.failureId)
         }
     }
 
@@ -403,22 +385,20 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         recoveryTest(
             before = { _, remote, _ ->
                 remote.set(
-                    RecoveryApiFixture.input(),
-                    RecoveryApiFixture.failure(),
-                    RecoveryApiFixture.queuedAutomation(),
+                    RecoveryApi.input(),
+                    RecoveryApi.failure(),
+                    RecoveryApi.queuedAutomation(),
                 )
             },
         ) { f ->
             val selection = checkNotNull(f.recovery.selection())
             assertTrue(checkNotNull(f.recovery.uiState.value.data).hasQueuedMessage)
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+            f.composer.recover(target, RecoveryApi.FAILURE, true)
             f.idle()
             assertEquals(1, f.remote.resets.size)
             assertTrue(f.remote.inputs.isEmpty())
-            assertEquals(
-                SubscriptionResetOutcome.RESET,
-                f.composer.uiState.value.entry(target).recovery!!.outcome,
-            )
+            val actualOutcome = f.composer.uiState.value.entry(target).recovery!!.outcome
+            assertEquals(RecoveryResetOutcome.RESET, actualOutcome)
             assertEquals(selection, f.composer.uiState.value.recoveryResetNewerMessage[target.key])
             assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
         }
@@ -427,21 +407,14 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
     fun confirmedResetDetectsNewerServerPromptBeforeForegroundHistoryRefresh() = recoveryTest { f ->
         val selection = checkNotNull(f.recovery.selection())
         f.withHeldReset { entered, release ->
-            f.composer.recover(target, RecoveryApiFixture.FAILURE, true)
+            f.composer.recover(target, RecoveryApi.FAILURE, true)
             entered.await()
-            f.remote.set(
-                RecoveryApiFixture.input(),
-                RecoveryApiFixture.failure(),
-                RecoveryApiFixture.input(3),
-            )
+            f.remote.set(RecoveryApi.input(), RecoveryApi.failure(), RecoveryApi.input(3))
             release.countDown()
             f.idle()
             assertEquals(1, f.remote.resets.size)
             assertTrue(f.remote.inputs.isEmpty())
-            assertEquals(
-                selection,
-                f.composer.uiState.value.recoveryResetNewerMessage[target.key],
-            )
+            assertEquals(selection, f.composer.uiState.value.recoveryResetNewerMessage[target.key])
             assertFalse(target.key in f.composer.uiState.value.recoveryFailures)
         }
     }
@@ -453,8 +426,8 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         recoveryTest(
             before = { api, remote, _ ->
                 remote.set(
-                    RecoveryApiFixture.input(),
-                    RecoveryApiFixture.failure(reason = "insufficient_credits"),
+                    RecoveryApi.input(),
+                    RecoveryApi.failure(reason = "insufficient_credits"),
                 )
                 api.interceptCommandPath("/api/billing/status") {
                     billingAttempts.incrementAndGet()
@@ -503,14 +476,12 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         recoveryTest(
             before = { api, remote, _ ->
                 remote.set(
-                    RecoveryApiFixture.input(),
-                    RecoveryApiFixture.failure(reason = "insufficient_credits"),
+                    RecoveryApi.input(),
+                    RecoveryApi.failure(reason = "insufficient_credits"),
                 )
                 api.interceptCommandPath("/api/billing/status") {
                     if (billingReads.incrementAndGet() >= 2) {
-                        jsonResponse(
-                            RecoveryApiFixture.billing.replace("\"credits\":0", "\"credits\":42"),
-                        )
+                        jsonResponse(RecoveryApi.billing.replace("\"credits\":0", "\"credits\":42"))
                     } else null
                 }
             },

@@ -490,6 +490,17 @@ describe("okou workflow automations", () => {
       scheduleSummary: "0 9 * * 1-5 (UTC)",
     });
 
+    // This occurrence is already due, but the scheduler has not claimed it.
+    mockNow(new Date("2026-06-26T09:00:15.000Z"));
+    const repeated = await accept(
+      automations.enable({
+        headers: AUTH_HEADERS,
+        params: { id: created.body.id },
+      }),
+      [200],
+    );
+    expect(repeated.body.nextRunAt).toBe(created.body.nextRunAt);
+
     const disabled = await accept(
       automations.disable({
         headers: AUTH_HEADERS,
@@ -517,7 +528,7 @@ describe("okou workflow automations", () => {
     });
   });
 
-  it("workflow-automations-002 notifies the delivery chat and lists the edited schedule alongside other rules", async () => {
+  it("workflow-automations-002 keeps the due time and notifies the delivery chat once when a cron edit is retried", async () => {
     const { setupOrgWorkflow, asActor, automations } = setupClients();
     const { actor, workflowId, workflowName } = await setupOrgWorkflow({
       tier: "team",
@@ -575,27 +586,31 @@ describe("okou workflow automations", () => {
     expect(cron.body.chatThreadId).toBe(threadId);
 
     const publications = captureAblyPublications(context);
-    const updated = await accept(
-      automations.update({
-        headers: AUTH_HEADERS,
-        params: { id: cron.body.id },
-        body: {
-          schedule: {
-            type: "cron",
-            cronExpression: "0 10 * * *",
-            timezone: "UTC",
-          },
+    const edit = {
+      headers: AUTH_HEADERS,
+      params: { id: cron.body.id },
+      body: {
+        schedule: {
+          type: "cron",
+          cronExpression: "0 10 * * *",
+          timezone: "UTC",
         },
-      }),
-      [200],
-    );
+      },
+    } as const;
+    mockNow(new Date("2030-01-01T09:59:59.000Z"));
+    const updated = await accept(automations.update(edit), [200]);
     expect(updated.body).toMatchObject({
       chatThreadId: threadId,
       scheduleSummary: "0 10 * * * (UTC)",
+      nextRunAt: "2030-01-01T10:00:00.000Z",
     });
-    expect(chatAutomationChanges(publications)).toStrictEqual([
-      chatAutomationChangeFor(actor, threadId),
-    ]);
+    const change = chatAutomationChangeFor(actor, threadId);
+    expect(chatAutomationChanges(publications)).toStrictEqual([change]);
+
+    mockNow(new Date("2030-01-01T10:00:01.000Z"));
+    const retried = await accept(automations.update(edit), [200]);
+    expect(retried.body).toStrictEqual(updated.body);
+    expect(chatAutomationChanges(publications)).toStrictEqual([change]);
 
     const listed = await accept(
       automations.listForChatThread({
@@ -617,8 +632,94 @@ describe("okou workflow automations", () => {
       kind: "schedule",
       chatThreadId: threadId,
       scheduleSummary: "0 10 * * * (UTC)",
+      nextRunAt: updated.body.nextRunAt,
       workflow: { id: workflowId, name: workflowName },
     });
+  });
+
+  it.each(["enable", "disable"] as const)(
+    "keeps the saved cron and next run consistent when an edit races with %s",
+    async (action) => {
+      mockNow(new Date("2030-01-01T12:00:00.000Z"));
+      const { setupOrgWorkflow, automations } = setupClients();
+      const { workflowId } = await setupOrgWorkflow();
+      const schedule = {
+        type: "cron",
+        cronExpression: "5 * * * *",
+        timezone: "UTC",
+      } as const;
+      const replacement = { ...schedule, cronExpression: "35 * * * *" };
+      const enabled = action === "disable";
+      const { body: created } = await accept(
+        automations.create({
+          headers: AUTH_HEADERS,
+          params: { workflowId },
+          body: { kind: "schedule", enabled, schedule },
+        }),
+        [201],
+      );
+      const request = { headers: AUTH_HEADERS, params: { id: created.id } };
+      const [toggle, edit] = await Promise.all([
+        accept(automations[action](request), [200, 409]),
+        accept(
+          automations.update({ ...request, body: { schedule: replacement } }),
+          [200, 409],
+        ),
+      ]);
+      expect([toggle.status, edit.status]).toContain(200);
+
+      const { body: saved } = await accept(automations.get(request), [200]);
+      const expectedEnabled = toggle.status === 200 ? !enabled : enabled;
+      const nextRunAt =
+        edit.status === 200
+          ? "2030-01-01T12:35:00.000Z"
+          : "2030-01-01T12:05:00.000Z";
+      expect(saved).toMatchObject({
+        enabled: expectedEnabled,
+        schedule: edit.status === 200 ? replacement : schedule,
+        nextRunAt: expectedEnabled ? nextRunAt : null,
+      });
+    },
+  );
+
+  it("notifies the delivery chat once per schedule change across concurrent and repeated requests", async () => {
+    const { setupOrgWorkflow, automations } = setupClients();
+    const { actor, workflowId } = await setupOrgWorkflow({ tier: "team" });
+    const create = { headers: AUTH_HEADERS, params: { workflowId } };
+    // A webhook binds the workflow's delivery thread before the first run.
+    await accept(
+      automations.create({
+        ...create,
+        body: { kind: "event", eventType: "webhook-received" },
+      }),
+      [201],
+    );
+    const { body: schedule } = await accept(
+      automations.create({
+        ...create,
+        body: { schedule: { type: "loop", intervalSeconds: 60 } },
+      }),
+      [201],
+    );
+    if (!schedule.chatThreadId) {
+      throw new Error("Expected a bound schedule");
+    }
+    const request = { headers: AUTH_HEADERS, params: { id: schedule.id } };
+    const publications = captureAblyPublications(context);
+    const change = chatAutomationChangeFor(actor, schedule.chatThreadId);
+    for (const action of ["disable", "enable"] as const) {
+      const toggle = () => {
+        return accept(automations[action](request), [200]);
+      };
+      const [first, concurrent] = await Promise.all([toggle(), toggle()]);
+      const repeated = await toggle();
+      expect(first.body.enabled).toBe(action === "enable");
+      expect(concurrent.body).toStrictEqual(first.body);
+      expect(repeated.body).toStrictEqual(first.body);
+      expect(chatAutomationChanges(publications)).toStrictEqual(
+        action === "disable" ? [change] : [change, change],
+      );
+    }
   });
 
   it("workflow-automations-003 (1/3) shares one destination thread across concurrent webhook automation creates", async () => {
@@ -2557,6 +2658,15 @@ describe("okou workflow automations", () => {
       [201],
     );
     expect(peerAutomation.body.ownerUserId).toBe(peer.userId);
+
+    // The owner's loop is already enabled. A no-op still requires ownership.
+    await accept(
+      automations.enable({
+        headers: AUTH_HEADERS,
+        params: { id: ownerAutomation.body.id },
+      }),
+      [403],
+    );
 
     const deleteOwnerAttempt = await accept(
       automations.delete({

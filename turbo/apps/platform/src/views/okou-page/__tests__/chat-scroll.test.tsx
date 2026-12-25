@@ -15,7 +15,15 @@ import {
 } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  chatEventRowsResponse,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
+import {
+  continuityEventRow,
+  continuityThread,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
 import {
   findFastControl,
   queryFastControl,
@@ -203,8 +211,9 @@ async function openPagedHistory(
   height = () => {
     return 600;
   },
+  width?: () => number,
 ) {
-  mockChatGeometry(height, 100);
+  mockChatGeometry(height, 100, width);
   context.mocks.api(chatThreadEventsContract.catchUp, ({ body, respond }) => {
     const rows = mockChatEventRows(
       normalizeMockChatEvents(events, RUN_THREAD_ID),
@@ -234,6 +243,13 @@ function expectTail(pane: HTMLElement) {
   return waitFor(() => {
     expect(pane.scrollTop).toBe(pane.scrollHeight - pane.clientHeight);
   });
+}
+
+function jumpToHistoryOffset(pane: HTMLElement, top: number) {
+  fireEvent.wheel(pane, { deltaY: top - pane.scrollTop });
+  pane.scrollTop = top;
+  fireEvent.scroll(pane);
+  fireEvent(pane, new Event("scrollend"));
 }
 
 test.each([19, 20])(
@@ -417,6 +433,42 @@ test("A tall transcript fills its visible history and remains pinned when a new 
   expect(transcript.queryByText("Locator answer 1")).toBeNull();
 });
 
+test("Jumping through resized history discards page heights measured at the previous width", async () => {
+  // Of seven equal pages, the initial viewport mounts the last two.
+  let width = 800;
+  const pane = await openPagedHistory(pagedTurns(28), undefined, () => {
+    return width;
+  });
+  const transcript = within(pane);
+  await transcript.findByText("Locator answer 28");
+  await expectTail(pane);
+  const before = requiredElement('[data-transcript-spacer="before"]', pane);
+  const after = requiredElement('[data-transcript-spacer="after"]', pane);
+  const initialEstimate = before.getBoundingClientRect().height;
+  const estimatedPageHeight = initialEstimate / 5;
+  fireEvent.scroll(pane);
+  jumpToHistoryOffset(pane, 0);
+  await transcript.findByText("Locator question 1");
+  await waitFor(() => {
+    expect(after.getBoundingClientRect().height).toBeGreaterThan(
+      initialEstimate,
+    );
+  });
+  width = 400;
+  fireEvent.resize(window);
+  // Seek halfway into the fourth page, with two pages offscreen on either side.
+  const thirdPageTop = pane.scrollTop + after.getBoundingClientRect().top;
+  jumpToHistoryOffset(pane, thirdPageTop + 1.5 * estimatedPageHeight);
+  await transcript.findByText("Locator question 15");
+  await waitFor(() => {
+    expect(messageOffset("Locator question 15", pane)).toBe(0);
+    // Only the head has been measured at the new width.
+    expect(before.getBoundingClientRect().height).toBeGreaterThan(
+      after.getBoundingClientRect().height,
+    );
+  });
+});
+
 test("Scrolling back to the beginning keeps that turn mounted until the reader returns to the new reply", async () => {
   const image = "https://diagram.example.test/freight.png";
   const decodedImages: string[] = [];
@@ -482,6 +534,77 @@ test("Scrolling back to the beginning keeps that turn mounted until the reader r
     expect.stringContaining("Locator answer 27"),
   ]);
   expect(decodedImages).not.toContain(image);
+});
+
+test("A late response from the previous chat leaves the current history and its reading position intact", async () => {
+  mockChatGeometry();
+  const old = continuityThread(897, 1, "Dispatch notes");
+  const current = continuityThread(897, 2, "Freight ledger");
+  const { pageOptions } = installContinuityWorkspace(context, {
+    caseId: 897,
+    threads: [old, current],
+  });
+  const dispatch = continuityEventRow(897, 1, old.id, "output.message", {
+    runId: crypto.randomUUID(),
+    payload: { content: "Dispatch confirmed" },
+  });
+  const ledger = mockChatEventRows(
+    normalizeMockChatEvents(pagedTurns(16), current.id),
+  );
+  const requested = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const responded = context.mocks.deferred<void>();
+  context.mocks.api(
+    chatThreadEventsContract.rows,
+    async ({ params, query, respond }) => {
+      const previous = params.threadId === old.id;
+      if (previous) {
+        if (!requested.settled()) {
+          requested.resolve();
+        }
+        await release.promise;
+      }
+      const rows = (previous ? [dispatch] : ledger).filter((row) => {
+        return row.seqId > query.sinceSeqId;
+      });
+      const result = respond(200, chatEventRowsResponse(rows, query));
+      if (previous && !responded.settled()) {
+        responded.resolve();
+      }
+      return result;
+    },
+  );
+  await setupPage({ context, ...pageOptions, path: "/" });
+  click(await findFastControl("link", "Dispatch notes"));
+  try {
+    await requested.promise;
+    click(await findFastControl("link", "Freight ledger"));
+    await screen.findByText("Locator answer 16");
+    const pane = requiredElement("[data-scroll-container]");
+    await expectTail(pane);
+    fireEvent.scroll(pane);
+    jumpToHistoryOffset(pane, 0);
+    await within(pane).findByText("Locator question 1");
+  } finally {
+    release.resolve();
+  }
+  await responded.promise;
+  ledger.push(
+    ...mockChatEventRows(normalizeMockChatEvents(pagedTurn(17), current.id)),
+  );
+  publishRunUpdate(current.id);
+  await waitFor(() => {
+    expect(
+      document.querySelector('[data-locator-tick][data-turn-index="16"]'),
+    ).toBeInTheDocument();
+  });
+  const pane = requiredElement("[data-scroll-container]");
+  expect(messageOffset("Locator question 1", pane)).toBe(0);
+  expect(screen.queryByText("Dispatch confirmed")).toBeNull();
+  click(await findFastControl("button", "Scroll to bottom"));
+  await within(pane).findByText("Locator answer 17");
+  await expectTail(pane);
+  expect(location.pathname).toBe("/chats/" + current.id);
 });
 
 test("Closing Automations preserves a history reader's visible answer and distance from the bottom", async () => {

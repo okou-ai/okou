@@ -74,7 +74,6 @@ const loadOptions$ = command(
   },
 );
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.options$
 function mailboxForm() {
   const options$ = state<Promise<GmailOptions> | null>(null);
   const selectedId$ = state<string | null>(null);
@@ -94,7 +93,19 @@ function mailboxForm() {
     }),
   );
   const authorize$ = gmailAuthorization(reset$);
-  return { mount$, options$, selectedId$, authorize$ };
+  return {
+    mount$,
+    options$: computed((get) => {
+      return get(options$);
+    }),
+    selectedId$: computed((get) => {
+      return get(selectedId$);
+    }),
+    selectMailbox$: command(({ set }, id: string) => {
+      set(selectedId$, id);
+    }),
+    authorize$,
+  };
 }
 
 export const newGmailTrigger = mailboxForm();

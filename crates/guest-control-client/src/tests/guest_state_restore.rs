@@ -193,35 +193,25 @@ async fn guest_state_restore_surfaces_guest_error_and_malformed_result() {
 async fn guest_state_restore_timeout_abandons_connection_for_parking() {
     let (host, mut guest) = setup_host_and_mock_guest().await;
     let entropy = entropy();
-    let timeout = Duration::from_millis(20);
-    tokio::time::pause();
+    let timeout = Duration::from_secs(60);
     let request =
         host.guest_state_restore(1, 0, &entropy, GuestStateRestoreTimezone::None, 1, timeout);
     tokio::pin!(request);
     {
         let receipt = guest.expect_message(MSG_GUEST_STATE_RESTORE);
-        tokio::pin!(receipt);
-        // A Tokio timeout cannot bound this wait while its clock is frozen.
-        let receipt_started = std::time::Instant::now();
-        loop {
-            tokio::select! {
-                biased;
-                result = &mut request => {
-                    panic!("restore request completed before guest receipt: {result:?}");
-                }
-                _ = &mut receipt => break,
-                // Keep paused time from auto-advancing through real socket I/O.
-                () = tokio::task::yield_now() => {
-                    assert!(
-                        receipt_started.elapsed() < Duration::from_secs(5),
-                        "timed out waiting for the guest to receive the restore request"
-                    );
-                }
+        tokio::select! {
+            biased;
+            result = &mut request => {
+                panic!("restore request completed before guest receipt: {result:?}");
+            }
+            received = tokio::time::timeout(Duration::from_secs(5), receipt) => {
+                received.expect("timed out waiting for the guest to receive the restore request");
             }
         }
     }
 
     // Leave the request unpolled during the jump, then resume before cleanup.
+    tokio::time::pause();
     tokio::time::advance(timeout + Duration::from_millis(1)).await;
     tokio::time::resume();
     let error = request.await.unwrap_err();

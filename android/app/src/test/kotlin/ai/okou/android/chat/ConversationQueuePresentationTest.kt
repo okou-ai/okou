@@ -1,11 +1,7 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.displayedBounds
-import ai.okou.android.withTestFontScale
-import ai.okou.android.withTouchMode
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -16,15 +12,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertHeightIsEqualTo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
@@ -172,10 +160,8 @@ internal class ConversationQueuePresentationTest : ActivityComposeFixture() {
             queue().performScrollToIndex(2)
             val lastRowBounds = queueItem(2).displayedBounds()
             val noticeBounds = tag("queue_control_feedback").displayedBounds()
-            assertTrue(
-                "Notice $noticeBounds covers the last queue row $lastRowBounds",
-                lastRowBounds.bottom <= noticeBounds.top,
-            )
+            val diagnostic = "Notice $noticeBounds covers the last queue row $lastRowBounds"
+            assertTrue(diagnostic, lastRowBounds.bottom <= noticeBounds.top)
             compose.runOnIdle { checkNotNull(feedback.currentSnackbarData).dismiss() }
             text(message).assertDoesNotExist()
             row.assertIsFocused()

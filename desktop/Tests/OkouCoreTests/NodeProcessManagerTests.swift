@@ -171,8 +171,48 @@ final class NodeProcessManagerTests: XCTestCase {
       String(decoding: NodeControlMessage.accessRevoked.line, as: UTF8.self),
       "{\"type\":\"accessRevoked\"}\n")
     XCTAssertEqual(
+      String(decoding: NodeControlMessage.refreshLocalAgentHooks.line, as: UTF8.self),
+      "{\"type\":\"refreshLocalAgentHooks\"}\n")
+    XCTAssertEqual(
       String(decoding: NodeControlMessage.goaway(reason: "shutdown").line, as: UTF8.self),
       "{\"reason\":\"shutdown\",\"type\":\"goaway\"}\n")
+  }
+
+  func testLocalAgentHooksHealthClassifiesDetectedAndPendingHarnesses() throws {
+    let none = try JSONDecoder().decode(
+      LocalAgentHooksHealth.self,
+      from: Data(#"{"claude":"cli_not_found","codex":"cli_not_found","antigravity":"cli_not_found"}"#.utf8))
+    XCTAssertFalse(none.hasDetectedTools)
+    XCTAssertFalse(none.allReady)
+    XCTAssertFalse(none.anyReady)
+
+    let outdated = try JSONDecoder().decode(
+      LocalAgentHooksHealth.self,
+      from: Data(#"{"claude":"ready","codex":"outdated","antigravity":"cli_not_found"}"#.utf8))
+    XCTAssertTrue(outdated.hasDetectedTools)
+    XCTAssertFalse(outdated.allReady)
+    XCTAssertTrue(outdated.anyReady)
+    XCTAssertTrue(outdated.needsUpdate)
+    XCTAssertEqual(outdated.detectedNames, ["Claude Code", "Codex"])
+    XCTAssertEqual(outdated.pendingNames, ["Codex"])
+
+    let installResult = try JSONDecoder().decode(
+      LocalAgentHooksInstallResult.self,
+      from: Data(
+        #"{"health":{"claude":"ready","codex":"ready","antigravity":"cli_not_found"},"codexNeedsManualTrust":true}"#
+          .utf8))
+    XCTAssertTrue(installResult.health.allReady)
+    XCTAssertTrue(installResult.codexNeedsManualTrust)
+  }
+
+  func testRefreshLocalAgentHooksSendsControlMessageWhenReady() async throws {
+    let recorder = NodeLaunchRecorder()
+    let manager = makeManager(recorder)
+    _ = await manager.start()
+    let node = try XCTUnwrap(recorder.processes.first)
+    await manager.refreshLocalAgentHooks()
+    XCTAssertTrue(node.messageTypes.contains("refreshLocalAgentHooks"))
+    await manager.stop()
   }
 
   func testReadyLineParsing() {
@@ -395,6 +435,7 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(
       started,
       [
+        "node.local-agent.v1",
         "node.resources.v1",
         "node.service.v1",
         "node.terminal.v1",

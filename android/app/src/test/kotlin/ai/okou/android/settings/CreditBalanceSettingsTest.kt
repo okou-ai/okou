@@ -2,36 +2,19 @@
 
 package ai.okou.android.settings
 
-import ai.okou.android.SettingsApiFixture
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.completeOnExit
-import ai.okou.android.joinFixtureJobs
-import ai.okou.android.runStep
+import ai.okou.android.settings.CreditBalanceSettings as BalanceSettings
 import ai.okou.android.state.SettingsDestination as Dest
-import ai.okou.android.withFixtureScope
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
@@ -66,18 +49,14 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
         WorkspaceCreditSummary(amount, emptyList()).also {
             save(
                 id,
-                CreditBalanceSettings.WORKSPACE_CREDITS_CACHE_KEY,
+                BalanceSettings.WORKSPACE_CREDITS_CACHE_KEY,
                 WorkspaceCreditSummary.serializer(),
                 ConfirmedSetting(it, 0L),
             )
         }
 
     private suspend fun WorkspaceSettingsCache.loadCredits(id: WorkspaceIdentity) =
-        load(
-            id,
-            CreditBalanceSettings.WORKSPACE_CREDITS_CACHE_KEY,
-            WorkspaceCreditSummary.serializer(),
-        )
+        load(id, BalanceSettings.WORKSPACE_CREDITS_CACHE_KEY, WorkspaceCreditSummary.serializer())
 
     private val billingChange = WorkspaceSettingsRealtimeInvalidation(billing = true)
 
@@ -250,14 +229,12 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             val writer = WorkspaceSettingsCache.create(writerScope) { file }
             writer.save(
                 api.identity,
-                CreditBalanceSettings.USAGE_PACK_CACHE_KEY,
+                BalanceSettings.USAGE_PACK_CACHE_KEY,
                 ser,
                 ConfirmedSetting(saved, 0),
             )
-            assertEquals(
-                saved,
-                writer.load(api.identity, CreditBalanceSettings.USAGE_PACK_CACHE_KEY, ser)?.value,
-            )
+            val actual = writer.load(api.identity, BalanceSettings.USAGE_PACK_CACHE_KEY, ser)?.value
+            assertEquals(saved, actual)
         }
         runCurrent()
         val cache = settingsCache(file)
@@ -267,10 +244,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 api.identity.copy(workspaceId = "other-workspace"),
                 api.identity.copy(authorizationScope = "other-access"),
             )) {
-            assertNull(
-                "identity=$id",
-                cache.load(id, CreditBalanceSettings.USAGE_PACK_CACHE_KEY, ser),
-            )
+            assertNull("identity=$id", cache.load(id, BalanceSettings.USAGE_PACK_CACHE_KEY, ser))
         }
         var time = 600_000L
         val reply = CompletableDeferred<UsagePackCreditsResponse>()
@@ -596,7 +570,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             // persisted personal cache must still confirm memberCredits over the network.
             cache.save(
                 api.identity,
-                CreditBalanceSettings.USAGE_PACK_CACHE_KEY,
+                BalanceSettings.USAGE_PACK_CACHE_KEY,
                 UsagePackCredits.serializer(),
                 ConfirmedSetting(UsagePackCredits(860, 800, 60), 1_000L),
             )
@@ -667,8 +641,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
 
             // A non-admin never populates memberCredits or requests workspace billing.
             val billingBefore = fixture.billingReads.get()
-            val nonAdmin = settings(api, admin = false)
-            val memberState = nonAdmin.openPack()
+            val memberState = settings(api, admin = false).openPack()
             assertEquals(860L, memberState.usagePack.value?.totalCredits)
             assertNull(memberState.memberCredits.value)
             assertFalse(memberState.showMemberCreditBalances)
@@ -682,10 +655,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             var authorized = true
             val omittedService =
                 api.service.onPack {
-                    UsagePackCreditsResponse(
-                        personal = UsagePackCredits(860, 800, 60),
-                        memberCredits = null,
-                    )
+                    UsagePackCreditsResponse(personal = UsagePackCredits(860, 800, 60))
                 }
             val omittedModel = settings(api, service = omittedService, admin = true)
             omittedModel.visible(Dest.MemberCreditBalances)
@@ -767,8 +737,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             m.creditBalance.dismissRefreshFailure(firstFailure)
             assertNull(m.credit.refreshFailure)
             invalidations.emit(billingChange)
-            val repeated = m.awaitRefreshFailure()
-            assertNotSame(firstFailure, repeated)
+            assertNotSame(firstFailure, m.awaitRefreshFailure())
 
             // Subsequent realtime billing recovery clears the stale failure notice.
             fixture.usagePackStatus = 200
@@ -783,8 +752,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             fixture.usagePackStatus = 400
             fixture.billingStatus = 400
             invalidations.emit(billingChange)
-            val secondFailure = m.awaitRefreshFailure()
-            assertNotSame(firstFailure, secondFailure)
+            assertNotSame(firstFailure, m.awaitRefreshFailure())
         }
 
     @Test
@@ -821,8 +789,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 assertSame(notice, partial.refreshFailure)
 
                 releaseBilling.complete(Unit)
-                val recovered = m.awaitCredit { !it.workspaceCredits.unavailable }
-                assertNull(recovered.refreshFailure)
+                assertNull(m.awaitCredit { !it.workspaceCredits.unavailable }.refreshFailure)
             }
         }
 
@@ -839,8 +806,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             // balance is clean, the cached-balance Snackbar must clear instead of persisting.
             fixture.usagePackStatus = 403
             invalidations.emit(billingChange)
-            val packDenied = m.awaitCredit { it.usagePack.initialFailure }
-            assertNull(packDenied.refreshFailure)
+            assertNull(m.awaitCredit { it.usagePack.initialFailure }.refreshFailure)
 
             // Restore both, fail cached workspace balance, then clear it via 403 -> clears
             // Snackbar too.
@@ -855,8 +821,7 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
             assertSame(workspaceNotice, m.credit.refreshFailure)
             fixture.billingStatus = 403
             invalidations.emit(billingChange)
-            val workspaceDenied = m.awaitCredit { it.workspaceCredits.initialFailure }
-            assertNull(workspaceDenied.refreshFailure)
+            assertNull(m.awaitCredit { it.workspaceCredits.initialFailure }.refreshFailure)
         }
 
     @Test
@@ -877,7 +842,6 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
 
             fixture.usagePackStatus = 400
             invalidations.emit(billingChange)
-            val personalNotice = m.awaitRefreshFailure()
-            assertNotSame(workspaceNotice, personalNotice)
+            assertNotSame(workspaceNotice, m.awaitRefreshFailure())
         }
 }

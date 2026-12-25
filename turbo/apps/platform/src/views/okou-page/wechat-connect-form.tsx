@@ -35,7 +35,7 @@ export function WechatConnectForm({
           <Loader2 className="size-6 animate-spin" aria-hidden="true" />
         ) : null}
         {flow.attempt && !needsNewSession ? (
-          <div className="rounded-xl bg-white p-3">
+          <div className="rounded-xl bg-[#ffffff] p-3">
             <QRCodeSVG
               value={flow.attempt.qrContent}
               size={180}

@@ -18,4 +18,9 @@
     <string name="inline_reference_folder">Folder</string>
     <string name="inline_reference_skill">Skill</string>
     <string name="composer_suggestions_dismiss">Dismiss suggestions</string>
+    <string name="composer_chrome_profiles">Chrome profiles</string>
+    <string name="composer_chrome_apply">Apply</string>
+    <string name="composer_chrome_unavailable">Check Computer Control and connect a Chrome profile in Okou Desktop.</string>
+    <string name="composer_chrome_missing">%1$s · Unavailable</string>
+    <string name="composer_chrome_changed">The draft changed. Reopen Add to chat.</string>
 </resources>

@@ -14,15 +14,9 @@ import ai.okou.android.ChatReplayFixture.row
 import ai.okou.android.ChatReplayFixture.snapshot
 import ai.okou.android.ChatReplayFixture.time
 import ai.okou.android.ChatReplayFixture.uuid as id
-import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemModelSettingsValueEffort
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.ChatEventsEventsItemVariant1
-import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SetThreadModelRequestCodexServiceTier
-import ai.okou.android.api.generated.SetThreadModelRequestReasoningEffort
+import ai.okou.android.api.generated.*
+import ai.okou.android.api.generated.ChatEventsEventsItemVariant1Kind as EventKind
+import ai.okou.android.chat.ChatRowAction as Action
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -33,20 +27,20 @@ class ChatListProjectionTest {
         projection.showOutgoing(id(2001), id(1))
         assertThreadOrder(projection.rows().threads, 1, 3, 2)
 
-        val rename = edit(1, 1001, ChatRowAction.Rename, "Sent chat")
+        val rename = edit(1, 1001, Action.Rename, "Sent chat")
         projection.addEdits(listOf(rename), optimistic = false)
         projection.acknowledgeRename(rename)
-        projection.addEdits(listOf(edit(3, 1002, ChatRowAction.Mute)))
+        projection.addEdits(listOf(edit(3, 1002, Action.Mute)))
         val withoutPins = projection.rows()
         assertThreadOrder(withoutPins.threads, 1, 3, 2)
         assertEquals("Sent chat", withoutPins.threads.first().title)
         assertEquals(true, withoutPins.threads[1].muted)
 
-        val pin = edit(2, 1003, ChatRowAction.Pin, "a0")
+        val pin = edit(2, 1003, Action.Pin, "a0")
         projection.addEdits(listOf(pin))
         assertThreadOrder(projection.rows().threads, 2, 1, 3)
         projection.showOutgoing(id(2002), id(3))
-        projection.addEdits(listOf(edit(1, 1004, ChatRowAction.Archive)))
+        projection.addEdits(listOf(edit(1, 1004, Action.Archive)))
         assertThreadOrder(projection.rows().threads, 2, 3, 1)
 
         projection.discardEdits(listOf(pin))
@@ -63,17 +57,17 @@ class ChatListProjectionTest {
     fun renameAcknowledgementSurvivesSameRowPinAndUnpinWithoutRevivingSupersededTitles() {
         val original = row(1)
         val projection = projection(original, row(2, "a1"), row(3))
-        val pin = edit(1, 1001, ChatRowAction.Pin, "a0")
+        val pin = edit(1, 1001, Action.Pin, "a0")
         projection.addEdits(listOf(pin))
         assertThreadOrder(projection.rows().threads, 1, 2, 3)
 
-        val rename = edit(1, 1002, ChatRowAction.Rename, "Saved title")
+        val rename = edit(1, 1002, Action.Rename, "Saved title")
         projection.addEdits(listOf(rename), optimistic = false)
         assertEquals(original.title, projection.rows().threads.first().title)
         projection.acknowledgeRename(rename)
         assertEquals("Saved title", projection.rows().threads.first().title)
 
-        val unpin = edit(1, 1003, ChatRowAction.Unpin)
+        val unpin = edit(1, 1003, Action.Unpin)
         projection.addEdits(listOf(unpin))
         val unpinned = projection.rows()
         assertThreadOrder(unpinned.threads, 2, 3, 1)
@@ -84,7 +78,7 @@ class ChatListProjectionTest {
         projection.discardEdits(listOf(pin))
         assertEquals("Saved title", projection.rows().threads.last().title)
 
-        val newerRename = edit(1, 1004, ChatRowAction.Rename, "Second submitted title")
+        val newerRename = edit(1, 1004, Action.Rename, "Second submitted title")
         projection.addEdits(listOf(newerRename), optimistic = false)
         val replacement =
             snapshot(
@@ -106,7 +100,7 @@ class ChatListProjectionTest {
     fun replacementBaselinesRefreshMetadataAndMembershipWhileOrderingRemainsPending() {
         val initial = listOf(row(1, "a1"), row(2), row(3))
         val projection = projection(*initial.toTypedArray())
-        projection.addEdits(listOf(edit(2, 1001, ChatRowAction.Pin, "a0")))
+        projection.addEdits(listOf(edit(2, 1001, Action.Pin, "a0")))
         projection.showOutgoing(id(2001), id(3))
         assertThreadOrder(projection.rows().threads, 2, 1, 3)
 
@@ -138,12 +132,12 @@ class ChatListProjectionTest {
     fun observingAnOlderPinEditPreservesANewerIntentUntilItsOwnCanonicalEvent() {
         val baseline = snapshot(listOf(row(1, "a0"), row(2, "a1"), row(3, "a2")))
         val projection = ChatListProjection().apply { restore(baseline, replayChatList(baseline)) }
-        val unpin = edit(1, 1001, ChatRowAction.Unpin)
-        val repin = edit(1, 1002, ChatRowAction.Pin, "a3")
+        val unpin = edit(1, 1001, Action.Unpin)
+        val repin = edit(1, 1002, Action.Pin, "a3")
         projection.addEdits(listOf(unpin, repin))
         assertEquals("a3", projection.rows().threads.last().pinOrder)
 
-        val unpinnedEvent = event(unpin, 101, ChatEventsEventsItemVariant1Kind.UNPINNED)
+        val unpinnedEvent = event(unpin, 101, EventKind.UNPINNED)
         val firstRead = baseline.withEvents(unpinnedEvent)
         projection.read(firstRead)
         val stillPending = projection.rows()
@@ -151,7 +145,7 @@ class ChatListProjectionTest {
         assertNotNull(stillPending.threads.last().pinnedAt)
         assertEquals("a3", stillPending.threads.last().pinOrder)
 
-        val pinnedEvent = event(repin, 102, ChatEventsEventsItemVariant1Kind.PINNED, "a0V")
+        val pinnedEvent = event(repin, 102, EventKind.PINNED, "a0V")
         projection.read(baseline.withEvents(unpinnedEvent, pinnedEvent))
         val confirmed = projection.rows()
         assertThreadOrder(confirmed.threads, 1, 2, 3)
@@ -166,12 +160,7 @@ class ChatListProjectionTest {
             ChatPinOrder.move(projection.rows().threads, id(4), id(3), before = false).mapIndexed {
                 index,
                 update ->
-                ChatRowEdit(
-                    update.threadId,
-                    id(1001 + index),
-                    ChatRowAction.MovePinDown,
-                    update.pinOrder,
-                )
+                ChatRowEdit(update.threadId, id(1001 + index), Action.MovePinDown, update.pinOrder)
             }
         projection.addEdits(edits)
         assertThreadOrder(projection.rows().threads, 3, 4, 2, 1)
@@ -183,11 +172,7 @@ class ChatListProjectionTest {
         assertEquals(listOf("a0", "a0", "a0", "a3"), partial.threads.map { it.pinOrder })
 
         projection.confirmEdits(listOf(submitted))
-        projection.read(
-            baseline.withEvents(
-                event(submitted, 101, ChatEventsEventsItemVariant1Kind.SORT_TOUCHED, "a4"),
-            ),
-        )
+        projection.read(baseline.withEvents(event(submitted, 101, EventKind.SORT_TOUCHED, "a4")))
         assertEquals("a4", projection.rows().threads.last().pinOrder)
     }
 
@@ -211,11 +196,7 @@ class ChatListProjectionTest {
         assertThreadOrder(projection.rows().threads, 1, 2, 4, 3)
 
         val sortEvent =
-            event(
-                    ChatRowEdit(id(2), firstSend, ChatRowAction.Pin),
-                    101,
-                    ChatEventsEventsItemVariant1Kind.SORT_TOUCHED,
-                )
+            event(ChatRowEdit(id(2), firstSend, Action.Pin), 101, EventKind.SORT_TOUCHED)
                 .copy(createdAt = time(1))
         projection.read(baseline.withEvents(sortEvent))
         assertThreadOrder(projection.rows().threads, 1, 4, 3, 2)
@@ -245,10 +226,8 @@ class ChatListProjectionTest {
         projection.read(snapshot(listOf(initial), seq = 101), acknowledgedBeforeRead = beforeWrite)
         val projected = projection.rows().threads.single()
         assertEquals("codex/test", projected.selectedModel)
-        assertEquals(
-            ChatArchiveChatThreadsItemModelSettingsValueEffort.HIGH,
-            projected.modelSettings?.get("codex/test")?.effort,
-        )
+        val actualEffort = projected.modelSettings?.get("codex/test")?.effort
+        assertEquals(ChatArchiveChatThreadsItemModelSettingsValueEffort.HIGH, actualEffort)
         assertEquals(ChatArchiveChatThreadsItemServiceTier.PRIORITY, projected.serviceTier)
 
         val confirmed = initial.copy(selectedModel = "codex/other")
@@ -405,10 +384,8 @@ class ChatListProjectionTest {
             assertEquals(listOf(ChatPinOrderUpdate(moved.id, expected)), updates)
         }
         val pins = listOf(legacy, moved)
-        assertEquals(
-            listOf(ChatPinOrderUpdate(moved.id, "a0")),
-            ChatPinOrder.move(pins, moved.id, legacy.id, before = true),
-        )
+        val expectedList = listOf(ChatPinOrderUpdate(moved.id, "a0"))
+        assertEquals(expectedList, ChatPinOrder.move(pins, moved.id, legacy.id, before = true))
     }
 
     @Test
@@ -560,10 +537,8 @@ class ChatListProjectionTest {
                     project(12, "Early", sortOrder = "Zz"),
                 )
                 .inProjectOrder()
-        assertEquals(
-            listOf("Early", "TieLow", "TieHigh", "Older", "Newer", "NonAscii"),
-            ordered.map { it.name },
-        )
+        val expected = listOf("Early", "TieLow", "TieHigh", "Older", "Newer", "NonAscii")
+        assertEquals(expected, ordered.map { it.name })
     }
 
     private fun assertThreadOrder(actual: List<ConfirmedChat>, vararg expected: Int) =
@@ -589,7 +564,7 @@ class ChatListProjectionTest {
     private fun event(
         edit: ChatRowEdit,
         seq: Long,
-        kind: ChatEventsEventsItemVariant1Kind,
+        kind: EventKind,
         pinOrder: String? = null,
     ) =
         ChatEventsEventsItemVariant1(

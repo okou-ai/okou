@@ -1,60 +1,23 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.WORKFLOW_RELEASE
-import ai.okou.android.WORKFLOW_SHARED
-import ai.okou.android.connectors.ConnectedService
-import ai.okou.android.connectors.ConnectorBrowse
-import ai.okou.android.connectors.ConnectorEntry
-import ai.okou.android.connectors.ConnectorRead
-import ai.okou.android.connectors.ConnectorTarget
-import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.*
+import ai.okou.android.connectors.*
 import ai.okou.android.designsystem.foundations.okouColors
-import ai.okou.android.resolvePalette
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withKeyboardInput
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHasNoClickAction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -90,12 +53,9 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
                 ConversationMessageRow(
                     entry,
                     links =
-                        ConversationLinkActions(
-                            open = { link, _ -> opened = link },
-                            restoreKey = null,
-                            restored = {},
-                            canOpenTrigger = { available.value },
-                        ),
+                        testLinkActions(canOpenTrigger = { available.value }) { link, _ ->
+                            opened = link
+                        },
                 )
         }
         val header = text("Morning digest")
@@ -126,12 +86,10 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val share = mutableStateOf(false)
         val directory = MutableStateFlow(ConnectorUiState())
         val workspace = mutableStateOf(directory)
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalWorkflowRecapCatalog provides workspace.value) {
-                    if (share.value) ConversationShareMessage(row.message)
-                    else ConversationMessageRow(row)
-                }
+        compose.setSystemThemedContent {
+            CompositionLocalProvider(LocalWorkflowRecapCatalog provides workspace.value) {
+                if (share.value) ConversationShareMessage(row.message)
+                else ConversationMessageRow(row)
             }
         }
         fun assertLabels(github: String, gmail: String) {
@@ -196,7 +154,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     fun appendingAConfirmationKeepsKeyboardFocusOnTheCard() = compose.withKeyboardInput {
         val card = recapEvent(1)
         val row = mutableStateOf(reply(card))
-        val links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {})
+        val links = testLinkActions()
         setThemedContent { ConversationMessageRow(row.value, links = links) }
         val header = text("Morning digest")
         header.performSemanticsAction(SemanticsActions.RequestFocus)
@@ -220,7 +178,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
             )
         val updated = recapEvent(3, content.replace("Morning digest", "Revised digest"))
         val row = mutableStateOf(reply(first, second))
-        val links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {})
+        val links = testLinkActions()
         setThemedContent {
             LazyColumn(reverseLayout = true) {
                 val entry = row.value
@@ -244,16 +202,12 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val row = mutableStateOf(reply(first, second, recapEvent(3, "Saved")))
         setThemedContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                ConversationMessageRow(
-                    row.value,
-                    artifactActions = ChatArtifactActions({ _, _ -> }, null, {}),
-                )
+                ConversationMessageRow(row.value, testArtifactActions())
             }
         }
         val firstCard = tag("message_${first.id}").getUnclippedBoundsInRoot()
         fun secondCard() = tag("message_${second.id}").getUnclippedBoundsInRoot()
-        fun gapBefore(label: String) =
-            text(label).getUnclippedBoundsInRoot().top - secondCard().bottom
+        fun gapBefore(label: String) = text(label).bounds().top - secondCard().bottom
         assertEquals(8.dp, secondCard().top - firstCard.bottom)
         assertEquals(12.dp, gapBefore("Saved"))
         row.value = reply(first, second, recapEvent(4, "[Report](/artifacts/aaaaaaaaaa.pdf)"))
@@ -264,20 +218,15 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
     fun replyActionsUseTheGapForTheLastVisibleBlock() {
         val card = recapEvent(1)
         val row = mutableStateOf(reply(card))
-        compose.setContent {
-            OkouTheme {
-                Column {
-                    Box(Modifier.spaceAfterFinalFrame()) { ConversationMessageRow(row.value) }
-                    ConversationReplyActions(ResolvedTurnActions(copyReply = row.value.results))
-                }
+        compose.setSystemThemedContent {
+            Column {
+                Box(Modifier.spaceAfterFinalFrame()) { ConversationMessageRow(row.value) }
+                ConversationReplyActions(ResolvedTurnActions(copyReply = row.value.results))
             }
         }
         fun gap() =
-            tag("conversation_reply_actions").getUnclippedBoundsInRoot().top -
-                compose
-                    .onNodeWithTag("message_${row.value.message.id}")
-                    .getUnclippedBoundsInRoot()
-                    .bottom
+            tag("conversation_reply_actions").bounds().top -
+                compose.onNodeWithTag("message_${row.value.message.id}").bounds().bottom
         assertEquals(12.dp, gap())
         row.value = reply(card, recapEvent(2, "Saved"))
         text("Saved").assertIsDisplayed()
@@ -316,11 +265,7 @@ internal class WorkflowRecapCardTest : ActivityComposeFixture() {
         val dark = mutableStateOf(false)
         setThemedContent(dark = { dark.value }, fontScale = 2f) {
             Column(Modifier.width(320.dp).verticalScroll(rememberScrollState()).padding(24.dp)) {
-                WorkflowRecapCard(
-                    recap,
-                    "idless",
-                    ConversationLinkActions({ _, _ -> error("No workflow") }, null, {}),
-                )
+                WorkflowRecapCard(recap, "idless", testLinkActions { _, _ -> error("No workflow") })
             }
         }
         for (night in listOf(false, true)) {

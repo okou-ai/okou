@@ -4,19 +4,14 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
+import ai.okou.android.push.ActiveChatNotification as ChatNotification
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.MockResponse
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -32,38 +27,29 @@ class AndroidNotificationReconcilerTest {
         threadId: String = UUID.randomUUID().toString(),
         runId: String = UUID.randomUUID().toString(),
         sessionId: String = "sess-${userId.substringAfterLast('-')}",
-    ) =
-        ActiveChatNotification(
-            tag,
-            userId,
-            threadId,
-            runId,
-            tag,
-            sessionId,
-            UUID.randomUUID().toString(),
-        )
+    ) = ChatNotification(tag, userId, threadId, runId, tag, sessionId, UUID.randomUUID().toString())
 
     private class FakeNotificationTray(
-        initial: List<ActiveChatNotification> = emptyList(),
-        private val beforeRead: (MutableList<ActiveChatNotification>) -> Unit = {},
+        initial: List<ChatNotification> = emptyList(),
+        private val beforeRead: (MutableList<ChatNotification>) -> Unit = {},
     ) : NotificationTrayStore {
         val items = initial.toMutableList()
         val cancelledTags = mutableListOf<String>()
         var reads = 0
 
-        override fun active(): List<ActiveChatNotification> {
+        override fun active(): List<ChatNotification> {
             beforeRead(items)
             reads++
             return items.toList()
         }
 
-        override fun post(payload: AndroidPushPayload, entry: ActiveChatNotification): Boolean {
+        override fun post(payload: AndroidPushPayload, entry: ChatNotification): Boolean {
             items.removeAll { it.tag == entry.tag }
             items += entry
             return true
         }
 
-        override fun cancel(entries: Collection<ActiveChatNotification>) {
+        override fun cancel(entries: Collection<ChatNotification>) {
             cancelledTags += entries.map { it.tag }
             items.removeAll(entries.toSet())
         }
@@ -78,9 +64,9 @@ class AndroidNotificationReconcilerTest {
     )
 
     private fun TestScope.harness(
-        authState: AuthenticationState = testPushAuthState("user-a", "sess-a", "org-a"),
-        initial: List<ActiveChatNotification> = emptyList(),
-        beforeRead: (MutableList<ActiveChatNotification>) -> Unit = {},
+        authState: AuthenticationState = testPushAuthState("user-a", "sess-a"),
+        initial: List<ChatNotification> = emptyList(),
+        beforeRead: (MutableList<ChatNotification>) -> Unit = {},
     ): Harness {
         val auth = FakePushAuthentication(authState)
         val service = FakeReconcileService()
@@ -170,10 +156,7 @@ class AndroidNotificationReconcilerTest {
 
     @Test
     fun signOutAndAccountSwitchClearPriorNotificationsLocallyWithoutHttp() = runTest {
-        val h =
-            harness(
-                initial = listOf(entry("user-a-1", "user-a"), entry("user-b-1", "user-b")),
-            )
+        val h = harness(initial = listOf(entry("user-a-1", "user-a"), entry("user-b-1", "user-b")))
         runStep { h.reconciler.start() }
 
         // Starting as user-a clears user-b locally and reconciles only user-a.
@@ -205,7 +188,7 @@ class AndroidNotificationReconcilerTest {
             PushNotificationReconcileResponse(emptyList())
         }
         h.store.items += entry(tag = "stale-a", userId = "user-a", sessionId = "sess-a2")
-        runStep { h.auth.state.value = testPushAuthState("user-a", "sess-a2", "org-a") }
+        runStep { h.auth.state.value = testPushAuthState("user-a", "sess-a2") }
         assertTrue(inFlightEntered.isCompleted)
 
         h.store.items += entry(tag = "active-b", userId = "user-b")
@@ -240,7 +223,7 @@ class AndroidNotificationReconcilerTest {
 
     @Test
     fun accountChangeDuringLocalTrayReadKeepsNewAccountsNotification() = runTest {
-        val previous = testPushAuthState("user-a", "sess-a", "org-a").copy(complete = false)
+        val previous = testPushAuthState("user-a", "sess-a").copy(complete = false)
         assertAccountTransitionDuringTrayRead(previous) { it == previous }
     }
 
@@ -295,9 +278,7 @@ class AndroidNotificationReconcilerTest {
 
         assertEquals(NotificationPostResult.Posted, h.tray.post(first))
         response.complete(
-            PushNotificationReconcileResponse(
-                listOf(first.notificationId, second.notificationId),
-            ),
+            PushNotificationReconcileResponse(listOf(first.notificationId, second.notificationId)),
         )
         job.join()
 
@@ -318,10 +299,8 @@ class AndroidNotificationReconcilerTest {
         assertEquals(1, h.service.requests.size)
 
         h.auth.state.value = testPushAuthState("user-b", "sess-b", "org-b")
-        assertEquals(
-            NotificationPostResult.Posted,
-            h.tray.post(payload.copy(userId = "user-b", workspaceId = "org-b")),
-        )
+        val actual = h.tray.post(payload.copy(userId = "user-b", workspaceId = "org-b"))
+        assertEquals(NotificationPostResult.Posted, actual)
         h.tray.clearSession(previous)
         response.complete(PushNotificationReconcileResponse(listOf(payload.notificationId)))
         job.join()
@@ -338,7 +317,7 @@ class AndroidNotificationReconcilerTest {
         assertEquals(NotificationPostResult.Posted, h.tray.post(runPayload("old-only")))
         assertEquals(NotificationPostResult.Posted, h.tray.post(repeated))
 
-        h.auth.state.value = testPushAuthState("user-a", "sess-a2", "org-a")
+        h.auth.state.value = testPushAuthState("user-a", "sess-a2")
         assertEquals(NotificationPostResult.Posted, h.tray.post(repeated))
         h.tray.clearSession(previous)
 
@@ -666,9 +645,7 @@ class AndroidNotificationReconcilerTest {
         now = 100L
         diagnostics.beginReceipt()(session, NotificationPostResult.ForegroundSuppressed)
         older(session, NotificationPostResult.Posted)
-        assertEquals(
-            PushDiagnosticEvent(100L, NotificationPostResult.ForegroundSuppressed),
-            diagnostics.snapshots.first().receipt,
-        )
+        val expected = PushDiagnosticEvent(100L, NotificationPostResult.ForegroundSuppressed)
+        assertEquals(expected, diagnostics.snapshots.first().receipt)
     }
 }

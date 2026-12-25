@@ -1,16 +1,10 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequest
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestOrganizationRole
-import ai.okou.android.api.generated.workflows.UpdateWorkflowAccessRequestVisibility
-import ai.okou.android.api.generated.workflows.WorkflowAccess
-import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
-import ai.okou.android.api.generated.workflows.WorkflowAccessVisibility
-import ai.okou.android.api.generated.workflows.WorkflowDetailFileContentsItem
-import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
-import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
-import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.workflows.*
+import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole as OrgRole
+import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem as FileItem
+import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility as Visibility
 import ai.okou.android.api.httpError
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.state.WorkflowTab
@@ -23,7 +17,7 @@ import org.junit.Test
 internal fun organizationEditorAccess(canManage: Boolean) =
     WorkflowAccess(
         WorkflowAccessVisibility.ORGANIZATION,
-        WorkflowAccessOrganizationRole.EDITOR,
+        OrgRole.EDITOR,
         canEdit = true,
         canManage = canManage,
     )
@@ -31,7 +25,7 @@ internal fun organizationEditorAccess(canManage: Boolean) =
 private val privateOwnerAccess =
     WorkflowAccess(
         WorkflowAccessVisibility.PRIVATE,
-        WorkflowAccessOrganizationRole.VIEWER,
+        OrgRole.VIEWER,
         canEdit = true,
         canManage = true,
     )
@@ -43,7 +37,7 @@ private fun WorkflowModelTestFixture.Service.installFile(
     val file = WorkflowDetailFileContentsItem(path, text)
     detail =
         detail.copy(
-            files = listOf(WorkflowDetailFilesItem(path, text.toByteArray().size.toDouble())),
+            files = listOf(FileItem(path, text.toByteArray().size.toDouble())),
             fileContents = listOf(file),
         )
     return file
@@ -104,16 +98,13 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals(WorkflowVisibility.Public, ui.catalog?.single()?.visibility)
         assertEquals(WorkflowDetailVisibility.PUBLIC, ui.detail?.visibility)
         assertTrue(service.workflowUpdates.isEmpty())
-        completeAndRun(
-            catalog,
-            listOf(service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)),
-        )
+        completeAndRun(catalog, listOf(service.summary.copy(visibility = Visibility.PUBLIC)))
         assertEquals(shared, ui.access)
     }
 
     private fun WorkflowTestScope.assertSharedDetail() {
         assertEquals(WorkflowDetailVisibility.PUBLIC, ui.detail?.visibility)
-        assertEquals(WorkflowAccessOrganizationRole.VIEWER, ui.access?.organizationRole)
+        assertEquals(OrgRole.VIEWER, ui.access?.organizationRole)
         assertEquals(1, service.detailReads)
     }
 
@@ -122,7 +113,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         val detail = service.holdDetail()
         val catalog = service.holdCatalog()
         openWorkflow()
-        val shared = service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)
+        val shared = service.summary.copy(visibility = Visibility.PUBLIC)
         completeAndRun(catalog, listOf(shared))
         completeAndRun(detail, service.detail)
         assertSharedDetail()
@@ -134,7 +125,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         openWorkflow()
         assertEquals(WorkflowDetailVisibility.PRIVATE, ui.detail?.visibility)
         assertNull(ui.access)
-        val shared = service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)
+        val shared = service.summary.copy(visibility = Visibility.PUBLIC)
         completeAndRun(catalog, listOf(shared))
         assertSharedDetail()
     }
@@ -151,7 +142,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
                     access(it)
                 }
                 openWorkflow()
-                val shared = service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)
+                val shared = service.summary.copy(visibility = Visibility.PUBLIC)
                 completeAndRun(catalog, listOf(shared))
                 assertNull(ui.access)
                 selectAndRun(workflowId, WorkflowTab.Automations)
@@ -171,7 +162,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
                     release(role)
                     assertEquals(2, service.detailReads)
                     assertEquals("Updated elsewhere", ui.detail?.instruction)
-                    assertEquals(WorkflowAccessOrganizationRole.VIEWER, ui.access?.organizationRole)
+                    assertEquals(OrgRole.VIEWER, ui.access?.organizationRole)
                 }
                 assertNull(ui.detailReadStart)
             }
@@ -191,7 +182,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         val edit = editableInstructions()
         editAndSave(edit.copy(value = edit.value.copy(title = "Saved")))
         assertEquals("Saved", ui.detail?.displayName)
-        assertEquals(WorkflowAccessOrganizationRole.VIEWER, ui.access?.organizationRole)
+        assertEquals(OrgRole.VIEWER, ui.access?.organizationRole)
         assertEquals(1, service.detailReads)
     }
 
@@ -210,11 +201,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals(1, reads)
 
         // The catalog retry starts after the first role request and confirms workspace sharing.
-        val shared =
-            service.summary.copy(
-                visibility = WorkflowSummaryVisibility.PUBLIC,
-                displayName = "Renamed",
-            )
+        val shared = service.summary.copy(visibility = Visibility.PUBLIC, displayName = "Renamed")
         service.catalogRead = { listOf(shared) }
         failAndRun(catalog, httpError(503, retryAfter = 0))
         assertEquals(2, service.catalogReads)
@@ -229,7 +216,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         val sharedAccess =
             privateAccess.copy(
                 visibility = WorkflowAccessVisibility.ORGANIZATION,
-                organizationRole = WorkflowAccessOrganizationRole.EDITOR,
+                organizationRole = OrgRole.EDITOR,
             )
         completeAndRun(latest, sharedAccess)
         assertEquals(sharedAccess, ui.access)
@@ -253,11 +240,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         }
         openWorkflow()
         completeAndRun(detail, service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC))
-        val shared =
-            service.summary.copy(
-                displayName = "Renamed",
-                visibility = WorkflowSummaryVisibility.PUBLIC,
-            )
+        val shared = service.summary.copy(displayName = "Renamed", visibility = Visibility.PUBLIC)
         completeAndRun(catalog, listOf(shared))
         assertEquals("Renamed", ui.detail?.displayName)
         assertEquals(WorkflowDetailVisibility.PRIVATE, ui.detail?.visibility)
@@ -305,16 +288,13 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
 
     private fun WorkflowTestScope.openSharedEditor() {
         service.detail =
-            service.detail.copy(
-                visibility = WorkflowDetailVisibility.PUBLIC,
-                canManage = false,
-            )
+            service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC, canManage = false)
         service.catalogRead = {
             listOf(
                 service.summary.copy(
                     displayName = service.detail.displayName,
                     description = service.detail.description,
-                    visibility = WorkflowSummaryVisibility.PUBLIC,
+                    visibility = Visibility.PUBLIC,
                     canManage = false,
                 ),
             )
@@ -354,7 +334,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertTrue(model.canEdit(session))
 
         service.access = {
-            editor.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER, canEdit = false)
+            editor.copy(organizationRole = OrgRole.VIEWER, canEdit = false)
         }
         reforeground()
         assertEquals(session, ui.editing)
@@ -391,7 +371,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         val owner = organizationEditorAccess(canManage = true)
         service.detail = service.detail.copy(visibility = WorkflowDetailVisibility.PUBLIC)
         service.catalogRead = {
-            listOf(service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC))
+            listOf(service.summary.copy(visibility = Visibility.PUBLIC))
         }
         service.access = { owner }
         openWorkflow()
@@ -414,7 +394,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertNull(ui.access)
         act { model.share(workflowId, request) }
         assertEquals(1, attempts)
-        val confirmed = owner.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER)
+        val confirmed = owner.copy(organizationRole = OrgRole.VIEWER)
         service.access = { confirmed }
         reforeground()
         assertEquals(confirmed, ui.access)
@@ -452,7 +432,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         model.edit(draft)
         val editor = checkNotNull(ui.access)
         service.access = {
-            editor.copy(organizationRole = WorkflowAccessOrganizationRole.VIEWER, canEdit = false)
+            editor.copy(organizationRole = OrgRole.VIEWER, canEdit = false)
         }
         reforeground()
         assertFalse(ui.contentEditable)
@@ -543,10 +523,7 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertTrue(ui.contentEditable)
         assertEquals(draft, ui.editor)
         service.access = {
-            editorAccess.copy(
-                organizationRole = WorkflowAccessOrganizationRole.VIEWER,
-                canEdit = false,
-            )
+            editorAccess.copy(organizationRole = OrgRole.VIEWER, canEdit = false)
         }
         saveAndRun(draft)
         assertEquals(2, service.workflowUpdates.size)
@@ -589,11 +566,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val sibling = WorkflowDetailFileContentsItem("more", "old")
         service.detail =
             service.detail.copy(
-                files =
-                    listOf(
-                        WorkflowDetailFilesItem(file.path, 3.0),
-                        WorkflowDetailFilesItem(sibling.path, 3.0),
-                    ),
+                files = listOf(FileItem(file.path, 3.0), FileItem(sibling.path, 3.0)),
                 fileContents = listOf(file, sibling),
             )
         openWorkflow()
@@ -619,10 +592,8 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         model.save(retained, replacing = changed)
         model.state.first { !it.writing }
         val update = service.workflowUpdates.single()
-        assertEquals(
-            mapOf(file.path to draft.text, sibling.path to sibling.content),
-            update.files?.associate { it.path to it.content },
-        )
+        val expected = mapOf(file.path to draft.text, sibling.path to sibling.content)
+        assertEquals(expected, update.files?.associate { it.path to it.content })
         assertEquals(CanonicalOptional.Absent, update.instruction)
         assertNull(ui.editor)
     }
@@ -631,10 +602,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     fun fileDeletionRechecksReviewedTextAndKeepsNewSiblings() = workflowTest {
         val target = WorkflowDetailFileContentsItem("a", "old")
         service.detail =
-            service.detail.copy(
-                files = listOf(WorkflowDetailFilesItem("a", 3.0)),
-                fileContents = listOf(target),
-            )
+            service.detail.copy(files = listOf(FileItem("a", 3.0)), fileContents = listOf(target))
         openWorkflow()
         val newer = target.copy(content = "new")
         service.detail = service.detail.copy(fileContents = listOf(newer))
@@ -648,7 +616,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val sibling = WorkflowDetailFileContentsItem("b", "added")
         service.detail =
             service.detail.copy(
-                files = service.detail.files.orEmpty() + WorkflowDetailFilesItem("b", 5.0),
+                files = service.detail.files.orEmpty() + FileItem("b", 5.0),
                 fileContents = listOf(newer, sibling),
             )
         model.deleteFile(workflowId, newer.path, newer.content)
@@ -689,14 +657,14 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     fun failedFileRefreshKeepsTheSavedTitleAndReportsAReadFailure() = workflowTest {
         service.detail =
             service.detail.copy(
-                files = listOf(WorkflowDetailFilesItem("notes.txt", 3.0)),
+                files = listOf(FileItem("notes.txt", 3.0)),
                 fileContents = listOf(WorkflowDetailFileContentsItem("notes.txt", "old")),
             )
         openWorkflow()
         service.updateInstructions = { _, _ ->
             service.detail.copy(
                 displayName = "Renamed",
-                files = listOf(WorkflowDetailFilesItem("notes.txt", 6.0)),
+                files = listOf(FileItem("notes.txt", 6.0)),
                 fileContents = null,
             )
         }
@@ -786,11 +754,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val sibling = WorkflowDetailFileContentsItem("notes.txt", "mine")
         service.detail =
             service.detail.copy(
-                files =
-                    listOf(
-                        WorkflowDetailFilesItem(stored.path, 3.0),
-                        WorkflowDetailFilesItem(sibling.path, 4.0),
-                    ),
+                files = listOf(FileItem(stored.path, 3.0), FileItem(sibling.path, 4.0)),
                 fileContents = listOf(stored, sibling),
             )
         openWorkflow()
@@ -850,7 +814,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val session = WorkflowEditSession.File(draft)
         val missing =
             testWorkflowDetail()
-                .copy(files = listOf(WorkflowDetailFilesItem(draft.path, 3.0)), fileContents = null)
+                .copy(files = listOf(FileItem(draft.path, 3.0)), fileContents = null)
         assertTrue(session.receiveConfirmed(missing))
         assertEquals(draft, session.draft)
         assertFalse(missing.canEdit(session.draft))
@@ -869,7 +833,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     fun invalidAdditionStaysEditableWithoutAReadOrWrite() = workflowTest {
         service.detail =
             service.detail.copy(
-                files = listOf(WorkflowDetailFilesItem("notes", 3.0)),
+                files = listOf(FileItem("notes", 3.0)),
                 fileContents = listOf(WorkflowDetailFileContentsItem("notes", "one")),
             )
         openWorkflow()
@@ -890,7 +854,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val sibling = WorkflowDetailFileContentsItem("?.txt", "keep")
         service.detail =
             service.detail.copy(
-                files = listOf(WorkflowDetailFilesItem(sibling.path, 4.0)),
+                files = listOf(FileItem(sibling.path, 4.0)),
                 fileContents = listOf(sibling),
             )
         openWorkflow()
@@ -919,16 +883,12 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
 
     @Test
     fun fileLimitsUseUtf8BytesAndCreditOnlyThePathBeingReplaced() {
-        val files =
-            listOf(
-                WorkflowDetailFilesItem("notes", 3.0),
-                WorkflowDetailFilesItem("other", MAX_WORKFLOW_BYTES - 3.0),
-            )
+        val files = listOf(FileItem("notes", 3.0), FileItem("other", MAX_WORKFLOW_BYTES - 3.0))
         val upload = WorkflowEdit.File("notes", "文")
         assertTrue(upload.fitsFileLimits(files))
         assertFalse(upload.copy(text = "文a").fitsFileLimits(files))
         assertFalse(WorkflowEdit.File("new", upload.text).fitsFileLimits(files))
-        val full = List(MAX_WORKFLOW_FILES) { WorkflowDetailFilesItem("file-$it", 0.0) }
+        val full = List(MAX_WORKFLOW_FILES) { FileItem("file-$it", 0.0) }
         assertFalse(upload.fitsFileLimits(full))
         assertTrue(WorkflowEdit.File("file-0", upload.text).fitsFileLimits(full))
     }
@@ -938,7 +898,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         assertNull(workflowPathError("文".repeat(85)))
         assertEquals(R.string.workflow_file_segment_limit, workflowPathError("文".repeat(86)))
         assertEquals(R.string.workflow_invalid_path, workflowPathError("SKILL.md/notes"))
-        val files = listOf(WorkflowDetailFilesItem("docs/notes", 0.0))
+        val files = listOf(FileItem("docs/notes", 0.0))
         assertEquals(R.string.workflow_file_path_conflict, workflowPathError("docs", files))
         assertEquals(
             R.string.workflow_file_path_conflict,
@@ -955,18 +915,12 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
         val detail =
             testWorkflowDetail()
                 .copy(
-                    files =
-                        listOf(
-                            WorkflowDetailFilesItem(file.path, 3.0),
-                            WorkflowDetailFilesItem(sibling.path, 5.0),
-                        ),
+                    files = listOf(FileItem(file.path, 3.0), FileItem(sibling.path, 5.0)),
                     fileContents = listOf(file, sibling),
                 )
         val update = detail.fileUpdate(file.path, file.content, "two")
-        assertEquals(
-            mapOf(file.path to "two", sibling.path to "newer"),
-            update.files?.associate { it.path to it.content },
-        )
+        val expected = mapOf(file.path to "two", sibling.path to "newer")
+        assertEquals(expected, update.files?.associate { it.path to it.content })
         assertEquals(
             sibling.path,
             detail.fileUpdate(file.path, file.content, null).files?.single()?.path,
@@ -992,7 +946,7 @@ internal class WorkflowFilesTest : WorkflowModelTestFixture() {
             }
         assertNull(incomplete.latest)
         assertThrows(WorkflowFileConflict::class.java) {
-            val duplicate = WorkflowDetailFilesItem(file.path, 3.0)
+            val duplicate = FileItem(file.path, 3.0)
             detail
                 .copy(files = listOf(duplicate, duplicate))
                 .fileUpdate(file.path, file.content, null)

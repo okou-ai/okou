@@ -2,60 +2,19 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.AppFilesFixture
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.TestChatBackend
-import ai.okou.android.TestChatService
-import ai.okou.android.TestRealtimeService
-import ai.okou.android.advanceAndRun
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.Indicators
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.ProjectEvents
-import ai.okou.android.api.generated.ProjectEventsEventsItem
-import ai.okou.android.api.generated.ProjectEventsEventsItemKind as ProjectEventKind
-import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceChatModels
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceRealtime
-import ai.okou.android.auth.workspaceChats
-import ai.okou.android.chat.ChatRowAction as Action
-import ai.okou.android.chatEventWire
-import ai.okou.android.historyEventWire
-import ai.okou.android.testHistoryEvent
-import ai.okou.android.testModel
-import ai.okou.android.withTestMain
+import ai.okou.android.auth.*
+import ai.okou.android.chat.HistoryCursor as Cursor
 import androidx.lifecycle.ViewModelStore
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
 internal fun failWriteTrigger(name: String, table: String) =
@@ -64,7 +23,7 @@ internal fun failWriteTrigger(name: String, table: String) =
 internal suspend fun ConversationHistoryModel.restoreAnchor() = restoreReadingAnchor(CHAT_PERSONAL)
 
 /** Workspace-level test fixture for `:app` integration suites using Room, history, and realtime. */
-internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
+internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatListTestSteps {
     private val caches = mutableListOf<ChatCacheStore>()
     protected lateinit var chatModels: WorkspaceChatModels
         private set
@@ -88,34 +47,17 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
 
     @After fun closeCaches() = runBlocking { caches.forEach { it.close() } }
 
-    protected fun execute(root: File, sql: String) {
+    protected fun execute(root: File, sql: String): Unit =
         BundledSQLiteDriver().open(root.resolve("chats.db").path).use { connection ->
             connection.prepare(sql).use { it.step() }
         }
-    }
 
     protected val identity =
         WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
     protected val json = TestJson
 
     protected fun historyCheckpoint(id: String) =
-        HistoryCheckpoint(
-            id,
-            listOf(testHistoryEvent(thread = id)),
-            HistoryCursor(HISTORY_LAST_EVENT, 37),
-        )
-
-    protected fun page(seq: Long = 17) =
-        json.decodeFromString<ChatEvents>(
-            """{"events":[${chatEventWire(seq = seq)}],"hasMore":false}""",
-        )
-
-    protected fun page(events: List<String>) =
-        json.decodeFromString<ChatEvents>(
-            """{"events":[${events.joinToString(",")}],"hasMore":false}""",
-        )
-
-    protected fun page(first: String, vararg rest: String) = page(listOf(first) + rest)
+        HistoryCheckpoint(id, listOf(testHistoryEvent(thread = id)), Cursor(HISTORY_LAST_EVENT, 37))
 
     protected open inner class Service : TestChatService() {
         var listRead: suspend () -> ChatEvents = { page() }
@@ -127,16 +69,13 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
         var chatSnapshotRead: (suspend () -> ChatSnapshot)? = null
         var chatArchiveRead: (suspend (String) -> ChatArchive)? = null
         var historySnapshotRead: (suspend (String) -> HistorySnapshot)? = null
-        var historyRowsRead: (suspend (String, HistoryCursor) -> HistoryPage)? = null
+        var historyRowsRead: (suspend (String, Cursor) -> HistoryPage)? = null
         var readWrite: (suspend (String, String?) -> ReadState)? = null
         var unreadWrite: (suspend (String) -> ReadState)? = null
         var markAllReadWrite: (suspend () -> Unit)? = null
-        var renameWrite: (suspend (String, String, String) -> Unit)? = null
         var deleteWrite: (suspend (String, String) -> Unit)? = null
         var archiveWrite: (suspend (String, Boolean, String) -> Unit)? = null
         var muteWrite: (suspend (String, Boolean, String) -> Unit)? = null
-        var pinWrite: (suspend (String, String?, String) -> Unit)? = null
-        var pinReorderWrite: (suspend (String, String, String) -> Unit)? = null
         var projectSnapshotRead: (suspend () -> ProjectSnapshot)? = null
         var projectEventsRead: (suspend (Long) -> ProjectEvents)? = null
         var createProjectWrite: (suspend (String, String, String?) -> ConfirmedProject)? = null
@@ -158,7 +97,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
         override suspend fun historySnapshot(threadId: String) =
             historySnapshotRead?.invoke(threadId) ?: super.historySnapshot(threadId)
 
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+        override suspend fun historyRows(threadId: String, cursor: Cursor) =
             historyRowsRead?.invoke(threadId, cursor) ?: super.historyRows(threadId, cursor)
 
         override suspend fun markRead(threadId: String, throughEventId: String?) =
@@ -169,10 +108,6 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
 
         override suspend fun markAllRead() = markAllReadWrite?.invoke() ?: super.markAllRead()
 
-        override suspend fun renameThread(threadId: String, title: String, eventId: String) =
-            renameWrite?.invoke(threadId, title, eventId)
-                ?: super.renameThread(threadId, title, eventId)
-
         override suspend fun deleteThread(threadId: String, eventId: String) =
             deleteWrite?.invoke(threadId, eventId) ?: super.deleteThread(threadId, eventId)
 
@@ -182,18 +117,6 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
 
         override suspend fun setMuted(threadId: String, muted: Boolean, eventId: String) =
             muteWrite?.invoke(threadId, muted, eventId) ?: super.setMuted(threadId, muted, eventId)
-
-        override suspend fun setPinned(threadId: String, pinOrder: String?, eventId: String) =
-            pinWrite?.invoke(threadId, pinOrder, eventId)
-                ?: super.setPinned(threadId, pinOrder, eventId)
-
-        override suspend fun reorderPinnedThread(
-            threadId: String,
-            pinOrder: String,
-            eventId: String,
-        ) =
-            pinReorderWrite?.invoke(threadId, pinOrder, eventId)
-                ?: super.reorderPinnedThread(threadId, pinOrder, eventId)
 
         override suspend fun projectSnapshot() =
             projectSnapshotRead?.invoke() ?: super.projectSnapshot()
@@ -217,18 +140,6 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
     protected val newerReadAt = "2026-11-13T00:00:01.000Z"
     protected val nextTerminalId = "88888888-8888-4888-8888-888888888889"
 
-    protected fun TestScope.assertAtBoundary(
-        ms: Long,
-        before: Int,
-        after: Int? = null,
-        count: () -> Int,
-    ) {
-        advanceAndRun(ms - 1)
-        assertEquals(before, count())
-        advanceAndRun(1)
-        if (after != null) assertEquals(after, count())
-    }
-
     protected inner class HistoryService(gateHistoryRows: Boolean = false) : Service() {
         val readBoundaries = mutableListOf<String?>()
         val submissions
@@ -244,7 +155,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
 
         init {
             listRead = { page(chatEventWire(), projectMemberEvent(23, id = AltEventId)) }
-            statusRead = { unreadIndicators(CHAT_IN_PROJECT, CHAT_DATE) }
+            statusRead = { unreadIndicators(CHAT_IN_PROJECT) }
         }
 
         fun succeedRead(at: String = CHAT_DATE) {
@@ -257,7 +168,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
         override suspend fun historySnapshot(threadId: String): Nothing =
             throw httpError(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND")
 
-        override suspend fun historyRows(threadId: String, cursor: HistoryCursor): HistoryPage {
+        override suspend fun historyRows(threadId: String, cursor: Cursor): HistoryPage {
             beforeHistoryRows()
             val first = historyEventWire(thread = threadId, type = firstEventType)
             val following = followingTerminal?.let { at ->
@@ -274,7 +185,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
             val last = events.last()
             return HistoryPage(
                 events.filter { it.seqId > cursor.seqId },
-                HistoryCursor(last.id, last.seqId),
+                Cursor(last.id, last.seqId),
                 false,
             )
         }
@@ -292,31 +203,6 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
     internal suspend fun <T> ChatCacheStore.withLease(
         block: suspend (ChatCacheStore.Lease) -> T,
     ): T = open(identity) { true }.use { block(it) }
-
-    internal fun unreadIndicators(thread: String = CHAT_PERSONAL, at: String = CHAT_DATE) =
-        Indicators(mapOf(thread to IndicatorValue.UNREAD), mapOf(thread to at))
-
-    internal fun projectEvent(
-        kind: ProjectEventKind = ProjectEventKind.RENAMED,
-        name: String? = null,
-        id: String = CHAT_EVENT,
-        seqId: Long = 1,
-        projectId: String = CHAT_PROJECT,
-        archived: Boolean? = null,
-        lastArchivedAt: String? = null,
-        sortOrder: String? = null,
-    ) =
-        ProjectEventsEventsItem(
-            id = id,
-            seqId = seqId,
-            projectId = projectId,
-            kind = kind,
-            name = name,
-            archived = archived,
-            lastArchivedAt = lastArchivedAt,
-            createdAt = CHAT_DATE,
-            sortOrder = sortOrder,
-        )
 
     internal fun createModel(
         store: ViewModelStore,
@@ -338,34 +224,6 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
                 authorized,
                 wallMillis,
             )
-        }
-    }
-
-    internal suspend fun TestScope.withMainDispatcher(
-        vararg stores: ViewModelStore,
-        onFinally: suspend () -> Unit = {},
-        afterClear: suspend () -> Unit = {},
-        block: suspend (TestDispatcher) -> Unit,
-    ) {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        withTestMain(dispatcher) {
-            try {
-                block(dispatcher)
-            } finally {
-                try {
-                    withContext(NonCancellable) { onFinally() }
-                } finally {
-                    try {
-                        stores.forEach { it.clear() }
-                    } finally {
-                        try {
-                            withContext(NonCancellable) { afterClear() }
-                        } finally {
-                            runCurrent()
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -558,31 +416,6 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture() {
                 ),
             )
         }
-    }
-
-    protected fun TestScope.runRowAction(
-        model: ChatListModel,
-        action: Action,
-        threadId: String = CHAT_PERSONAL,
-        settle: Boolean = false,
-    ) {
-        assertTrue(model.performRowAction(threadId, action))
-        step(settle)
-    }
-
-    protected fun TestScope.refreshList(model: ChatListModel, settle: Boolean = false) {
-        model.refreshList()
-        step(settle)
-    }
-
-    protected fun TestScope.refreshMetadata(model: ChatListModel, settle: Boolean = false) {
-        model.refreshMetadata()
-        step(settle)
-    }
-
-    protected fun TestScope.refreshIndicators(model: ChatListModel, settle: Boolean = false) {
-        model.refreshIndicators()
-        step(settle)
     }
 
     protected fun unreadModel(

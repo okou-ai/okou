@@ -85,7 +85,27 @@ function createPresentationSlideCountSignals() {
   };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.imageSize$
+function createImageSizeSignals() {
+  const imageSize$ = state<SocialFormat | null>(null);
+  const imagePlatform$ = state<SocialFormat["platform"]>("Instagram");
+  return {
+    imageSize$: computed((get) => {
+      return get(imageSize$);
+    }),
+    imagePlatform$: computed((get) => {
+      return get(imagePlatform$);
+    }),
+    selectImageSize$: command(({ set }, size: SocialFormat | null) => {
+      set(imageSize$, size);
+    }),
+    selectImagePlatform$: command(
+      ({ set }, platform: SocialFormat["platform"]) => {
+        set(imagePlatform$, platform);
+      },
+    ),
+  };
+}
+
 export function createComposerCreateSignals(
   composer: WorkflowComposerSignals,
   ui: ComposerUiSignalGroups,
@@ -103,8 +123,7 @@ export function createComposerCreateSignals(
       await set(updatePresentationFormat$, format, signal);
     },
   );
-  const imageSize$ = state<SocialFormat | null>(null);
-  const imagePlatform$ = state<SocialFormat["platform"]>("Instagram");
+  const image = createImageSizeSignals();
   const slideCount = createPresentationSlideCountSignals();
   const mode$ = computed((get) => {
     return get(internalMode$);
@@ -115,7 +134,7 @@ export function createComposerCreateSignals(
       set(composer.closeSuggestionMenu$);
       set(ui.model.setModelPickerOpen$, false);
       if (mode !== "image") {
-        set(imageSize$, null);
+        set(image.selectImageSize$, null);
       }
       if (mode !== "presentation") {
         set(internalPresentationFormat$, null);
@@ -148,8 +167,7 @@ export function createComposerCreateSignals(
   });
   return {
     mode$,
-    imageSize$,
-    imagePlatform$,
+    ...image,
     restoreCheckout$,
     setMode$,
     selectCommand$,

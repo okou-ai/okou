@@ -1,31 +1,12 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.CanonicalZero
-import ai.okou.android.api.generated.HistoryRows
-import ai.okou.android.api.generated.HistoryRowsCursorVariant1
-import ai.okou.android.api.generated.HistoryRowsCursorVariant2
-import ai.okou.android.api.generated.HistoryRowsQuery
-import ai.okou.android.api.generated.HistoryRowsQueryVariant1
-import ai.okou.android.api.generated.HistoryRowsQueryVariant2
-import ai.okou.android.api.generated.HistorySnapshot
-import ai.okou.android.api.generated.HistorySnapshotVariant1
-import ai.okou.android.api.generated.HistorySnapshotVariant2
-import ai.okou.android.api.generated.historyRows
-import ai.okou.android.api.generated.toQueryParameters
-import ai.okou.android.api.historyfixtures.CanonicalOptionalJson
+import ai.okou.android.api.generated.*
+import ai.okou.android.api.generated.HistoryRowsQueryVariant1 as RowsQuery
+import ai.okou.android.api.historyfixtures.*
 import ai.okou.android.api.historyfixtures.RawHistoryRow
-import ai.okou.android.api.historyfixtures.RawHistoryRowVariant1
-import ai.okou.android.api.historyfixtures.RawHistoryRowVariant2
-import ai.okou.android.api.historyfixtures.RawHistoryRowVariant3
+import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import okhttp3.mockwebserver.MockResponse
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -50,14 +31,8 @@ class ChatHistoryBindingsTest {
                 as HistorySnapshotVariant2
         assertEquals(37L, warm.lastSeqId)
         assertEquals(eventId, warm.lastEventId)
-        assertEquals(
-            fixture.wire("snapshotEmpty"),
-            json.encodeToJsonElement<HistorySnapshot>(cold),
-        )
-        assertEquals(
-            fixture.wire("snapshotWarm"),
-            json.encodeToJsonElement<HistorySnapshot>(warm),
-        )
+        assertEquals(fixture.wire("snapshotEmpty"), json.encodeToJsonElement<HistorySnapshot>(cold))
+        assertEquals(fixture.wire("snapshotWarm"), json.encodeToJsonElement<HistorySnapshot>(warm))
         val page = json.decodeFromJsonElement<HistoryRows>(fixture.wire("page"))
         assertEquals(37L, (page.cursor as HistoryRowsCursorVariant2).lastSeqId)
         assertFalse(page.hasMore)
@@ -143,16 +118,13 @@ class ChatHistoryBindingsTest {
     @Test
     fun typedQueriesKeepCanonicalColdAndWarmBranchesAndValidateBeforeSending() {
         val cold =
-            json.decodeFromJsonElement<HistoryRowsQuery>(fixture.wire("queryCold"))
-                as HistoryRowsQueryVariant1
+            json.decodeFromJsonElement<HistoryRowsQuery>(fixture.wire("queryCold")) as RowsQuery
         val warm =
             json.decodeFromJsonElement<HistoryRowsQuery>(fixture.wire("queryWarm"))
                 as HistoryRowsQueryVariant2
         assertEquals(mapOf("sinceSeqId" to "0", "limit" to "50.0"), cold.toQueryParameters())
-        assertEquals(
-            mapOf("sinceSeqId" to "37", "sinceEventId" to eventId, "limit" to "12.5"),
-            warm.toQueryParameters(),
-        )
+        val expected = mapOf("sinceSeqId" to "37", "sinceEventId" to eventId, "limit" to "12.5")
+        assertEquals(expected, warm.toQueryParameters())
         assertEquals(
             cold,
             json.decodeFromJsonElement<HistoryRowsQuery>(
@@ -180,29 +152,21 @@ class ChatHistoryBindingsTest {
     @Test
     fun generatedRetrofitUsesEscapedPathsPairedQueriesAndAnEmptyMarkReadBody() =
         fixture.withRetrofit { server, api ->
-            server.enqueue(MockResponse().setBody(fixture.wire("snapshotEmpty").toString()))
+            server.enqueueBody(fixture.wire("snapshotEmpty").toString())
             assertTrue(
                 api.historySnapshot("Bearer fixture", "thread/part ?").body()
                     is HistorySnapshotVariant1,
             )
-            assertEquals(
-                "/api/chat-threads/thread%2Fpart%20%3F/event-snapshot",
-                server.requireRequest().path,
-            )
+            val actualPath = server.requireRequest().path
+            assertEquals("/api/chat-threads/thread%2Fpart%20%3F/event-snapshot", actualPath)
 
-            server.enqueue(MockResponse().setBody(fixture.wire("pageEmpty").toString()))
-            api.historyRows(
-                "Bearer fixture",
-                threadId,
-                HistoryRowsQueryVariant1(CanonicalZero, 50.0),
-            )
+            server.enqueueBody(fixture.wire("pageEmpty").toString())
+            api.historyRows("Bearer fixture", threadId, RowsQuery(CanonicalZero, 50.0))
             val cold = server.requireRequest()
-            assertEquals(
-                "/api/chat-threads/$threadId/event-rows?sinceSeqId=0&limit=50.0",
-                cold.path,
-            )
+            val expectedText = "/api/chat-threads/$threadId/event-rows?sinceSeqId=0&limit=50.0"
+            assertEquals(expectedText, cold.path)
             assertEquals("Bearer fixture", cold.getHeader("Authorization"))
-            server.enqueue(MockResponse().setBody(fixture.wire("page").toString()))
+            server.enqueueBody(fixture.wire("page").toString())
             assertEquals(
                 5,
                 api.historyRows(
@@ -219,25 +183,19 @@ class ChatHistoryBindingsTest {
                 server.requireRequest().path,
             )
 
-            server.enqueue(MockResponse().setBody(fixture.wire("detail").toString()))
+            server.enqueueBody(fixture.wire("detail").toString())
             assertNull(api.threadDetail("Bearer fixture", threadId).body()!!.lastReadAt)
             assertEquals("/api/chat-threads/$threadId", server.requireRequest().path)
-            server.enqueue(MockResponse().setBody(fixture.wire("readState").toString()))
-            assertEquals(
-                "2026-11-13T00:00:00.000Z",
-                api.markRead("Bearer fixture", threadId).body()!!.lastReadAt,
-            )
+            server.enqueueBody(fixture.wire("readState").toString())
+            val actual = api.markRead("Bearer fixture", threadId).body()!!.lastReadAt
+            assertEquals("2026-11-13T00:00:00.000Z", actual)
             val read = server.requireRequest("POST", "/api/chat-threads/$threadId/mark-read")
             assertEquals(0L, read.bodySize)
 
             val beforeInvalid = server.requestCount
-            server.enqueue(MockResponse().setBody(fixture.wire("pageEmpty").toString()))
+            server.enqueueBody(fixture.wire("pageEmpty").toString())
             try {
-                api.historyRows(
-                    "Bearer fixture",
-                    threadId,
-                    HistoryRowsQueryVariant1(CanonicalZero, 0.0),
-                )
+                api.historyRows("Bearer fixture", threadId, RowsQuery(CanonicalZero, 0.0))
                 fail("Invalid query must fail before HTTP")
             } catch (_: IllegalArgumentException) {
                 /* canonical query constraint */

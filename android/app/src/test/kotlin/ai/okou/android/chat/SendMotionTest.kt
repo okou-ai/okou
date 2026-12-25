@@ -1,53 +1,32 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
+import ai.okou.android.pixels
 import ai.okou.android.runWithManualClock
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -195,14 +174,7 @@ internal class SendMotionTest {
                         2,
                         compose.onAllNodes(hasText(multiPrompt)).fetchSemanticsNodes().size,
                     )
-                    val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
-                    var nonWhite = 0
-                    for (y in 0 until pixels.height step 4) {
-                        for (x in 0 until pixels.width step 4) {
-                            if (pixels[x, y] != Color.White) nonWhite++
-                        }
-                    }
-                    assertTrue("expected reflow overlay bubble and text mid-flight", nonWhite > 20)
+                    assertStageHasPixels("expected reflow overlay bubble and text mid-flight")
                     sawMidFlight = true
                 }
             }
@@ -236,14 +208,7 @@ internal class SendMotionTest {
                 compose.mainClock.advanceTimeByFrame()
                 compose.waitForIdle()
                 if (!sawFastPath && motion.flight != null && motion.fraction in 0.2f..0.8f) {
-                    val pixels = compose.onNodeWithTag("stage").captureToImage().toPixelMap()
-                    var nonWhite = 0
-                    for (y in 0 until pixels.height step 4) {
-                        for (x in 0 until pixels.width step 4) {
-                            if (pixels[x, y] != Color.White) nonWhite++
-                        }
-                    }
-                    assertTrue("expected fast-path overlay pixels mid-flight", nonWhite > 20)
+                    assertStageHasPixels("expected fast-path overlay pixels mid-flight")
                     sawFastPath = true
                 }
             }
@@ -266,39 +231,71 @@ internal class SendMotionTest {
         assertEquals(1f, motion.fraction, 0.001f)
     }
 
-    @Test
-    fun glideToAvoidsPreComposingOffViewportRowsAndGlidesMonotonicallyAcrossVariableHeights() {
-        val composedIndices = mutableSetOf<Int>()
-        lateinit var state: LazyListState
-        lateinit var scope: CoroutineScope
-        var endSpacerPx = 0
+    private fun assertStageHasPixels(message: String) {
+        val pixels = compose.onNodeWithTag("stage").pixels()
+        var nonWhite = 0
+        for (y in 0 until pixels.height step 4) {
+            for (x in 0 until pixels.width step 4) {
+                if (pixels[x, y] != Color.White) nonWhite++
+            }
+        }
+        assertTrue(message, nonWhite > 20)
+    }
+
+    private lateinit var state: LazyListState
+    private lateinit var scope: CoroutineScope
+    private var endSpacerPx = 0
+
+    private fun showReverseList(
+        count: Int,
+        height: Dp = 300.dp,
+        rowHeight: (Int) -> Dp,
+    ) {
         compose.setContent {
             OkouTheme {
                 state = rememberLazyListState()
                 scope = rememberCoroutineScope()
                 endSpacerPx = with(LocalDensity.current) { 16.dp.roundToPx() }
                 LazyColumn(
-                    Modifier.width(320.dp).height(300.dp),
+                    Modifier.width(320.dp).height(height),
                     state = state,
                     reverseLayout = true,
                     verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
                 ) {
-                    items(16, key = { it }) { index ->
-                        composedIndices += index
-                        val rowHeight =
-                            when {
-                                index == 0 -> 16.dp
-                                index % 2 == 0 -> 220.dp
-                                else -> 90.dp
-                            }
-                        Box(Modifier.fillMaxWidth().height(rowHeight))
+                    items(count, key = { it }) { index ->
+                        Box(Modifier.fillMaxWidth().height(rowHeight(index)))
                     }
                 }
             }
         }
-        compose.runOnIdle { scope.launch { state.scrollToItem(6) } }
+    }
+
+    private fun scrollTo(index: Int) {
+        compose.runOnIdle { scope.launch { state.scrollToItem(index) } }
         compose.waitForIdle()
-        assertEquals(6, state.firstVisibleItemIndex)
+        assertEquals(index, state.firstVisibleItemIndex)
+    }
+
+    private fun captureGlide(positions: MutableList<Pair<Int, Int>>) {
+        positions += state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
+        repeat(24) {
+            compose.mainClock.advanceTimeByFrame()
+            positions += state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
+        }
+    }
+
+    @Test
+    fun glideToAvoidsPreComposingOffViewportRowsAndGlidesMonotonicallyAcrossVariableHeights() {
+        val composedIndices = mutableSetOf<Int>()
+        showReverseList(count = 16) { index ->
+            composedIndices += index
+            when {
+                index == 0 -> 16.dp
+                index % 2 == 0 -> 220.dp
+                else -> 90.dp
+            }
+        }
+        scrollTo(6)
 
         composedIndices.clear()
         composedIndices += state.layoutInfo.visibleItemsInfo.map { it.index }
@@ -321,11 +318,7 @@ internal class SendMotionTest {
                 "off-viewport row 1 must not be synchronously composed before glide starts",
                 1 in composedIndices,
             )
-            positions += state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
-            repeat(24) {
-                compose.mainClock.advanceTimeByFrame()
-                positions += state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
-            }
+            captureGlide(positions)
             assertTrue("expected glideTo job to finish", job.isCompleted)
         }
         assertTrue(glideDone)
@@ -343,29 +336,8 @@ internal class SendMotionTest {
 
     @Test
     fun glideToFromBeyondGlidingRowsTeleportsCloseThenGlidesMonotonically() {
-        lateinit var state: LazyListState
-        lateinit var scope: CoroutineScope
-        var endSpacerPx = 0
-        compose.setContent {
-            OkouTheme {
-                state = rememberLazyListState()
-                scope = rememberCoroutineScope()
-                endSpacerPx = with(LocalDensity.current) { 16.dp.roundToPx() }
-                LazyColumn(
-                    Modifier.width(320.dp).height(300.dp),
-                    state = state,
-                    reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
-                ) {
-                    items(20, key = { it }) { index ->
-                        Box(Modifier.fillMaxWidth().height(if (index == 0) 16.dp else 100.dp))
-                    }
-                }
-            }
-        }
-        compose.runOnIdle { scope.launch { state.scrollToItem(16) } }
-        compose.waitForIdle()
-        assertEquals(16, state.firstVisibleItemIndex)
+        showReverseList(count = 20) { index -> if (index == 0) 16.dp else 100.dp }
+        scrollTo(16)
 
         val positions = mutableListOf<Pair<Int, Int>>()
         compose.runWithManualClock {
@@ -375,19 +347,13 @@ internal class SendMotionTest {
                 "expected teleport close to end from row 16, got ${state.firstVisibleItemIndex}",
                 state.firstVisibleItemIndex in 1..8,
             )
-            positions += state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
-            repeat(24) {
-                compose.mainClock.advanceTimeByFrame()
-                positions += state.firstVisibleItemIndex to state.firstVisibleItemScrollOffset
-            }
+            captureGlide(positions)
             assertTrue(job.isCompleted)
         }
         assertEquals(0, state.firstVisibleItemIndex)
         assertEquals(0, state.firstVisibleItemScrollOffset)
-        assertTrue(
-            "expected multi-frame glide after teleport: $positions",
-            positions.distinct().size > 5,
-        )
+        val diagnostic = "expected multi-frame glide after teleport: $positions"
+        assertTrue(diagnostic, positions.distinct().size > 5)
         for ((before, after) in positions.zipWithNext()) {
             assertTrue(
                 "expected monotonic scroll after teleport: $before -> $after",
@@ -399,30 +365,13 @@ internal class SendMotionTest {
 
     @Test
     fun estimateScrollToAndGlideToAreNoOpsOnShortTopAlignedReverseList() {
-        lateinit var state: LazyListState
-        lateinit var scope: CoroutineScope
-        compose.setContent {
-            OkouTheme {
-                state = rememberLazyListState()
-                scope = rememberCoroutineScope()
-                LazyColumn(
-                    Modifier.width(320.dp).height(400.dp),
-                    state = state,
-                    reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(0.dp, Alignment.Top),
-                ) {
-                    items(2, key = { it }) { index ->
-                        Box(Modifier.fillMaxWidth().height(if (index == 0) 16.dp else 40.dp))
-                    }
-                }
-            }
+        showReverseList(count = 2, height = 400.dp) { index ->
+            if (index == 0) 16.dp else 40.dp
         }
         compose.waitForIdle()
         val endItem = state.layoutInfo.visibleItemsInfo.first { it.index == 0 }
-        assertTrue(
-            "short top-aligned reverse list places index 0 at positive offset",
-            endItem.offset > 0,
-        )
+        val diagnostic = "short top-aligned reverse list places index 0 at positive offset"
+        assertTrue(diagnostic, endItem.offset > 0)
         assertEquals(0f, state.estimateScrollTo(0), 0.01f)
         assertEquals(0f, state.estimateScrollTo(1), 0.01f)
 
@@ -436,9 +385,6 @@ internal class SendMotionTest {
     fun moveWithSendUsesKnownEndSpacerWithoutPreScrollAndStopsOnUserScroll() {
         val motion = SendMotion()
         val composedIndices = mutableSetOf<Int>()
-        lateinit var state: LazyListState
-        lateinit var scope: CoroutineScope
-        var endSpacerPx = 0
         compose.setContent {
             OkouTheme {
                 state = rememberLazyListState()
@@ -476,10 +422,8 @@ internal class SendMotionTest {
                 state.moveWithSend(motion) { if (it == 0) endSpacerPx else null }
             }
             compose.mainClock.advanceTimeByFrame()
-            assertFalse(
-                "row 0 must not be pre-composed synchronously on send",
-                0 in composedIndices,
-            )
+            val diagnostic = "row 0 must not be pre-composed synchronously on send"
+            assertFalse(diagnostic, 0 in composedIndices)
             assertEquals(expectedTravel, motion.remainingScroll, 1f)
             repeat(30) { compose.mainClock.advanceTimeByFrame() }
             assertTrue(job.isCompleted)

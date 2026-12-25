@@ -1,51 +1,28 @@
 package ai.okou.android
 
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -123,10 +100,8 @@ class LivePagerPageTest : CoreUiContentFixture() {
             compose.mainClock.advanceTimeBy(16L)
 
             assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
-            assertTrue(
-                "Expected non-zero offset mid-fling",
-                abs(pager.currentPageOffsetFraction) > 0.01f,
-            )
+            val diagnostic = "Expected non-zero offset mid-fling"
+            assertTrue(diagnostic, abs(pager.currentPageOffsetFraction) > 0.01f)
             assertFalse(
                 "Expected settlement to stay unsettled mid-fling",
                 latestSettlement.isSettled,
@@ -223,10 +198,8 @@ class LivePagerPageTest : CoreUiContentFixture() {
             compose.onNodeWithTag("test_pager").performTouchInput { up() }
             compose.mainClock.advanceTimeByFrame()
             assertEquals(1, pager.currentPage)
-            assertTrue(
-                "Expected non-zero offset during snap",
-                abs(pager.currentPageOffsetFraction) >= 0.005f,
-            )
+            val diagnostic = "Expected non-zero offset during snap"
+            assertTrue(diagnostic, abs(pager.currentPageOffsetFraction) >= 0.005f)
             assertEquals(0, latestSettlement.settledPage)
             assertFalse(latestSettlement.isSettled)
         }

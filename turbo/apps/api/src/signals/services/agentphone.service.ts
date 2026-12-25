@@ -41,10 +41,7 @@ import {
   publishMemberSignal$,
 } from "../external/realtime";
 import { safeUrlParse, settle, tapError } from "../utils";
-import {
-  AGENTPHONE_TYPING_REQUEST_TIMEOUT_MS,
-  sendAgentPhoneRunTyping,
-} from "./agentphone-run-typing.service";
+import { sendAgentPhoneRunTyping } from "./agentphone-run-typing.service";
 import {
   ensureAgentPhoneChatThreadRoute$,
   resolveAgentPhoneGroupChatRoot$,
@@ -1319,15 +1316,12 @@ export const handleAgentPhoneMessage$ = command(
       // Start typing before agent/context reads, without delaying run dispatch.
       requestIO().hint(
         tapError(
-          sendAgentPhoneRunTyping(
-            {
-              conversationId: params.event.conversationId,
-              phase: "admission",
-              messageId: params.event.messageId,
-              apiStartTime: params.apiStartTime,
-            },
-            AbortSignal.timeout(AGENTPHONE_TYPING_REQUEST_TIMEOUT_MS),
-          ),
+          sendAgentPhoneRunTyping({
+            conversationId: params.event.conversationId,
+            phase: "admission",
+            messageId: params.event.messageId,
+            apiStartTime: params.apiStartTime,
+          }),
         ),
       );
     }

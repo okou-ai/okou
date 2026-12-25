@@ -1,29 +1,14 @@
 package ai.okou.android
 
 import android.view.View
-import androidx.compose.ui.graphics.toPixelMap
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.width
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import java.util.concurrent.CopyOnWriteArrayList
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -128,10 +113,10 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 "Expected exiting code viewer to keep sliding right past $expanded, saw $exitingCode",
                 exitingCode.left > expanded.left,
             )
-            val finishing = listRow.captureToImage().toPixelMap()
+            val finishing = listRow.pixels()
             advance(250)
             assertEquals(listBounds, list.bounds())
-            val settled = listRow.captureToImage().toPixelMap()
+            val settled = listRow.pixels()
             assertTrue(
                 "Expected the returning list to be visible beneath the exit layer",
                 (0 until settled.height step 4).any { y ->
@@ -217,7 +202,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         }
         back.cancel()
         assertTrue(web === websiteView())
-        compose.runOnIdle {
+        onIdle {
             assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, web.importantForAccessibility)
         }
     }
@@ -317,8 +302,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val images = ready.chatArtifacts.inlineImages
         waitMainIdle(8_000) { images.thumbnail(CHAT_PERSONAL, imageSource) != null }
         val beforeImages = image.references.toList()
-        desc("Chat actions").performClick()
-        text("Chat resources").performClick()
+        clickThrough(desc("Chat actions"), text("Chat resources"))
         val resources = tag("chat_artifact_resources").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
         val cachedImage = unmergedNode(hasContentDescription(image.readyAlt) and hasClickAction())
@@ -454,8 +438,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     }
 
     private fun openFindMessages(query: String): SemanticsNodeInteraction {
-        desc("Chat actions").performClick()
-        text("Find messages").performClick()
+        clickThrough(desc("Chat actions"), text("Find messages"))
         return tag("conversation_find_query").apply { performTextReplacement(query) }
     }
 
@@ -510,10 +493,8 @@ internal class PredictiveBackGesture(private val compose: AndroidComposeTestRule
         val initial = page.fetchSemanticsNode().boundsInRoot
         start(edge)
         val dragged = page.fetchSemanticsNode().boundsInRoot
-        assertTrue(
-            "Expected the search toolbar to contract from $initial, saw $dragged",
-            dragged.width < initial.width,
-        )
+        val diagnostic = "Expected the search toolbar to contract from $initial, saw $dragged"
+        assertTrue(diagnostic, dragged.width < initial.width)
     }
 
     fun cancel() = compose.runOnIdle { input.backCancelled() }

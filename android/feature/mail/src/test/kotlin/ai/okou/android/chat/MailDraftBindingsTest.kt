@@ -3,25 +3,18 @@ package ai.okou.android.chat
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.expectFailure
+import ai.okou.android.enqueueBody
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -41,7 +34,7 @@ class MailDraftBindingsTest {
                     extra =
                         """$identity,"gmailReview":"ready","gmailAttachmentMetadata":[{"filename":"spec.pdf"}]""",
                 )
-            server.enqueue(MockResponse().setBody("""{"mailDraftId":"$id","mailDraft":$ready}"""))
+            server.enqueueBody("""{"mailDraftId":"$id","mailDraft":$ready}""")
             val preview =
                 (service.reviewGmail(id, "revision", null, GmailAction.Read)
                         as GmailSendResult.Updated)
@@ -58,7 +51,7 @@ class MailDraftBindingsTest {
                     status = "deleted",
                     extra = """$identity,"gmailReview":"trashed"""",
                 )
-            server.enqueue(MockResponse().setBody("""{"mailDraftId":"$id","mailDraft":$trashed}"""))
+            server.enqueueBody("""{"mailDraftId":"$id","mailDraft":$trashed}""")
             val result =
                 service.reviewGmail(id, "revision", null, GmailAction.Trash)
                     as GmailSendResult.Updated
@@ -105,7 +98,7 @@ class MailDraftBindingsTest {
                     status = "sent",
                     extra = """"provider":"gmail","gmailMessageId":"revision"""",
                 )
-            server.enqueue(MockResponse().setBody("""{"mailDraftId":"$id","mailDraft":$draft}"""))
+            server.enqueueBody("""{"mailDraftId":"$id","mailDraft":$draft}""")
             assertEquals(
                 MailDraftStatus.SENT,
                 (service.reviewGmail(id, "revision", null, GmailAction.Send)
@@ -154,11 +147,8 @@ class MailDraftBindingsTest {
                         extra =
                             """"references":[],"createdAt":"$timestamp","updatedAt":"$timestamp","version":3,$providerJson""",
                     )
-                server.enqueue(
-                    MockResponse()
-                        .setBody(
-                            """{"mailDraftId":"$id","mailDraftUrl":"https://app.okou.ai/mail/drafts/$id","mailDraft":$baseDraft}""",
-                        ),
+                server.enqueueBody(
+                    """{"mailDraftId":"$id","mailDraftUrl":"https://app.okou.ai/mail/drafts/$id","mailDraft":$baseDraft}""",
                 )
                 val sent = service.get(id)
                 assertEquals(provider, sent.provider)
@@ -166,11 +156,8 @@ class MailDraftBindingsTest {
                 assertNull(sent.bounces)
 
                 val bouncedDraft = baseDraft.dropLast(1) + ",$bouncesJson}"
-                server.enqueue(
-                    MockResponse()
-                        .setBody(
-                            """{"mailDraftId":"$id","mailDraftUrl":"https://app.okou.ai/mail/drafts/$id","mailDraft":$bouncedDraft}""",
-                        ),
+                server.enqueueBody(
+                    """{"mailDraftId":"$id","mailDraftUrl":"https://app.okou.ai/mail/drafts/$id","mailDraft":$bouncedDraft}""",
                 )
                 val bounced = service.get(id)
                 assertEquals(provider, bounced.provider)
@@ -228,7 +215,7 @@ class MailDraftBindingsTest {
             ]}
             """
                     .trimIndent()
-            server.enqueue(MockResponse().setBody(body))
+            server.enqueueBody(body)
             val response = service.sendBatch(ids)
             val request = server.requireRequest("POST", "/api/mail/drafts/send")
             val sentIds =
@@ -373,11 +360,9 @@ class MailDraftBindingsTest {
                         extra = """"provider":"outlook"""",
                     )
                 }}"""
-            server.enqueue(MockResponse().setBody(outlookDraft))
-            server.enqueue(MockResponse().setBody(gmailDraft))
-            server.enqueue(
-                MockResponse().setBody(gmailDraft.replace("original-message", "replaced-message")),
-            )
+            server.enqueueBody(outlookDraft)
+            server.enqueueBody(gmailDraft)
+            server.enqueueBody(gmailDraft.replace("original-message", "replaced-message"))
             server.enqueue(MockResponse().setChunkedBody("part", 2))
             server.enqueue(MockResponse().setChunkedBody("over limit", 2))
             server.enqueue(MockResponse().setResponseCode(401))
@@ -404,15 +389,11 @@ class MailDraftBindingsTest {
             }
             assertEquals(1, tokens.renewals)
             val requests = List(9) { server.requireRequest() }
-            assertEquals(
-                listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET"),
-                requests.map { it.method },
-            )
+            val expected = listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET")
+            assertEquals(expected, requests.map { it.method })
             assertEquals(List(3) { route }, requests.take(3).map { it.path })
-            assertEquals(
-                listOf("api", "mail", "drafts", id, "attachments", part),
-                requests[3].requestUrl?.pathSegments,
-            )
+            val expectedList = listOf("api", "mail", "drafts", id, "attachments", part)
+            assertEquals(expectedList, requests[3].requestUrl?.pathSegments)
             assertEquals("$route/send", requests[5].path)
             assertEquals(route, requests[6].path)
             assertEquals(requests[3].path, requests.last().path)
@@ -430,11 +411,8 @@ class MailDraftBindingsTest {
         val batchId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23113"
         val first = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
         val second = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
-        server.enqueue(
-            MockResponse()
-                .setBody(
-                    """{"title":"Launch","drafts":[{"mailDraftId":"$second","provider":"gmail","status":"sent"},{"mailDraftId":"$first","provider":null,"status":null}]}""",
-                ),
+        server.enqueueBody(
+            """{"title":"Launch","drafts":[{"mailDraftId":"$second","provider":"gmail","status":"sent"},{"mailDraftId":"$first","provider":null,"status":null}]}""",
         )
         val batch = service.getBatch(batchId)
         assertEquals("Launch", batch.title)

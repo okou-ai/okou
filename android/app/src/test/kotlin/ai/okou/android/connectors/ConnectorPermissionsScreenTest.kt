@@ -26,7 +26,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
         compose.awaitNode(hasText(label)).performClick()
     }
 
-    private fun assertOtherUntouched(model: ConnectorModel) = compose.runOnIdle {
+    private fun assertOtherUntouched(model: ConnectorModel) = onIdle {
         assertTrue(OTHER_CONNECTOR_ENDPOINTS !in model.uiState.value.permissionDraft.edits)
     }
 
@@ -106,10 +106,8 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
                 tag(PERMS_LIST).performScrollToNode(hasText("Apply"))
                 val apply = text("Apply").assertIsDisplayed().assertIsNotEnabled()
                 val applyConfig = apply.fetchSemanticsNode().config
-                assertFalse(
-                    "Idle disabled Apply must not advertise a pending live region",
-                    SemanticsProperties.LiveRegion in applyConfig,
-                )
+                val diagnostic = "Idle disabled Apply must not advertise a pending live region"
+                assertFalse(diagnostic, SemanticsProperties.LiveRegion in applyConfig)
                 assertFalse(
                     "Idle disabled Apply must not remain focusable as a pending control",
                     SemanticsActions.RequestFocus in applyConfig,
@@ -169,11 +167,8 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
         withEditor(slug = "gmail", categorized = false) { fixture, _ ->
             compose.waitText(CONNECT_PROMPT)
             assertDisplayed("读取邮件", "Other endpoints")
-            assertTrue(
-                hasAny(hasText("Ask every time")),
-            )
-            assertMissing("Apply", "Cancel")
-            assertMissing("Reset")
+            assertTrue(hasAny(hasText("Ask every time")))
+            assertMissing("Apply", "Cancel", "Reset")
             assertTrue(fixture.firewallReads.isEmpty())
         }
 
@@ -252,9 +247,7 @@ internal class ConnectorPermissionsScreenTest : ActivityComposeFixture() {
             tag(PERMS_LIST).performScrollToNode(hasText("Reset"))
             text("Reset").assertIsEnabled().performClick()
             applyAndAwaitSave(fixture, model, 2, "replace")
-            assertTrue(
-                !hasAny(hasText("Allowed · ", substring = true)),
-            )
+            assertTrue(!hasAny(hasText("Allowed · ", substring = true)))
         }
 
     @Test fun saveFailureAnimatesStatusHeightAndKeepsActionsAnchored() = assertSaveFailureLayout(1f)

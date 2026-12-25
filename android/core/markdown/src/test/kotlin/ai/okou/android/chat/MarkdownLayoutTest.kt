@@ -1,45 +1,23 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouTheme
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +29,10 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS-w800dp-h1000dp")
 class MarkdownLayoutTest {
     @get:Rule val compose = createComposeRule()
+
+    private fun tagBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+
+    private fun textBounds(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
 
     @Test
     fun tableColumnsKeepTheirNaturalWidthUntilThePageIsTooNarrow() {
@@ -93,17 +75,13 @@ class MarkdownLayoutTest {
 
         val urlText = "See https://example.com/a/very/long/path for v1.2.3"
         val urlRange = checkNotNull(longestUnbreakableToken(urlText))
-        assertEquals(
-            "https://example.com/a/very/long/path",
-            urlText.substring(urlRange.start, urlRange.end),
-        )
+        val expectedText = "https://example.com/a/very/long/path"
+        assertEquals(expectedText, urlText.substring(urlRange.start, urlRange.end))
 
         val punctuated = "性能（p99_latency=123.45ms）说明"
         val punctuatedRange = checkNotNull(longestUnbreakableToken(punctuated))
-        assertEquals(
-            "p99_latency=123.45ms",
-            punctuated.substring(punctuatedRange.start, punctuatedRange.end),
-        )
+        val actual = punctuated.substring(punctuatedRange.start, punctuatedRange.end)
+        assertEquals("p99_latency=123.45ms", actual)
 
         val emoji = "中文 😀 a"
         val emojiRange = checkNotNull(longestUnbreakableToken(emoji))
@@ -131,53 +109,20 @@ class MarkdownLayoutTest {
                 .trimIndent()
         val chineseRows = parseTableRows(chineseMarkdown)
         val englishRows = parseTableRows(englishMarkdown)
-        lateinit var measurer: TextMeasurer
-        lateinit var body: TextStyle
-        lateinit var baseDensity: Density
-        compose.setContent {
-            OkouTheme {
-                measurer = rememberTextMeasurer()
-                body = MaterialTheme.typography.bodyLarge
-                baseDensity = LocalDensity.current
-                Box(Modifier.width(320.dp)) {
-                    MarkdownBlocks(
-                        markdownBlocks(chineseMarkdown),
-                        body,
-                        "chinese-table",
-                    )
-                }
+        val metrics = measureContent { body ->
+            Box(Modifier.width(320.dp)) {
+                MarkdownBlocks(markdownBlocks(chineseMarkdown), body, "chinese-table")
             }
         }
-        compose.waitForIdle()
-        val tableBounds = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
+        val tableBounds = tagBounds("conversation_table")
         val renderedWidth = tableBounds.right - tableBounds.left
-        assertTrue(
-            "Expected 3-column Chinese table to fit 320dp, was $renderedWidth",
-            renderedWidth <= 320.5.dp,
-        )
+        val diagnostic = "Expected 3-column Chinese table to fit 320dp, was $renderedWidth"
+        assertTrue(diagnostic, renderedWidth <= 320.5.dp)
         compose.onNodeWithText("修复方案").assertIsDisplayed()
 
         for (available in listOf(320.dp, 400.dp, 760.dp)) {
-            val zhWidths =
-                computeTableColumnWidths(
-                    chineseRows,
-                    available,
-                    showCards = false,
-                    links = null,
-                    measurer = measurer,
-                    body = body,
-                    density = baseDensity,
-                )
-            val enWidths =
-                computeTableColumnWidths(
-                    englishRows,
-                    available,
-                    showCards = false,
-                    links = null,
-                    measurer = measurer,
-                    body = body,
-                    density = baseDensity,
-                )
+            val zhWidths = metrics.widths(chineseRows, available)
+            val enWidths = metrics.widths(englishRows, available)
             assertTrue(
                 "Chinese table exceeded $available: $zhWidths",
                 zhWidths.totalDp() <= available + 0.5.dp,
@@ -188,17 +133,8 @@ class MarkdownLayoutTest {
             )
         }
 
-        val largeFont = Density(baseDensity.density, fontScale = 2f)
-        val zhLarge =
-            computeTableColumnWidths(
-                chineseRows,
-                available = 320.dp,
-                showCards = false,
-                links = null,
-                measurer = measurer,
-                body = body,
-                density = largeFont,
-            )
+        val largeFont = Density(metrics.baseDensity.density, fontScale = 2f)
+        val zhLarge = metrics.widths(chineseRows, 320.dp, largeFont)
         assertTrue(
             "Chinese table at 200% font scale exceeded 320dp: $zhLarge",
             zhLarge.totalDp() <= 320.5.dp,
@@ -260,60 +196,21 @@ class MarkdownLayoutTest {
         val fiveColRows = parseTableRows(fiveColumnMarkdown)
         val wideTokenRows = parseTableRows(wideTokenMarkdown)
 
-        lateinit var measurer: TextMeasurer
-        lateinit var body: TextStyle
-        lateinit var density: Density
-        compose.setContent {
-            OkouTheme {
-                measurer = rememberTextMeasurer()
-                body = MaterialTheme.typography.bodyLarge
-                density = LocalDensity.current
-            }
-        }
-        compose.waitForIdle()
+        val metrics = measureContent()
 
-        val fiveColWidths =
-            computeTableColumnWidths(
-                fiveColRows,
-                available = 320.dp,
-                showCards = false,
-                links = null,
-                measurer = measurer,
-                body = body,
-                density = density,
-            )
+        val fiveColWidths = metrics.widths(fiveColRows, 320.dp)
         assertEquals(400f, fiveColWidths.totalDp().value, 0.5f)
         assertTrue(fiveColWidths.all { it >= 80.dp })
 
-        val wideTokenWidths =
-            computeTableColumnWidths(
-                wideTokenRows,
-                available = 320.dp,
-                showCards = false,
-                links = null,
-                measurer = measurer,
-                body = body,
-                density = density,
-            )
+        val wideTokenWidths = metrics.widths(wideTokenRows, 320.dp)
         assertEquals(558f, wideTokenWidths.totalDp().value, 0.5f)
         assertTrue(wideTokenWidths.all { it.value in 185.5f..186.5f })
 
-        val mediaWidths =
-            computeTableColumnWidths(
-                mediaRows,
-                available = 320.dp,
-                showCards = true,
-                links = null,
-                measurer = measurer,
-                body = body,
-                density = density,
-            )
+        val mediaWidths = metrics.widths(mediaRows, 320.dp, showCards = true)
         assertTrue("Expected image floor >= 170dp, was ${mediaWidths[0]}", mediaWidths[0] >= 170.dp)
         assertTrue("Expected card floor >= 240dp, was ${mediaWidths[1]}", mediaWidths[1] >= 240.dp)
-        assertTrue(
-            "Expected media table overflow > 320dp: $mediaWidths",
-            mediaWidths.totalDp() > 320.dp,
-        )
+        val diagnostic = "Expected media table overflow > 320dp: $mediaWidths"
+        assertTrue(diagnostic, mediaWidths.totalDp() > 320.dp)
     }
 
     @Test
@@ -336,26 +233,12 @@ class MarkdownLayoutTest {
                 .trimIndent()
         val mixedRows = parseTableRows(mixedMarkdown)
         val compactRows = parseTableRows(compactMarkdown)
-        lateinit var measurer: TextMeasurer
-        lateinit var body: TextStyle
-        lateinit var baseDensity: Density
-        compose.setContent {
-            OkouTheme {
-                measurer = rememberTextMeasurer()
-                body = MaterialTheme.typography.bodyLarge
-                baseDensity = LocalDensity.current
-            }
-        }
-        compose.waitForIdle()
+        val metrics = measureContent()
 
-        val w320 =
-            computeTableColumnWidths(mixedRows, 320.dp, false, null, measurer, body, baseDensity)
-        val w400 =
-            computeTableColumnWidths(mixedRows, 400.dp, false, null, measurer, body, baseDensity)
-        val w760 =
-            computeTableColumnWidths(mixedRows, 760.dp, false, null, measurer, body, baseDensity)
-        val w320Repeat =
-            computeTableColumnWidths(mixedRows, 320.dp, false, null, measurer, body, baseDensity)
+        val w320 = metrics.widths(mixedRows, 320.dp)
+        val w400 = metrics.widths(mixedRows, 400.dp)
+        val w760 = metrics.widths(mixedRows, 760.dp)
+        val w320Repeat = metrics.widths(mixedRows, 320.dp)
 
         assertEquals(w320, w320Repeat)
         assertTrue(w320.all { it > 0.dp && it.value.isFinite() })
@@ -364,11 +247,9 @@ class MarkdownLayoutTest {
         assertTrue(w320.totalDp() <= 320.5.dp)
         assertTrue(w400.totalDp() <= 400.5.dp)
 
-        val largeDensity = Density(baseDensity.density, fontScale = 2f)
-        val compact1x =
-            computeTableColumnWidths(compactRows, 400.dp, false, null, measurer, body, baseDensity)
-        val compact2x =
-            computeTableColumnWidths(compactRows, 400.dp, false, null, measurer, body, largeDensity)
+        val largeDensity = Density(metrics.baseDensity.density, fontScale = 2f)
+        val compact1x = metrics.widths(compactRows, 400.dp)
+        val compact2x = metrics.widths(compactRows, 400.dp, largeDensity)
         assertTrue(
             "Expected 200% font scale to widen compact table ($compact1x vs $compact2x)",
             compact2x.totalDp() > compact1x.totalDp(),
@@ -383,42 +264,27 @@ class MarkdownLayoutTest {
         val wordMaxPx = with(density1x) { 160.dp.roundToPx() }
         val pageMaxPx = with(density1x) { 360.dp.roundToPx() }
 
+        fun Density.exceeds(text: String, limit: Int, font: TextStyle = style) =
+            exceedsWidthLowerBound(AnnotatedString(text), font, limit)
+
         with(density1x) {
-            assertTrue(
-                exceedsWidthLowerBound(
-                    AnnotatedString("https://example.com/" + "a".repeat(60)),
-                    style,
-                    wordMaxPx,
-                ),
-            )
-            assertFalse(exceedsWidthLowerBound(AnnotatedString("a".repeat(30)), style, wordMaxPx))
-            assertFalse(exceedsWidthLowerBound(AnnotatedString("i".repeat(20)), style, wordMaxPx))
-            assertTrue(exceedsWidthLowerBound(AnnotatedString("中".repeat(30)), style, pageMaxPx))
-            assertFalse(
-                exceedsWidthLowerBound(
-                    AnnotatedString("短句\n".repeat(30)),
-                    style,
-                    pageMaxPx,
-                ),
-            )
-            assertFalse(
-                exceedsWidthLowerBound(
-                    AnnotatedString("a".repeat(80)),
-                    style.copy(letterSpacing = (-1).sp),
-                    wordMaxPx,
-                ),
-            )
+            assertTrue(exceeds("https://example.com/" + "a".repeat(60), wordMaxPx))
+            assertFalse(exceeds("a".repeat(30), wordMaxPx))
+            assertFalse(exceeds("i".repeat(20), wordMaxPx))
+            assertTrue(exceeds("中".repeat(30), pageMaxPx))
+            assertFalse(exceeds("短句\n".repeat(30), pageMaxPx))
+            assertFalse(exceeds("a".repeat(80), wordMaxPx, style.copy(letterSpacing = (-1).sp)))
             val subscript = buildAnnotatedString {
                 pushStyle(SpanStyle(fontSize = 0.75.em))
                 append("a".repeat(50))
                 pop()
             }
-            assertTrue(exceedsWidthLowerBound(AnnotatedString("a".repeat(50)), style, wordMaxPx))
+            assertTrue(exceeds("a".repeat(50), wordMaxPx))
             assertFalse(exceedsWidthLowerBound(subscript, style, wordMaxPx))
         }
 
         with(density2x) {
-            assertTrue(exceedsWidthLowerBound(AnnotatedString("a".repeat(30)), style, wordMaxPx))
+            assertTrue(exceeds("a".repeat(30), wordMaxPx))
         }
     }
 
@@ -459,17 +325,7 @@ class MarkdownLayoutTest {
         assertTrue(colorAnnotated.hasWidthAffectingAnnotations(includeInteractive = false))
         assertTrue(colorAnnotated.hasWidthAffectingAnnotations(includeInteractive = true))
 
-        lateinit var measurer: TextMeasurer
-        lateinit var body: TextStyle
-        lateinit var density: Density
-        compose.setContent {
-            OkouTheme {
-                measurer = rememberTextMeasurer()
-                body = MaterialTheme.typography.bodyLarge
-                density = LocalDensity.current
-            }
-        }
-        compose.waitForIdle()
+        val (measurer, body, density) = measureContent()
 
         val constraints = Constraints(maxWidth = 1000)
         val actions = ConversationLinkActions({ _, _ -> }, null, {})
@@ -481,23 +337,20 @@ class MarkdownLayoutTest {
                 constraints = constraints,
                 density = density,
             )
-        val measuredInlineCode =
-            measurer.conversationTextWidth(inlineCodeAndSource, body, constraints, density, actions)
+        fun widthOf(text: AnnotatedString, links: ConversationLinkActions? = null) =
+            measurer.conversationTextWidth(text, body, constraints, density, links)
+        val measuredInlineCode = widthOf(inlineCodeAndSource, actions)
         assertEquals(directLayout.size.width, measuredInlineCode)
 
-        val plainColorWidth =
-            measurer.conversationTextWidth(colorPlain, body, constraints, density, actions = null)
-        val swatchColorWidth =
-            measurer.conversationTextWidth(colorAnnotated, body, constraints, density, null)
+        val plainColorWidth = widthOf(colorPlain)
+        val swatchColorWidth = widthOf(colorAnnotated)
         assertTrue(
             "Expected color swatch to add width ($swatchColorWidth vs $plainColorWidth)",
             swatchColorWidth > plainColorWidth,
         )
 
-        val readOnlyChatWidth =
-            measurer.conversationTextWidth(chatLinkText, body, constraints, density, actions = null)
-        val interactiveChatWidth =
-            measurer.conversationTextWidth(chatLinkText, body, constraints, density, actions)
+        val readOnlyChatWidth = widthOf(chatLinkText)
+        val interactiveChatWidth = widthOf(chatLinkText, actions)
         assertTrue(
             "Expected chat link icon to add width ($interactiveChatWidth vs $readOnlyChatWidth)",
             interactiveChatWidth > readOnlyChatWidth,
@@ -564,7 +417,7 @@ class MarkdownLayoutTest {
         }
         compose.waitForIdle()
         assertEquals(1, cache.size())
-        val firstBounds = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
+        val firstBounds = tagBounds("conversation_table")
 
         // Unmount, re-parse into a fresh MarkdownBlock.Table instance, and remount: hits cache.
         compose.runOnIdle { mounted.value = false }
@@ -575,7 +428,7 @@ class MarkdownLayoutTest {
         }
         compose.waitForIdle()
         assertEquals(1, cache.size())
-        val remountBounds = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
+        val remountBounds = tagBounds("conversation_table")
         assertEquals(
             (firstBounds.right - firstBounds.left).value,
             (remountBounds.right - remountBounds.left).value,
@@ -706,19 +559,16 @@ class MarkdownLayoutTest {
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction.value = layoutDirection }
             compose.waitForIdle()
-            val table = compose.onNodeWithTag("conversation_table").getUnclippedBoundsInRoot()
-            val code = compose.onNodeWithTag("conversation_code_card").getUnclippedBoundsInRoot()
-            val heading = compose.onNodeWithText("Heading").getUnclippedBoundsInRoot()
-            val paragraph = compose.onNodeWithText("Lead paragraph").getUnclippedBoundsInRoot()
-            val marker = compose.onNodeWithText("•").getUnclippedBoundsInRoot()
-            val bullet = compose.onNodeWithText("Bullet item").getUnclippedBoundsInRoot()
-            val quote =
-                compose.onNodeWithTag("conversation_markdown_quote").getUnclippedBoundsInRoot()
-            val quotedText = compose.onNodeWithText("Quoted line").getUnclippedBoundsInRoot()
-            val divider =
-                compose.onNodeWithTag("conversation_markdown_divider").getUnclippedBoundsInRoot()
-            val math =
-                compose.onNodeWithTag("conversation_math_fallback").getUnclippedBoundsInRoot()
+            val table = tagBounds("conversation_table")
+            val code = tagBounds("conversation_code_card")
+            val heading = textBounds("Heading")
+            val paragraph = textBounds("Lead paragraph")
+            val marker = textBounds("•")
+            val bullet = textBounds("Bullet item")
+            val quote = tagBounds("conversation_markdown_quote")
+            val quotedText = textBounds("Quoted line")
+            val divider = tagBounds("conversation_markdown_divider")
+            val math = tagBounds("conversation_math_fallback")
 
             assertEquals(pageInset.value, table.left.value, 1f)
             assertEquals((pageWidth - pageInset).value, table.right.value, 1f)
@@ -770,10 +620,7 @@ class MarkdownLayoutTest {
         val mediaInsert =
             MarkdownInsert.Image(12, 17, 0, "https://example.com/a.png", "Photo", null)
         val splitMediaContent =
-            MarkdownContent(
-                AnnotatedString("Before mediaPhotoAfter media"),
-                images = listOf(mediaInsert),
-            )
+            MarkdownContent(AnnotatedString("Before mediaPhotoAfter media"), listOf(mediaInsert))
         val quotedCardContent =
             MarkdownContent(
                 buildAnnotatedString {
@@ -879,20 +726,16 @@ class MarkdownLayoutTest {
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
             compose.runOnIdle { direction.value = layoutDirection }
             compose.waitForIdle()
-            val beforeCard = compose.onNodeWithText("Before card").getUnclippedBoundsInRoot()
-            val card = compose.onNodeWithTag("embed_card_Report.pdf").getUnclippedBoundsInRoot()
-            val afterCard = compose.onNodeWithText("After card").getUnclippedBoundsInRoot()
-            val beforeMedia = compose.onNodeWithText("Before media").getUnclippedBoundsInRoot()
-            val gallery = compose.onNodeWithTag("embed_media").getUnclippedBoundsInRoot()
-            val afterMedia = compose.onNodeWithText("After media").getUnclippedBoundsInRoot()
-            val quotedCard =
-                compose.onNodeWithTag("embed_card_Quoted.pdf").getUnclippedBoundsInRoot()
-            val fallbackText =
-                compose.onNodeWithText("Unavailable mail link").getUnclippedBoundsInRoot()
-            val continuationHighlight =
-                compose.onNodeWithTag("continuation_highlight").getUnclippedBoundsInRoot()
-            val continuationText =
-                compose.onNodeWithText("Continuation caption").getUnclippedBoundsInRoot()
+            val beforeCard = textBounds("Before card")
+            val card = tagBounds("embed_card_Report.pdf")
+            val afterCard = textBounds("After card")
+            val beforeMedia = textBounds("Before media")
+            val gallery = tagBounds("embed_media")
+            val afterMedia = textBounds("After media")
+            val quotedCard = tagBounds("embed_card_Quoted.pdf")
+            val fallbackText = textBounds("Unavailable mail link")
+            val continuationHighlight = tagBounds("continuation_highlight")
+            val continuationText = textBounds("Continuation caption")
 
             for (surface in listOf(card, gallery, quotedCard)) {
                 assertEquals(pageInset.value, surface.left.value, 1f)
@@ -918,6 +761,36 @@ class MarkdownLayoutTest {
                 assertEquals(proseStart, continuationText.right.value, 1f)
             }
         }
+    }
+
+    private data class TextMetrics(
+        val measurer: TextMeasurer,
+        val body: TextStyle,
+        val baseDensity: Density,
+    ) {
+        fun widths(
+            rows: List<List<MarkdownCell>>,
+            available: Dp,
+            density: Density = baseDensity,
+            showCards: Boolean = false,
+        ) = computeTableColumnWidths(rows, available, showCards, null, measurer, body, density)
+    }
+
+    private fun measureContent(content: @Composable (TextStyle) -> Unit = {}): TextMetrics {
+        lateinit var metrics: TextMetrics
+        compose.setContent {
+            OkouTheme {
+                metrics =
+                    TextMetrics(
+                        rememberTextMeasurer(),
+                        MaterialTheme.typography.bodyLarge,
+                        LocalDensity.current,
+                    )
+                content(metrics.body)
+            }
+        }
+        compose.waitForIdle()
+        return metrics
     }
 
     private fun parseTableRows(markdown: String): List<List<MarkdownCell>> =

@@ -2,18 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.generated.SaveWorkspaceDraft
+import ai.okou.android.chat.EditableComposerDraft as Draft
 import androidx.compose.ui.text.TextRange
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.decodeFromJsonElement
-import kotlinx.serialization.json.encodeToJsonElement
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import kotlinx.serialization.json.*
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerResourceDraftTest {
@@ -41,16 +33,15 @@ internal class ComposerResourceDraftTest {
             )
             .jsonObject
 
-    private fun assertSentMessage(expected: JsonObject, draft: EditableComposerDraft) {
+    private fun assertSentMessage(expected: JsonObject, draft: Draft) =
         assertEquals(
             expected["draftUserMessage"],
             Json.encodeToJsonElement(wireMessage(draft.sendMessageParts())),
         )
-    }
 
-    private fun JsonObject.restore(): EditableComposerDraft {
+    private fun JsonObject.restore(): Draft {
         val content = checkNotNull(editableContent())
-        return EditableComposerDraft(
+        return Draft(
             text = content.text,
             mentions = content.mentions,
             feedbackBlocks = content.feedbackBlocks,
@@ -71,10 +62,8 @@ internal class ComposerResourceDraftTest {
         val expected = document("""{"type":"text","text":"$prefix"},$refs""")
         val saved = draft.draftDocument()
         assertEquals(expected, saved)
-        assertEquals(
-            expected,
-            Json.encodeToJsonElement(Json.decodeFromJsonElement<SaveWorkspaceDraft>(saved)),
-        )
+        val actual = Json.encodeToJsonElement(Json.decodeFromJsonElement<SaveWorkspaceDraft>(saved))
+        assertEquals(expected, actual)
         assertEquals(
             expected,
             Json.encodeToJsonElement(Json.decodeFromJsonElement<SaveThreadDraft>(saved)),
@@ -118,10 +107,7 @@ internal class ComposerResourceDraftTest {
                     block.note.replaceRange(removed.start, removed.end, ""),
                 ),
             )
-        assertEquals(
-            withNote("$artifact,$directory,$deck"),
-            edited.draftDocument(),
-        )
+        assertEquals(withNote("$artifact,$directory,$deck"), edited.draftDocument())
     }
 
     @Test
@@ -145,7 +131,7 @@ internal class ComposerResourceDraftTest {
                     document("""$context,{"type":"text","text":"Try"},$ref""").structuredContent(),
                 )
             val draft =
-                EditableComposerDraft(
+                Draft(
                     text = content.text,
                     mentions = content.mentions,
                     structuredParts = content.structuredParts,
@@ -167,8 +153,7 @@ internal class ComposerResourceDraftTest {
         val quote = """{"type":"feedback","quote":"Review","note":[$skill]}"""
         val other = artifact.replace(id, workspace)
         val original = document("$context,$artifact,$quote,$other")
-        val draft =
-            EditableComposerDraft().refreshed(checkNotNull(original.structuredContent()), null)
+        val draft = Draft().refreshed(checkNotNull(original.structuredContent()), null)
         val expected = listOf("$context,$quote,$other", "$context,$artifact,$quote")
         for ((index, item) in draft.mentions.withIndex()) {
             val selection = TextRange(item.start, item.end)
@@ -193,8 +178,7 @@ internal class ComposerResourceDraftTest {
             )
 
         val original = snapshot("Step", " next")
-        val draft =
-            EditableComposerDraft().refreshed(checkNotNull(original.structuredContent()), null)
+        val draft = Draft().refreshed(checkNotNull(original.structuredContent()), null)
         val revised = draft.inlineContent.replaceRange(0, draft.text.length, "New step next")
         assertEquals(snapshot("New step", " next"), draft.editedText(revised).draftDocument())
         val extended = draft.inlineContent.replaceRange(0, "Step".length, "Step two")
@@ -450,8 +434,7 @@ internal class ComposerResourceDraftTest {
                 """{"type":"source","kind":"mcp","clientId":"${"x".repeat(2048)}","clientName":"${"n".repeat(120)}"}""",
             )) {
             val original = document("$source,$skill")
-            val draft =
-                checkNotNull(EditableComposerDraft().prependSuggestion(original, null, null))
+            val draft = checkNotNull(Draft().prependSuggestion(original, null, null))
             assertEquals(original, draft.draftDocument())
             assertSentMessage(original, draft)
         }
@@ -472,7 +455,7 @@ internal class ComposerResourceDraftTest {
             checkNotNull(
                 DraftSyncSession()
                     .read(
-                        EditableComposerDraft(),
+                        Draft(),
                         document("$artifact,$fork"),
                         pendingEventId = null,
                         suggestion = document("$source,$lead"),

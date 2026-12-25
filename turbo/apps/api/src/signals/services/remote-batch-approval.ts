@@ -105,7 +105,7 @@ function batchWrite(
     action: "device.access_changed",
     deviceId: sql`d.id`,
     connectionId: sql`d.id`,
-    connectionKind: "desktop",
+    connectionKind: sql`d.host_kind`,
     details: auditDetailsSql({
       displayName: sql`d.display_name`,
       allowed: true,
@@ -126,14 +126,14 @@ function batchWrite(
   return sql`
     WITH targets(id, generation, service) AS (VALUES ${sql.join(rows, sql`, `)}),
     owned AS MATERIALIZED (
-      SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name
+      SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name, ${hosts.hostKind} AS host_kind
       FROM ${hosts}
       WHERE ${ownedConnection(owner)}
         AND (${hosts.id}, ${hosts.connectionGeneration}) IN (SELECT id, generation FROM targets)
         AND NOT (${hosts.accessAllowed} AND (${hosts.accessExpiresAt} IS NULL OR ${hosts.accessExpiresAt} > ${start}))
       ORDER BY ${hosts.id} FOR UPDATE
     ), shared AS MATERIALIZED (
-      SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name
+      SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name, ${hosts.hostKind} AS host_kind
       FROM ${hosts} JOIN ${shares} ON ${recipientAccess(owner)}
       WHERE (${hosts.id}, ${hosts.connectionGeneration}) IN (SELECT id, generation FROM targets)
       ORDER BY ${hosts.id} FOR SHARE OF ${shares}, ${hosts}

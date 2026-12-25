@@ -80,6 +80,49 @@ test("auto-model-accounts-001 each empty provider opens its own authorization an
   }
 });
 
+test("a late Claude rejection leaves the reopened approval form clean and ready to retry", async () => {
+  serveClaudeLogin(context);
+  const submitting = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    claudeCodeDeviceAuthContract.complete,
+    async ({ body, respond }) => {
+      if (body.authorizationCode === "old-code") {
+        submitting.resolve();
+        await release.promise;
+      }
+      return respond(400, {
+        error: { code: "BAD_REQUEST", message: "Approval code rejected" },
+      });
+    },
+  );
+  await models();
+  const section = await providerGroup("Claude");
+  await section.findByText("No accounts connected.");
+  click(section.button("Connect account"));
+  const first = await screen.findByRole("dialog", { name: "Connect Claude" });
+  await fill(await within(first).findByRole("textbox"), "old-code");
+  click(getAction("button", "Connect", first));
+  await submitting.promise;
+  click(getAction("button", "Close", first));
+  await waitFor(() => {
+    expect(first).not.toBeInTheDocument();
+  });
+  click(section.button("Connect account"));
+  const next = await screen.findByRole("dialog", { name: "Connect Claude" });
+  const code = await within(next).findByRole("textbox");
+  expect(code).toHaveValue("");
+  release.resolve();
+  const connect = await findAction("button", "Connect", next);
+  expect(within(next).queryByRole("alert")).toBeNull();
+  await fill(code, "replacement-code");
+  click(connect);
+  await within(next).findByText("Approval code rejected");
+  await fill(code, "corrected-code");
+  expect(within(next).queryByRole("alert")).toBeNull();
+  expect(getAction("button", "Connect", next)).toBeEnabled();
+});
+
 test("auto-model-accounts-002 the confirmed list publishes the Claude identity after authorization", async () => {
   const member = personalAccount("Claude");
   const release = context.mocks.deferred<void>();

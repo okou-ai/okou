@@ -6,7 +6,7 @@ import {
   DialogContent,
   DialogTitle,
   DialogTrigger,
-  RailViewport as PreviewTrack,
+  RailViewport,
   Textarea,
   useMediaQuery,
 } from "@okouai/ui";
@@ -22,9 +22,6 @@ import {
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { websitePreview } from "./composer-template-catalog.ts";
-import { RAIL_ROOT_CLASS } from "./rail-boundary.ts";
-import { ComposerRailPager } from "./rail-pager.tsx";
-import { RailViewport } from "./rail-viewport.tsx";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "./sidebar-breakpoint.ts";
 import { TEMPLATE_CARD } from "./template-card.tsx";
 import { TEMPLATE_TILE_COVER, TEMPLATE_TILE_MEDIA } from "./template-tile.ts";
@@ -46,9 +43,6 @@ interface WebsiteProps {
   readonly signals: ComposerSignals;
 }
 
-const HOLIDAY_PAGER_TOP =
-  "top-[calc(82cqw*9/32)] @md:top-[calc((100cqw-0.75rem)*9/64)] @2xl:top-[calc((100cqw-1.5rem)*3/32)]";
-
 export function HolidayWebsites({
   sites,
   signals,
@@ -64,29 +58,17 @@ export function HolidayWebsites({
     })
     .join(",");
   return (
-    <div className={RAIL_ROOT_CLASS} data-rail-root="">
-      <RailViewport
-        data-rail="holiday"
-        contentRevision={revision}
-        className="snap-x snap-mandatory overflow-x-auto scroll-smooth motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        <PreviewTrack
-          data-rail-track=""
-          className="flex w-max gap-3"
-          contentRevision={revision}
-          onViewportMount={bindPreviews}
-          onContentCommit={commitPreviews}
-        >
-          {sites.map((site) => {
-            return (
-              <WebsiteTile key={site.slug} site={site} signals={signals} />
-            );
-          })}
-        </PreviewTrack>
-      </RailViewport>
-      <ComposerRailPager side="back" className={HOLIDAY_PAGER_TOP} />
-      <ComposerRailPager side="forward" className={HOLIDAY_PAGER_TOP} />
-    </div>
+    <RailViewport
+      data-holiday-websites=""
+      className="grid grid-cols-1 gap-x-3 gap-y-4 @md:grid-cols-2 @2xl:grid-cols-3"
+      contentRevision={revision}
+      onViewportMount={bindPreviews}
+      onContentCommit={commitPreviews}
+    >
+      {sites.map((site) => {
+        return <WebsiteTile key={site.slug} site={site} signals={signals} />;
+      })}
+    </RailViewport>
   );
 }
 
@@ -96,7 +78,7 @@ function WebsiteTile({ site, signals }: WebsiteProps) {
   const desktop = useMediaQuery(SIDEBAR_DESKTOP_MEDIA_QUERY);
   return (
     <Dialog onOpenChange={dialogChanged}>
-      <div className="w-[82cqw] shrink-0 snap-start @md:w-[calc((100cqw-0.75rem)/2)] @2xl:w-[calc((100cqw-1.5rem)/3)]">
+      <div className="min-w-0">
         <DialogTrigger
           aria-label={site.title}
           render={<Button variant="quiet" className={TEMPLATE_CARD} />}
@@ -110,7 +92,7 @@ function WebsiteTile({ site, signals }: WebsiteProps) {
             </span>
             <span
               aria-hidden
-              className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100 motion-safe:transition-opacity"
+              className="absolute inset-0 flex items-center justify-center bg-overlay/20 opacity-0 group-hover/tile:opacity-100 group-focus-visible/tile:opacity-100"
             >
               <span className="flex items-center gap-1.5 rounded-full bg-background px-3 py-2 text-sm font-medium text-foreground">
                 <Play aria-hidden className="fill-current" />
@@ -197,16 +179,11 @@ function WebsiteBrief({ site, signals }: WebsiteProps) {
   );
   const { home, websiteExamples } = signals.taskChips;
   const requests = useGet(home.holidayRequests$);
-  const setRequests = useSet(home.holidayRequests$);
+  const editRequest = useSet(home.editHolidayRequest$);
   const request = requests.get(site.slug) ?? "";
   const choose = useSet(websiteExamples.choose$);
   const applyReference = useSet(home.useWebsiteExample$);
   const lifetime = useGet(pageSignal$);
-  const update = (value: string) => {
-    setRequests((before) => {
-      return new Map(before).set(site.slug, value);
-    });
-  };
   const apply = () => {
     const text = request.trim();
     if (!text) {
@@ -263,7 +240,7 @@ function WebsiteBrief({ site, signals }: WebsiteProps) {
             size="xs"
             className="px-0 text-xs"
             onClick={() => {
-              update(site.sample);
+              editRequest(site.slug, site.sample);
             }}
           >
             {copy.fill}
@@ -277,7 +254,7 @@ function WebsiteBrief({ site, signals }: WebsiteProps) {
         placeholder={copy.hint}
         value={request}
         onChange={(event) => {
-          update(event.currentTarget.value);
+          editRequest(site.slug, event.currentTarget.value);
         }}
       />
       <DialogClose

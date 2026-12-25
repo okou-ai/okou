@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">あなたへ</string>
     <string name="for_you_write">自分で指示を書く</string>
     <string name="for_you_feedback_title">理由を Okou に伝えると、今後の提案に反映されます。</string>
     <string name="for_you_feedback_done">完了</string>
@@ -24,7 +23,6 @@
     <string name="for_you_loading">提案を読み込み中</string>
     <string name="for_you_draft_option">既存のチャットに下書きを作成</string>
     <string name="for_you_new_option">新しいチャットに送信</string>
-    <plurals name="for_you_unread"><item quantity="other">未読 %s 件</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="other">%d 回連続で正常に完了しなかったため、この自動化を一時停止しました。再び実行される前に、何が起きたかを確認できます。</item></plurals>
     <string name="for_you_credit_expiry_week">購入したクレジットの有効期限は7日以内です</string>
     <string name="for_you_credit_expiry_last_day">購入したクレジットの有効期限は24時間以内です</string>

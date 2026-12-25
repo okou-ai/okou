@@ -12,7 +12,7 @@ import {
 } from "@okouai/db/schema/workflow";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { command } from "ccstate";
-import { and, eq, exists, isNotNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, exists, lte } from "drizzle-orm";
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -21,13 +21,13 @@ import { workflowAutomationColumns } from "./autonomy-budget-schema.service";
 import {
   scheduleTriggerContext,
   type AutomationRow,
-  type WorkflowRecurringScheduleClaim,
+  type WorkflowScheduleClaim,
 } from "./workflow-automation-enqueue.service";
 import { runWorkflowAutomationNow$ } from "./workflow-automation-run.service";
 
 import { workflowAutomationCanFire$ } from "./workflow-automation-access.service";
 import { buildWorkflowScheduleAutomationBrief } from "./workflow-automation-brief.service";
-import { reconcileRecurringSchedules$ } from "./workflow-schedule-recovery.service";
+import { reconcilePendingSchedules$ } from "./workflow-schedule-recovery.service";
 import { skipInactiveOwnerSchedule$ } from "./workflow-schedule-expiry.service";
 import { platformScheduleOwnerIsActive$ } from "./platform-schedule-activity.service";
 import {
@@ -53,14 +53,8 @@ interface DueWorkflowAutomationRow {
   readonly userTimezone: string | null;
 }
 
-/**
- * Claim a due workflow automation via an optimistic lock on `next_run_at`: clear
- * the next run and stamp `last_run_at`. A one-time automation stays readable
- * until its queued event claims a run. Recurrence advance happens in the
- * completion callback. Returns the claimed row, or null when another tick won
- * the race.
- */
-const claimAutomation$ = command(
+/** User schedules consume the due slot atomically with their queued input. */
+const claimOfficialAutomation$ = command(
   async (
     { set },
     automation: AutomationRow,
@@ -68,7 +62,7 @@ const claimAutomation$ = command(
     signal: AbortSignal,
   ): Promise<AutomationRow | null> => {
     const db = set(writeDb$);
-    if (!automation.nextRunAt) {
+    if (!automation.nextRunAt || !automation.officialBlueprintKey) {
       return null;
     }
     const [claimed] = await db
@@ -95,12 +89,10 @@ const claimAutomation$ = command(
           eq(workflowAutomations.nextRunAt, automation.nextRunAt),
           eq(workflowAutomations.enabled, true),
           eq(workflowAutomations.kind, "schedule"),
-          // Ordinary recurring schedules are claimed by queue admission.
-          or(
-            isNotNull(workflowAutomations.officialBlueprintKey),
-            eq(workflowAutomations.scheduleType, "once"),
+          eq(
+            workflowAutomations.officialBlueprintKey,
+            automation.officialBlueprintKey,
           ),
-          sql`${workflowAutomations.officialBlueprintKey} IS NOT DISTINCT FROM ${automation.officialBlueprintKey}::text`,
         ),
       )
       .returning(workflowAutomationColumns());
@@ -252,8 +244,7 @@ const launchClaimedDueRow$ = command(
     args: {
       readonly row: DueWorkflowAutomationRow;
       readonly claimed: AutomationRow;
-      readonly recurringScheduleClaim:
-        WorkflowRecurringScheduleClaim | undefined;
+      readonly scheduleClaim: WorkflowScheduleClaim | undefined;
       readonly currentTime: Date;
       readonly counters: PollCounters;
     },
@@ -273,8 +264,8 @@ const launchClaimedDueRow$ = command(
         {
           automation: claimed,
           failure: preRunFailureFromError(error),
-          stillDueAt: args.recurringScheduleClaim?.scheduledAnchorAt,
-          recurringScheduleClaim: args.recurringScheduleClaim,
+          stillDueAt: args.scheduleClaim?.scheduledAnchorAt,
+          scheduleClaim: args.scheduleClaim,
         },
         signal,
       );
@@ -313,7 +304,7 @@ const launchClaimedDueRow$ = command(
           chatThreadId,
           automationContext: scheduleContext,
           apiStartTime: now(),
-          recurringScheduleClaim: args.recurringScheduleClaim,
+          scheduleClaim: args.scheduleClaim,
           triggerBrief:
             buildWorkflowScheduleAutomationBrief({
               createdAt: currentTime,
@@ -404,20 +395,23 @@ export const executeDueWorkflowAutomations$ = command(
       }
 
       const scheduledAnchorAt = row.automation.nextRunAt;
-      const recurringScheduleClaim =
+      const scheduleClaim =
         scheduledAnchorAt !== null &&
-        row.automation.officialBlueprintKey === null &&
-        (row.automation.scheduleType === "cron" ||
-          row.automation.scheduleType === "loop")
+        row.automation.officialBlueprintKey === null
           ? {
               scheduledAnchorAt,
               claimedAt: currentTime,
               automationSnapshot: workflowAutomationSnapshot(row.automation),
             }
           : undefined;
-      const claimed = recurringScheduleClaim
+      const claimed = scheduleClaim
         ? row.automation
-        : await set(claimAutomation$, row.automation, currentTime, signal);
+        : await set(
+            claimOfficialAutomation$,
+            row.automation,
+            currentTime,
+            signal,
+          );
       signal.throwIfAborted();
       if (!claimed) {
         counters.skipped++;
@@ -429,7 +423,7 @@ export const executeDueWorkflowAutomations$ = command(
         {
           row,
           claimed,
-          recurringScheduleClaim,
+          scheduleClaim,
           currentTime,
           counters,
         },
@@ -439,7 +433,7 @@ export const executeDueWorkflowAutomations$ = command(
 
     // Repair proven completions after processing due work. Recovery publishes
     // only a future occurrence and cannot launch a Run in this batch.
-    await set(reconcileRecurringSchedules$, null, signal);
+    await set(reconcilePendingSchedules$, null, signal);
     log.debug("execute-workflow-automations tick complete", {
       dueCount: rows.length,
       ...counters,

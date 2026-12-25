@@ -2,19 +2,12 @@
 
 package ai.okou.android.settings
 
-import ai.okou.android.ChatListApiFixture
-import ai.okou.android.DefaultModelApiFixture
-import ai.okou.android.SuspendGate
-import ai.okou.android.advanceAndRun
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.completeOnExit
-import ai.okou.android.jsonResponse
-import ai.okou.android.runChatApiTest
-import ai.okou.android.runStep
 import ai.okou.android.settings.DefaultModelNotice as Notice
 import ai.okou.android.settings.ModelEffort as Effort
 import ai.okou.android.settings.ModelProvider as Provider
@@ -791,8 +784,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         fixture.selectAutoElsewhere()
         assertEquals("auto", m.openWithModels().selectedModel)
         m.select(GPT)
-        val saved = m.awaitSettled()
-        assertEquals(GPT, saved.selectedModel)
+        assertEquals(GPT, m.awaitSettled().selectedModel)
         assertEquals(1, fixture.writes.size)
 
         m.showSettings(Dest.ModelAccounts)
@@ -845,10 +837,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
             val store = temporary.modelStore(backgroundScope)
             store.save(
                 api.identity,
-                DefaultModelRecord(
-                    api.service.userModels().preference,
-                    lastRefreshMillis = currentTime,
-                ),
+                DefaultModelRecord(api.service.userModels().preference, currentTime),
             )
             fixture.onlyAuto = true
             fixture.selectAutoElsewhere()
@@ -1101,10 +1090,8 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         val confirmed = m.awaitSettled()
         assertEquals(Effort.MEDIUM, confirmed.effort)
         assertNull(confirmed.record?.confirmed?.serviceTier)
-        assertEquals(
-            listOf(jp("priority"), jp("priority"), JsonNull),
-            fixture.writes.map { it["serviceTier"] },
-        )
+        val expected = listOf(jp("priority"), jp("priority"), JsonNull)
+        assertEquals(expected, fixture.writes.map { it["serviceTier"] })
     }
 
     @Test

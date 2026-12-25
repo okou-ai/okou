@@ -34,10 +34,10 @@ class ChangeSelectionTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                 return result
 
-            def expect(base, needed, shallow="false", event="merge_group", play=None):
+            def expect(base, needed, shallow="false", event="merge_group"):
                 self.assertEqual(
                     detect(base, event).stdout.splitlines(),
-                    [f"needed={needed}", f"shallow-discovery={shallow}", f"play-needed={play or shallow}"],
+                    [f"needed={needed}", f"shallow-discovery={shallow}"],
                 )
 
             git("init", "--quiet", "--initial-branch=main")
@@ -64,6 +64,7 @@ class ChangeSelectionTest(unittest.TestCase):
                 ".github/workflows/release-please.yml",
                 ".github/scripts/checks/semgrep-results.py",
                 ".github/scripts/release/publish-android-update.py",
+                ".github/actions/setup-r2-sccache/r2-sccache-proxy.py",
                 "docs/testing.md",
             ):
                 with self.subTest(excluded=path):
@@ -80,12 +81,19 @@ class ChangeSelectionTest(unittest.TestCase):
                 "crates/okou-node/src/node/iroh/endpoint.rs",
                 "crates/ably-subscriber/src/connection/transport.rs",
                 ".github/workflows/android-node.yml",
+                ".github/workflows/android-release-apk.yml",
                 ".node-version",
                 "docs/android/android-development.md",
                 "docs/docs.md",
                 "mobile/design/principles.md",
                 ".github/scripts/artifacts/sign-okou-android-apk.sh",
+                ".github/scripts/artifacts/build-okou-android-aab.sh",
+                ".github/scripts/artifacts/sign-okou-android-aab.sh",
+                ".github/scripts/download-verified.sh",
+                ".github/scripts/r2_cache_core.py",
                 ".github/scripts/checks/android_launcher.py",
+                "android/app/src/play/kotlin/AppUpdateHost.kt",
+                "android/app/src/testPlay/kotlin/PlayConversationTest.kt",
                 "turbo/packages/api-contracts/src/validators/fixtures/android-versions.json",
             ):
                 with self.subTest(included=path):
@@ -93,32 +101,6 @@ class ChangeSelectionTest(unittest.TestCase):
                     write(path)
                     commit()
                     expect(current, "true")
-            for path in (
-                ".github/workflows/android-release-apk.yml",
-                ".github/scripts/artifacts/build-okou-android-aab.sh",
-                ".github/scripts/artifacts/sign-okou-android-aab.sh",
-                "android/app/src/play/kotlin/AppUpdateHost.kt",
-                "android/app/src/apk/kotlin/AppUpdateHost.kt",
-                "android/app/src/testPlay/kotlin/PlayConversationTest.kt",
-                "android/app/src/main/kotlin/ai/okou/android/chat/ConversationUrlScanner.kt",
-                "android/app/src/main/kotlin/ai/okou/android/chat/HistoryProjection.kt",
-                "android/core/markdown/src/main/kotlin/ai/okou/android/chat/MarkdownDocument.kt",
-                "android/core/network/src/main/kotlin/ai/okou/android/chat/TrustedPlatformUrls.kt",
-                "android/feature/remote-devices/src/main/kotlin/ComputersCatalogBody.kt",
-                "android/app/src/main/AndroidManifest.xml",
-                "android/app/src/main/kotlin/ai/okou/android/MainActivity.kt",
-                "android/app/src/main/kotlin/ai/okou/android/OkouApplication.kt",
-                "android/app/src/main/kotlin/ai/okou/android/AppUpdateControls.kt",
-                "android/feature/updates/src/main/AndroidManifest.xml",
-                "android/feature/play-updates/src/main/kotlin/PlayUpdates.kt",
-                "android/core/ui/src/main/kotlin/ai/okou/android/RequiredUpdateLayout.kt",
-                "android/scripts/check-auth-manifest.py",
-            ):
-                with self.subTest(play=path):
-                    current = git("rev-parse", "HEAD")
-                    write(path)
-                    commit()
-                    expect(current, "true", play="true")
             for path in (
                 "android/settings.gradle.kts", "android/app/build.gradle.kts",
                 "android/app/gradle.properties", "android/core/api/build.gradle.kts",

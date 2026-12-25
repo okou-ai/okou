@@ -100,6 +100,7 @@ done
 IFS= read -r release_id </proc/sys/kernel/random/uuid
 receipt_path="/run/vm0-runner-lifecycle-receipts/${JOB_REF}"
 umask 077
+owner_pid=$$
 state_dir=$(mktemp -d)
 declare -a lock_fds=()
 declare -a lock_hosts=()
@@ -268,6 +269,13 @@ release_locks() {
 # shellcheck disable=SC2317,SC2329
 cleanup_on_exit() {
   local status=$?
+  # A freshly forked subshell can receive SIGTERM before Bash clears the
+  # parent's EXIT trap; only the root lock owner may release locks or remove
+  # state_dir.
+  if [ "$BASHPID" != "$owner_pid" ]; then
+    trap - EXIT INT TERM
+    exit "$status"
+  fi
   trap - EXIT INT TERM
   terminate_command
   if ! release_locks && [ "$status" -eq 0 ]; then
@@ -287,7 +295,8 @@ for host in "${hosts[@]}"; do
   marker_file="${state_dir}/${index}.marker"
   error_file="${state_dir}/${index}.err"
   mkfifo "$ready_fifo" "$release_fifo"
-  exec {ready_fd}<>"$ready_fifo"
+  exec {ready_wfd}<>"$ready_fifo"
+  exec {ready_rfd}<"$ready_fifo"
   exec {release_fd}<>"$release_fifo"
 
   lock_path="/var/lock/vm0-runner-lifecycle-${JOB_REF}.lock"
@@ -301,19 +310,25 @@ for host in "${hosts[@]}"; do
     for inherited_fd in "${lock_fds[@]}"; do
       close_fd "$inherited_fd"
     done
-    close_fd "$ready_fd"
+    close_fd "$ready_rfd"
+    close_fd "$ready_wfd"
     close_fd "$release_fd"
     exec ssh "$remote" "$remote_command"
   ) <"$release_fifo" >"$ready_fifo" 2>"$error_file" &
   ssh_pid=$!
 
+  # Keep ready_pid on a parent-opened read-only descriptor so it never blocks
+  # in open(2) and receives immediate EOF once ssh_pid exits and ready_wfd
+  # closes, even if SIGTERM is dropped during subshell trap reset.
   (
     for inherited_fd in "${lock_fds[@]}"; do
       close_fd "$inherited_fd"
     done
+    close_fd "$ready_rfd"
+    close_fd "$ready_wfd"
     close_fd "$release_fd"
     exec timeout "${ready_timeout}s" head -n 1
-  ) <&"$ready_fd" >"$marker_file" &
+  ) <&"$ready_rfd" >"$marker_file" &
   ready_pid=$!
   wait_candidates=("$ready_pid" "$ssh_pid" "${lock_pids[@]}")
   completed_pid=""
@@ -323,19 +338,21 @@ for host in "${hosts[@]}"; do
   set -e
 
   if [ "$completed_pid" != "$ready_pid" ] || [ "$completed_status" -ne 0 ]; then
-    kill "$ready_pid" 2>/dev/null || true
-    wait "$ready_pid" 2>/dev/null || true
-    close_fd "$ready_fd"
-    close_fd "$release_fd"
     kill "$ssh_pid" 2>/dev/null || true
+    close_fd "$release_fd"
     holder_status=0
     wait "$ssh_pid" 2>/dev/null || holder_status=$?
+    close_fd "$ready_wfd"
+    kill "$ready_pid" 2>/dev/null || true
+    wait "$ready_pid" 2>/dev/null || true
+    close_fd "$ready_rfd"
     echo "failed to acquire runner lifecycle lock on ${host}: waiter_exit=${completed_status}" >&2
     report_holder_result "$host" acquire "$holder_status" "$error_file" || true
     exit 1
   fi
 
-  close_fd "$ready_fd"
+  close_fd "$ready_wfd"
+  close_fd "$ready_rfd"
   marker=$(cat "$marker_file")
   if [ "$marker" != "VM0_RUNNER_LIFECYCLE_LOCK_ACQUIRED" ] || ! kill -0 "$ssh_pid" 2>/dev/null; then
     close_fd "$release_fd"

@@ -12,15 +12,19 @@ import {
 } from "../external/connectors.ts";
 import { setAblyLoop$, setAblyPayloadLoop$ } from "../realtime.ts";
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reload$
 function createTargetSignals(
   target: ConnectorAccountTarget,
   accessReload$: State<number>,
 ) {
-  const reload$ = state(0);
+  const reloadVersion$ = state(0);
+  const invalidate$ = command(({ set }) => {
+    set(reloadVersion$, (version) => {
+      return version + 1;
+    });
+  });
   const definition$ =
     target.kind === "builtin"
-      ? connectorCatalogItemBySlug(target.connectorSlug, reload$)
+      ? connectorCatalogItemBySlug(target.connectorSlug, reloadVersion$)
       : undefined;
   const catalogItem$ = computed(async (get) => {
     const definition = definition$ && (await get(definition$));
@@ -36,7 +40,7 @@ function createTargetSignals(
     return withMemberAccount(definition, result.body.defaultConnection);
   });
   const policies$ = computed(async (get) => {
-    get(reload$);
+    get(reloadVersion$);
     get(accessReload$);
     const result = await accept(
       get(apiClient$)(chatConnectorAccessContract).accountPolicies({
@@ -55,7 +59,7 @@ function createTargetSignals(
 
   function createConnectionSignals(connectionId: string) {
     const connection$ = computed(async (get) => {
-      get(reload$);
+      get(reloadVersion$);
       const result = await accept(
         get(apiClient$)(connectorAccountsContract).connection({
           params: { connectionId },
@@ -92,16 +96,22 @@ function createTargetSignals(
     }
     return signals;
   }
-  return { reload$, definition$, catalogItem$, connection };
+  return {
+    reload$: computed((get) => {
+      return get(reloadVersion$);
+    }),
+    invalidate$,
+    definition$,
+    catalogItem$,
+    connection,
+  };
 }
 
 // Only card registration creates entries. Notifications never create readers
 // for connectors that this thread has not used.
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.target().reload$
 export function createThreadConnectorSignals() {
   const targets = new Map<string, ReturnType<typeof createTargetSignals>>();
   const accessReload$ = state(0);
-  // ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.reload$
   function target(value: ConnectorAccountTarget) {
     const key = connectorAccountTargetKey(value).toLowerCase();
     let signals = targets.get(key);
@@ -116,9 +126,7 @@ export function createThreadConnectorSignals() {
     const signals =
       value && targets.get(connectorAccountTargetKey(value).toLowerCase());
     if (signals) {
-      set(signals.reload$, (version) => {
-        return version + 1;
-      });
+      set(signals.invalidate$);
     }
     return false;
   });

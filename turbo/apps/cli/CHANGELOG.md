@@ -1,5 +1,48 @@
 # Changelog
 
+## [11.62.17](https://github.com/okou-ai/okou/compare/cli-v11.62.16...cli-v11.62.17) (2026-12-24)
+
+
+### Bug Fixes
+
+* **cli:** classify sdk request timeout as mcp command deadline ([#59408](https://github.com/okou-ai/okou/issues/59408)) ([7e799a4](https://github.com/okou-ai/okou/commit/7e799a40e22350df0a55b1beb0393426bca13923))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.110.1
+    * @okouai/core bumped to 8.1033.1
+    * @okouai/pi-agent-runtime bumped to 1.59.57
+
+## [11.62.16](https://github.com/okou-ai/okou/compare/cli-v11.62.15...cli-v11.62.16) (2026-12-24)
+
+
+### Bug Fixes
+
+* **browser:** allow clicks past autofocus in new background chrome tabs ([#59404](https://github.com/okou-ai/okou/issues/59404)) ([8b5a6c6](https://github.com/okou-ai/okou/commit/8b5a6c696f59976f42004aa894bebcaa0e44746f))
+* **browser:** guard native enter on new background chrome tabs ([#59340](https://github.com/okou-ai/okou/issues/59340)) ([e2c939a](https://github.com/okou-ai/okou/commit/e2c939a949cd9d7b04716346b8e393ce621e6880))
+* **browser:** read and verify aria switches and checkboxes in chrome ([#59433](https://github.com/okou-ai/okou/issues/59433)) ([2f32c8d](https://github.com/okou-ai/okou/commit/2f32c8d3096e2e9865bc9c4d48593b0326ad7f5b))
+* **browser:** stop guessing form submissions on chrome enter ([#59339](https://github.com/okou-ai/okou/issues/59339)) ([a2b2d36](https://github.com/okou-ai/okou/commit/a2b2d36dfe2f701a138b72a5bcd15e635a772d23))
+* **chat:** preserve inline media and render explicit image layouts across clients ([#59410](https://github.com/okou-ai/okou/issues/59410)) ([bb203e0](https://github.com/okou-ai/okou/commit/bb203e0165408d7dc0d673be68bbc73ed2d1cc78))
+* **chat:** scope unread indicators to the requested project ([#59342](https://github.com/okou-ai/okou/issues/59342)) ([0a27ac0](https://github.com/okou-ai/okou/commit/0a27ac0a34b55f97d03b3ab8360741407e8d5e64))
+* **workflows:** restore recap cards when creating workflows in chat ([#59341](https://github.com/okou-ai/okou/issues/59341)) ([d864106](https://github.com/okou-ai/okou/commit/d864106d51c44c0759d942db7ec9b130fb617b32))
+
+
+### Refactoring
+
+* remove redundant timeouts and make mcp deadline tests deterministic ([#59431](https://github.com/okou-ai/okou/issues/59431)) ([77708c9](https://github.com/okou-ai/okou/commit/77708c92ab62662bf7d06b39b9b82e141c0f5047))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.110.0
+    * @okouai/core bumped to 8.1033.0
+    * @okouai/pi-agent-runtime bumped to 1.59.56
+
 ## [11.62.15](https://github.com/okou-ai/okou/compare/cli-v11.62.14...cli-v11.62.15) (2026-12-24)
 
 

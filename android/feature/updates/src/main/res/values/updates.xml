@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources>
     <string name="updates_download">Download update</string>
     <string name="updates_check_compatible">Check versions</string>
     <string name="updates_required_incompatible">This device can’t update Okou</string>
@@ -13,9 +13,9 @@
     <string name="updates_error_install">Android couldn’t install the update.</string>
     <string name="updates_android_unsupported">Update Android to a newer version, then check again.</string>
     <string name="updates_waiting_to_install">Waiting to install</string>
-    <string name="updates_later" tools:ignore="UnusedResources">Later</string>
-    <string name="updates_allow_install" tools:ignore="UnusedResources">Allow update installation</string>
-    <string name="updates_permission" tools:ignore="UnusedResources">Android needs your permission to install this update. Allow Okou as an installation source in Settings, then return to install.</string>
+    <string name="updates_later">Later</string>
+    <string name="updates_allow_install">Allow update installation</string>
+    <string name="updates_permission">Android needs your permission to install this update. Allow Okou as an installation source in Settings, then return to install.</string>
     <string name="updates_fact_available">Available</string>
     <string name="updates_fact_size">Size</string>
 </resources>

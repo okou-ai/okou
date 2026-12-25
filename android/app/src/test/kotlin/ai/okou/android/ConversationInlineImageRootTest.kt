@@ -4,40 +4,15 @@ import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.chat.ChatChanges
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeTimeoutException
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.printToString
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.lifecycleScope
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -81,7 +56,7 @@ internal abstract class InlineImageRootTestFixture : ArtifactCatalogRootTestFixt
         clickAfter("Personal chat")
     }
 
-    protected fun currentThumbnail(source: String) = compose.runOnIdle {
+    protected fun currentThumbnail(source: String) = onIdle {
         ready.chatArtifacts.inlineImages.thumbnail(CHAT_PERSONAL, source)
     }
 
@@ -327,8 +302,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     @Test
     fun refreshesTheAuthorizedFilenameWithoutDownloadingTheSameThumbnailAgain() {
         val fixture = installInlineImage { "![](/artifacts/$readyReference)" }
-        val initial = loadedImage(fixture.filename)
-        val frame = awaitMatch(initial).displayedBounds()
+        val frame = awaitMatch(loadedImage(fixture.filename)).displayedBounds()
         val updatedName = "verified-rollout.png"
         fixture.filename = updatedName
         resumeArtifactRoute()
@@ -363,8 +337,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
             installInlineImage(configure = { missingThumbnail = true }) {
                 "![](/artifacts/$readyReference)"
             }
-        val missingThumbnail = noThumbnailImage(fixture.filename)
-        val frame = awaitMatch(missingThumbnail).displayedBounds()
+        val frame = awaitMatch(noThumbnailImage(fixture.filename)).displayedBounds()
         fixture.readyReferenceDenied = true
         resumeArtifactRoute()
         assertUnavailableStatic("Image", frame, timeoutMillis = 5_000)
@@ -470,8 +443,7 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
     fun hiddenImageLoadsAndGetsFocusOnlyWhenTheFindResultOpens() = compose.withKeyboardInput {
         val fixture = installInlineImage(earlier = true)
         awaitText("The release is ready for review.")
-        val latestImage = hasContentDescription(fixture.readyAlt) and noImageState
-        awaitAnyMatch(latestImage).assertIsDisplayed()
+        awaitAnyMatch(hasContentDescription(fixture.readyAlt) and noImageState).assertIsDisplayed()
         assertTrue(fixture.earlierReference !in fixture.references)
         openFind("Staging baseline")
         waitExists(hasFindMatchCount(1))
@@ -502,10 +474,8 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         node(ready).performScrollTo()
         waitAny(ready and noImageState)
         assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
-        assertEquals(
-            setOf(fixture.readyReference, fixture.deniedReference),
-            fixture.references.toSet(),
-        )
+        val expected = setOf(fixture.readyReference, fixture.deniedReference)
+        assertEquals(expected, fixture.references.toSet())
         assertEquals(2, fixture.references.size)
         assertTrue(fixture.originals.isEmpty())
     }

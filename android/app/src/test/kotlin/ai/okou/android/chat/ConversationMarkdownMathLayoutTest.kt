@@ -12,10 +12,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.ProvidedValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -23,22 +20,12 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -101,8 +88,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
         val raw = "\\(wide\\)"
         setMathContent { Box(Modifier.width(110.dp).testTag("column")) { MathMarkdown(raw) } }
         val inline = unmergedTag("conversation_math_inline")
-        inline.assertIsDisplayed()
-        unmergedText(raw).assertIsDisplayed()
+        assertDisplayed(inline, unmergedText(raw))
         val bounds = inline.getUnclippedBoundsInRoot()
         assertTrue(bounds.right - bounds.left <= 110.dp)
     }
@@ -225,7 +211,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             ConversationShareMessage(reply("```math\nx^2\n```"))
         }
         unmergedTag("conversation_math_block").assertIsDisplayed()
-        compose.runOnIdle {
+        onIdle {
             assertEquals(listOf(MathRenderRequest("x^2", true, ink)), renderer.requests)
         }
     }
@@ -245,7 +231,7 @@ internal class ConversationMarkdownMathLayoutTest : ContentComposeFixture() {
             )
         }
         assertDisplayed(tag("conversation_find_hit"), text("\\[invalid\\]"))
-        compose.runOnIdle {
+        onIdle {
             assertEquals(listOf(MathRenderRequest("invalid", true, ink)), renderer.requests)
         }
     }

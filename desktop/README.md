@@ -44,34 +44,44 @@ and confirm, or press ⌘D in a focused terminal, to end the shell and its
 tasks for everyone. You return to the most recently used remaining shell
 or to Dashboard when the last shell ends.
 
-**Desktop** starts control after the first decoded frame. With **Remote
-shortcuts** on (the default), the focused desktop receives shortcuts including
-⌘W, ⌘Q, ⌘Tab, ⌘Space and zoom commands. The footer shows where shortcuts go.
-Some system shortcuts require Accessibility permission on this Mac or are
-reserved by macOS. With the switch off, shortcuts stay local while typing
-and pointer control continue to work.
+**Desktop** opens in view-only mode. Choose **Take control** to send input.
+The computer name opens details. The **Desktop** menu switches back to Dashboard
+or Terminal, ending the desktop session. Choose **Stop control** to keep
+watching without sending input, or **Disconnect** to end the stream. Reconnecting
+starts in view-only mode.
+
+**Shortcuts** sets the destination while controlling the focused desktop.
+The remote computer is selected by default and receives shortcuts including
+⌘W, ⌘Q, ⌘Tab, ⌘Space and zoom commands. Choose **This Mac** to keep shortcuts
+local while typing and pointer control continue to work. The footer shows
+the current destination. Some system shortcuts require Accessibility permission
+on this Mac or are reserved by macOS.
 
 While forwarding, tap Escape to send it to the remote app or hold it for
 0.6 seconds to switch to view only without disconnecting or leaving full
-screen. You can also choose **In control → Switch to view only**. Choose
-**Take control** to resume. When shortcuts stay local, Escape exits full
-screen or stops control in the focused windowed viewer.
+screen. When shortcuts stay local, Escape exits full screen or stops control
+in the focused windowed viewer.
 
-Clicking outside the desktop or switching away releases held input. Click the
-desktop to resume forwarding. Changing the shortcut target or display also
-releases held input. **Disconnect** releases the stream.
+Clicking outside the desktop or switching away releases held input. The toolbar
+shows **Paused** until you click the desktop or choose **Resume input** in
+Shortcuts. Changing the shortcut target or display also releases held input.
 These actions do not change agent grants or pause or resume a running task.
 
 The viewer uses the bundled node's private iroh mux. Desktop and Terminal
 each require a separate single-use grant. The session never stores screen images
-on disk. Control Center offers display switching on supported hosts and capture
-ceilings of 1080p (default), 1440p or 2160p. Changing the ceiling reconnects
-in view-only mode. Pinch to zoom. With local shortcuts, use ⌘0 to fit or ⌘1 for actual pixels.
-Click the connection indicator for latency, route and frame rate.
+on disk. **Display** offers display switching on supported hosts, zoom, and
+capture ceilings of 1080p (default), 1440p or 2160p. Confirming a new ceiling
+reconnects in view-only mode. Pinch to zoom. With local shortcuts, use ⌘0 to
+fit or ⌘1 for actual pixels. Drag to pan in view-only mode, or use **Pan**
+while controlling. Click the connection indicator for resolution, capture limit,
+route, latency and frame rate.
 
-While controlling a supported desktop, open **Clipboard** to preview and send
-a new text or image copy, or copy a new remote item to this Mac. The clipboard
-stream closes when control ends.
+Open **Clipboard** even while viewing. On supported desktops, take control to
+preview and send a new local copy. To receive text or an image, copy it while
+the remote desktop has input focus. Opening **Clipboard** pauses reception but
+keeps the last complete item for **Copy to this Mac**. Switching apps, resuming
+input or ending control clears the preview. Nothing replaces the local
+clipboard until you click **Copy to this Mac**.
 
 For protected PR previews, the development app accepts the test environment's
 `OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the

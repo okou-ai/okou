@@ -117,8 +117,8 @@ and the source commit's presence on main. A discrepancy blocks publication.
 
 The publisher writes the verified selection once to the release's
 `validation.json` in R2. Retries can revalidate this binding after the
-GitHub transfer expires. TestFlight requires both this job and
-`check-ios-release`. Other products have no dependency on the iOS archive.
+GitHub transfer expires. TestFlight requires this job and starts in parallel
+with server deployments. Other products have no dependency on the iOS archive.
 
 A failed selection or build alerts the configured release channel without
 waiting for the production queue. A failed publication also sends an alert.
@@ -168,7 +168,9 @@ can expire. A missing object triggers the normal cold build and refill path.
 Readers use the latest receipt. SwiftPM requires an exact toolchain, destination
 and lockfile match. Xcode can reuse compatible entries from previous revisions
 within the same target, Xcode/SDK builds and architecture. Staging selects an
-exact seed using the lockfile and non-test Swift sources. Xcode validates each
+exact seed using the lockfile, `Config/Staging.xcconfig` and non-test Swift
+sources. Staging uses per-file compilation with the Release optimization level
+(`-O`). Release archives retain whole-module optimization. Xcode validates each
 compilation's inputs on replay. `IOS_BUILD_CACHE_ENABLED=true` enables the
 official compiler cache for both simulator validation and warming.
 

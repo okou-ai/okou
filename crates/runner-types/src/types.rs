@@ -148,7 +148,7 @@ pub struct ExecutionContext {
     pub is_first_run: Option<bool>,
     #[serde(default)]
     pub user_timezone: Option<String>,
-    /// Static per-run debug-streaming flag captured by the API at launch.
+    /// Debug streaming and network detail opt-in captured by the API at launch.
     pub debug_run: bool,
     /// Static external channel typing heartbeat configuration derived at launch.
     #[serde(default)]

@@ -1292,11 +1292,17 @@ test("Ably completes a Gmail review sent in another page and advances to the nex
   ).resolves.toBeEnabled();
 });
 
-test("Discarding a reviewed draft keeps its label without allowing another action", async () => {
+test("A discarded draft keeps its own label and only the remaining draft can be confirmed", async () => {
   const id = batchMailId(1);
-  const mailbox = installBatchMailApi(context, [[id, batchGmailDraft(1)]]);
+  const sibling = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [id, batchGmailDraft(1)],
+    [sibling, batchOutlookDraft(2)],
+  ]);
   installCapabilityChat({
-    events: completedConversation(batchMailUrl(context, [id], "Review")),
+    events: completedConversation(
+      batchMailUrl(context, [id, sibling], "Review"),
+    ),
   });
   await setupPage({
     context,
@@ -1306,7 +1312,7 @@ test("Discarding a reviewed draft keeps its label without allowing another actio
   });
   await readyChat();
   const panel = await openBatch();
-  await within(panel).findByRole("checkbox", { name: "Select Proposal 1" });
+  await findBatchSendButton(panel, "Send 2 emails");
   click(await findMailButton("Expand all", panel));
   click(await findMailButton(/Discard/i, batchRow(panel, id)));
   const dialog = await screen.findByRole("dialog", { name: /Discard/i });
@@ -1320,5 +1326,16 @@ test("Discarding a reviewed draft keeps its label without allowing another actio
   expect(row).toHaveTextContent("reviewer@example.com");
   expect(within(row).queryByRole("checkbox")).toBeNull();
   expect(mailbox.discards).toStrictEqual([id]);
+  const remaining = batchRow(panel, sibling);
+  expect(remaining).toHaveTextContent("partner@example.com");
+  expect(
+    within(remaining).getByRole("checkbox", { name: "Select Proposal 2" }),
+  ).toBeChecked();
+  click(await findBatchSendButton(panel, "Send 1 email"));
+  const confirmation = await sendConfirmation(1);
   expect(mailbox.sends).toStrictEqual([]);
+  click(await findMailButton("Send", confirmation));
+  await findBatchStatus(panel, sibling, "Sent");
+  expect(mailbox.sends).toStrictEqual([sibling]);
+  expect(batchRow(panel, id)).toHaveTextContent("Proposal 1");
 });

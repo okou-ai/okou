@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { HttpResponse } from "msw";
 import { revokedChatEventIds } from "@okouai/api-contracts/contracts/chat-events";
 import { cronExecuteWorkflowAutomationsContract } from "@okouai/api-contracts/contracts/cron";
 import {
@@ -16,6 +17,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow } from "../../../lib/time";
+import { createDeferredPromise } from "../../utils";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { createBddApi } from "./helpers/api-bdd";
@@ -416,6 +418,31 @@ test(
   },
 );
 
+test("a one-time schedule with expired credits records a single rejection", async () => {
+  const atTime = "2017-01-01T01:00:10.000Z";
+  const { read, tick, workflows } = await setupSchedule(
+    "2017-01-01T00:59:50.000Z",
+    { type: "once", atTime, timezone: "UTC" },
+    Date.parse("2016-12-01T01:00:05.000Z") / 1000,
+  );
+  mockNow(Date.parse(atTime));
+  await Promise.all([tick(), tick()]);
+  const { body } = await read();
+  expect(body).toMatchObject({
+    enabled: true,
+    lastRunAt: atTime,
+    nextRunAt: null,
+  });
+  if (!body.chatThreadId) {
+    throw new Error("Expected a thread for the rejected one-time input");
+  }
+  const events = await workflows.readThreadEvents(body.chatThreadId);
+  const rejections = events.filter((event) => {
+    return event.eventType === "input.rejected";
+  });
+  expect(rejections).toMatchObject([{ error: "insufficient_credits" }]);
+});
+
 async function recurringSchedule(schedule: WorkflowSchedule) {
   const start = Date.parse("2019-01-01T12:00:00.000Z");
   mockNow(start);
@@ -445,20 +472,26 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
     );
     return { authorization: "Bearer clerk-session" };
   }
-  const created = await accept(
-    client.create({
-      headers: session(),
-      params: { workflowId },
-      body: { schedule },
-    }),
-    [201],
-  );
-  const params = { id: created.body.id };
-  onTestFinished(async () => {
-    await accept(client.delete({ headers: session(), params }), [204, 404]);
-  });
-  async function tick() {
-    await runs.registerDirectRunner(owner.runnerGroup);
+  async function createRule(config: WorkflowSchedule) {
+    const { body } = await accept(
+      client.create({
+        headers: session(),
+        params: { workflowId },
+        body: { schedule: config },
+      }),
+      [201],
+    );
+    const params = { id: body.id };
+    onTestFinished(async () => {
+      await accept(client.delete({ headers: session(), params }), [204, 404]);
+    });
+    return params;
+  }
+  const params = await createRule(schedule);
+  async function tick(
+    runner?: Parameters<typeof runs.registerDirectRunner>[1],
+  ) {
+    await runs.registerDirectRunner(owner.runnerGroup, runner);
     await accept(
       app(cronExecuteWorkflowAutomationsContract).execute({
         headers: { authorization: "Bearer test-cron-secret" },
@@ -489,9 +522,37 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
       );
     };
   }
+  function queueManual(id = params.id) {
+    return accept(client.run({ headers: session(), params: { id } }), [201]);
+  }
+  async function startManual(id = params.id) {
+    const response = await queueManual(id);
+    const finish = await nextRun();
+    return { threadId: response.body.chatThreadId, finish };
+  }
+  function events(threadId: string) {
+    session();
+    return workflows.readThreadEvents(threadId);
+  }
+  function update(replacement: WorkflowSchedule) {
+    return client.update({
+      headers: session(),
+      params,
+      body: { schedule: replacement },
+    });
+  }
+  function requestEnable() {
+    return client.enable({ headers: session(), params });
+  }
   return {
     tick,
     nextRun,
+    startManual,
+    update,
+    requestEnable,
+    registerRunner() {
+      return runs.registerDirectRunner(owner.runnerGroup);
+    },
     at(minute: number) {
       mockNow(start + minute * 60_000);
     },
@@ -499,45 +560,43 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
       return (await accept(client.get({ headers: session(), params }), [200]))
         .body;
     },
+    async enable() {
+      return (await accept(requestEnable(), [200])).body;
+    },
     async disable() {
       await accept(client.disable({ headers: session(), params }), [200]);
     },
     async edit(replacement: WorkflowSchedule) {
-      return (
-        await accept(
-          client.update({
-            headers: session(),
-            params,
-            body: { schedule: replacement },
-          }),
-          [200],
-        )
-      ).body;
+      return (await accept(update(replacement), [200])).body;
     },
-    async startManual() {
-      const response = await accept(
-        client.run({ headers: session(), params }),
-        [201],
-      );
-      const finish = await nextRun();
-      return { threadId: response.body.chatThreadId, finish };
+    async startSibling() {
+      const sibling = await createRule({
+        type: "cron",
+        cronExpression: "0 0 * * *",
+        timezone: "UTC",
+      });
+      return startManual(sibling.id);
     },
+    queueManual,
+    events,
     async pending(threadId: string) {
-      session();
-      const events = await workflows.readThreadEvents(threadId);
-      const revoked = revokedChatEventIds(events);
-      const queued = events.find((event) => {
+      const queuedEvents = await events(threadId);
+      const revoked = revokedChatEventIds(queuedEvents);
+      const queued = queuedEvents.find((event) => {
         return event.eventType === "input.automation" && !revoked.has(event.id);
       });
       if (!queued) {
         throw new Error("Expected a scheduled input behind the active Run");
       }
-      return async () => {
-        await owner.requestSendEvent(
-          actor,
-          { threadId, revokesEventId: queued.id },
-          [201],
-        );
+      return {
+        id: queued.id,
+        skip: async () => {
+          await owner.requestSendEvent(
+            actor,
+            { threadId, revokesEventId: queued.id },
+            [201],
+          );
+        },
       };
     },
   };
@@ -549,6 +608,273 @@ const cron = {
   cronExpression: "*/5 * * * *",
   timezone: "UTC",
 } as const;
+
+const once = {
+  type: "once",
+  atTime: "2019-01-01T12:05:00.000Z",
+  timezone: "UTC",
+} as const;
+const newTime = "2019-01-01T12:30:00.000Z";
+const laterOnce = { ...once, atTime: newTime } as const;
+const laterCron = { ...cron, cronExpression: "30 * * * *" } as const;
+const laterLoop = { ...loop, intervalSeconds: 1500 } as const;
+
+test.each([
+  { original: once, replacement: laterOnce },
+  { original: cron, replacement: laterOnce },
+  { original: loop, replacement: laterOnce },
+  { original: once, replacement: laterCron },
+  { original: cron, replacement: laterCron },
+  { original: loop, replacement: laterCron },
+  { original: once, replacement: laterLoop },
+  { original: cron, replacement: laterLoop },
+  { original: loop, replacement: laterLoop },
+])(
+  "replacing queued $original.type with $replacement.type runs only the new time",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async ({ original, replacement }) => {
+    const scene = await recurringSchedule(original);
+    const active = await scene.startSibling();
+    scene.at(5);
+    await scene.tick();
+    const queued = await scene.pending(active.threadId);
+    scene.at(6);
+    // A queued first cron has no prior start to anchor a new loop.
+    const nextRunAt =
+      original.type === "cron" && replacement.type === "loop"
+        ? "2019-01-01T12:06:00.000Z"
+        : newTime;
+    expect((await scene.edit(replacement)).nextRunAt).toBe(nextRunAt);
+    await expect(scene.events(active.threadId)).resolves.toContainEqual(
+      expect.objectContaining({
+        eventType: "control.revoke",
+        revokesEventId: queued.id,
+      }),
+    );
+    scene.at(7);
+    await active.finish();
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: true,
+      nextRunAt,
+    });
+    scene.at(30);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    await finish();
+    const prompts = (await scene.events(active.threadId)).filter((event) => {
+      return event.eventType === "input.prompt";
+    });
+    expect(prompts).toHaveLength(2);
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: replacement.type !== "once",
+      nextRunAt:
+        replacement.type === "cron"
+          ? "2019-01-01T13:30:00.000Z"
+          : replacement.type === "loop"
+            ? "2019-01-01T12:55:00.000Z"
+            : null,
+    });
+  },
+);
+
+test.each([
+  { original: once, replacement: laterOnce },
+  { original: cron, replacement: laterCron },
+])(
+  "editing a $original.type schedule preserves a queued manual run without consuming the new time",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async ({ original, replacement }) => {
+    const scene = await recurringSchedule(original);
+    const active = await scene.startSibling();
+    scene.at(1);
+    await scene.queueManual();
+    const manualInput = await scene.pending(active.threadId);
+    scene.at(5);
+    await scene.tick();
+    scene.at(6);
+    await scene.edit(replacement);
+    await active.finish();
+    const manual = await scene.nextRun();
+    scene.at(31);
+    await manual();
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: true,
+      nextRunAt: newTime,
+    });
+    const prompts = (await scene.events(active.threadId)).filter((event) => {
+      return event.eventType === "input.prompt";
+    });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toMatchObject({ revokesEventId: manualInput.id });
+  },
+);
+
+test.each([
+  {
+    action: "edit in the same millisecond",
+    minute: 1,
+    schedule: laterOnce,
+    enabled: true,
+  },
+  { action: "resave the same time", minute: 2, schedule: once, enabled: false },
+])(
+  "a queued manual run consumes only the original one-time schedule after $action",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async ({ minute, schedule, enabled }) => {
+    const scene = await recurringSchedule(once);
+    const active = await scene.startSibling();
+    scene.at(1);
+    await scene.queueManual();
+    scene.at(minute);
+    await scene.edit(schedule);
+    await active.finish();
+    const finish = await scene.nextRun();
+    await finish();
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled,
+      nextRunAt: schedule.atTime,
+    });
+  },
+);
+
+test(
+  "a failed manual run cannot postpone the loop saved after it started",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(cron);
+    const manual = await scene.startManual();
+    scene.at(1);
+    const edited = await scene.edit(loop);
+    expect(edited.nextRunAt).toBe("2019-01-01T12:05:00.000Z");
+    scene.at(4);
+    await manual.finish("failed");
+    expect((await scene.read()).nextRunAt).toBe(edited.nextRunAt);
+    scene.at(5);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    await finish();
+    expect((await scene.read()).nextRunAt).toBe("2019-01-01T12:10:00.000Z");
+  },
+);
+
+test(
+  "restoring the original cron while a manual run is active preserves the reselected time",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(cron);
+    const manual = await scene.startManual();
+    scene.at(1);
+    await scene.edit(laterCron);
+    scene.at(2);
+    const restored = await scene.edit(cron);
+    expect(restored.nextRunAt).toBe("2019-01-01T12:05:00.000Z");
+    scene.at(6);
+    await manual.finish();
+    expect((await scene.read()).nextRunAt).toBe(restored.nextRunAt);
+  },
+);
+
+test.each([cron, loop])(
+  "three queued manual failures pause an unchanged $type even as earlier runs advance it",
+  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async (schedule) => {
+    const scene = await recurringSchedule(schedule);
+    const first = await scene.startManual();
+    scene.at(1);
+    await scene.queueManual();
+    scene.at(2);
+    await scene.queueManual();
+    scene.at(6);
+    await scene.registerRunner();
+    await first.finish("failed");
+    const second = await scene.nextRun();
+    scene.at(7);
+    await scene.registerRunner();
+    await second("failed");
+    const third = await scene.nextRun();
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: true,
+      nextRunAt:
+        schedule.type === "loop"
+          ? "2019-01-01T12:12:00.000Z"
+          : "2019-01-01T12:10:00.000Z",
+    });
+    scene.at(8);
+    await third("failed");
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+    });
+  },
+);
+
+test(
+  "a paused one-time schedule needs a future time before it can be enabled again",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(once);
+    const active = await scene.startSibling();
+    scene.at(5);
+    await scene.tick();
+    const queued = await scene.pending(active.threadId);
+    await scene.disable();
+    const rejected = await accept(scene.requestEnable(), [409]);
+    expect(rejected.body.error.message).toContain("future time");
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+    });
+    await active.finish();
+    const finish = await scene.nextRun();
+    await finish();
+    scene.at(6);
+    await scene.tick();
+    const prompts = (await scene.events(active.threadId)).filter((event) => {
+      return event.eventType === "input.prompt";
+    });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toMatchObject({ revokesEventId: queued.id });
+    await scene.edit(laterOnce);
+    await expect(scene.enable()).resolves.toMatchObject({
+      enabled: true,
+      nextRunAt: newTime,
+    });
+  },
+);
+
+test(
+  "a one-time launch already claimed by the Runner conflicts with a schedule edit",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(once);
+    const arrived = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    scene.at(5);
+    const launching = scene.tick({
+      reply: async (envelope) => {
+        arrived.resolve();
+        await release.promise;
+        return HttpResponse.json({
+          runnerId: envelope.runnerId,
+          heartbeatGeneration: envelope.heartbeatGeneration,
+          runId: envelope.executionContext.runId,
+          disposition: "accepted",
+        });
+      },
+    });
+    await arrived.promise;
+    await accept(scene.update(laterCron), [409]);
+    release.resolve();
+    await launching;
+    const finish = await scene.nextRun();
+    await finish();
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+      schedule: once,
+    });
+  },
+);
 
 test(
   "stopping a scheduled run preserves the two failures before it",
@@ -570,11 +896,35 @@ test(
     scene.at(20);
     await scene.tick();
     const finish = await scene.nextRun();
+    expect((await scene.edit(cron)).nextRunAt).toBeNull();
     await finish("failed");
     await expect(scene.read()).resolves.toMatchObject({
       enabled: false,
       lastOccurrence: { status: "failed" },
       nextRunAt: null,
+    });
+  },
+);
+
+test(
+  "a successful resaved loop clears earlier failures before the next failure",
+  { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(loop);
+    for (const minute of [5, 10, 15, 20]) {
+      scene.at(minute);
+      await scene.tick();
+      const finish = await scene.nextRun();
+      if (minute === 15) {
+        await scene.edit(loop);
+        await finish();
+      } else {
+        await finish("failed");
+      }
+    }
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: true,
+      nextRunAt: "2019-01-01T12:25:00.000Z",
     });
   },
 );
@@ -610,7 +960,7 @@ test.each([
     const active = await scene.startManual();
     scene.at(5);
     await scene.tick();
-    const skip = await scene.pending(active.threadId);
+    const { skip } = await scene.pending(active.threadId);
     scene.at(6);
     await scene.tick();
     expect((await scene.read()).nextRunAt).toBeNull();
@@ -640,13 +990,38 @@ test.each([
 );
 
 test(
+  "skipping a queued one-time occurrence ends it without replaying it on enable",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(once);
+    const active = await scene.startSibling();
+    scene.at(5);
+    await scene.tick();
+    const queued = await scene.pending(active.threadId);
+    await queued.skip();
+    await expect(scene.read()).resolves.toMatchObject({
+      enabled: false,
+      nextRunAt: null,
+    });
+    await accept(scene.requestEnable(), [409]);
+    await active.finish();
+    scene.at(6);
+    await scene.tick();
+    const prompts = (await scene.events(active.threadId)).filter((event) => {
+      return event.eventType === "input.prompt";
+    });
+    expect(prompts).toHaveLength(1);
+  },
+);
+
+test(
   "a late skip and the following scheduler tick leave a disabled loop stopped",
   { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await recurringSchedule(loop);
     const active = await scene.startManual();
     await scene.tick();
-    const skip = await scene.pending(active.threadId);
+    const { skip } = await scene.pending(active.threadId);
     await scene.disable();
     scene.at(1);
     await skip();
@@ -683,13 +1058,61 @@ test(
 );
 
 test(
-  "only the new queued occurrence can advance a resaved loop with identical settings",
+  "resaving a completed loop keeps its interval measured from completion",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const schedule = { type: "loop", intervalSeconds: 600 } as const;
+    const scene = await recurringSchedule(schedule);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    scene.at(8);
+    await finish();
+    const next = "2019-01-01T12:18:00.000Z";
+    expect((await scene.read()).nextRunAt).toBe(next);
+
+    scene.at(9);
+    expect((await scene.edit(schedule)).nextRunAt).toBe(next);
+    scene.at(10);
+    await scene.tick();
+    expect((await scene.read()).nextRunAt).toBe(next);
+  },
+);
+
+test(
+  "resaving a queued or running loop keeps the original occurrence and its completion interval",
+  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(loop);
+    const active = await scene.startSibling();
+    scene.at(5);
+    await scene.tick();
+    const queued = await scene.pending(active.threadId);
+    scene.at(6);
+    expect((await scene.edit(loop)).nextRunAt).toBeNull();
+    expect((await scene.pending(active.threadId)).id).toBe(queued.id);
+    await active.finish();
+    const finish = await scene.nextRun();
+    scene.at(7);
+    expect((await scene.edit(loop)).nextRunAt).toBeNull();
+    scene.at(8);
+    await finish();
+    scene.at(10);
+    await scene.tick();
+    expect((await scene.read()).nextRunAt).toBe("2019-01-01T12:13:00.000Z");
+  },
+);
+
+test(
+  "only the new queued occurrence can advance a loop edited back to its original settings",
   { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const scene = await recurringSchedule(loop);
     await scene.tick();
     const finishOriginal = await scene.nextRun();
     scene.at(1);
+    expect((await scene.edit(laterLoop)).nextRunAt).toBe(
+      "2019-01-01T12:25:00.000Z",
+    );
     const edited = await scene.edit(loop);
     expect(edited.nextRunAt).toBe("2019-01-01T12:05:00.000Z");
     scene.at(5);
@@ -702,5 +1125,25 @@ test(
     scene.at(7);
     await finishReplacement();
     expect((await scene.read()).nextRunAt).toBe("2019-01-01T12:12:00.000Z");
+  },
+);
+
+test(
+  "repeated enable preserves an active loop and its interval after completion",
+  { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+  async () => {
+    const scene = await recurringSchedule(loop);
+    await scene.tick();
+    const finish = await scene.nextRun();
+    scene.at(1);
+    const active = await scene.enable();
+    scene.at(4);
+    await finish();
+    expect(active.nextRunAt).toBeNull();
+    const next = "2019-01-01T12:09:00.000Z";
+    expect((await scene.read()).nextRunAt).toBe(next);
+    scene.at(6);
+    expect((await scene.enable()).nextRunAt).toBe(next);
+    expect((await scene.read()).nextRunAt).toBe(next);
   },
 );

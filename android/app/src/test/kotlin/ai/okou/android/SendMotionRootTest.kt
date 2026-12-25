@@ -1,14 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.designsystem.foundations.OkouMotion
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -42,9 +35,7 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
         val above = tag("message_${rowIds.last()}")
         val composer = tag("chat_input_card")
         // The composer folds at the same time, so the travel is measured against its top edge.
-        fun room() =
-            composer.getUnclippedBoundsInRoot().top.value -
-                above.getUnclippedBoundsInRoot().bottom.value
+        fun room() = composer.bounds().top.value - above.getUnclippedBoundsInRoot().bottom.value
         above.assertIsDisplayed()
         val before = room()
         val rooms = mutableListOf<Float>()
@@ -106,22 +97,10 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
     private fun openHistory() {
         val rows =
             rowIds.mapIndexed { index, id ->
-                historyEventWire(
-                    id,
-                    index + 1L,
-                    type = "input.prompt",
-                    payload =
-                        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt $index"}]}}""",
-                )
-            } +
-                historyEventWire(
-                    UUID.randomUUID().toString(),
-                    rowIds.size + 1L,
-                    type = "run.completed",
-                    payload = "null",
-                )
+                promptEventWire(id, index + 1L, "Prompt $index")
+            } + completedEventWire(UUID.randomUUID().toString(), rowIds.size + 1L)
         val api = app.fixture.chats
-        api.historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
+        api.historyCatchUp = { emptyCatchUpResponse() }
         val original = api.historyRows
         api.historyRows = { request ->
             val url = checkNotNull(request.requestUrl)
@@ -135,11 +114,10 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
             }
         }
         app.contextGate.countDown()
-        waitExists(hasText("Personal chat"), 10_000)
-        text("Personal chat").performClick()
+        awaitLabel("Personal chat").performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
-        waitExists(hasTestTag("message_${rowIds.last()}"), 10_000)
+        waitExists(hasTestTag("message_${rowIds.last()}"))
         compose.waitForIdle()
     }
 

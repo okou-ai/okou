@@ -1,58 +1,24 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityComposeFixture
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouTheme
-import ai.okou.android.RecordingChatComposerService
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.bounds
-import ai.okou.android.completeOnExit
 import ai.okou.android.connectors.MemberConfirmationCallback
 import ai.okou.android.connectors.MemberConfirmationForm
-import ai.okou.android.displayedBounds
-import ai.okou.android.focus
-import ai.okou.android.inTag
 import ai.okou.android.politeLiveRegion
-import ai.okou.android.press
-import ai.okou.android.resolvePalette
-import ai.okou.android.textLayoutResult
-import ai.okou.android.withKeyboardInput
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -62,10 +28,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -228,8 +191,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val grant = memberGrantRequest()
         withGatedRead(memberGrantForm(), grant) {
             await("Allow “Create a label” in Gmail?")
-            assertDisplayed("Allow “Create a label” in Gmail?")
-            assertMissing("Allow and continue")
+            assertDisplayedWithout("Allow “Create a label” in Gmail?", "Allow and continue")
             compose.runOnIdle {
                 assertEquals(1, backend.reads.size)
                 assertEquals(0, backend.reverifyCount)
@@ -264,10 +226,8 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         compose.runOnIdle {
             assertEquals(0, backend.reverifyCount)
             val response = backend.answers.single().response as ElicitationResponse.Accept
-            assertEquals(
-                JsonPrimitive("ALLOW_RESOURCE_ALWAYS"),
-                response.content["approval_choice"],
-            )
+            val expected = JsonPrimitive("ALLOW_RESOURCE_ALWAYS")
+            assertEquals(expected, response.content["approval_choice"])
             assertEquals(1, api.writes.size)
         }
     }
@@ -301,10 +261,8 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         await("Read email conversations")
         val address = text("Gmail · $account").textLayoutResult()
-        assertTrue(
-            "Expected the Gmail account to wrap at ${address.size.width}px",
-            address.lineCount > 1,
-        )
+        val diagnostic = "Expected the Gmail account to wrap at ${address.size.width}px"
+        assertTrue(diagnostic, address.lineCount > 1)
         assertFalse("Gmail account clipped at ${address.size}", address.hasVisualOverflow)
         text("Check the latest reply?").performScrollTo().assertIsDisplayed()
         text("Always allow access to items owned by this person")
@@ -453,8 +411,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         await("Allow and continue")
         clickThrough("24 hours", "Allow and continue")
         awaitEnabled("Allow and continue")
-        assertDisplayed("24 hours")
-        assertMissing("Couldn’t submit your response. Try again.")
+        assertDisplayedWithout("24 hours", "Couldn’t submit your response. Try again.")
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)
             assertTrue(backend.answers.isEmpty())
@@ -507,8 +464,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
         render(fontScale = 2f) { ElicitationActionCard(request) }
         val rootWidth = compose.onRoot().bounds().right
-        val notifyBounds = awaitCardText("Tell Okou I approved").displayedBounds()
-        assertTrue(notifyBounds.right <= rootWidth)
+        assertTrue(awaitCardText("Tell Okou I approved").displayedBounds().right <= rootWidth)
     }
 
     @Test
@@ -713,7 +669,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         val opened = mutableListOf<ConversationLink>()
         renderOptionsMarkdown(
             source = { "| Plan |\n| --- |\n| [Inspect]($valid) |\n\n$invalid" },
-            links = ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+            links = testLinkActions { link, _ -> opened += link },
         )
         awaitTag("conversation_unavailable_action_card")
         text("Inspect").performFirstLinkClick()
@@ -728,10 +684,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         awaitConfirmEnabled()
         val cardBounds = tag("options-action-card").bounds()
         fun buttonBounds(testTag: String) =
-            node(
-                    hasTestTag(testTag) and hasClickAction() and inTag("options-action-card"),
-                )
-                .bounds()
+            node(hasTestTag(testTag) and hasClickAction() and inTag("options-action-card")).bounds()
         val confirmBounds = buttonBounds("options-action-confirm")
         val prefillBounds = buttonBounds("options-action-prefill")
         assertTrue(confirmBounds.right <= cardBounds.right + 1.dp)

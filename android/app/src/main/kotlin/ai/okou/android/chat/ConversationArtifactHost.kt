@@ -91,6 +91,7 @@ private fun MessageArtifact.toMarkdownArtifactMatch(): MarkdownArtifactMatch =
         defaultTitle = defaultTitle,
         previewLink = previewLink,
         isImage = kind == ArtifactKind.Image,
+        isMedia = kind == ArtifactKind.Image || kind == ArtifactKind.Video,
         mayRenderInlineMedia = mayRenderInlineMedia,
         readOnlyFallbackLabel =
             when (this) {
@@ -124,83 +125,107 @@ internal fun conversationMarkdownEmbeds(
     renderAction: MarkdownActionSlot,
 ): MarkdownEmbedSlots {
     val imageLabel = artifactImageLabel()
-    val mermaidPreview = artifacts?.toMermaidPreviewActions()
-    val htmlImages = artifacts?.images?.let { ChatHtmlPreviewImageResolver(it, artifacts.threadId) }
-    val renderCard: (@Composable (MarkdownInsert.Card, String) -> Unit)? =
-        if (artifacts == null) null
-        else {
-            { insert, path ->
-                MessageArtifactCard(
-                    insert.toReplyArtifact(),
-                    artifactTurnKey,
-                    artifacts,
-                    imageKey = insert.viewerFocusKey(focusPrefix, path),
-                )
-            }
+    val mermaidPreview = remember(artifacts) { artifacts?.toMermaidPreviewActions() }
+    val htmlImages =
+        remember(artifacts?.images, artifacts?.threadId) {
+            artifacts?.images?.let { ChatHtmlPreviewImageResolver(it, artifacts.threadId) }
         }
-    val renderImage: MarkdownImageSlot? =
-        if (artifacts == null || artifacts.images == null) null
-        else {
-            { insert, path ->
-                val imagePath = path?.let { "$it/${insert.ordinal}" }
-                key(insert.ordinal, insert.source) {
-                    ConversationInlineImage(
-                        insert.description,
-                        insert.source,
-                        insert.outerLink,
-                        imagePath?.let { imageFocusKey(focusPrefix, it, insert.source) },
-                        artifacts,
-                        links,
-                        highlight.takeIf { imagePath != null && findImage == imagePath },
-                    )
-                }
-            }
+    val imageHighlight = highlight.takeIf { findImage != null }
+    val currentRenderAction by rememberUpdatedState(renderAction)
+    val renderActionSlot: MarkdownActionSlot = remember {
+        { insert, actionFocusPrefix, inlineText ->
+            currentRenderAction(insert, actionFocusPrefix, inlineText)
         }
+    }
+    val hasInlineImages = artifacts != null && artifacts.images != null
     val galleries =
         remember(
             blocks,
             focusPrefix,
             artifacts?.mediaGalleryEnabled,
-            renderImage != null,
+            hasInlineImages,
             compactReply,
-            links?.canOpenNonMail,
             findImage,
         ) {
             if (
                 artifacts?.mediaGalleryEnabled == true &&
-                    renderImage != null &&
+                    hasInlineImages &&
                     !compactReply &&
                     findImage == null
             )
-                blocks.replyMediaSpans(focusPrefix, links?.canOpenNonMail == true)
+                blocks.replyMediaSpans(focusPrefix)
             else emptyMap()
         }
-    return MarkdownEmbedSlots(
-        media = galleries,
-        renderMedia = { items ->
-            if (artifacts != null) ConversationMediaGallery(items, artifacts, links)
-        },
-        mermaidPreview = mermaidPreview,
-        htmlImages = htmlImages,
-        renderCard = renderCard,
-        renderAction = renderAction,
-        renderImage = renderImage,
-        copyTable = { source, path ->
-            withCurrentCopyImages(artifacts) { authorized ->
-                val document =
-                    if (mayContainUrlCandidate(source.text)) {
-                        parseConversationMarkdownWithLinks(source.text)
-                    } else {
-                        parseCodeMarkdownDocument(source.text)
-                    }
-                (document.markdownBlockAt(path) as? TableBlock)?.markdownForCopy(
-                    replyCopyHooks(imageLabel, authorized),
-                    source.timeFormat,
-                    BaseConversationParseHooks,
-                )
+    return remember(
+        galleries,
+        artifacts,
+        focusPrefix,
+        artifactTurnKey,
+        links,
+        imageHighlight,
+        findImage,
+        imageLabel,
+        mermaidPreview,
+        htmlImages,
+        renderActionSlot,
+    ) {
+        val renderCard: (@Composable (MarkdownInsert.Card, String) -> Unit)? =
+            if (artifacts == null) null
+            else {
+                { insert, path ->
+                    MessageArtifactCard(
+                        insert.toReplyArtifact(),
+                        artifactTurnKey,
+                        artifacts,
+                        imageKey = insert.viewerFocusKey(focusPrefix, path),
+                    )
+                }
             }
-        },
-    )
+        val renderImage: MarkdownImageSlot? =
+            if (artifacts == null || artifacts.images == null) null
+            else {
+                { insert, path ->
+                    val imagePath = path?.let { "$it/${insert.ordinal}" }
+                    key(insert.ordinal, insert.source) {
+                        ConversationInlineImage(
+                            insert.description,
+                            insert.source,
+                            insert.outerLink,
+                            imagePath?.let { imageFocusKey(focusPrefix, it, insert.source) },
+                            artifacts,
+                            links,
+                            imageHighlight.takeIf { imagePath != null && findImage == imagePath },
+                        )
+                    }
+                }
+            }
+        MarkdownEmbedSlots(
+            media = galleries,
+            renderMedia = { items ->
+                if (artifacts != null) ConversationMediaGallery(items, artifacts, links)
+            },
+            mermaidPreview = mermaidPreview,
+            htmlImages = htmlImages,
+            renderCard = renderCard,
+            renderAction = renderActionSlot,
+            renderImage = renderImage,
+            copyTable = { source, path ->
+                withCurrentCopyImages(artifacts) { authorized ->
+                    val document =
+                        if (mayContainUrlCandidate(source.text)) {
+                            parseConversationMarkdownWithLinks(source.text)
+                        } else {
+                            parseCodeMarkdownDocument(source.text)
+                        }
+                    (document.markdownBlockAt(path) as? TableBlock)?.markdownForCopy(
+                        replyCopyHooks(imageLabel, authorized),
+                        source.timeFormat,
+                        BaseConversationParseHooks,
+                    )
+                }
+            },
+        )
+    }
 }
 
 internal fun replyCopyHooks(

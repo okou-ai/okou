@@ -2,23 +2,16 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.jsonResponse
+import ai.okou.android.testApiTransport
 import ai.okou.android.withTouchMode
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
@@ -26,22 +19,10 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import java.io.Closeable
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 
@@ -54,10 +35,7 @@ internal val browserInputRequest =
         "Continue browser task",
     )
 
-internal fun httpStatusResponse(code: Int, retryAfter: String? = null): MockResponse =
-    MockResponse().setResponseCode(code).apply {
-        if (retryAfter != null) setHeader("Retry-After", retryAfter)
-    }
+internal fun httpStatusResponse(code: Int): MockResponse = MockResponse().setResponseCode(code)
 
 internal fun browserSessionWire(
     threadId: String = BROWSER_TEST_THREAD,
@@ -148,11 +126,10 @@ internal class FakeBrowserContinuation(
             },
         )
 
-    fun setReceipt(threadId: String, actionId: String, delivery: FollowupDelivery) {
+    fun setReceipt(threadId: String, actionId: String, delivery: FollowupDelivery) =
         receipts.update {
             it + ((threadId.lowercase(Locale.ROOT) to actionId.lowercase(Locale.ROOT)) to delivery)
         }
-    }
 
     fun clearReceipts() {
         receipts.value = emptyMap()
@@ -197,13 +174,7 @@ internal class BrowserHttpFixture(
                     commandResponse(request) ?: MockResponse().setResponseCode(404)
             }
         server.start()
-        transport =
-            ApiTransport(
-                server.url("/"),
-                WorkspaceTokenProvider { "token" },
-                version = "0.1.0",
-                allowLoopbackCleartext = true,
-            )
+        transport = server.testApiTransport()
         authorizations = CanonicalBrowserAuthorizationService(transport)
         sessions = CanonicalBrowserSessionService(transport)
     }
@@ -265,13 +236,7 @@ internal class BrowserUserActionTestFixture(
                 }
             }
         server.start()
-        transport =
-            ApiTransport(
-                server.url("/"),
-                WorkspaceTokenProvider { "token" },
-                version = "0.1.0",
-                allowLoopbackCleartext = true,
-            )
+        transport = server.testApiTransport()
         service =
             CanonicalBrowserUserActionService(
                 transport,

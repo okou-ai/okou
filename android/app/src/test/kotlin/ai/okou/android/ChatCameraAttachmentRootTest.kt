@@ -1,23 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.auth.scopeHash
-import ai.okou.android.auth.workspaceStorageKey
-import ai.okou.android.chat.ChatAttachmentPicker
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ChatAttachmentService
-import ai.okou.android.chat.ChatCameraCapture
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatComposerService
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.cameraCapturesRoot
-import ai.okou.android.chat.plainDraftDocument
-import ai.okou.android.chat.rememberChatAttachmentPicker
-import ai.okou.android.chat.rememberChatCameraCapture
-import ai.okou.android.chat.stubAttachmentService
+import ai.okou.android.auth.*
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import android.Manifest
 import android.app.Activity
@@ -32,22 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -310,8 +279,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     }
 
     private fun launchCameraFromOptions() {
-        tag("chat-options-button").performClick()
-        tag("chat-options-camera").performClick()
+        clickThrough(tag("chat-options-button"), tag("chat-options-camera"))
     }
 
     private fun verifyUnattachedCameraOutcome(
@@ -330,10 +298,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             waitMainIdle { captureDirCount() == 0 }
             input.assertTextContains(draft).assertIsFocused()
             if (selection != null) {
-                assertEquals(
-                    selection,
-                    input.selectionRange(),
-                )
+                assertEquals(selection, input.selectionRange())
             }
             scenario.onActivity { it.assertNoNewChatAttachments() }
         }
@@ -436,8 +401,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             tag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
             dismissConnectorSheet()
             // Reply Fork exposes Take photo and renders unavailable Snackbar inside its sheet.
-            node(forkButton).performClick()
-            text("Fork from here").performClick()
+            clickThrough(node(forkButton), text("Fork from here"))
             val dialogOptions = hasTestTag("chat-options-button") and hasAnyAncestor(isDialog())
             awaitMainMatch(dialogOptions).performClick()
             tag("chat-options-camera").assertIsDisplayed().assertIsEnabled()
@@ -558,10 +522,8 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
                     captureDirCount() == 0
             }
             val ready = checkNotNull(activity.sessionModel().uiState.value.ready)
-            assertEquals(
-                scopeHash(listOf("org:admin", "org:admin", "known")),
-                ready.identity.authorizationScope,
-            )
+            val expected = scopeHash(listOf("org:admin", "org:admin", "known"))
+            assertEquals(expected, ready.identity.authorizationScope)
             val filename = uploadedNames.single()
             assertEquals(
                 filename,

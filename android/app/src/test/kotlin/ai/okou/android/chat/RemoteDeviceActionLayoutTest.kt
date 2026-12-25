@@ -1,60 +1,28 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ComposeRuleFixture
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.TestChatComposerService
-import ai.okou.android.TestMotionDurationScale
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.httpError
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
-import ai.okou.android.bounds
 import ai.okou.android.chat.RemoteDeviceAccessTarget as AccessTarget
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService as PolicyService
-import ai.okou.android.completeOnExit
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.remotedevices.RemoteDeviceDuration
-import ai.okou.android.resolvePalette
-import ai.okou.android.setOkouContent
-import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.ComposeUiTestConfig
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performFirstLinkClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -165,12 +133,12 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             compose.onApprovalText(initial).assertIsDisplayed()
             if (failed) compose.onApprovalText("Continue").assertIsDisplayed()
             else compose.onApprovalText("Continue").assertDoesNotExist()
-            compose.runOnIdle {
+            onIdle {
                 case.history.value = historyWithInput(threadId, deviceId, FollowupDelivery.Revoked)
             }
             compose.onApprovalText(initial).assertIsDisplayed()
-            compose.runOnIdle {
-                case.history.value = historyWithInput(threadId, actionId, FollowupDelivery.Sent)
+            onIdle {
+                case.history.value = historyWithInput(threadId, actionId)
             }
             compose.onApprovalText("Follow-up sent").assertIsDisplayed()
             compose.onApprovalText("Continue").assertDoesNotExist()
@@ -196,14 +164,10 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 entry = { device(name = deviceName) },
                 approveConnection = { thread, id ->
                     granted += thread to id
-                    ApprovedRemoteDevice(id, deviceName, true, null)
+                    ApprovedRemoteDevice(id, deviceName, true)
                 },
             )
-        setNarrowDarkMarkdown(
-            service,
-            source = "Before. $approval After.",
-            messageId = "remote-device",
-        )
+        setNarrowDarkMarkdown(service, "Before. $approval After.", "remote-device")
         partialText("Before.").assertIsDisplayed()
         partialText("After.").performScrollTo().assertIsDisplayed()
         openCard()
@@ -255,8 +219,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             resolvePalette(OkouColorPalette.DEFAULT, dark = false).error,
         )
         compose.emitUnitChange(changes) { devices = emptyList() }
-        text("Action unavailable").assertIsDisplayed()
-        allow.assertDoesNotExist()
+        assertDisplayedWithout(text("Action unavailable"), allow)
     }
 
     @Test
@@ -285,8 +248,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             failDirectory = false
             devices = emptyList()
         }
-        text("Action unavailable").assertIsDisplayed()
-        failure.assertDoesNotExist()
+        assertDisplayedWithout(text("Action unavailable"), failure)
     }
 
     @Test
@@ -320,7 +282,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
             ApprovalMarkdown(
                 source = markdown.second,
                 messageId = markdown.first,
-                links = ConversationLinkActions({ link, _ -> opened += link }, null, {}),
+                links = testLinkActions { link, _ -> opened += link },
             )
         }
         fun assertCards(approvalCount: Int, unavailableCount: Int) {
@@ -472,7 +434,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                     device(
                         name = "Build Mac",
                         services = emptyList(),
-                        resourcePolicy = RemoteDeviceResourcePolicy(resourceAction, null),
+                        resourcePolicy = RemoteDeviceResourcePolicy(resourceAction),
                     )
                 },
                 approveService = { id, target, thread ->
@@ -510,7 +472,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                                 serviceItem(PolicyService.EXEC, serviceAction),
                                 serviceItem(PolicyService.FS, serviceAction),
                             ),
-                        resourcePolicy = RemoteDeviceResourcePolicy(resourceAction, null),
+                        resourcePolicy = RemoteDeviceResourcePolicy(resourceAction),
                         unifiedAccess = true,
                     )
                 },
@@ -550,12 +512,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 if (failDirectory) throw ApiFailure.IncompatibleResponse()
                 device(accessAllowed = true)
             })
-        setApprovalCard(
-            service,
-            request = request(followup = "Continue"),
-            composer = composer,
-            changes = changes,
-        )
+        setApprovalCard(service, request(followup = "Continue"), composer, changes)
         val checkFailed = str(UiR.string.conversation_action_check_failed)
         val followupFailed = str(UiR.string.conversation_action_access_followup_failed)
         val continueLabel = str(UiR.string.conversation_action_continue)
@@ -585,7 +542,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                 },
                 approveConnection = { _, _ ->
                     if (failApproval) throw ApiFailure.Network(ConnectException("Offline"))
-                    ApprovedRemoteDevice(deviceId, "Desktop", true, null)
+                    ApprovedRemoteDevice(deviceId, "Desktop", true)
                 },
             )
         setApprovalCard(service, request = request(followup = null), changes = changes)
@@ -622,7 +579,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                         entry = { device() },
                         approveConnection = { _, _ ->
                             releaseApprove.await()
-                            ApprovedRemoteDevice(deviceId, "Desktop", true, null)
+                            ApprovedRemoteDevice(deviceId, "Desktop", true)
                         },
                     )
                 var failFirstSend = true
@@ -635,11 +592,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
                     releaseRetrySend.await()
                     AcceptedInput(threadId, "2026-11-18T00:00:00.000Z")
                 }
-                setApprovalCard(
-                    service,
-                    request = request(followup = "Continue"),
-                    composer = composer,
-                )
+                setApprovalCard(service, request(followup = "Continue"), composer)
                 openCard()
                 compose.onApprovalText("Allow for 1 hour").focusAndClick()
                 compose.onApprovalText("Allowing access…").assertIsNotEnabled().assertIsFocused()
@@ -694,7 +647,7 @@ internal class RemoteDeviceActionLayoutTest : ComposeRuleFixture {
         compose.onApprovalText(label).performScrollTo().assertIsDisplayed()
 
     private fun serviceItem(service: PolicyService, action: PolicyAction) =
-        RemoteDeviceServicePolicy(service, action, null)
+        RemoteDeviceServicePolicy(service, action)
 
     private fun singleDeviceService(
         entry: suspend () -> RemoteDeviceDirectoryEntry,

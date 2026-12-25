@@ -3,39 +3,17 @@ package ai.okou.android
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.auth.scopeHash
+import ai.okou.android.auth.*
 import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructions
 import ai.okou.android.settings.ConfirmedSetting
 import ai.okou.android.settings.UsagePackCredits
 import ai.okou.android.settings.testAccountProfile
 import android.os.Looper
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTextInputSelection
-import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
@@ -185,7 +163,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = ColdStartInstructionsApplication::class)
     fun instructionsKeepTheVisibleSkeletonWhileTheScopedReadTakesOver() {
         val instructionsApp = app as ColdStartInstructionsApplication
-        val session = compose.runOnIdle {
+        val session = onIdle {
             compose.activity.sessionModel()
         }
         desc("Settings").performClick()
@@ -254,8 +232,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = FreshWorkspaceAccessApplication::class)
     fun uncachedCreditPageShowsReadFailureWhenAccessCheckStops() {
         waitTag("chat_$CHAT_PERSONAL")
-        desc("Settings").performClick()
-        text("Credit balance").performClick()
+        clickThrough(desc("Settings"), text("Credit balance"))
         failAccessCheck()
         val failure = str(UiR.string.chat_list_first_load_failed)
         awaitLabel(failure).assertIsDisplayed()
@@ -274,8 +251,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         compose.waitUntil(10_000) { searchApp.artifactSearchStarted.isCompleted }
         failAccessCheck()
         val failure = label(UiR.string.chat_list_first_load_failed)
-        waitExists(hasText(failure))
-        text(failure).assertIsDisplayed()
+        awaitLabel(failure).assertIsDisplayed()
         text(label(R.string.chat_search_messages_loading)).assertDoesNotExist()
         query.assertTextContains("quarterly")
     }
@@ -339,7 +315,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val title = str(SettingsR.string.settings_account_security)
         text(title).performScrollTo().performClick()
         authorizeWorkspace()
-        compose.runOnIdle {
+        onIdle {
             app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST"))
         }
         val failure = str(UiR.string.chat_list_first_load_failed)
@@ -371,7 +347,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun unavailableSettingsSubpagesShowTheSharedFailureAndReturnToSettings() {
-        val session = compose.runOnIdle {
+        val session = onIdle {
             compose.activity.sessionModel()
         }
         failAccessCheck()
@@ -412,15 +388,14 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val query = tag("chat_search_query")
         query.performTextReplacement("quarterly")
         val searching = label(R.string.chat_search_messages_loading)
-        val loadingChats = label(R.string.chat_loading)
+        val loadingChats = label(ChatListR.string.chat_loading)
         waitExists(hasText(searching))
         failAccessCheck()
         val workspaceFailure = label(R.string.auth_unavailable)
         waitExists(hasText(workspaceFailure))
         assertEquals(1, nodeCount(hasText(workspaceFailure)))
         val searchBarBounds = tag("chat_search_bar").getUnclippedBoundsInRoot()
-        text(searching).assertDoesNotExist()
-        text(loadingChats).assertDoesNotExist()
+        assertMissing(text(searching), text(loadingChats))
         text(label(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
         tag("search_type_Chats").performScrollTo().performClick().assertIsSelected()
         assertEquals(1, nodeCount(hasText(workspaceFailure)))
@@ -436,19 +411,15 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
             .forEach { (tabTag, skeletonTag) ->
                 tag(tabTag).performScrollTo().performClick().assertIsSelected()
                 compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                assertEquals(
-                    1,
-                    nodeCount(hasText(workspaceFailure)),
-                )
+                assertEquals(1, nodeCount(hasText(workspaceFailure)))
                 assertEquals(searchBarBounds, tag("chat_search_bar").getUnclippedBoundsInRoot())
                 tag(skeletonTag).assertDoesNotExist()
             }
     }
 
-    private fun failAccessCheck(error: Throwable = httpError(400, "BAD_REQUEST")): Unit =
-        compose.runOnIdle {
-            val _ = app.authorizationResponse.completeExceptionally(error)
-        }
+    private fun failAccessCheck(error: Throwable = httpError(400, "BAD_REQUEST")): Unit = onIdle {
+        val _ = app.authorizationResponse.completeExceptionally(error)
+    }
 
     private fun authorizeWorkspace() {
         compose.runOnIdle {

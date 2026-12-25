@@ -1,36 +1,19 @@
 package ai.okou.android.chat
 
-import ai.okou.android.FakeMediaPlayerRegistry
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.artifacts.FakePdfDocumentHandle
-import ai.okou.android.artifacts.LocalPdfDocumentOpener
-import ai.okou.android.artifacts.PdfDocumentOpener
-import ai.okou.android.artifacts.attachRobolectricDisplay
-import ai.okou.android.assertDisplayed
-import ai.okou.android.assertMissing
+import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.inTag
 import android.app.Dialog
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
-import androidx.activity.ComponentDialog
 import androidx.compose.runtime.ProvidedValue
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.*
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -72,12 +55,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
     }
 
     /** The sheet has no Close button; Back leaves it, as a drag on its handle does. */
-    private fun closeSheet() {
-        compose.runOnIdle {
-            val sheet = checkNotNull(ShadowDialog.getLatestDialog())
-            (sheet as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-        }
-    }
+    private fun closeSheet() = pressDialogBack()
 
     private fun closeViewerAndAssertPanel(waitCondition: (() -> Boolean)? = null) {
         node(viewerToolbarBack).performClick()
@@ -141,8 +119,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
         ) {
             openAttachment("diagram.png")
             waitDesc("diagram.png", 5_000)
-            tag("artifact_image_transform").assertIsDisplayed()
-            assertMissing("Open with")
+            assertDisplayedWithout(tag("artifact_image_transform"), text("Open with"))
             assertSaveDocumentAction(
                 MediaR.string.artifact_image_actions,
                 MediaR.string.artifact_save_image,
@@ -222,10 +199,8 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             waitIdle(5_000) { players.activeCount == 1 }
             val activePlayer = checkNotNull(compose.runOnIdle { players.current })
             assertTrue(activePlayer.video)
-            assertEquals(
-                Uri.fromFile(downloadedFiles.single()).toString(),
-                activePlayer.currentUriString,
-            )
+            val expected = Uri.fromFile(downloadedFiles.single()).toString()
+            assertEquals(expected, activePlayer.currentUriString)
             assertNull(activePlayer.currentCacheKey)
             closeViewerAndAssertPanel {
                 compose.runOnIdle { players.activeCount == 0 } && !downloadedFiles[0].exists()
@@ -416,7 +391,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             openAttachment("notes.txt")
             waitExists(hasText("Original content"), 5_000)
             assertTrue(downloadedFiles.single().exists())
-            compose.runOnIdle {
+            onIdle {
                 fixture.replaceFirstDraft(original.copy(gmailMessageId = "replacement-message"))
             }
             waitExists(hasText("Updated content"), 5_000)

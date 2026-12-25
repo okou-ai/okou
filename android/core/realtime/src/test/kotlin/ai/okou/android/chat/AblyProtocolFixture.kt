@@ -8,18 +8,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.int
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import okhttp3.mockwebserver.Dispatcher
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import okio.ByteString
 
 /** Only the external Ably wire service is replaced; the pinned Android SDK and adapter are real. */
@@ -168,9 +161,7 @@ internal class AblyProtocolFixture : Closeable {
             """{"action":9,"channel":${JsonPrimitive(channel)},"error":{"code":40160,"statusCode":401,"message":"Channel unavailable"}}""",
         )
 
-    private suspend fun send(frame: String) {
-        check(socket.await().send(frame))
-    }
+    private suspend fun send(frame: String) = check(socket.await().send(frame))
 
     override fun close() {
         activeSocket?.close(1000, "Fixture closed")

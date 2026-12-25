@@ -10,24 +10,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
@@ -194,7 +185,7 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
-    fun emptyCatalogWaitsForHistoryAndHidesAForwardedChatWhenItLeavesTheVisibleList() {
+    fun emptyCatalogWaitsForHistoryAndHidesAForwardedChatWhenItLeavesTheVisibleList(): Unit =
         ArtifactsTestApi().use { api ->
             val model = compose.runOnUiThread {
                 ViewModelProvider(
@@ -263,7 +254,6 @@ internal class ArtifactListPagingTest : ArtifactPreviewFixture() {
             text("Original chat").assertDoesNotExist()
             text("No chat resources yet").assertIsDisplayed()
         }
-    }
 
     private fun artifactRows(count: Int) =
         List(count) { ArtifactItem("artifact-$it", "Artifact $it", ArtifactKind.File, null) }

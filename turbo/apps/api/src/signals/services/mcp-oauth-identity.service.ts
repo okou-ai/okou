@@ -21,7 +21,7 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import { nowDate } from "../../lib/time";
+import { deadlineAfter, nowDate } from "../../lib/time";
 import {
   safeJsonParse,
   safeSync,
@@ -369,7 +369,7 @@ export async function discoverMcpAutomaticOAuthUserInfo(
     }
     const discoverySignal = AbortSignal.any([
       signal,
-      AbortSignal.timeout(REFRESH_IDENTITY_DISCOVERY_TIMEOUT_MS),
+      deadlineAfter(REFRESH_IDENTITY_DISCOVERY_TIMEOUT_MS),
     ]);
     const result = await settleIncludingAbort(
       discoverMcpAutomaticOAuthUserInfoResponse(args, discoverySignal),

@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.api.generated.ComposerDraft
+import ai.okou.android.chat.EditableComposerDraft as Draft
 import androidx.compose.ui.text.AnnotatedString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -48,7 +49,7 @@ internal class ComposerFeedbackDraftTest {
                 source = ComposerFeedbackSource.Artifact("file-9", "plan.md", "art-9"),
             )
         val draft =
-            EditableComposerDraft(
+            Draft(
                 feedbackBlocks = listOf(quote1, quote2),
                 textGaps =
                     listOf(
@@ -69,10 +70,8 @@ internal class ComposerFeedbackDraftTest {
         assertTrue(hydrated.mentions.isEmpty())
         assertEquals(listOf(file, voice), hydrated.attachments)
         assertEquals(2, hydrated.feedbackBlocks.size)
-        assertEquals(
-            listOf("  Before  ", "   ", "  After ${project.displayToken()}  "),
-            hydrated.textGaps.map { it.text },
-        )
+        val expected = listOf("  Before  ", "   ", "  After ${project.displayToken()}  ")
+        assertEquals(expected, hydrated.textGaps.map { it.text })
         assertEquals(draft.textGaps[2].mentions, hydrated.textGaps[2].mentions)
         val first = hydrated.feedbackBlocks[0]
         assertEquals(quote1.quote, first.quote)
@@ -84,10 +83,7 @@ internal class ComposerFeedbackDraftTest {
         assertEquals(draft, draft.refreshed(hydrated.copy(attachments = listOf(voice, file)), null))
         assertEquals(
             document,
-            EditableComposerDraft(
-                    feedbackBlocks = hydrated.feedbackBlocks,
-                    textGaps = hydrated.textGaps,
-                )
+            Draft(feedbackBlocks = hydrated.feedbackBlocks, textGaps = hydrated.textGaps)
                 .draftDocument(hydrated.attachments),
         )
     }
@@ -95,7 +91,7 @@ internal class ComposerFeedbackDraftTest {
     @Test
     fun sendMessagePartsTrimEdgesAndOmitBlankGapsWhileKeepingQuoteOnlyNotes() {
         val draft =
-            EditableComposerDraft(
+            Draft(
                 feedbackBlocks =
                     listOf(
                         ComposerFeedbackBlock(
@@ -114,10 +110,8 @@ internal class ComposerFeedbackDraftTest {
                     ),
             )
         val parts = draft.sendMessageParts()
-        assertEquals(
-            listOf("text", "feedback", "feedback", "text"),
-            parts.map { it.stringField("type") },
-        )
+        val expected = listOf("text", "feedback", "feedback", "text")
+        assertEquals(expected, parts.map { it.stringField("type") })
         assertEquals("Lead in", parts[0].stringField("text"))
         assertEquals("Wrap up", parts[3].stringField("text"))
 
@@ -140,8 +134,7 @@ internal class ComposerFeedbackDraftTest {
                 full,
                 CHAT_EVENT,
             )
-        assertNotNull(unique)
-        assertEquals("#ff0000 target phrase", unique!!.quote)
+        assertEquals("#ff0000 target phrase", checkNotNull(unique).quote)
         assertEquals(CHAT_EVENT, unique.eventId)
         assertEquals(ComposerFeedbackRange(6, 27), unique.range)
 
@@ -151,8 +144,7 @@ internal class ComposerFeedbackDraftTest {
                 annotated("repeat word and repeat word again"),
                 CHAT_EVENT,
             )
-        assertNotNull(ambiguous)
-        assertEquals("repeat word", ambiguous!!.quote)
+        assertEquals("repeat word", checkNotNull(ambiguous).quote)
         assertNull(ambiguous.eventId)
         assertNull(ambiguous.range)
 
@@ -216,8 +208,7 @@ internal class ComposerFeedbackDraftTest {
     @Test
     fun appendingEditingAndRemovingFeedbackManagesGapsMentionsAndFocus() {
         val introMention = mentionAt(6, chat)
-        val initial =
-            EditableComposerDraft("Intro ${chat.displayToken()}", mentions = listOf(introMention))
+        val initial = Draft("Intro ${chat.displayToken()}", mentions = listOf(introMention))
         val (withFirst, firstId) = initial.withAppendedFeedback(sel("Quote one"))
         assertTrue(withFirst.hasFeedback)
         assertEquals("", withFirst.text)
@@ -265,7 +256,7 @@ internal class ComposerFeedbackDraftTest {
                 range = ComposerFeedbackRange(0, 5),
             )
         val draft =
-            EditableComposerDraft(
+            Draft(
                 feedbackBlocks = listOf(block),
                 textGaps = listOf(gap("lg-0", "A"), gap("lg-1", "B")),
             )
@@ -301,17 +292,14 @@ internal class ComposerFeedbackDraftTest {
     @Test
     fun mergeRejectedWithPreservesQuotesGapsAndMentionsFromBothDrafts() {
         val rejected =
-            EditableComposerDraft(
+            Draft(
                 feedbackBlocks = listOf(ComposerFeedbackBlock("fb-1", "Rejected quote", "Note 1")),
                 textGaps = listOf(gap("g-0"), gap("g-1", "End")),
             )
         val newerMention = mentionAt(4, chat)
         val merged =
             rejected.mergeRejectedWith(
-                EditableComposerDraft(
-                    "New ${chat.displayToken()}",
-                    mentions = listOf(newerMention),
-                ),
+                Draft("New ${chat.displayToken()}", mentions = listOf(newerMention)),
             )
         assertEquals("Rejected quote", merged.feedbackBlocks.single().quote)
         assertEquals("End\n\nNew ${chat.displayToken()}", merged.textGaps[1].text)
@@ -320,8 +308,7 @@ internal class ComposerFeedbackDraftTest {
 
     @Test
     fun quoteOnlyDraftCountsAsContentForListIndicatorsAndClearResetsFeedback() {
-        val (quoted, _) =
-            EditableComposerDraft(dirty = true).withAppendedFeedback(sel("Quote only"))
+        val (quoted, _) = Draft(dirty = true).withAppendedFeedback(sel("Quote only"))
         assertTrue(quoted.hasContent)
         assertEquals(
             setOf(CHAT_PERSONAL),
@@ -348,7 +335,7 @@ internal class ComposerFeedbackDraftTest {
 
     @Test
     fun withAppendedShareTextAppendsToTrailingGapWithoutLosingQuotes() {
-        val (quoted, _) = EditableComposerDraft().withAppendedFeedback(sel("Keep me"))
+        val (quoted, _) = Draft().withAppendedFeedback(sel("Keep me"))
         val firstShare = quoted.withAppendedShareText("First share", emptyList())
         assertEquals(1, firstShare.feedbackBlocks.size)
         assertEquals("First share", firstShare.textGaps.last().text)

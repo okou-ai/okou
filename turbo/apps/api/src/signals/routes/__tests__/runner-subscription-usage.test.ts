@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
 import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
@@ -216,8 +217,9 @@ async function setFeatureSwitches(
 async function addCodexAccountViaDeviceAuth(
   actor: ApiTestUser,
   accountId: string,
+  email?: string,
 ) {
-  mockCodexDeviceAuthProvider({ accountId });
+  mockCodexDeviceAuthProvider({ accountId, email });
   const device = createAuthDeviceApiActions(context);
   const started = await device.requestCodexStart(actor, "personal", [200], {
     mode: "add",
@@ -259,12 +261,16 @@ async function setupSubscriptionRunEnvironment() {
   };
 }
 
-async function createCodexAccount(actor: ApiTestUser, accountId: string) {
+async function createCodexAccount(
+  actor: ApiTestUser,
+  accountId: string,
+  email?: string,
+) {
   return await runsApi.createPersonalModelProvider(actor, {
     type: "codex-oauth-token",
     authMethod: "auth_json",
     secrets: {
-      CODEX_AUTH_JSON: makeCodexAuthJson({ accountId }),
+      CODEX_AUTH_JSON: makeCodexAuthJson({ accountId, email }),
     },
   });
 }
@@ -609,9 +615,15 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     clearMockNow();
   });
 
-  async function startWorkspaceRun(workspaceId: string) {
+  const memberEmail = "member@example.com";
+
+  async function startWorkspaceRun(workspaceId: string, email = memberEmail) {
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
-    const { id } = await addCodexAccountViaDeviceAuth(actor, workspaceId);
+    const { id } = await addCodexAccountViaDeviceAuth(
+      actor,
+      workspaceId,
+      email,
+    );
     const run = await launchCodexRun(actor, tokens, "Use the shared workspace");
     return { ...run, actor, id };
   }
@@ -621,7 +633,10 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     mockNow(start);
     const workspaceId = randomUUID();
     const first = await startWorkspaceRun(workspaceId);
-    const second = await startWorkspaceRun(workspaceId);
+    const second = await startWorkspaceRun(
+      workspaceId,
+      "  Member@EXAMPLE.com\u3000",
+    );
     expect(first.id).not.toBe(second.id);
     expect(first.actor.orgId).not.toBe(second.actor.orgId);
     const grant = { ok: true, fetchSubscriptionUsage: true };
@@ -672,6 +687,125 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     });
   });
 
+  it("isolates grants, reports, cooldowns and resets between members of one workspace", async () => {
+    const start = Date.UTC(2030, 6, 6);
+    mockNow(start);
+    const workspaceId = randomUUID();
+    const first = await startWorkspaceRun(workspaceId);
+    const second = await startWorkspaceRun(workspaceId, "other@example.com");
+    const grant = { ok: true, fetchSubscriptionUsage: true };
+    await expect(
+      Promise.all([heartbeat(first), heartbeat(second)]),
+    ).resolves.toStrictEqual([grant, grant]);
+
+    const report = (run: typeof first, used: number, balance: number) => {
+      return publishUsage(run.execution.firewallToken, {
+        accountId: run.id,
+        endpoint: "codex_usage",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({
+          baseMs: now(),
+          fiveHourUsed: used,
+          balance,
+        }),
+      });
+    };
+    await report(first, 100, 3);
+    mockNow(start + 1000);
+    await report(second, 25, 9);
+    await expect(
+      listSubscription(first.actor, first.id),
+    ).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 100 } },
+      subscriptionCredits: { balance: 3 },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    await publishUsage(
+      first.execution.firewallToken,
+      {
+        accountId: first.id,
+        endpoint: "codex_usage",
+        observedAtMs: now(),
+        httpStatus: 429,
+      },
+      "1800",
+    );
+    server.use(
+      http.post(DIRECT_CONSUME_URL, () => {
+        return HttpResponse.json({ code: "reset" });
+      }),
+    );
+    mocks.clerk.session(first.actor.userId, first.actor.orgId, "org:admin");
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).resetSubscriptionUsage({
+        headers: userHeaders,
+        params: { id: first.id },
+        body: { idempotencyKey: randomUUID() },
+      }),
+      [200],
+    );
+    await expect(
+      listSubscription(first.actor, first.id),
+    ).resolves.toMatchObject({
+      subscriptionUsage: null,
+      subscriptionNextResetAt: null,
+    });
+    await expect(
+      listSubscription(second.actor, second.id),
+    ).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 25 } },
+      subscriptionCredits: { balance: 9 },
+      subscriptionResetCredits: 2,
+      subscriptionUsageCachedAt: new Date(start + 1000).toISOString(),
+    });
+    mockNow(start + 1000 + FIVE_MINUTES_MS);
+    await expect(heartbeat(first)).resolves.toStrictEqual({ ok: true });
+    await expect(heartbeat(second)).resolves.toStrictEqual(grant);
+  });
+
+  it.each([
+    {
+      scenario: "the same email in different workspaces",
+      email: memberEmail,
+      sameWorkspace: false,
+    },
+    {
+      scenario: "blank emails in the same workspace",
+      email: " ",
+      sameWorkspace: true,
+    },
+  ])(
+    "keeps snapshots separate for $scenario",
+    async ({ email, sameWorkspace }) => {
+      const workspaceId = randomUUID();
+      const first = await startWorkspaceRun(workspaceId, email);
+      await publishUsage(first.execution.firewallToken, {
+        accountId: first.id,
+        endpoint: "codex_usage",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({ baseMs: now() }),
+      });
+      const { actor } = await setupSubscriptionRunEnvironment();
+      const { id } = await addCodexAccountViaDeviceAuth(
+        actor,
+        sameWorkspace ? workspaceId : randomUUID(),
+        email,
+      );
+      await expect(
+        listSubscription(first.actor, first.id),
+      ).resolves.toMatchObject({
+        subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+      });
+      await expect(listSubscription(actor, id)).resolves.toMatchObject({
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+        subscriptionNextResetAt: null,
+      });
+    },
+  );
+
   it("requires evidence of workspace access before exposing another binding's usage to an import", async () => {
     const start = Date.UTC(2030, 6, 6);
     mockNow(start);
@@ -685,7 +819,11 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       responseBody: makeChatgptUsageJson({ baseMs: now() }),
     });
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
-    const { providerId } = await createCodexAccount(actor, workspaceId);
+    const { providerId } = await createCodexAccount(
+      actor,
+      workspaceId,
+      memberEmail,
+    );
     const hidden = {
       subscriptionUsage: null,
       subscriptionNextResetAt: null,
@@ -699,7 +837,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       tokens,
       "Confirm the imported workspace",
     );
-    // A workspace-wide rate limit does not authenticate the imported token.
+    // A rate limit does not authenticate the imported token.
     await expect(
       publishUsage(
         run.execution.firewallToken,
@@ -807,13 +945,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     });
   });
 
-  it("invalidates an in-flight sibling report even if the resetting member disconnects", async () => {
-    const start = Date.UTC(2030, 6, 6);
-    mockNow(start);
-    const workspaceId = randomUUID();
-    const sibling = await startWorkspaceRun(workspaceId);
-    const { actor } = await setupSubscriptionRunEnvironment();
-    const { id } = await addCodexAccountViaDeviceAuth(actor, workspaceId);
+  async function startPendingReset(actor: ApiTestUser, id: string) {
     const started = createDeferredPromise<void>(context.signal);
     const finish = createDeferredPromise<void>(context.signal);
     server.use(
@@ -831,6 +963,25 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       body: { idempotencyKey: randomUUID() },
     });
     await started.promise;
+    return async () => {
+      finish.resolve();
+      await accept(reset, [200]);
+    };
+  }
+
+  it("invalidates an in-flight sibling report even if the resetting member disconnects", async () => {
+    const start = Date.UTC(2030, 6, 6);
+    mockNow(start);
+    const workspaceId = randomUUID();
+    const sibling = await startWorkspaceRun(workspaceId);
+    const { actor } = await setupSubscriptionRunEnvironment();
+    const { id } = await addCodexAccountViaDeviceAuth(
+      actor,
+      workspaceId,
+      memberEmail,
+    );
+    const finishReset = await startPendingReset(actor, id);
+    const accounts = app()(personalModelProviderAccountsByIdContract);
     await accept(
       accounts.delete({ headers: userHeaders, params: { id } }),
       [204],
@@ -849,13 +1000,49 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       subscriptionUsage: { fiveHour: { usedPercent: 45 } },
     });
     mockNow(start + 2000);
-    finish.resolve();
-    await accept(reset, [200]);
+    await finishReset();
     await expect(
       listSubscription(sibling.actor, sibling.id),
     ).resolves.toMatchObject({
       subscriptionUsage: null,
       subscriptionResetCreditsNextExpiresAt: null,
+    });
+  });
+
+  it("accepts a new member's report observed while the previous member's reset was in flight", async () => {
+    const start = Date.UTC(2030, 6, 6);
+    mockNow(start);
+    const workspaceId = randomUUID();
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { id } = await addCodexAccountViaDeviceAuth(
+      actor,
+      workspaceId,
+      memberEmail,
+    );
+    const finishReset = await startPendingReset(actor, id);
+    mockNow(start + 1000);
+    const next = await addCodexAccountViaDeviceAuth(
+      actor,
+      workspaceId,
+      "new@example.com",
+    );
+    expect(next.id).toBe(id);
+    const run = await launchCodexRun(actor, tokens, "Use the new membership");
+    const observedAtMs = now();
+    mockNow(start + 2000);
+    await finishReset();
+    await expect(
+      publishUsage(run.execution.firewallToken, {
+        accountId: next.id,
+        endpoint: "codex_usage",
+        observedAtMs,
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({ baseMs: observedAtMs }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, next.id)).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+      subscriptionUsageCachedAt: new Date(observedAtMs).toISOString(),
     });
   });
 
@@ -2249,6 +2436,231 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
           httpStatus: 401,
         }),
       ).resolves.toStrictEqual({ status: "auth_rejected" });
+    },
+  );
+
+  it(
+    "ignores delayed 429, post-reconnect reports, and heartbeat claims after a reused Codex binding changes members",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = Date.UTC(2030, 6, 8);
+      mockNow(start);
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
+      const workspaceId = randomUUID();
+      const firstEmail = "first@example.com";
+      const nextEmail = "next@example.com";
+
+      const initial = await createCodexAccount(actor, workspaceId, firstEmail);
+      const firstRun = await launchCodexRun(
+        actor,
+        tokens,
+        "Run under member A",
+      );
+      const observedAtMs = now();
+
+      // Originating identity must not leak the account email to Runner callers
+      // or inside signed Run tokens.
+      const decodeJwtPayload = (token: string) => {
+        const [, payload = ""] = token.split(".");
+        return Buffer.from(payload, "base64url").toString("utf8");
+      };
+      expect(JSON.stringify(firstRun.execution)).not.toContain(firstEmail);
+      expect(decodeJwtPayload(firstRun.execution.sandboxToken)).not.toContain(
+        firstEmail,
+      );
+      expect(decodeJwtPayload(firstRun.execution.firewallToken)).not.toContain(
+        firstEmail,
+      );
+
+      mockNow(start + 1000);
+      const rebound = await createCodexAccount(actor, workspaceId, nextEmail);
+      expect(rebound.providerId).toBe(initial.providerId);
+
+      // Delayed 429 observed before reconnect cannot suppress member B's refresh.
+      await expect(
+        publishUsage(
+          firstRun.execution.firewallToken,
+          {
+            accountId: initial.providerId,
+            endpoint: "codex_usage",
+            observedAtMs,
+            httpStatus: 429,
+          },
+          "1800",
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      // Even after reconnect (observedAtMs > updatedAt), a still-running Run
+      // from member A cannot claim B's refresh grant or publish A's usage/401.
+      mockNow(start + 2000);
+      await expect(heartbeat(firstRun)).resolves.toStrictEqual({ ok: true });
+      await expect(
+        publishUsage(firstRun.execution.firewallToken, {
+          accountId: initial.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({
+            baseMs: now(),
+            fiveHourUsed: 80,
+            balance: 42,
+            planType: "pro",
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishDetails(
+          firstRun.execution.firewallToken,
+          initial.providerId,
+          now(),
+          new Date(start + 3_600_000).toISOString(),
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(firstRun.execution.firewallToken, {
+          accountId: initial.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 401,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      await expect(
+        listSubscription(actor, initial.providerId),
+      ).resolves.toMatchObject({
+        accountEmail: nextEmail,
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+        subscriptionNextResetAt: null,
+        subscriptionCredits: null,
+      });
+
+      const nextRun = await launchCodexRun(actor, tokens, "Run under member B");
+      await expect(heartbeat(nextRun)).resolves.toStrictEqual({
+        ok: true,
+        fetchSubscriptionUsage: true,
+      });
+      await expect(
+        publishUsage(nextRun.execution.firewallToken, {
+          accountId: initial.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({
+            baseMs: now(),
+            fiveHourUsed: 30,
+            balance: 12,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+      await expect(
+        listSubscription(actor, initial.providerId),
+      ).resolves.toMatchObject({
+        accountEmail: nextEmail,
+        subscriptionUsage: { fiveHour: { usedPercent: 30 } },
+        subscriptionCredits: { balance: 12 },
+      });
+    },
+  );
+
+  it(
+    "isolates delayed 429 across blank-email transitions while preserving same-member reconnect backoff",
+    { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const start = Date.UTC(2030, 6, 9);
+      mockNow(start);
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
+      const workspaceId = randomUUID();
+      const grant = { ok: true, fetchSubscriptionUsage: true };
+
+      const initial = await createCodexAccount(
+        actor,
+        workspaceId,
+        "first@example.com",
+      );
+      const runWithEmail = await launchCodexRun(
+        actor,
+        tokens,
+        "Member with email",
+      );
+
+      // Reconnect to a blank-email import on the same workspace (same binding ID).
+      mockNow(start + 1000);
+      const blank = await createCodexAccount(actor, workspaceId, " ");
+      expect(blank.providerId).toBe(initial.providerId);
+      await expect(
+        publishUsage(
+          runWithEmail.execution.firewallToken,
+          {
+            accountId: initial.providerId,
+            endpoint: "codex_usage",
+            observedAtMs: start,
+            httpStatus: 429,
+          },
+          "1800",
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      const runWithoutEmail = await launchCodexRun(
+        actor,
+        tokens,
+        "Member without email",
+      );
+      await expect(heartbeat(runWithoutEmail)).resolves.toStrictEqual(grant);
+
+      // Reconnect from blank email back to a named member on the same binding ID.
+      mockNow(start + 2000);
+      const named = await createCodexAccount(
+        actor,
+        workspaceId,
+        "next@example.com",
+      );
+      expect(named.providerId).toBe(initial.providerId);
+      await expect(
+        publishUsage(
+          runWithoutEmail.execution.firewallToken,
+          {
+            accountId: initial.providerId,
+            endpoint: "codex_usage",
+            observedAtMs: start + 1000,
+            httpStatus: 429,
+          },
+          "1800",
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+
+      const runNamed = await launchCodexRun(
+        actor,
+        tokens,
+        "Named member after blank",
+      );
+      await expect(heartbeat(runNamed)).resolves.toStrictEqual(grant);
+
+      // Same-member reconnect (case/whitespace variation) still honors delayed 429.
+      mockNow(start + 3000);
+      const sameMember = await createCodexAccount(
+        actor,
+        workspaceId,
+        "  NEXT@example.com  ",
+      );
+      expect(sameMember.providerId).toBe(initial.providerId);
+      await expect(
+        publishUsage(
+          runNamed.execution.firewallToken,
+          {
+            accountId: initial.providerId,
+            endpoint: "codex_usage",
+            observedAtMs: start + 2000,
+            httpStatus: 429,
+          },
+          "1800",
+        ),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      mockNow(start + 2000 + FIVE_MINUTES_MS);
+      await expect(heartbeat(runNamed)).resolves.toStrictEqual({ ok: true });
+      mockNow(start + 2000 + 30 * 60_000);
+      await expect(heartbeat(runNamed)).resolves.toStrictEqual(grant);
     },
   );
 });

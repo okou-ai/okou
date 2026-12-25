@@ -1,5 +1,5 @@
 import { browserContract } from "@okouai/api-contracts/contracts/browser";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect } from "vitest";
 import type { BrowserTarget } from "../../../__tests__/browser-cdp-fixture.ts";
@@ -49,17 +49,15 @@ export function pageTab(title: string) {
   return screen.getByLabelText(title, { selector: '[role="tab"]' });
 }
 
+const RETRY_INTERVALS = [1000, 2000, 4000] as const;
+
 function clock(context: TestContext) {
-  let base = 0;
-  let start = performance.now();
-  let speed = 0;
+  let current = 0;
   mockMonotonicNow(() => {
-    return base + (performance.now() - start) * speed;
+    return current;
   }, context.signal);
-  return (value: number, rate = 0) => {
-    base = value;
-    start = performance.now();
-    speed = rate;
+  return (value: number) => {
+    current = value;
   };
 }
 
@@ -86,12 +84,22 @@ export async function nextImage(live: Live, failures: number) {
   let next = cdp.holdTargetFrames(primary.targetId);
   cdp.frame("!invalid", cdp.pageSession(primary.targetId));
   await screen.findByText("Reconnecting…");
-  live.time(0, 32);
-  await next.received;
-  for (let failed = 1; failed < failures; failed++) {
-    next.release("!invalid");
-    next = cdp.holdTargetFrames(primary.targetId);
-    await next.received;
+  let elapsed = 0;
+  for (let attempt = 0; attempt < failures; attempt++) {
+    elapsed += RETRY_INTERVALS[attempt]!;
+    await act(async () => {
+      live.time(elapsed);
+      await next.received;
+    });
+    if (attempt + 1 < failures) {
+      const stop = cdp.holdNext("Page.stopScreencast");
+      await act(async () => {
+        next.release("!invalid");
+        await stop.received;
+        await stop.release();
+      });
+      next = cdp.holdTargetFrames(primary.targetId);
+    }
   }
   expect(proxy()).toBeDisabled();
   return next;

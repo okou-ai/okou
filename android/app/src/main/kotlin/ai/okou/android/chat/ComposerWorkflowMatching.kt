@@ -11,11 +11,58 @@ import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVari
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant2 as ChatReference
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant3 as TemplateReference
 import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant4 as ProjectReference
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowSnapshot
-import ai.okou.android.workflows.WorkflowRepository
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.flow.Flow
+
+internal data class ComposerWorkflowChoice(
+    val id: String,
+    val name: String,
+    val displayName: String? = null,
+    val description: String? = null,
+)
+
+internal data class ComposerWorkflowCatalogSnapshot(
+    val workflows: List<ComposerWorkflowChoice>,
+    val recent: List<String> = emptyList(),
+) {
+    private val byName by lazy { workflows.associateBy { it.name } }
+    private val byId by lazy { workflows.associateBy { it.id } }
+
+    fun matches(command: ComposerWorkflowChoice): Boolean = byName[command.name]?.id == command.id
+
+    // A visible query keeps its labels and recent order. Refresh only names or IDs it showed.
+    fun refreshTargets(
+        current: ComposerWorkflowCatalogSnapshot,
+    ): ComposerWorkflowCatalogSnapshot {
+        if (workflows === current.workflows || workflows.all(current::matches)) return this
+        val updated =
+            current.workflows.mapNotNull { command ->
+                val shown = byId[command.id]
+                when {
+                    shown?.name == command.name -> shown
+                    shown != null || command.name in byName -> command
+                    else -> null
+                }
+            }
+        return copy(workflows = updated)
+    }
+}
+
+internal data class ComposerWorkflowState(
+    val snapshot: ComposerWorkflowCatalogSnapshot? = null,
+    val failed: Boolean = false,
+    // A stopped collector can miss the denial and see only a subsequent successful read.
+    val accessGeneration: Long = 0,
+)
+
+internal interface ComposerWorkflowCatalog {
+    val updates: Flow<ComposerWorkflowState>
+
+    fun current(): ComposerWorkflowState
+
+    suspend fun showSuggestions(threadId: String?)
+}
 
 internal data class WorkflowToken(val range: TextRange, val query: String)
 
@@ -61,9 +108,6 @@ private fun Int.isWorkflowCharacter(): Boolean =
             Character.OTHER_NUMBER.toInt() -> true
             else -> false
         }
-
-internal fun WorkflowRepository.accepted(message: SendRequestVariant1UserMessage) =
-    recordUse(sentWorkflowNames(message))
 
 // The display prompt includes quoted passages and labels such as /skill. Keep each
 // inline reference as a non-whitespace boundary so adjacent text cannot start a command.
@@ -121,7 +165,7 @@ internal sealed interface SlashMatch {
 }
 
 internal data class WorkflowMatch(
-    val workflow: ComposerWorkflow,
+    val workflow: ComposerWorkflowChoice,
     override val ranges: List<IntRange>,
     override val rank: Int,
 ) : SlashMatch {
@@ -162,7 +206,7 @@ internal data class WorkflowCandidates(
     val skillRefreshFailed = (skills as? ComposerSkills.Loaded)?.refreshFailed == true
 }
 
-internal fun ComposerWorkflowSnapshot?.slashCandidates(
+internal fun ComposerWorkflowCatalogSnapshot?.slashCandidates(
     query: String,
     skills: ComposerSkills?,
     order: SlashOrder = SlashOrder.Ranked,
@@ -191,7 +235,7 @@ internal fun ComposerWorkflowSnapshot?.slashCandidates(
     }
 }
 
-internal fun ComposerWorkflowSnapshot.candidates(query: String): WorkflowCandidates {
+internal fun ComposerWorkflowCatalogSnapshot.candidates(query: String): WorkflowCandidates {
     val term = query.trim().removePrefix("/").lowercase()
     val nameOrder = compareBy<WorkflowMatch> { it.workflow.name }.thenBy { it.workflow.id }
     if (term.isEmpty()) {

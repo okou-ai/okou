@@ -36,7 +36,6 @@ jobs:
       CF_API_WORKER_DEPLOY_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
       CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
       CLERK_WEBHOOK_SIGNING_SECRET: ${{ secrets.CLERK_WEBHOOK_SIGNING_SECRET }}
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
       FAL_KEY: ${{ secrets.FAL_KEY }}
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}

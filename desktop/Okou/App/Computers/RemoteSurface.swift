@@ -19,6 +19,9 @@ final class RemoteSurface: NSView {
     NotificationCenter.default.addObserver(
       self, selector: #selector(menuOpened(_:)), name: NSMenu.didBeginTrackingNotification,
       object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(deactivate(_:)), name: NSApplication.willResignActiveNotification,
+      object: nil)
   }
 
   @available(*, unavailable)
@@ -47,8 +50,10 @@ final class RemoteSurface: NSView {
     if !rect.isEmpty { addCursorRect(rect, cursor: cursor) }
   }
 
-  private func updateCursor() {
-    if focused {
+  private func updateFocus() {
+    let active = focused
+    input?.setClipboardFocus(active)
+    if active {
       input?.trackCursor { [weak self] in self?.cursor = $0 }
     } else {
       input?.trackCursor(nil)
@@ -110,8 +115,13 @@ final class RemoteSurface: NSView {
       window.firstResponder === self || window.makeFirstResponder(self)
     else { return }
     engaged = true
-    updateCursor()
+    updateFocus()
     installCapture()
+  }
+
+  @objc private func deactivate(_ notification: Notification) {
+    suspend()
+    input?.clipboard?.deactivate()
   }
 
   @objc private func menuOpened(_ notification: Notification) { suspend() }
@@ -120,7 +130,7 @@ final class RemoteSurface: NSView {
   // Only a new interaction with the canvas should reclaim the keyboard.
   func suspend() {
     engaged = false
-    updateCursor()
+    updateFocus()
     resetCapture()
     reportTarget()
   }
@@ -141,7 +151,7 @@ final class RemoteSurface: NSView {
   }
 
   func updateCapture(controlling: Bool, hand: Bool, target: ViewerShortcutTarget) {
-    defer { updateCursor() }
+    defer { updateFocus() }
     guard capturing != controlling || hand != panning || target != self.target else { return }
     resetCapture()
     capturing = controlling
@@ -154,7 +164,14 @@ final class RemoteSurface: NSView {
     // The representable may still be updating. Publish the current route after that pass.
     Task { [weak self] in
       guard let self, let session, session.surface === self else { return }
-      session.shortcutStatus = !forwardsShortcuts ? .local : (tap == nil ? .partial : .remote)
+      if !focused {
+        session.shortcutStatus = .paused
+      } else if target == .local {
+        session.shortcutStatus = .local
+      } else {
+        session.limitedShortcuts = tap == nil
+        session.shortcutStatus = tap == nil ? .partial : .remote
+      }
     }
   }
 

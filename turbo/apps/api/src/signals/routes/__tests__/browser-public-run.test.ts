@@ -8,6 +8,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { requestDeadline } from "../../../__tests__/deadline";
 import { TEST_BROWSER_EXTENSION } from "../../../__tests__/browser-extension";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -22,7 +23,6 @@ import { createDeferredPromise } from "../../utils";
 import { browserRoutes } from "../browser";
 import { browserUserActionRoutes } from "../browser-user-actions";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { controlBrowserDeadline } from "./helpers/browser-deadline";
 import {
   createBrowserFixtures,
   MINUTE,
@@ -1053,15 +1053,15 @@ describe("Shared Browser public consumers (R79)", () => {
       const provider = fixtures.profileProvider();
       const { owned, start } = await fixtures.fixture(provider);
       const chat = await start();
-      const expireDeadline = controlBrowserDeadline(context);
+      const deadline = requestDeadline(15_000);
 
       provider.native.windowReply = "withhold";
-      provider.native.onWithheldReply = () => {
-        expireDeadline();
-      };
+      provider.native.onWithheldReply = deadline.expire;
 
       const request = runnerBrowserRequest(chat);
-      const timedOut = await accept(fixtures.runner.use(request), [503]);
+      const timedOut = await deadline.run(() => {
+        return accept(fixtures.runner.use(request), [503]);
+      });
       expect(timedOut.body.error.code).toBe("BROWSER_USE_TIMEOUT");
       expect(provider.sessionRequests).toHaveLength(1);
       expect(provider.stoppedSessionIds.size).toBe(0);

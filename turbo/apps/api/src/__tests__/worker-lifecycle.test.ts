@@ -301,6 +301,10 @@ async function sendForChatTail(prompt: string) {
         calls.push("estimate");
         return openRouterTextResponse(JSON.stringify({ kind: "report" }));
       }
+      if (parsed.messages[0]?.content.includes("short notification sentence")) {
+        calls.push("notification");
+        return openRouterTextResponse("Report ready");
+      }
       calls.push("title");
       return openRouterTextResponse("Quarterly review");
     }),
@@ -362,6 +366,19 @@ async function sendForChatTail(prompt: string) {
     deliver() {
       return host.tail([trace]);
     },
+    async complete() {
+      const { sandboxHeaders } = await fixture.runExecution(runId);
+      fixture.chatCallbacks.mockChatOutputEvents([
+        {
+          type: "assistant",
+          sequenceNumber: 0,
+          message: {
+            content: [{ type: "text", text: "Quarterly report attached" }],
+          },
+        },
+      ]);
+      await fixture.completeChatRunOk(runId, sandboxHeaders);
+    },
     rename() {
       return fixture.chat.renameThread(actor, thread.id, "My title");
     },
@@ -396,6 +413,25 @@ test("chat tail respects a manual rename before delivery and a Unicode estimate 
   await run.deliver();
   expect(run.calls).toStrictEqual(["estimate"]);
   await expect(run.readThread()).resolves.toMatchObject({ title: "My title" });
+});
+
+test("the Auto estimate tail leaves a short prompt's title for completion", async () => {
+  const run = await sendForChatTail("Write a report");
+  await run.deliver();
+  await expect(run.readThread()).resolves.toMatchObject({
+    title: "Write a report",
+  });
+  expect(run.calls).toStrictEqual(["estimate"]);
+  await run.complete();
+  await run.deliver();
+  await expect(run.readThread()).resolves.toMatchObject({
+    title: "Quarterly review",
+  });
+  expect(run.calls.toSorted()).toStrictEqual([
+    "estimate",
+    "notification",
+    "title",
+  ]);
 });
 
 test("a failed cancellation publication fails the request without rolling back the cancellation", async () => {

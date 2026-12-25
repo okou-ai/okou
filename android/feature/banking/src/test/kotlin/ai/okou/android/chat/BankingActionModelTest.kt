@@ -1,14 +1,9 @@
 package ai.okou.android.chat
 
-import ai.okou.android.SuspendGate
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.cancelAndJoinFixtureJobs
 import ai.okou.android.chat.BankingWrite.*
 import ai.okou.android.chat.FollowupState.*
-import ai.okou.android.completeOnExit
-import ai.okou.android.jsonResponse
-import ai.okou.android.requireRequest
-import ai.okou.android.withMockApiTransport
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
@@ -16,10 +11,7 @@ import kotlin.time.Instant
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.*
@@ -97,10 +89,8 @@ class BankingActionModelTest {
             else model.startConnect(key)
             val id =
                 checkNotNull(model.state.first { it.connectLaunch != null }.connectLaunch).sessionId
-            assertEquals(
-                "https://connect.finicity.com/fixture",
-                model.consumeConnectLaunch(id)?.url.toString(),
-            )
+            val actual = model.consumeConnectLaunch(id)?.url.toString()
+            assertEquals("https://connect.finicity.com/fixture", actual)
             return id
         }
     }
@@ -639,11 +629,7 @@ class BankingActionModelTest {
                 model.activate(key)
                 model.activate(other)
                 val grant = checkNotNull(model.state.first { !it.reading }.activeGrant)
-                model.saveGrant(
-                    bankingRequest,
-                    setOf(BANK_ACCOUNT),
-                    BankingGrantDuration.VALUE_7D,
-                )
+                model.saveGrant(bankingRequest, setOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D)
                 gate.awaitEntered()
                 model.revokeGrant(grant)
                 model.startConnect(other)
@@ -759,8 +745,7 @@ class BankingActionModelTest {
             for ((index, pair) in cases.withIndex()) {
                 val (duration, wire) = pair
                 assertEquals(index, server.requestCount)
-                val result = service.save(listOf(BANK_ACCOUNT), duration, BANK_REASON)
-                assertEquals(granted, result)
+                assertEquals(granted, service.save(listOf(BANK_ACCOUNT), duration, BANK_REASON))
                 assertEquals(index + 1, reverifyCalls)
                 val recorded =
                     server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant")

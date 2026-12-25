@@ -147,7 +147,7 @@ test("Customize with Okou uses only the active card's cover and preserves the ex
   await screen.findByRole("region", { name: "Create" });
 });
 
-test("Studio plays only visible covers and pauses them behind dialogs", async () => {
+test("Studio plays visible website rows as the page scrolls and pauses them behind dialogs", async () => {
   const reduced = (query: string) => {
     return (
       query === SIDEBAR_DESKTOP_MEDIA_QUERY ||
@@ -162,21 +162,16 @@ test("Studio plays only visible covers and pauses them behind dialogs", async ()
   const snow = await findAction("button", "Snow together", page);
   const first = tree.querySelector("video")!;
   const last = snow.querySelector("video")!;
-  const rail = tree.closest<HTMLElement>("[data-rail]")!;
-  const scroller = rail.closest<HTMLElement>("[data-template-scroller]")!;
+  const scroller = tree.closest<HTMLElement>("[data-template-scroller]")!;
   vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 900, 500),
   );
-  vi.spyOn(rail, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(200, 80, 400, 180),
-  );
-  const inside = new DOMRect(210, 90, 180, 100);
   const treePosition = vi
     .spyOn(first, "getBoundingClientRect")
-    .mockReturnValue(inside);
+    .mockReturnValue(new DOMRect(210, 90, 180, 100));
   const snowPosition = vi
     .spyOn(last, "getBoundingClientRect")
-    .mockReturnValue(new DOMRect(610, 90, 180, 100));
+    .mockReturnValue(new DOMRect(610, 510, 180, 100));
   expect(tree.querySelector("img")?.src).toContain("/tree.webp");
   expect(first).not.toHaveAttribute("src");
   media.setMatches((query) => {
@@ -188,9 +183,9 @@ test("Studio plays only visible covers and pauses them behind dialogs", async ()
   expect(first).toHaveAttribute("playsinline");
   expect(last).not.toHaveAttribute("src");
 
-  treePosition.mockReturnValue(new DOMRect(0, 90, 180, 100));
-  snowPosition.mockReturnValue(inside);
-  fireEvent.scroll(rail);
+  treePosition.mockReturnValue(new DOMRect(210, -110, 180, 100));
+  snowPosition.mockReturnValue(new DOMRect(610, 310, 180, 100));
+  fireEvent.scroll(scroller);
   await waitFor(() => {
     expect(last.paused).toBeFalsy();
   });
@@ -432,6 +427,47 @@ test("one Holiday Studio defaults to New Year and switches sites, cards and sear
     "src",
     expect.stringContaining("/fortune/index.html"),
   );
+});
+
+test("shared fireworks keep separate requests per season until Holiday Studio reopens", async () => {
+  await start(true, false, true);
+  async function openStudio() {
+    click(await findAction("button", "Holiday Studio"));
+    return screen.findByRole("region", { name: "Holiday Studio" });
+  }
+  async function fireworksRequest(
+    studio: HTMLElement,
+    expected: string,
+    edit?: string,
+  ) {
+    click(await findAction("button", "Wish fireworks", studio));
+    const dialog = await screen.findByRole("dialog");
+    const request = within(dialog).getByLabelText("Your request");
+    expect(request).toHaveValue(expected);
+    if (edit) {
+      await fill(request, edit);
+    }
+    click(await findAction("button", "Close", dialog));
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+    });
+  }
+  const studio = await openStudio();
+  await fireworksRequest(studio, "", "Count down to midnight.");
+  click(await findAction("radio", "Christmas", studio));
+  await findAction("button", "Starlit tree", studio);
+  await fireworksRequest(studio, "", "Light up the tree.");
+  click(await findAction("radio", "New Year", studio));
+  await findAction("button", "Golden Fortune 2027", studio);
+  await fireworksRequest(studio, "Count down to midnight.");
+  click(await findAction("radio", "Christmas", studio));
+  await fill(within(studio).getByLabelText("Search templates"), "fireworks");
+  await fireworksRequest(studio, "Light up the tree.");
+  click(await findAction("button", "All capabilities", studio));
+  const reopened = await openStudio();
+  await findAction("button", "Golden Fortune 2027", reopened);
+  expect(within(reopened).getByLabelText("Search templates")).toHaveValue("");
+  await fireworksRequest(reopened, "");
 });
 
 test("the New Year gallery lists each design once and opens its matching editor", async () => {

@@ -1,27 +1,12 @@
 package ai.okou.android
 
-import ai.okou.android.auth.SessionEntryFailure
-import ai.okou.android.auth.SessionEntryScreen
-import ai.okou.android.auth.SessionStage
-import ai.okou.android.auth.SessionUiState
-import ai.okou.android.auth.WorkspaceMembership
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import ai.okou.android.auth.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotFocused
-import androidx.compose.ui.test.click
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.test.*
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -70,7 +55,7 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
         val row = text("Team 15").performScrollTo().focus(assertSuccess = false)
         row.assertIsFocused().press(Key.Enter)
         text("Preparing workspace…").assertIsDisplayed()
-        compose.runOnIdle {
+        onIdle {
             state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
         }
         row.assertIsDisplayed().assertIsFocused()
@@ -85,7 +70,7 @@ internal class SessionEntryFocusTest : ActivityComposeFixture() {
             row.press(Key.Enter)
             text("Preparing workspace…").assertIsDisplayed()
             compose.runOnIdle { mode = InputMode.Touch }
-            compose.runOnIdle {
+            onIdle {
                 state = picker.copy(generation = 3, entryFailure = SessionEntryFailure.Selection)
             }
             assertEquals(top, row.assertIsDisplayed().assertIsNotFocused().bounds().top)

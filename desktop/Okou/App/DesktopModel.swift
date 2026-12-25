@@ -76,6 +76,13 @@ final class DesktopModel: ObservableObject {
       support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
   }
   @Published var antigravityAvailable = false
+  @Published var localAgentHooks: LocalAgentHooksHealth?
+  @Published var localAgentHooksBusy = false
+  @Published var localAgentHooksNotice: String?
+  @Published var localAgentHooksError: String?
+  private var localAgentHooksTask: Task<Void, Never>?
+  private lazy var localAgentHooksManager = LocalAgentHooksManager(
+    helpersDirectory: Self.helpersDirectoryURL)
   @Published var subscriptionSyncing = false
   @Published var subscriptionSyncMessage: String?
   @Published var subscriptionSyncError: String?
@@ -403,7 +410,8 @@ final class DesktopModel: ObservableObject {
         }
         return token
       },
-      reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) })
+      reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) },
+      onAccess: { [weak inventory = computers.inventory] id in inventory?.recordAccess(to: id) })
   }
   func synchronizeSession() async {
     guard sessionStarted else { return }
@@ -413,6 +421,7 @@ final class DesktopModel: ObservableObject {
     didChange?()
     await sessionCoordinator.synchronize()
     await host.refreshAccessState()
+    refreshLocalAgentHooks()
   }
   func setAccess(_ option: ServiceAccessOption) {
     guard !accessUpdating else { return }
@@ -691,10 +700,97 @@ final class DesktopModel: ObservableObject {
       }
     }
   }
+  func refreshLocalAgentHooks() {
+    guard !localAgentHooksBusy else { return }
+    localAgentHooksTask?.cancel()
+    let manager = localAgentHooksManager
+    localAgentHooksTask = Task { [weak self] in
+      guard let self else { return }
+      do {
+        let health = try await manager.status()
+        guard !Task.isCancelled else { return }
+        self.localAgentHooks = health
+        self.localAgentHooksError = nil
+        if health.allReady { self.localAgentHooksNotice = nil }
+        await self.chromeNode.refreshLocalAgentHooks()
+      } catch is CancellationError {
+        return
+      } catch {
+        // Silent on background probe if bundled helper is unavailable in dev runs.
+      }
+      guard !Task.isCancelled else { return }
+      self.localAgentHooksTask = nil
+      self.didChange?()
+    }
+  }
+
+  func enableLocalAgentHooks() {
+    guard !localAgentHooksBusy else { return }
+    localAgentHooksBusy = true
+    localAgentHooksError = nil
+    localAgentHooksNotice = nil
+    didChange?()
+    localAgentHooksTask?.cancel()
+    let manager = localAgentHooksManager
+    localAgentHooksTask = Task { [weak self] in
+      guard let self else { return }
+      defer {
+        self.localAgentHooksBusy = false
+        self.localAgentHooksTask = nil
+        self.didChange?()
+      }
+      do {
+        let result = try await manager.install()
+        guard !Task.isCancelled else { return }
+        self.localAgentHooks = result.health
+        if result.codexNeedsManualTrust {
+          self.localAgentHooksNotice = String(
+            localized: "Codex may ask you to approve Okou once next time it starts.")
+        }
+        await self.chromeNode.refreshLocalAgentHooks()
+      } catch is CancellationError {
+        return
+      } catch {
+        guard !Task.isCancelled else { return }
+        self.localAgentHooksError = error.localizedDescription
+      }
+    }
+  }
+
+  func disableLocalAgentHooks() {
+    guard !localAgentHooksBusy else { return }
+    localAgentHooksBusy = true
+    localAgentHooksError = nil
+    localAgentHooksNotice = nil
+    didChange?()
+    localAgentHooksTask?.cancel()
+    let manager = localAgentHooksManager
+    localAgentHooksTask = Task { [weak self] in
+      guard let self else { return }
+      defer {
+        self.localAgentHooksBusy = false
+        self.localAgentHooksTask = nil
+        self.didChange?()
+      }
+      do {
+        let health = try await manager.uninstall()
+        guard !Task.isCancelled else { return }
+        self.localAgentHooks = health
+        await self.chromeNode.refreshLocalAgentHooks()
+      } catch is CancellationError {
+        return
+      } catch {
+        guard !Task.isCancelled else { return }
+        self.localAgentHooksError = error.localizedDescription
+      }
+    }
+  }
+
   func setWindowMode(_ mode: WindowMode) {
     guard windowMode != mode, mode == .status || canShow(mode) else { return }
     windowMode = mode
     if mode == .logs { remoteActivityWatcher.refresh() }
+    if mode == .settings { refreshLocalAgentHooks() }
     didChange?()
   }
   func setLogsSidebarWidth(_ width: CGFloat) {
@@ -758,6 +854,8 @@ final class DesktopModel: ObservableObject {
     permissionEvents = nil
     subscriptionSyncTask?.cancel()
     subscriptionSyncTask = nil
+    localAgentHooksTask?.cancel()
+    localAgentHooksTask = nil
     accessTickerTask?.cancel()
     accessTickerTask = nil
     remoteActivityWatcher.stop()

@@ -122,7 +122,8 @@ no transcript notice.
   quote notes. Scale the `18dp` symbol with the actual text size. Show the
   literal snapshot even for URL- or Markdown-like names. Distinguish `Chat`
   (`chat_bubble`), `Project` (`folder`), `Computer` (`computer`, including the
-  selected browser profile names), `Artifact` (`description`), `Template`
+  saved browser profile names separated by middle dots in selection order,
+  even when the computer is offline), `Artifact` (`description`), `Template`
   (`slideshow`), workspace `File` (`description`) or `Folder` (`folder_open`)
   with the full path, and `Skill` (`extension`) with its slash name.
   Keep the workspace path relative to the selected Project in pending,
@@ -144,7 +145,7 @@ no transcript notice.
   linked type or name to open that exact item, even among repeated names.
   Chats and artifacts open in the conversation's native navigation. Projects
   and computers open their signed-in pages. Opening a computer never starts
-  a remote session or selects a browser profile. Back returns to the reading
+  a remote session, loads Chrome profiles or changes a choice. Back returns to the reading
   position with the draft intact. Keep the snapshot readable when the item
   is unavailable. Leave templates, paths, skills and typed lookalikes as text.
   Keep originating turns in the source row. Show unsupported or malformed parts as `bodySmall`
@@ -303,13 +304,16 @@ avatar shares its line with the turn's work summary when there is one, and with
 the activity row while a run
 is queued or working (unless visible reply actions sit between them). The line
 stays `28dp`: the summary's `48dp` touch target overflows it by up to `10dp`
-above and below, so the avatar never shifts between phases. Play the 8s daydream
-animated avatar while queued, processing, or replying (static at reduced
-motion), keeping animation continuous across waiting-to-first-reply handoff. Use
-static normal expression on completion, crossed eyes on failure, and surprised
-expression when stopped (retaining the identity row and terminal avatar with the
-failure card or the paused card `8dp` below even if a run ends before its first
-reply). The paused card reads `Run paused — resume anytime.`
+above and below, so the avatar never shifts between phases. Play the gentle 8s
+idle animated avatar on the latest assistant reply group (queued, working,
+replying, and after normal completion) while visible and at rest, pausing while
+the transcript is actively scrolling, off-screen, or backgrounded, and holding
+static under reduced motion. Keep playback continuous across waiting-to-reply
+and completion handoffs while earlier reply groups stay static (including during
+share selection). Use static crossed eyes on failure and a surprised expression
+when stopped (retaining the identity row and terminal avatar with the failure
+card or the paused card `8dp` below even if a run ends before its first reply).
+The paused card reads `Run paused — resume anytime.`
 
 ### Activity and Stop
 

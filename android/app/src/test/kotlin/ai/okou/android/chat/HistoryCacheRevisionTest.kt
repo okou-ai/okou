@@ -1,17 +1,15 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.expectFailure
 import ai.okou.android.api.httpError
 import ai.okou.android.auth.workspaceStorageKey
+import ai.okou.android.chat.HistoryCheckpoint as Checkpoint
 import ai.okou.android.chat.HistoryPhase.Failed
 import ai.okou.android.chat.HistoryPhase.Loading
 import ai.okou.android.chat.HistoryPhase.Missing
 import ai.okou.android.chat.HistoryPhase.Ready
-import ai.okou.android.completeOnExit
-import ai.okou.android.testHistoryEvent
 import android.database.SQLException
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
@@ -24,17 +22,11 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -63,7 +55,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             val initial = checkpoint()
             val reply = row("new-reply", 38)
             val later = row("later-reply", 39)
-            val barrier = Barrier()
+            val barrier = RequestBarrier()
             val requested = CompletableDeferred<HistoryCursor>()
             val respond = CompletableDeferred<Unit>()
             val svc =
@@ -106,10 +98,8 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                             assertNull(failed.confirmation)
                         } else {
                             val ready = model.awaitPhase(Ready)
-                            assertEquals(
-                                listOf(initial.cursor.eventId, reply.id, later.id),
-                                ready.ids(),
-                            )
+                            val expected = listOf(initial.cursor.eventId, reply.id, later.id)
+                            assertEquals(expected, ready.ids())
                             assertEquals(later.seqId, ready.confirmation?.cursor?.seqId)
                         }
                         assertEquals(0, svc.markCount)
@@ -129,7 +119,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             )
         for ((error, phase, previouslyDenied) in cases) {
             sessionTest { lease, svc, model ->
-                val barrier = Barrier()
+                val barrier = RequestBarrier()
                 val snapshot = checkpoint().copy(replaced = true)
                 barrier.run {
                     if (previouslyDenied) {
@@ -192,7 +182,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             val other = checkpoint(CHAT_IN_PROJECT)
             lease.save(other)
             val baselines = lease.historyBaselines(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT))
-            val barrier = Barrier()
+            val barrier = RequestBarrier()
             driver.beforeDelete = barrier::hold
             val requested = CompletableDeferred<HistoryCursor>()
             val resume = CompletableDeferred<Unit>()
@@ -241,7 +231,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                 val baseline = lease.baseline()
                 val deleted = CompletableDeferred<Unit>()
                 driver.beforeDelete = { deleted.complete(Unit) }
-                val barrier = Barrier()
+                val barrier = RequestBarrier()
                 val writer = async {
                     lease.saveWarmed(checkpoint(CHAT_IN_PROJECT), 1234) {
                         barrier.hold()
@@ -352,7 +342,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
     @Test
     fun anOlderWarmingCommitCannotDismissADenialFromANewerRequest() =
         sessionTest { lease, _, model ->
-            val barrier = Barrier()
+            val barrier = RequestBarrier()
             barrier.run {
                 val original = checkpoint()
                 lease.save(original)
@@ -508,7 +498,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
                     lease.save(original, 100)
                     // A push is committing 38 when the foreground warmer reads the previous WAL
                     // snapshot.
-                    val barrier = Barrier()
+                    val barrier = RequestBarrier()
                     val push = async {
                         lease.appendSingle(history(38..38).rows, 200) {
                             barrier.hold()
@@ -575,11 +565,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         val lease = openLease()
         val earlier = lease.baseline()
         val later = lease.historyBaselines(listOf(CHAT_PERSONAL))
-        lease.saveWarmed(
-            HistoryCheckpoint(CHAT_PERSONAL, emptyList(), emptyCursor, true),
-            100,
-            earlier,
-        )
+        lease.saveWarmed(Checkpoint(CHAT_PERSONAL, emptyList(), emptyCursor, true), 100, earlier)
         val first = checkpoint()
         lease.appendSingle(first.rows, 200, baselines = later)
         assertEquals(first, lease.cp())
@@ -656,7 +642,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             driverLeaseTest { driver, lease ->
                 val original = history(2..2)
                 lease.save(original)
-                val barrier = Barrier()
+                val barrier = RequestBarrier()
                 driver.beforePayload = {
                     barrier.hold()
                     if (failRead) throw IOException("Unreadable old snapshot")
@@ -707,7 +693,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         val store = cache(driver)
         val old = openLease(store)
         old.saveChecked(history(1..2))
-        val barrier = Barrier()
+        val barrier = RequestBarrier()
         driver.beforePayload = barrier::hold
         val reader = async { runCatching { old.cachedHistory() } }
         val replacement = barrier.run {
@@ -732,7 +718,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         val lease = openLease(store)
         val data = history(1..2)
         lease.save(data)
-        val barrier = Barrier()
+        val barrier = RequestBarrier()
         driver.beforePayload = barrier::hold
         val reader = async { runCatching { lease.cachedHistory() } }
         barrier.await()
@@ -754,10 +740,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             listOf(
                 "replacement" to
                     {
-                        it.saveWarmed(
-                            history(1..2, CHAT_IN_PROJECT).copy(replaced = true),
-                            2345,
-                        ) {
+                        it.saveWarmed(history(1..2, CHAT_IN_PROJECT).copy(replaced = true), 2345) {
                             CHAT_PERSONAL
                         }
                     },
@@ -788,11 +771,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
                 assertEquals(appended.rows, readback.checkpoint.rows)
                 assertEquals(appended.rows, nextReadback.checkpoint.rows)
                 assertEquals(4567L, nextReadback.confirmedAt)
-                assertEquals(
-                    measurement,
-                    listOf(noReads, noReads),
-                    listOf(beforeSave, afterCommit),
-                )
+                assertEquals(measurement, listOf(noReads, noReads), listOf(beforeSave, afterCommit))
             }
         }
     }
@@ -820,11 +799,8 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             assertEquals(selected.rows, selectedRead.checkpoint.rows)
             assertEquals(repaired.rows, checkNotNull(lease.cp(CHAT_IN_PROJECT)).rows)
             assertEquals(ReadWork(1, 2), driver.reads())
-            assertEquals(
-                "selected chat after warming repair: $selectedReads",
-                noReads,
-                selectedReads,
-            )
+            val diagnostic = "selected chat after warming repair: $selectedReads"
+            assertEquals(diagnostic, noReads, selectedReads)
         }
 
     @Test
@@ -938,27 +914,6 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected val noReads = ReadWork(0, 0)
     protected val emptyCursor = HistoryCursor()
 
-    protected class Barrier {
-        private val entered = CompletableDeferred<Unit>()
-        private val release = CountDownLatch(1)
-
-        fun hold() {
-            entered.complete(Unit)
-            check(release.await(5, TimeUnit.SECONDS))
-        }
-
-        suspend fun await() = entered.await()
-
-        fun release() = release.countDown()
-
-        suspend fun <T> run(block: suspend () -> T): T =
-            try {
-                block()
-            } finally {
-                release()
-            }
-    }
-
     protected fun openLease(store: ChatCacheStore = cache()) = store.open(identity) { true }
 
     protected suspend fun withLeaseAndCloseStore(
@@ -1065,25 +1020,25 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
         warmBaselineFor(id)
 
     protected suspend fun ChatCacheStore.Lease.save(
-        cp: HistoryCheckpoint,
+        cp: Checkpoint,
         at: Long = 1234,
         base: CachedHistory? = null,
     ) = saveHistory(cp, at, base)
 
     protected suspend fun ChatCacheStore.Lease.saveChecked(
-        cp: HistoryCheckpoint,
+        cp: Checkpoint,
         at: Long = 1234,
         base: CachedHistory? = null,
     ) = checkNotNull(saveHistory(cp, at, base))
 
-    protected suspend fun ChatCacheStore.Lease.saveWithAnchor(cp: HistoryCheckpoint) =
+    protected suspend fun ChatCacheStore.Lease.saveWithAnchor(cp: Checkpoint) =
         anchorOf(cp).also {
             saveHistory(cp, 1234)
             saveReadingAnchor(CHAT_PERSONAL, it)
         }
 
     protected suspend fun ChatCacheStore.Lease.saveWarmed(
-        cp: HistoryCheckpoint,
+        cp: Checkpoint,
         at: Long,
         base: HistoryWarmBaseline? = null,
         selected: () -> String? = { null },
@@ -1107,7 +1062,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
 
     protected fun ConversationUiState.ids() = transcript!!.messages.map { it.id }
 
-    protected fun anchorOf(cp: HistoryCheckpoint) = ConversationAnchor(cp.rows.last().id, 28f)
+    protected fun anchorOf(cp: Checkpoint) = ConversationAnchor(cp.rows.last().id, 28f)
 
     protected fun Service.failOffline() {
         rowsRead = { _, _ -> throw IOException("offline") }
@@ -1116,11 +1071,11 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected fun cache(driver: SQLiteDriver, root: File = temporary.newFolder()) =
         chatCacheStoreWithDriver(root, driver).also { stores += it }
 
-    protected fun history(range: IntRange, thread: String = CHAT_PERSONAL): HistoryCheckpoint {
+    protected fun history(range: IntRange, thread: String = CHAT_PERSONAL): Checkpoint {
         val rows = range.map {
             testHistoryEvent("$thread-$it", it.toLong(), thread)
         }
-        return HistoryCheckpoint(thread, rows, rows.last().cursor())
+        return Checkpoint(thread, rows, rows.last().cursor())
     }
 
     protected data class ReadWork(val queries: Int, val rows: Int)

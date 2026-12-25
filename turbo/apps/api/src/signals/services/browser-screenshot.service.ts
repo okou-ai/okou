@@ -27,7 +27,6 @@ import {
 } from "./private-artifact-storage.service";
 import { browserCapturePublication } from "./browser-capture-publication";
 
-const BROWSER_SCREENSHOT_CAPTURE_TIMEOUT_MS = 30_000;
 const BROWSER_SCREENSHOT_CONTENT_TYPE = "image/webp";
 const BROWSER_SCREENSHOT_FILENAME = "browser-screenshot.webp";
 const L = logger("Browser");
@@ -255,10 +254,7 @@ export const captureAndStoreBrowserScreenshot$ = command(
         const image = await captureBrowserUseScreenshot(
           provider.cdpUrl,
           connection.window.primaryWindowId,
-          AbortSignal.any([
-            signal,
-            AbortSignal.timeout(BROWSER_SCREENSHOT_CAPTURE_TIMEOUT_MS),
-          ]),
+          signal,
         );
         signal.throwIfAborted();
         const artifact = await set(

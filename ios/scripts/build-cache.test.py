@@ -526,6 +526,18 @@ class BuildCacheTests(unittest.TestCase):
             self.identity()["compilation-key"], changed["compilation-key"]
         )
 
+    def test_staging_mode_change_refreshes_the_seed_in_place(self):
+        self.env["IOS_CACHE_TARGET"] = "staging"
+        config = self.repo / "ios/Config/Staging.xcconfig"
+        config.write_text('#include "Release.xcconfig"\n')
+        self.commit()
+        before = self.identity()
+        config.write_text(config.read_text() + "SWIFT_COMPILATION_MODE = singlefile\n")
+        self.commit()
+        after = self.identity()
+        self.assertNotEqual(before["compilation-key"], after["compilation-key"])
+        self.assertEqual(before["compilation-prefix"], after["compilation-prefix"])
+
     def test_previously_captured_job_toolchain_avoids_another_native_probe(self):
         initial = self.identity()
         self.env["IOS_CACHE_TOOLCHAIN_FILE"] = initial["toolchain-file"]

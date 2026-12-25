@@ -10,70 +10,32 @@ import android.view.Window
 import android.view.WindowManager.LayoutParams.MATCH_PARENT
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertWidthIsEqualTo
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.unit.height
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -122,10 +84,6 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
             dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
             dialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
         }
-
-    private fun setThemedContent(content: @Composable () -> Unit) = compose.setContent {
-        OkouTheme(false, content = content)
-    }
 
     private fun showFailureAndWait(
         scope: CoroutineScope,
@@ -245,7 +203,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val open = mutableStateOf(true)
         val loaded = mutableStateOf(false)
         lateinit var window: Window
-        setThemedContent {
+        compose.setOkouContent {
             if (open.value) {
                 SettingsModal(onDismiss = { open.value = false }) { centered ->
                     check(centered)
@@ -295,7 +253,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val step = mutableStateOf("Preview")
         val scale = mutableFloatStateOf(1f)
         val limitedHeight = mutableStateOf(false)
-        setThemedContent {
+        compose.setOkouContent {
             val page = step.value
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -401,7 +359,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val detail = mutableStateOf(false)
         val scale = mutableFloatStateOf(1f)
         val lifecycle = PageLifecycleTracker()
-        setThemedContent {
+        compose.setOkouContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
                 TwoPageSheet(
                     detail,
@@ -479,7 +437,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     fun pagedSheetKeepsBackPositionAndKeyboardFocusWhileTitleMoves() = compose.withKeyboardInput {
         val detail = mutableStateOf(false)
         val backFocus = FocusRequester()
-        setThemedContent {
+        compose.setOkouContent {
             val showing = detail.value
             SettingsSheet(
                 page = showing,
@@ -525,7 +483,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val message = "Could not change the model."
         val replacement = "Could not save the setting."
         lateinit var scope: CoroutineScope
-        setThemedContent {
+        compose.setOkouContent {
             scope = rememberCoroutineScope()
             LaunchedEffect(snackbar) {
                 snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
@@ -589,7 +547,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
             val optionsScroll = ScrollState(0)
             val choices = (1..20).map { "Model $it" }
             val lifecycle = PageLifecycleTracker()
-            setThemedContent {
+            compose.setOkouContent {
                 TwoPageSheet(
                     showingModel,
                     rootTitle = "Options",
@@ -645,7 +603,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val detail = mutableStateOf(false)
         val overviewScroll = ScrollState(0)
         val lifecycle = PageLifecycleTracker()
-        setThemedContent {
+        compose.setOkouContent {
             TwoPageSheet(
                 detail,
                 rootTitle = "Connectors",
@@ -701,7 +659,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
     fun pinnedSheetKeepsScrollOffsetWhenKeyboardTogglesHeaderScrolling() {
-        setThemedContent {
+        compose.setOkouContent {
             SettingsSheet(
                 title = "Details",
                 onDismiss = {},
@@ -728,7 +686,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val snackbar = SnackbarHostState()
         var dialogWindow: Window? = null
         lateinit var scope: CoroutineScope
-        setThemedContent {
+        compose.setOkouContent {
             scope = rememberCoroutineScope()
             SettingsSheet(
                 title = "Feedback",
@@ -763,7 +721,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     fun detailRowsStackAtTheAvailableBodyWidthWithOrWithoutAnActionBar() {
         val width = mutableStateOf(343.dp)
         val withActions = mutableStateOf(false)
-        setThemedContent {
+        compose.setOkouContent {
             SettingsSheet(
                 title = "Usage",
                 onDismiss = {},
@@ -790,7 +748,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     fun pinnedSheetHeaderKeepsProgressBetweenTitleAndBody() {
         val snackbar = SnackbarHostState()
         var bodyCompositions = 0
-        setThemedContent {
+        compose.setOkouContent {
             SettingsSheet(
                 title = "Why isn’t this helpful?",
                 onDismiss = {},
@@ -826,7 +784,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val showFeedback = mutableStateOf(false)
         val snackbar = SnackbarHostState()
         lateinit var scope: CoroutineScope
-        setThemedContent {
+        compose.setOkouContent {
             scope = rememberCoroutineScope()
             SettingsSheet(
                 title = "Release notes",
@@ -871,7 +829,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val activeSnackbar = SnackbarHostState()
         val returnSnackbar = SnackbarHostState()
         lateinit var scope: CoroutineScope
-        setThemedContent {
+        compose.setOkouContent {
             scope = rememberCoroutineScope()
             when (step.intValue) {
                 0 ->
@@ -950,10 +908,8 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         showFailureAndWait(scope, emptySnackbar, "Could not load options.")
         val emptyNotice = textBounds("Could not load options.")
         val titleBounds = title.assertIsDisplayed().bounds()
-        assertTrue(
-            "Feedback $emptyNotice overlaps header $titleBounds or has zero height",
-            emptyNotice.top >= titleBounds.bottom && emptyNotice.height > 0.dp,
-        )
+        val diagnostic = "Feedback $emptyNotice overlaps header $titleBounds or has zero height"
+        assertTrue(diagnostic, emptyNotice.top >= titleBounds.bottom && emptyNotice.height > 0.dp)
 
         // Opening a sheet with an active failure keeps short options clear of the notice.
         showFailureAndWait(scope, activeSnackbar, "Could not send message.")
@@ -988,7 +944,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val snackbar = SnackbarHostState()
         val open = mutableStateOf(false)
         lateinit var scope: CoroutineScope
-        setThemedContent {
+        compose.setOkouContent {
             scope = rememberCoroutineScope()
             if (open.value) {
                 SettingsChoiceSheet(
@@ -1026,7 +982,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
     fun wideCenteredModalSeparatesOutsideDismissAndEscapeFromSystemBack() {
         val modal = ModalState()
         lateinit var window: Window
-        setThemedContent {
+        compose.setOkouContent {
             if (modal.open.value) {
                 SettingsModal(onDismiss = modal.onDismiss, onBack = modal.onBack()) { centered ->
                     check(centered)
@@ -1072,7 +1028,7 @@ class SettingsModalLayoutTest : CoreUiActivityFixture() {
         val childConsumesEscape = mutableStateOf(true)
         var confirmCalls = 0
         val keyboardInput = keyboardInputModeManager()
-        setThemedContent {
+        compose.setOkouContent {
             CompositionLocalProvider(LocalInputModeManager provides keyboardInput) {
                 if (modal.open.value) {
                     SettingsModal(

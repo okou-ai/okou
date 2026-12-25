@@ -1,4 +1,10 @@
-import { fireEvent, screen, within, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  within,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
@@ -23,6 +29,7 @@ import {
 import { chatThreadEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   artifactSummary,
+  fileArtifactDetail,
   mockArtifactConversation,
   NAVIGATION_ARTIFACT_THREAD_ID as thread,
   NAVIGATION_ARTIFACT_THREAD_ID,
@@ -462,6 +469,97 @@ test("chat-resources-catalog-011 Retry keeps all first-page reports and clears t
   expect(catalogNames(panel).sort()).toStrictEqual(reports(6));
   expect(getButtonByName("Collapse", panel)).toBeVisible();
   expect(q.queryByText("Could not load artifacts")).toBeNull();
+});
+
+function reportDetail(report: ArtifactSummary, url: string) {
+  return fileArtifactDetail(report, {
+    fileId: crypto.randomUUID(),
+    filename: report.title,
+    contentType: "application/pdf",
+    url,
+  });
+}
+
+test("copying the same report in another chat uses that chat's link", async () => {
+  const options = workspace();
+  const report = artifactSummary(crypto.randomUUID(), "file", "report.pdf");
+  context.mocks.api(artifactCatalogContract.list, ({ respond }) => {
+    return respond(200, { artifacts: [report], nextCursor: null });
+  });
+  context.mocks.api(artifactCatalogContract.get, ({ query, respond }) => {
+    const url = `https://files.example.test/${query.chatThreadId}/report.pdf`;
+    return respond(200, reportDetail(report, url));
+  });
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  await setupPage({ context, ...options, path: "/chats/" + first.id });
+  async function copyReport() {
+    const panel = await openResources();
+    await within(panel).findByText(report.title);
+    click(getButtonByName("Copy link", panel));
+  }
+  await copyReport();
+  const original = `https://files.example.test/${first.id}/report.pdf`;
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([original]);
+  });
+  click(continuitySidebarLink(second.id));
+  await waitFor(() => {
+    expect(screen.getByTestId("chat-thread-header-title")).toHaveTextContent(
+      second.title!,
+    );
+  });
+  await copyReport();
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([
+      original,
+      `https://files.example.test/${second.id}/report.pdf`,
+    ]);
+  });
+});
+
+test("a late report detail cannot overwrite the more recent copied link", async () => {
+  const started = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  const returned = context.mocks.deferred<void>();
+  const clipboard = context.mocks.browser.clipboardWriteText();
+  const { panel } = await setupOverflowResources(context, 2, {
+    mock(catalog) {
+      context.mocks.api(
+        artifactCatalogContract.get,
+        async ({ params, respond }) => {
+          const report = catalog.find((item) => {
+            return item.id === params.artifactId;
+          });
+          if (!report) {
+            throw new Error(`Unexpected report ${params.artifactId}`);
+          }
+          if (report.title === "report-1.pdf") {
+            started.resolve();
+            await release.promise;
+            returned.resolve();
+          }
+          return respond(
+            200,
+            reportDetail(report, `https://files.example.test/${report.title}`),
+          );
+        },
+      );
+    },
+  });
+  const one = within(panel).getByText("report-1.pdf").closest("li")!;
+  const two = within(panel).getByText("report-2.pdf").closest("li")!;
+  click(getButtonByName("Copy link", one));
+  await started.promise;
+  click(getButtonByName("Copy link", two));
+  const newer = "https://files.example.test/report-2.pdf";
+  await waitFor(() => {
+    expect(clipboard.writes).toStrictEqual([newer]);
+  });
+  await act(async () => {
+    release.resolve();
+    await returned.promise;
+  });
+  expect(clipboard.writes).toStrictEqual([newer]);
 });
 
 test("chat-resources-catalog-013 Keyboard activation copies the fourth expanded report and returns focus to its Copy link control", async () => {

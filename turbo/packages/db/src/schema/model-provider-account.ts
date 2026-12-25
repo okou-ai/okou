@@ -103,10 +103,12 @@ export const modelProviderSubscriptionUsage = pgTable(
   },
   (table) => {
     return [
-      uniqueIndex("idx_subscription_usage_external").on(
-        table.type,
-        table.externalAccountId,
-      ),
+      uniqueIndex("idx_subscription_usage_external")
+        .on(table.type, table.externalAccountId)
+        .where(sql`${table.accountEmail} IS NULL`),
+      uniqueIndex("idx_subscription_usage_member")
+        .on(table.type, table.externalAccountId, table.accountEmail)
+        .where(sql`${table.accountEmail} IS NOT NULL`),
       uniqueIndex("idx_subscription_usage_binding").on(table.bindingId),
       check(
         "subscription_usage_one_identity",

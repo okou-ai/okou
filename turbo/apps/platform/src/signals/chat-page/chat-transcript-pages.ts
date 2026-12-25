@@ -49,18 +49,23 @@ function transcriptPages(groups: readonly ChatEventGroup[]) {
   return { pages, pageByEvent, groups };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.sizes$
 function createPageMeasurements() {
   const sizes$ = state({ width: 0, heights: new Map<string, number>() });
-  const container$ = state<HTMLElement | null>(null);
+  const heights$ = computed((get): ReadonlyMap<string, number> => {
+    return get(sizes$).heights;
+  });
+  const internalContainer$ = state<HTMLElement | null>(null);
+  const container$ = computed((get) => {
+    return get(internalContainer$);
+  });
   const containerOnRef$ = onRef(
     command(({ get, set }, element: HTMLElement, signal: AbortSignal) => {
-      set(container$, element);
+      set(internalContainer$, element);
       signal.addEventListener(
         "abort",
         () => {
           if (get(container$) === element) {
-            set(container$, null);
+            set(internalContainer$, null);
           }
         },
         { once: true },
@@ -94,7 +99,7 @@ function createPageMeasurements() {
       );
     }),
   );
-  return { sizes$, container$, containerOnRef$, pageOnRef$ };
+  return { heights$, container$, containerOnRef$, pageOnRef$ };
 }
 
 function positionAtOffset(
@@ -214,14 +219,14 @@ interface MountedTranscript {
 
 function createPageGeometry(
   mounted$: Computed<MountedTranscript | null>,
-  sizes$: ReturnType<typeof createPageMeasurements>["sizes$"],
+  heights$: Computed<ReadonlyMap<string, number>>,
 ) {
   const offsets$ = computed((get) => {
     const offsets = [0];
-    const sizes = get(sizes$);
+    const heights = get(heights$);
     for (const page of get(mounted$)?.index.pages ?? []) {
       const size =
-        sizes.heights.get(page.key) ??
+        heights.get(page.key) ??
         (page.end - page.start) * ESTIMATED_GROUP_HEIGHT;
       offsets.push(offsets[offsets.length - 1]! + size);
     }
@@ -278,7 +283,6 @@ function createPageGeometry(
   return { layout$, positionInSpacer$ };
 }
 
-// ccstate/no-state-return legacy 2026-12-24 -- TODO remove writable State at return.measurements.sizes$
 export function createTranscriptWindow(
   groups$: Computed<ChatEventGroup[]>,
   position$: Computed<ThreadScrollPosition | null>,
@@ -468,7 +472,7 @@ export function createTranscriptPages(
   });
   const { layout$, positionInSpacer$ } = createPageGeometry(
     mounted$,
-    measurements.sizes$,
+    measurements.heights$,
   );
   const publishRows$ = command(async ({ get, set }, signal: AbortSignal) => {
     const previous = get(mounted$);

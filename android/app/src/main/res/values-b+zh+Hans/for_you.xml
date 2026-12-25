@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="for_you">为你推荐</string>
     <string name="for_you_source">查看来源</string>
     <string name="for_you_write">自己写方向</string>
     <string name="for_you_note">你想怎么做？</string>
@@ -20,7 +19,6 @@
     <string name="for_you_action_failed">操作未完成</string>
     <string name="for_you_pending_action">请重试上一次操作以确认结果</string>
     <string name="for_you_automation_enabled">自动化已启用</string>
-    <plurals name="for_you_unread"><item quantity="other">%s 条未读</item></plurals>
     <plurals name="for_you_automation_failures"><item quantity="other">这个自动化连续 %d 次运行未能成功完成，我们已将它暂停。你可以先看看发生了什么，再让它继续运行。</item></plurals>
     <string name="for_you_source_named">查看来源 · %1$s</string>
     <string name="for_you_empty_detail">有值得你花时间的事时，Okou 会把下一件带到这里。</string>

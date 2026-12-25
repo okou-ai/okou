@@ -31,10 +31,14 @@ let package = Package(
       name: "ComputerDashboardUI",
       dependencies: ["OkouCore"],
       path: "Okou/App/Computers/Dashboard"),
+    .target(
+      name: "ComputerSessionUI",
+      dependencies: ["OkouCore"],
+      path: "Okou/App/Computers/Session"),
     .testTarget(
       name: "OkouCoreTests",
       dependencies: [
-        "OkouCore", "ScreenClipboard", "ChromeSetupUI", "ComputerDashboardUI",
+        "OkouCore", "ScreenClipboard", "ChromeSetupUI", "ComputerDashboardUI", "ComputerSessionUI",
         .product(name: "Sentry", package: "sentry-cocoa"),
       ]),
   ],

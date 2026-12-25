@@ -1,28 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.ConversationCopyFeedback
-import ai.okou.android.HISTORY_RUN
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.WORKFLOW_RELEASE
-import ai.okou.android.WorkspaceChatFeedback
-import ai.okou.android.assertMissing
 import ai.okou.android.auth.WorkspaceChatModels
-import ai.okou.android.bounds
-import ai.okou.android.completeOnExit
-import ai.okou.android.copyTable
-import ai.okou.android.hasTableCopy
-import ai.okou.android.historyEventWire
 import ai.okou.android.httpStatusResponse
-import ai.okou.android.jsonResponse
-import ai.okou.android.prepareTestApplicationPermissions
-import ai.okou.android.setChatHistory
-import ai.okou.android.setOkouContent
 import ai.okou.android.settings.DefaultModelChoice
 import ai.okou.android.settings.DefaultModelOptions
-import ai.okou.android.textLayoutResult
 import android.os.Build
 import android.os.TransactionTooLargeException
 import androidx.compose.foundation.layout.Column
@@ -31,23 +14,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.Clipboard
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,16 +83,18 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val thread = CHAT_PERSONAL
         val reply = "A plain reply with nothing to open."
         fixture.setHistoryEvents(thread, completedReplyEvents(thread, reply))
+        fixture.installArchiveCommands(thread)
         val clipboard = ConversationTestClipboard()
         val copyFeedback = ConversationCopyFeedback().apply { showFor(thread) }
         val feedback = SnackbarHostState()
-        val listState = mutableStateOf(ChatListUiState())
+        lateinit var chats: ChatListModel
         openOkouRoute(thread) { model, list ->
+            chats = model.list
             CompositionLocalProvider(LocalClipboard provides clipboard) {
                 WorkspaceChatFeedback(
                     chats = model.list,
                     history = model.history,
-                    listState = listState,
+                    listState = list,
                     listSnackbar = remember { SnackbarHostState() },
                     conversationSnackbar = feedback,
                     showChatList = false,
@@ -165,13 +138,11 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         }
         assertEquals(reply, clipboard.clipText())
         compose.runOnIdle {
-            listState.value =
-                ChatListUiState(
-                    conversationUndo = ChatRowUndo(thread, ChatRowAction.MarkRead, sequence = 1L),
-                )
+            chats.performRowAction(thread, ChatRowAction.Archive, fromConversation = true)
             clipboard.rejection = RuntimeException(TransactionTooLargeException())
         }
         val undo = text("Undo")
+        waitText("Undo")
         undo.assertIsDisplayed()
         copy.performClick()
         val failure = text("Couldn’t copy reply.")
@@ -181,7 +152,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
         waitText("Undo")
         compose.runOnIdle {
-            listState.value = ChatListUiState()
+            feedback.currentSnackbarData?.dismiss()
             clipboard.rejection = CancellationException("Copy cancelled")
         }
         copy.performClick()
@@ -263,10 +234,8 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val message =
             "Could not complete the operation right now because the workspace service was unavailable."
         showFeedback(model, feedback, message)
-        assertTrue(
-            "Expected wrapped Snackbar message",
-            text(message).assertIsDisplayed().textLayoutResult().lineCount > 1,
-        )
+        val diagnostic = "Expected wrapped Snackbar message"
+        assertTrue(diagnostic, text(message).assertIsDisplayed().textLayoutResult().lineCount > 1)
         assertStationary()
         dismissFeedback(feedback)
         assertStationary()
@@ -400,8 +369,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         val source = tag("trigger_source_${scrollEventId(4)}")
         val bubble = tag("message_body_${scrollEventId(4)}")
         val previous = tag("message_${scrollEventId(2)}")
-        val actions = tag("conversation_reply_actions").assertIsDisplayed()
-        val actionBounds = actions.bounds()
+        val actionBounds = tag("conversation_reply_actions").displayedBounds()
         val noticeBounds = notice.bounds()
         val sourceBounds = source.bounds()
         assertEquals(8.dp, actionBounds.top - previous.bounds().bottom)
@@ -425,9 +393,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         assertEquals(prompt, text("Input 1").bounds())
         releaseSave.countDown()
         waitIdle("model write rolled back") {
-            model.list.uiState.value.conversationModelEdits[CHAT_PERSONAL]
-                ?.failures
-                ?.isNotEmpty() == true
+            model.list.uiState.value.conversationModelEdits(CHAT_PERSONAL)?.hasFailures == true
         }
         partialText("Gemini 4 Carbon").assertDoesNotExist()
         assertEquals(prompt, text("Input 1").bounds())
@@ -442,8 +408,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
     fun longModelLabelStaysOnOneLineInTheNarrowTranscriptAtDoubleFontScale() {
         fixture.setChatHistory(input(1, "one", "auto"), input(2, "two", "next-model"))
         openNoticeRoute(fontScale = 2f)
-        val layout = unmergedText("Model: Gemini 4 Carbon").textLayoutResult()
-        assertEquals(1, layout.lineCount)
+        assertEquals(1, unmergedText("Model: Gemini 4 Carbon").textLayoutResult().lineCount)
         val row = tag("conversation_model_change").bounds()
         val viewport = tag("conversation").bounds()
         assertTrue(row.left >= viewport.left && row.right <= viewport.right)
@@ -499,15 +464,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         type: String,
         payload: String = "null",
         thread: String = CHAT_PERSONAL,
-    ) =
-        historyEventWire(
-            scrollEventId(seq),
-            seq,
-            thread = thread,
-            type = type,
-            payload = payload,
-            run = run,
-        )
+    ) = historyEventWire(scrollEventId(seq), seq, thread, type, payload = payload, run = run)
 
     private fun input(seq: Long, run: String, model: String, workflow: Boolean = false): String {
         val trigger =
@@ -575,7 +532,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         waitGone(hasTestTag("conversation_feedback"))
     }
 
-    private fun tagBounds(name: String) = tag(name).assertIsDisplayed().bounds()
+    private fun tagBounds(name: String) = tag(name).displayedBounds()
 
     private fun assertNoReadingFade() = assertMissing(tag("conversation_reading_fade"))
 
@@ -584,7 +541,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
         feedback: SnackbarHostState,
         workflowOverlay: ComposerWorkflowOverlay? = null,
     ): WorkspaceChatModels {
-        fixture.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
+        fixture.indicators = { emptyIndicatorsResponse() }
         return openOkouRoute(threadId) { model, list ->
             ConversationRoute(
                 model.history,

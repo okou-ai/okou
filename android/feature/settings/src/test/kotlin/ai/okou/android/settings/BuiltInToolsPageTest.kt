@@ -1,26 +1,12 @@
 package ai.okou.android.settings
 
-import ai.okou.android.FeedbackReceipt
-import ai.okou.android.MemorySnapshotClock
-import ai.okou.android.OkouTheme
-import ai.okou.android.PaneFeedback
-import ai.okou.android.PaneFeedbackError
-import ai.okou.android.PaneFeedbackFailure
-import ai.okou.android.SuspendGate
-import ai.okou.android.WorkspaceFeedbackHost
-import ai.okou.android.WorkspaceFeedbackTimeout
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.completeOnExit
 import ai.okou.android.feature.settings.R
-import ai.okou.android.keyboardInputModeManager
-import ai.okou.android.monotonicTimeSource
-import ai.okou.android.withTouchMode
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -28,33 +14,9 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performScrollToKey
-import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.*
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -68,10 +30,7 @@ internal class BuiltInToolsPageTest : SettingsLayoutFixture() {
     private val sunburstLabel = "GPT Image 2.6 Sunburst"
     private val nanoBananaLabel = "Nano Banana 3"
 
-    @After
-    fun closeOwner() {
-        scope.cancel()
-    }
+    @After fun closeOwner() = scope.cancel()
 
     @Test
     fun cachedCatalogFailureKeepsItsRowAndClearsFeedbackOnExit() {

@@ -141,4 +141,6 @@
     <string name="conversation_approval_loading">Chargement de la demande…</string>
     <string name="conversation_approval_continues">La discussion reprendra après confirmation.</string>
     <string name="conversation_action_cancel_request">Annuler la demande</string>
+    <string name="for_you">Pour vous</string>
+    <string name="recovery_retry">Réessayer</string>
 </resources>

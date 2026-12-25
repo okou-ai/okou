@@ -1,6 +1,11 @@
 import { panelSearchParams$, replacePanelParams$ } from "../route.ts";
 
-import { gitPanelReader$, type GitStatus, type Reader } from "./project-git.ts";
+import {
+  explicitLocalTab$,
+  gitPanelReader$,
+  type GitStatus,
+  type Reader,
+} from "./project-git.ts";
 
 import { command, computed, state } from "ccstate";
 import { createCodeBlockTree } from "../../lib/markdown/pipeline.ts";
@@ -43,7 +48,8 @@ const openFileReader$ = createDemandReader(
 const readFile$ = state<ReturnType<typeof openFileReader$.write> | null>(null);
 export const syncGitDetail$ = command(({ get, set }, parent: AbortSignal) => {
   if (
-    get(panelSearchParams$).get("pnl_type") !== "git" ||
+    get(panelSearchParams$).get("pnl_type") !== "local" ||
+    get(explicitLocalTab$) === "agents" ||
     !get(gitSelection$)
   ) {
     set(resetFile$);

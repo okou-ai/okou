@@ -385,7 +385,8 @@ private class ComposerCardControls(
     val imeVisible: Boolean,
     val onPrimaryClick: () -> Unit,
     val clearDraft: () -> Unit,
-    val insertTemplate: (ComposerMentionTarget.Template) -> Boolean,
+    val optionsInput: ComposerTextEdit?,
+    val editFromOptions: ((ComposerTextEdit) -> ComposerTextEdit) -> Boolean,
 )
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -614,15 +615,14 @@ internal fun ChatComposerField(
     val workflowAnchor = remember(target.key) { mutableStateOf(IntRect.Zero) }
     val workflowOwner = remember(target.key) { Any() }
     val composerBounds = remember(target.key) { ComposerBoundsRef() }
-    fun insertTemplate(template: ComposerMentionTarget.Template): Boolean {
+    fun editFromOptions(change: (ComposerTextEdit) -> ComposerTextEdit): Boolean {
         val before = inputBeforeOptions ?: return false
-        if (!model.uiState.value.canInsertTemplate(target)) return false
         val inserted =
             suggestions.editFromPicker(
                 editingEnabled,
                 latestActiveControllerState.value,
             ) { current ->
-                if (before.content == current.content) before.insertTemplate(template) else null
+                if (before.content == current.content) change(before) else null
             }
         // A same-title replacement must keep the new caret, too.
         if (inserted) inputBeforeOptions = null
@@ -763,7 +763,8 @@ internal fun ChatComposerField(
         haptics(OkouHaptic.Send)
         focus.clearFocus()
         beforeSend()
-        if (submitInPlace == null) editor.send(target, defaultModel?.state?.value?.options, skip)
+        if (submitInPlace == null)
+            editor.send(target, defaultModel?.state?.value?.options?.asDraftModelPolicy(), skip)
         else submitInPlace(skip)
         return true
     }
@@ -1019,7 +1020,8 @@ internal fun ChatComposerField(
                 }
             },
             clearDraft = ::clearDraft,
-            insertTemplate = ::insertTemplate,
+            optionsInput = inputBeforeOptions,
+            editFromOptions = ::editFromOptions,
         )
     ComposerSurfaceBody(
         model = model,
@@ -1683,7 +1685,8 @@ private fun ComposerCardLeadingActions(
             showModelRow = showModelRow,
             templateEnabled =
                 wiring.activeEditorReady && !controls.workspacePreparing && state.canInsertTemplate,
-            selectTemplate = controls.insertTemplate,
+            optionsInput = controls.optionsInput,
+            editFromOptions = controls.editFromOptions,
             pickAttachment =
                 controls.attachmentPicker?.let { picker ->
                     { photos ->

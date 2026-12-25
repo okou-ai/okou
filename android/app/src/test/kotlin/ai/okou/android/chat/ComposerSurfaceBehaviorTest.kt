@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.TestOkouApplication
+import ai.okou.android.chat.OkouComposerSurfaceDefaults as SurfaceDefaults
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.runWithManualClock
 import android.graphics.Insets
@@ -17,20 +17,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -39,11 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = TestOkouApplication::class,
-)
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 class ComposerSurfaceBehaviorTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
@@ -76,8 +64,8 @@ class ComposerSurfaceBehaviorTest {
         withDraftComposer(compose.activity, temporary.root) { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
-            compose.setContent {
-                OkouTheme { ChatComposerField(model, target, conversationLink = link) }
+            compose.setSystemThemedContent {
+                ChatComposerField(model, target, conversationLink = link)
             }
             test(model, target)
         }
@@ -152,15 +140,13 @@ class ComposerSurfaceBehaviorTest {
         withDraftComposer(compose.activity, temporary.root, draft) { model ->
             val target = ComposerTarget()
             compose.runOnUiThread { model.open(target) }
-            compose.setContent {
-                OkouTheme {
-                    ChatComposerField(
-                        model,
-                        target,
-                        compactForIme = compact.value,
-                        sendProjects = emptyList(),
-                    )
-                }
+            compose.setSystemThemedContent {
+                ChatComposerField(
+                    model,
+                    target,
+                    compactForIme = compact.value,
+                    sendProjects = emptyList(),
+                )
             }
             compose.onNodeWithTag("chat-draft-attachment").assertIsDisplayed()
             compose.runOnIdle { compact.value = true }
@@ -171,23 +157,19 @@ class ComposerSurfaceBehaviorTest {
                 )
                 .assertIsDisplayed()
             val chip = compose.onNodeWithTag("composer_destination").getUnclippedBoundsInRoot()
-            val card = card.getUnclippedBoundsInRoot()
-            assertEquals(6f, (card.top - chip.bottom).value, 1f)
+            assertEquals(6f, (card.getUnclippedBoundsInRoot().top - chip.bottom).value, 1f)
         }
     }
 
     @Test
     fun composerSurfaceReusesCachedShapesAcrossExpansionFrames() {
-        val compact = OkouComposerSurfaceDefaults.shape(0f)
-        val open = OkouComposerSurfaceDefaults.shape(1f)
-        assertEquals(RoundedCornerShape(OkouComposerSurfaceDefaults.CompactRadius), compact)
-        assertEquals(RoundedCornerShape(OkouComposerSurfaceDefaults.OpenRadius), open)
-        assertSame(compact, OkouComposerSurfaceDefaults.shape(-0.5f))
-        assertSame(open, OkouComposerSurfaceDefaults.shape(1.5f))
-        assertSame(
-            OkouComposerSurfaceDefaults.shape(0.5f),
-            OkouComposerSurfaceDefaults.shape(0.501f),
-        )
+        val compact = SurfaceDefaults.shape(0f)
+        val open = SurfaceDefaults.shape(1f)
+        assertEquals(RoundedCornerShape(SurfaceDefaults.CompactRadius), compact)
+        assertEquals(RoundedCornerShape(SurfaceDefaults.OpenRadius), open)
+        assertSame(compact, SurfaceDefaults.shape(-0.5f))
+        assertSame(open, SurfaceDefaults.shape(1.5f))
+        assertSame(SurfaceDefaults.shape(0.5f), SurfaceDefaults.shape(0.501f))
     }
 
     @Test
@@ -241,10 +223,8 @@ class ComposerSurfaceBehaviorTest {
         compose.runOnIdle { expansion.floatValue = 1f }
         compose.waitForIdle()
         val openHeight = surfaceHeight()
-        assertTrue(
-            "Expected open height $openHeight > $previousHeight",
-            openHeight > previousHeight,
-        )
+        val diagnostic = "Expected open height $openHeight > $previousHeight"
+        assertTrue(diagnostic, openHeight > previousHeight)
 
         compose.runOnIdle {
             open.value = false

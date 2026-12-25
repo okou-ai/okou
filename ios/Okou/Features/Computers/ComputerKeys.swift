@@ -78,6 +78,47 @@ extension DesktopModifier {
   }
 }
 
+struct ComputerInputFeedback: View {
+  let desktop: ComputerDesktopInput
+
+  var body: some View {
+    let modifiers = desktop.feedbackModifiers
+    let active = DesktopModifier.allCases.filter { modifiers[$0] != nil }
+    if desktop.dragging || !active.isEmpty {
+      HStack(spacing: OkouSpace.sm) {
+        ForEach(active, id: \.self) { key in
+          let locked = modifiers[key] == .locked
+          HStack(spacing: OkouSpace.xs) {
+            Text(verbatim: key.glyph)
+              .font(.okou(.headline))
+              .foregroundStyle(OkouColor.primary)
+            if locked {
+              OkouIcon("lock", size: OkouIconSize.badge)
+            } else if active.count == 1 && !desktop.dragging {
+              Text(verbatim: key.name)
+            }
+          }
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(Text(verbatim: key.name))
+          .accessibilityValue(locked ? computerText("Locked") : "")
+        }
+        if desktop.dragging {
+          Circle().fill(OkouColor.primary)
+            .frame(width: OkouSpace.sm, height: OkouSpace.sm)
+          Text(computerText("Dragging"))
+        }
+      }
+      .font(.okou(.footnote).weight(.medium))
+      .padding(.horizontal, OkouSpace.md)
+      .padding(.vertical, OkouSpace.six)
+      .background(.regularMaterial, in: Capsule())
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("computer-input-feedback")
+      .padding(OkouSpace.md)
+    }
+  }
+}
+
 struct ComputerKeys: View {
   let keys: any ComputerKeyActions
   let close: () -> Void

@@ -4,6 +4,9 @@ import ai.okou.android.GeistFontFamily
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.httpError
+import ai.okou.android.chat.MailDraftBatchSendOutcome as BatchOutcome
+import ai.okou.android.chat.MailDraftBatchSendResult as BatchResult
+import ai.okou.android.chat.MailDraftStatus as Status
 import ai.okou.android.designsystem.foundations.okouColors
 import ai.okou.android.designsystem.foundations.okouTypography
 import ai.okou.android.resolvePalette
@@ -13,36 +16,13 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertHasClickAction
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsFocused
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsOff
-import androidx.compose.ui.test.assertIsOn
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
-import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isNotFocusable
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -108,8 +88,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     @Test
     fun statusFiltersShowFullBatchCountsPreserveBouncesAndRenderEmptyStates() {
         val bouncedSent =
-            mailDraft("Already sent")
-                .copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
+            mailDraft("Already sent").copy(status = Status.SENT, bounces = listOf(mailBounce))
         withBatch(draft = bouncedSent, waitFor = hasText("Quarterly follow-up")) { fixture ->
             filterChip("all").assert(hasText("All 3")).assertIsSelected()
             filterChip("drafts").assert(hasText("Drafts 1"))
@@ -130,9 +109,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             node(batchRow("Already sent")).assertDoesNotExist()
             node(batchRow("Email draft unavailable")).assertDoesNotExist()
             onIdle {
-                fixture.setSecondDraft(
-                    mailDraft("Quarterly follow-up").copy(status = MailDraftStatus.SENT),
-                )
+                fixture.setSecondDraft(mailDraft("Quarterly follow-up").copy(status = Status.SENT))
                 fixture.includeUnavailable = false
                 fixture.resync()
             }
@@ -200,7 +177,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                     reconnectId to
                         mailDraft("Needs auth")
                             .copy(accessStatus = MailDraftAccessStatus.RECONNECT),
-                    queuedId to mailDraft("Queued draft").copy(status = MailDraftStatus.QUEUED),
+                    queuedId to mailDraft("Queued draft").copy(status = Status.QUEUED),
                 ),
             waitFor = hasText("Queued draft"),
         ) { fixture ->
@@ -215,7 +192,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             clickBack()
             checkbox(firstMailId).assertIsOn()
             // When draft 1 transitions to QUEUED, selection excludes it automatically.
-            onIdle { fixture.replaceFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED)) }
+            onIdle { fixture.replaceFirstDraft(mailDraft().copy(status = Status.QUEUED)) }
             waitNode(batchRow("Release review", "Queued to send"))
             checkbox(firstMailId).assertIsOff().assertIsNotEnabled()
             panelText("Send").assertIsNotEnabled()
@@ -230,15 +207,12 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 it.onSendBatch = {
                     MailDraftBatchSendResponse(
                         listOf(
-                            MailDraftBatchSendResult(
+                            BatchResult(
                                 firstMailId,
-                                MailDraftBatchSendOutcome.SENT,
-                                mailDraft().copy(status = MailDraftStatus.SENT),
+                                BatchOutcome.SENT,
+                                mailDraft().copy(status = Status.SENT),
                             ),
-                            MailDraftBatchSendResult(
-                                secondMailId,
-                                MailDraftBatchSendOutcome.QUEUED,
-                            ),
+                            BatchResult(secondMailId, BatchOutcome.QUEUED),
                         ),
                     )
                 }
@@ -350,10 +324,8 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             val footerDiscard = panelText("Discard")
             val footerPixels = footerDiscard.captureToImage().toPixelMap()
             // A destructive verb keeps the outline with a red label, never amber.
-            assertTrue(
-                "Pre-confirmation batch Discard should use the Error color",
-                containsColor(footerPixels, colors.error),
-            )
+            val diagnostic = "Pre-confirmation batch Discard should use the Error color"
+            assertTrue(diagnostic, containsColor(footerPixels, colors.error))
             assertFalse(
                 "Pre-confirmation batch Discard should not use the amber primary action color",
                 containsColor(footerPixels, okouColors(dark = false).primaryAction),
@@ -378,10 +350,10 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                     sendGate.await()
                     MailDraftBatchSendResponse(
                         ids.map { id ->
-                            MailDraftBatchSendResult(
+                            BatchResult(
                                 id,
-                                MailDraftBatchSendOutcome.SENT,
-                                mailDraft().copy(status = MailDraftStatus.SENT),
+                                BatchOutcome.SENT,
+                                mailDraft().copy(status = Status.SENT),
                             )
                         },
                     )
@@ -425,11 +397,8 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 it.onSendBatch = {
                     MailDraftBatchSendResponse(
                         listOf(
-                            MailDraftBatchSendResult(firstMailId, MailDraftBatchSendOutcome.FAILED),
-                            MailDraftBatchSendResult(
-                                secondMailId,
-                                MailDraftBatchSendOutcome.RATE_LIMITED,
-                            ),
+                            BatchResult(firstMailId, BatchOutcome.FAILED),
+                            BatchResult(secondMailId, BatchOutcome.RATE_LIMITED),
                         ),
                     )
                 }
@@ -468,10 +437,8 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             titleNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
                 assertTrue(it(titleLayouts))
             }
-            assertEquals(
-                okouTypography(GeistFontFamily).bodyLarge.fontSize,
-                titleLayouts.single().layoutInput.style.fontSize,
-            )
+            val expectedFontSize = okouTypography(GeistFontFamily).bodyLarge.fontSize
+            assertEquals(expectedFontSize, titleLayouts.single().layoutInput.style.fontSize)
             val selectAllBounds = selectAll().getUnclippedBoundsInRoot()
             val rowCheckboxBounds = checkbox(firstMailId).getUnclippedBoundsInRoot()
             val rowCheckboxCenterX = (rowCheckboxBounds.left + rowCheckboxBounds.right) / 2f

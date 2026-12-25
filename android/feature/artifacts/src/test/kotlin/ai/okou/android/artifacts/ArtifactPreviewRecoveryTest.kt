@@ -4,11 +4,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -41,9 +38,7 @@ class ArtifactPreviewRecoveryTest {
                     position = rememberScrollState(),
                     wide = false,
                     chrome =
-                        ViewerPageChrome(
-                            recovery = ViewerRecovery({ retries++ }, openWith, true),
-                        ),
+                        ViewerPageChrome(recovery = ViewerRecovery({ retries++ }, openWith, true)),
                     onOpenWith = openWith,
                     onOpenInBrowser = { browsed++ },
                 )

@@ -36,16 +36,19 @@
       "okou_ic_computer": "monitor",
       "okou_ic_content_copy": "copy",
       "okou_ic_cpu": "cpu",
+      "okou_ic_create_new_folder": "folder-plus",
       "okou_ic_database": "database",
       "okou_ic_delete": "trash-2",
       "okou_ic_description": "file-text",
       "okou_ic_download": "download",
+      "okou_ic_edit_square": "square-pen",
       "okou_ic_event": "calendar",
       "okou_ic_expand_more": "chevron-down",
       "okou_ic_file": "file",
       "okou_ic_file_warning": "file-warning",
       "okou_ic_filter_list": "list-filter",
       "okou_ic_folder": "folder",
+      "okou_ic_folder_open": "folder-open",
       "okou_ic_folder_zip": "file-archive",
       "okou_ic_fullscreen": "maximize-2",
       "okou_ic_fullscreen_exit": "minimize-2",
@@ -116,6 +119,16 @@
       "okou_ic_unfold_more": "chevrons-up-down",
       "okou_ic_wrap_text": "wrap-text"
     },
+    "feature/chat-list": {
+      "okou_ic_archive": "archive",
+      "okou_ic_folder_input": "folder-input",
+      "okou_ic_folder_minus": "folder-minus",
+      "okou_ic_keep_off": "pin-off",
+      "okou_ic_mark_chat_read": "message-circle-check",
+      "okou_ic_mark_chat_unread": "message-square-dot",
+      "okou_ic_unarchive": "archive-restore",
+      "okou_ic_volunteer_activism": "hand-heart"
+    },
     "feature/remote-devices": {
       "okou_ic_cloud": "cloud",
       "okou_ic_desktop_windows": "monitor",
@@ -138,27 +151,16 @@
     },
     "app": {
       "ic_account_circle": "circle-user-round",
-      "ic_archive": "archive",
       "ic_check_circle": "circle-check",
-      "ic_create_new_folder": "folder-plus",
       "ic_done_all": "check-check",
       "ic_edit": "pencil",
       "ic_edit_note": "pencil",
-      "ic_edit_square": "square-pen",
       "ic_extension": "puzzle",
-      "ic_folder_input": "folder-input",
-      "ic_folder_minus": "folder-minus",
-      "ic_folder_open": "folder-open",
       "ic_fork_right": "git-branch",
       "ic_home_repair_service": "wrench",
-      "ic_keep": "pin",
-      "ic_keep_off": "pin-off",
       "ic_life_buoy": "life-buoy",
       "ic_logout": "log-out",
-      "ic_mark_chat_read": "message-circle-check",
-      "ic_mark_chat_unread": "message-square-dot",
       "ic_mic": "mic",
-      "ic_notifications_off": "bell-off",
       "ic_paid": "coins",
       "ic_photo_camera": "camera",
       "ic_speech_to_text": "audio-lines",
@@ -166,10 +168,20 @@
       "ic_stop_circle": "circle-stop",
       "ic_thumb_down": "thumbs-down",
       "ic_thumb_up": "thumbs-up",
-      "ic_unarchive": "archive-restore",
       "ic_user_round_x": "user-round-x",
-      "ic_verified_user": "shield-check",
-      "ic_volunteer_activism": "hand-heart"
+      "ic_verified_user": "shield-check"
+    }
+  },
+  "shortcuts": {
+    "module": "app",
+    "canvasSize": 108,
+    "glyphSize": 44,
+    "color": "#653E00",
+    "icons": {
+      "ic_shortcut_camera_foreground": "camera",
+      "ic_shortcut_chat_foreground": "message-square",
+      "ic_shortcut_new_chat_foreground": "square-pen",
+      "ic_shortcut_voice_foreground": "mic"
     }
   }
 }

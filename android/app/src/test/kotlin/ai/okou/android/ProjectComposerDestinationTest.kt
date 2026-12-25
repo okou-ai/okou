@@ -2,12 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.ReadyWorkspace
-import ai.okou.android.chat.ComposerProjectNameInputLimit
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftInput
-import ai.okou.android.chat.ProjectNameLimit
-import ai.okou.android.chat.failingInputStream
-import ai.okou.android.chat.registerAttachment
+import ai.okou.android.chat.*
+import ai.okou.android.chat.ComposerTarget as Target
+import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.share.IncomingShare
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
@@ -79,9 +76,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     private val projectNameInput
         get() = node(hasSetTextAction() and hasAnyAncestor(isDialog()))
 
-    private fun jsonError(status: Int, code: String, message: String) =
-        jsonResponse("""{"error":{"code":"$code","message":"$message"}}""").setResponseCode(status)
-
     private fun startComposer(open: (() -> Unit)? = { text("New Message").performClick() }) {
         app.contextGate.countDown()
         if (open != null) open()
@@ -106,7 +100,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         useThisName.performClick()
     }
 
-    private fun sessionState() = compose.runOnIdle {
+    private fun sessionState() = onIdle {
         compose.activity.sessionModel().uiState.value
     }
 
@@ -229,13 +223,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         openProjectDraft("Research")
         assertDestination("Research")
         input.assertTextContains("Draft edited in the second Project")
-        back.performClick()
-        text("Research").performClick()
+        clickThrough(back, text("Research"))
         // Project metadata and chat rows are published independently.
-        val projectChat = hasText("Project chat") and hasTestTag("chat_$CHAT_IN_PROJECT")
-        awaitMatch(projectChat).performClick()
-        assertDisplayed("Research")
-        input.assertIsDisplayed()
+        awaitMatch(hasText("Project chat") and hasTestTag("chat_$CHAT_IN_PROJECT")).performClick()
+        assertDisplayed(text("Research"), input)
         hint.assertDoesNotExist()
     }
 
@@ -254,7 +245,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val selection = TextRange(4)
         projectNameInput.performTextInputSelection(selection)
         useThisName.performClick()
-        val lengthError = str(R.string.chat_project_name_too_long, ProjectNameLimit)
+        val lengthError = str(ChatListR.string.chat_project_name_too_long, ProjectNameLimit)
         text(lengthError).assertIsDisplayed()
         // MainActivity enforces the shared, whole-Bundle budget during recreation.
         recreate()
@@ -298,8 +289,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         back.performClick()
         openProjectDraft("Research")
         assertDestination("Research")
-        projectNameInput.assertDoesNotExist()
-        newProject.assertDoesNotExist()
+        assertMissing(projectNameInput, newProject)
         openNewProjectEditor()
         assertEquals("", projectNameText())
     }
@@ -307,7 +297,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     @Test
     fun selectingOrNamingADestinationKeepsTheEditorAndSendsOneRequest() {
         startComposer()
-        val session = compose.runOnIdle {
+        val session = onIdle {
             compose.activity.sessionModel()
         }
         awaitConversation {
@@ -342,10 +332,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         send.performClick()
         awaitConversation { app.fixture.inputs.size == 1 }
         hint.assertDoesNotExist()
-        assertEquals(
-            "Interviews",
-            (app.fixture.inputs.values.single()["destination"] as JsonObject).str("name"),
-        )
+        val actual = (app.fixture.inputs.values.single()["destination"] as JsonObject).str("name")
+        assertEquals("Interviews", actual)
         assertTrue(
             app.fixture.requests.none {
                 it.method == "POST" && it.requestUrl?.encodedPath == "/api/chat-threads"
@@ -387,7 +375,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         val tap = send.clickAction()
         val composer = checkNotNull(editor)
         compose.runOnIdle {
-            assertTrue(composer.recoverDeletedProjectDraft(ComposerTarget()) { it == CHAT_PROJECT })
+            assertTrue(composer.recoverDeletedProjectDraft(Target()) { it == CHAT_PROJECT })
             assertTrue(tap())
             assertFalse(composer.uiState.value.firstInputPending)
         }
@@ -401,7 +389,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
     fun recoveringTheProjectDraftRequiresFreshConfirmationToSkipAttachments() {
         val draft = "Keep this with the file"
         selectProjectForHomeDraft(draft)
-        val target = ComposerTarget()
+        val target = Target()
         val composer = checkNotNull(editor)
         val file =
             checkNotNull(app.journalStore).registerAttachment("notes.txt", failingInputStream())
@@ -494,13 +482,8 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             input.performTextInput("Original first message")
             send.assertIsEnabled().performClick()
             awaitConversation {
-                editor
-                    ?.uiState
-                    ?.value
-                    ?.entry(ComposerTarget())
-                    ?.pending
-                    ?.firstInput
-                    ?.confirmationOnly == true
+                editor?.uiState?.value?.entry(Target())?.pending?.firstInput?.confirmationOnly ==
+                    true
             }
             val created = fixture.created.single()
             val threadId = created.str("clientThreadId")
@@ -560,8 +543,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 ?.containsKey(projectId) == true
         }
         tag("workspace_search_entry").performClick()
-        tag("chat_search_query").assertIsDisplayed()
-        tag("chat_list").assertDoesNotExist()
+        assertDisplayedWithout(tag("chat_search_query"), tag("chat_list"))
         current.fixture.chats.projectEvents = projectCreatedEventsHandler({ projectId })
         compose.runOnIdle { workspace.chats.invalidateProjectMetadata() }
         awaitProjectSettled(workspace, projectId)
@@ -634,8 +616,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         send.assertIsEnabled().performClick()
         awaitConversation {
             current.fixture.inputs.size == 1 &&
-                editor?.uiState?.value?.entry(ComposerTarget(projectId = CHAT_PROJECT))?.pending !=
-                    null
+                editor?.uiState?.value?.entry(Target(projectId = CHAT_PROJECT))?.pending != null
         }
         val share = IncomingShare(text = "Shared question for a separate chat")
         compose.runOnIdle { current.incomingShares.submit(share) }
@@ -652,7 +633,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         // List publication can proceed while every authoritative input receipt is held.
         holdCreatedReceipts()
         current.fixture.chats.historyCatchUp = {
-            jsonResponse("""{"events":{},"notFoundThreads":[]}""")
+            emptyCatchUpResponse()
         }
         startComposer { openProjectDraft("Research") }
         val chats = activeChats()
@@ -670,9 +651,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         compose.runOnIdle { chats.refreshList() }
         awaitConversation { chats.uiState.value.threads.any { it.id == threadId } }
         val pending =
-            checkNotNull(
-                editor?.uiState?.value?.entry(ComposerTarget(projectId = CHAT_PROJECT))?.pending,
-            )
+            checkNotNull(editor?.uiState?.value?.entry(Target(projectId = CHAT_PROJECT))?.pending)
         assertSlowSendShown(pending.eventId)
         hint.assertDoesNotExist()
         input.assertContentDescriptionEquals("Message")
