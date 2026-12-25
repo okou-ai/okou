@@ -1990,11 +1990,6 @@
       "wrongMailbox": "Escolha a conta do Gmail indicada e tente novamente."
     },
     "holidayTemplates": {
-      "aurora": {
-        "description": "Gire os espelhos para acender as lanternas.",
-        "sample": "Crie um quebra-cabeça de espelhos para crianças. Mostre um animal diferente a cada lanterna acesa.",
-        "title": "Espelhos da aurora"
-      },
       "booth": {
         "description": "Transforme quatro fotos em uma tira retrô.",
         "sample": "Crie uma cabine de casamento para deixar mensagens aos noivos e baixar fotos com a data da cerimônia.",
@@ -2035,6 +2030,11 @@
       "reference": "Crie um site inspirado em {{title}} ({{url}}).",
       "request": "Seu pedido",
       "summary": "Cartões e sites de Natal",
+      "tinsel": {
+        "description": "Gire os espelhos para acender as lanternas.",
+        "sample": "Crie um quebra-cabeça de espelhos para crianças. Mostre um animal diferente a cada lanterna acesa.",
+        "title": "Espelhos cintilantes"
+      },
       "title": "Oficina de Natal",
       "together": {
         "description": "Escrevam na neve e iluminem a árvore juntos.",
