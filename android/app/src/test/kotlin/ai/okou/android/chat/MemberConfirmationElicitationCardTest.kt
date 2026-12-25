@@ -526,6 +526,60 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             tag("elicitation-action-sheet").assertDoesNotExist()
             text("Tell Okou I approved").assertIsFocused()
         }
+
+    @Test
+    fun foregroundReturnRechecksPendingFormPreservesDraftAndDismissesOpenSheetOn410() {
+        val formPayload =
+            memberPayload(
+                fields = """"reason":{"type":"string","title":"Reason"}""",
+                required = """"reason"""",
+            )
+        backend.onRead = { _, _ -> pendingMemberForm(formPayload) }
+        val cards = render { ElicitationActionCard(request) }
+        openSheet()
+        node(hasSetTextAction()).performTextInput("Audit")
+
+        compose.reenterForeground()
+        compose.waitUntil(timeoutMillis = 5_000) { backend.reads.size == 2 }
+        tag("elicitation-action-sheet").assertIsDisplayed()
+        node(hasSetTextAction()).assert(hasText("Audit"))
+
+        backend.onRead = { _, _ -> throw httpError(410) }
+        compose.reenterForeground()
+        await("Action unavailable")
+        assertMissing(tag("elicitation-action-sheet"), tag("elicitation-action-card"))
+        tag("conversation_unavailable_action_card").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(3, backend.reads.size)
+            assertNull(cards.activeOverlay)
+            assertTrue(backend.answers.isEmpty())
+            assertTrue(api.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun resyncOnPendingMemberCardAdoptsSavedDecisionFromAnotherClient() {
+        backend.onRead = { _, _ -> pendingMemberForm(memberPayload(fields = "", required = "")) }
+        val cards = render { ElicitationActionCard(request) }
+        await("Submit")
+
+        resync(cards) {
+            backend.onRead = { _, _ ->
+                answeredMemberForm(
+                    "Approved on web",
+                    refused = false,
+                    memberPayload(fields = "", required = ""),
+                )
+            }
+        }
+        await("Tell Okou I approved")
+        assertMissing("Submit", "Decline")
+        compose.runOnIdle {
+            assertEquals(2, backend.reads.size)
+            assertTrue(backend.answers.isEmpty())
+            assertTrue(api.writes.isEmpty())
+        }
+    }
 }
 
 internal class ConversationOptionsCardTest : ConversationActionCardTestFixture() {

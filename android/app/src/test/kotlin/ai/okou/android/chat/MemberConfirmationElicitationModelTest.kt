@@ -118,16 +118,16 @@ internal fun memberGrantForm() =
     )
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class MemberConfirmationElicitationModelTest {
-    private val request = memberConfirmationFixtureRequest()
+internal abstract class MemberConfirmationModelTestFixture {
+    protected val request = memberConfirmationFixtureRequest()
 
-    private fun httpFail(code: Int): Nothing = throw ApiFailure.Http(code, null, null, null)
+    protected fun httpFail(code: Int): Nothing = throw ApiFailure.Http(code, null, null, null)
 
-    private fun networkFail(message: String): Nothing =
+    protected fun networkFail(message: String): Nothing =
         throw ApiFailure.Network(IOException(message))
 
-    private inner class Env(
-        private val scope: TestScope,
+    protected inner class Env(
+        val scope: TestScope,
         val composer: RecordingChatComposerService,
         val backend: FakeMemberConfirmationBackend,
         val model: ElicitationActionModel,
@@ -143,6 +143,8 @@ class MemberConfirmationElicitationModelTest {
         }
 
         fun activate(r: ElicitationActionRequest = request) = runStep { model.activate(r) }
+
+        fun deactivate(r: ElicitationActionRequest = request) = runStep { model.deactivate(r) }
 
         fun submit(r: ElicitationActionRequest = request) = runStep { model.submit(r) }
 
@@ -175,7 +177,7 @@ class MemberConfirmationElicitationModelTest {
         suspend fun card(r: ElicitationActionRequest = request) = model.observe(r).first()
     }
 
-    private fun runWithModel(
+    protected fun runWithModel(
         withService: Boolean = true,
         onSessionFailure: (ApiFailure) -> Unit = { throw it },
         switches: FeatureSwitchSnapshot = FeatureSwitchSnapshot(),
@@ -205,6 +207,10 @@ class MemberConfirmationElicitationModelTest {
                 .block()
         }
     }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class MemberConfirmationElicitationModelTest : MemberConfirmationModelTestFixture() {
 
     @Test
     fun chatFormsNeverAllowsWriteInsForMemberProviderOrToolDecisions() {
@@ -232,11 +238,10 @@ class MemberConfirmationElicitationModelTest {
     }
 
     @Test
-    fun activationLoadsOnceSkipsReceiptsAndFailsClosedWithoutService() {
+    fun duplicateActivationSharesReadSkipsReceiptsAndFailsClosedWithoutService() {
         runWithModel {
             model.activate(request)
             activate()
-            resync()
             assertTrue(composer.observations.isEmpty())
             assertNull(card().readStatus)
             assertTrue(card().memberConfirmation is Pending)
@@ -775,5 +780,363 @@ class MemberConfirmationElicitationModelTest {
             },
             verify = { assertEquals(2, reads) },
         )
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class MemberConfirmationRefreshModelTest : MemberConfirmationModelTestFixture() {
+    private val formPayload =
+        memberPayload(
+            fields = """"reason":{"type":"string","title":"Reason"}""",
+            required = """"reason"""",
+        )
+
+    @Test
+    fun resyncAndResumeAfterLastCopyLeavesRecheckPendingAndCloseEditorWhenExpired() {
+        runWithModel {
+            val second = memberConfirmationFixtureRequest("""{"confirmation":"member","v":1}""")
+            onRead { pendingMemberForm(formPayload) }
+            model.activate(request)
+            activate(second)
+            assertEquals(1, backend.reads.size)
+
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("Quarterly audit"))
+            val input = checkNotNull(card().editor?.textInputs?.get("reason"))
+            assertEquals("Quarterly audit", input.state.text.toString())
+
+            // Leaving one of two visible copies does not trigger a re-read on return.
+            deactivate(request)
+            activate(request)
+            assertEquals(1, backend.reads.size)
+
+            // Leaving the last visible copy and returning revalidates while preserving edits.
+            deactivate(request)
+            deactivate(second)
+            activate(request)
+            assertEquals(2, backend.reads.size)
+            assertTrue(card().memberConfirmation is Pending)
+            assertEquals("Quarterly audit", input.state.text.toString())
+            assertNotNull(card().editor)
+
+            // A 410 on resync marks the request unavailable, closes and clears the editor.
+            onRead { httpFail(410) }
+            resync()
+            assertEquals(3, backend.reads.size)
+            assertTrue(card().isUnavailable)
+            assertEquals(Unavailable, card().memberConfirmation)
+            assertNull(card().editor)
+            assertEquals("", input.state.text.toString())
+
+            // Terminal unavailability does not re-read on further resync or resume.
+            resync()
+            deactivate()
+            activate()
+            assertEquals(3, backend.reads.size)
+        }
+        // Resume after pause also detects 410 expiration without an intervening resync.
+        runWithModel {
+            onRead { pendingMemberForm(formPayload) }
+            activate()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("Audit"))
+            onRead { httpFail(410) }
+            deactivate()
+            activate()
+            assertEquals(2, backend.reads.size)
+            assertTrue(card().isUnavailable)
+            assertNull(card().editor)
+        }
+    }
+
+    @Test
+    fun heldInitialReadCoalescesMultipleResyncsIntoAtMostOneFollowUpAndCancelsWhenHidden() {
+        runWithModel {
+            val firstGate = CompletableDeferred<Unit>()
+            var reads = 0
+            onRead {
+                if (++reads == 1) {
+                    firstGate.await()
+                    pendingMemberForm()
+                } else {
+                    httpFail(410)
+                }
+            }
+            completeOnExit(firstGate) {
+                activate()
+                assertEquals(1, backend.reads.size)
+                assertEquals(Loading, card().memberConfirmation)
+                resync()
+                resync()
+                resync()
+                assertEquals(1, backend.reads.size)
+            }
+            runCurrent()
+            assertEquals(2, backend.reads.size)
+            assertEquals(Unavailable, card().memberConfirmation)
+        }
+        runWithModel {
+            val firstGate = CompletableDeferred<Unit>()
+            val callback = Confirmation("Saved elsewhere", refused = false)
+            onRead {
+                firstGate.await()
+                answeredMemberForm(callback)
+            }
+            completeOnExit(firstGate) {
+                activate()
+                resync()
+                resync()
+                assertEquals(1, backend.reads.size)
+            }
+            runCurrent()
+            assertEquals(1, backend.reads.size)
+            assertEquals(Answered(memberPayload(), callback), card().memberConfirmation)
+        }
+        runWithModel {
+            val firstGate = CompletableDeferred<Unit>()
+            var reads = 0
+            onRead {
+                if (++reads == 1) {
+                    firstGate.await()
+                    pendingMemberForm()
+                } else {
+                    pendingMemberForm()
+                }
+            }
+            completeOnExit(firstGate) {
+                activate()
+                resync()
+                assertEquals(Loading, card().memberConfirmation)
+                deactivate()
+                assertEquals(Unloaded, card().memberConfirmation)
+            }
+            runCurrent()
+            assertEquals(1, backend.reads.size)
+            assertEquals(Unloaded, card().memberConfirmation)
+
+            activate()
+            assertEquals(2, backend.reads.size)
+            assertTrue(card().memberConfirmation is Pending)
+        }
+    }
+
+    @Test
+    fun revalidationAdoptsSavedAnswerFromAnotherClientAndSkipsFurtherReads() {
+        runWithModel {
+            val callback = Confirmation("Saved on web", refused = false)
+            onRead { pendingMemberForm(formPayload) }
+            activate()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("Draft"))
+            val input = checkNotNull(card().editor?.textInputs?.get("reason"))
+
+            onRead { answeredMemberForm(callback, formPayload) }
+            resync()
+            val answered = card()
+            assertEquals(2, backend.reads.size)
+            assertEquals(1, composer.observations.size)
+            assertEquals(Answered(formPayload, callback), answered.memberConfirmation)
+            assertEquals(Idle, answered.entry)
+            assertNull(answered.editor)
+            assertEquals("", input.state.text.toString())
+
+            // Answered confirmations are not re-read via readForm on resync or resume.
+            resync()
+            deactivate()
+            activate()
+            assertEquals(2, backend.reads.size)
+
+            notifySaved()
+            assertEquals(Sent, card().entry)
+            assertTrue(backend.answers.isEmpty())
+            assertEquals("Saved on web", composer.writes.single().prompt)
+        }
+        runWithModel {
+            onRead { pendingMemberForm(formPayload) }
+            activate()
+            assertTrue(model.open(request))
+            onRead { answeredMemberForm("Delivered elsewhere", refused = false, formPayload) }
+            composer.observe = { threadId, eventId ->
+                InputObservation(threadId, eventId, TextDisposition.Queued)
+            }
+            deactivate()
+            activate()
+            assertEquals(Sent, card().entry)
+            assertNull(card().editor)
+            notifySaved()
+            assertTrue(composer.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun mismatchedTargetBecomesUnavailableAndClosesEditorWhileValidAndTransientFailureKeepEdits() {
+        runWithModel {
+            val grant = activateGrant()
+            model.selectInlineChoice(grant, JsonPrimitive("24h"))
+
+            // Same form on resync preserves inline selection.
+            resync()
+            assertEquals(2, backend.reads.size)
+            assertEquals(JsonPrimitive("24h"), card(grant).inlineDraft["duration"])
+
+            // Transient refresh failure preserves the usable pending grant and selection.
+            onRead { networkFail("offline") }
+            model.onChatChanges(ChatChanges(resync = true))
+            advanceTimeBy(6_000L)
+            runCurrent()
+            assertEquals(5, backend.reads.size)
+            assertTrue(card(grant).memberConfirmation is Pending)
+            assertEquals(JsonPrimitive("24h"), card(grant).inlineDraft["duration"])
+
+            // Mismatched grant target on resync marks unavailable and clears inline selection.
+            onRead { pendingMemberForm(memberPayload()) }
+            resync()
+            assertEquals(Unavailable, card(grant).memberConfirmation)
+            assertTrue(card(grant).inlineDraft.isEmpty())
+        }
+        runWithModel {
+            onRead { pendingMemberForm(formPayload) }
+            activate()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("Keep draft"))
+            val input = checkNotNull(card().editor?.textInputs?.get("reason"))
+
+            // Transient 503 during refresh keeps the editor open and draft intact.
+            onRead { httpFail(503) }
+            model.onChatChanges(ChatChanges(resync = true))
+            advanceTimeBy(6_000L)
+            runCurrent()
+            assertTrue(card().memberConfirmation is Pending)
+            assertNotNull(card().editor)
+            assertEquals("Keep draft", input.state.text.toString())
+
+            // Changed confirmation token becomes unavailable and closes/clears the editor.
+            val rotated = "22222222-3333-4444-8444-555555555555"
+            onRead { pendingMemberForm(formPayload).copy(token = rotated) }
+            resync()
+            assertEquals(Unavailable, card().memberConfirmation)
+            assertNull(card().editor)
+            assertEquals("", input.state.text.toString())
+        }
+    }
+
+    @Test
+    fun transcriptReceiptSkipsRevalidationAndStopsHeldRefresh() = runWithModel {
+        onRead { pendingMemberForm(formPayload) }
+        activate()
+        assertEquals(1, backend.reads.size)
+
+        val refreshGate = CompletableDeferred<Unit>()
+        onRead {
+            refreshGate.await()
+            httpFail(410)
+        }
+        completeOnExit(refreshGate) {
+            resync()
+            assertEquals(2, backend.reads.size)
+            resync()
+            history.value =
+                historyWithInput(request.threadId, request.requestId, FollowupDelivery.Revoked)
+        }
+        runCurrent()
+
+        assertEquals(2, backend.reads.size)
+        assertEquals(Revoked, card().entry)
+        assertFalse(card().isUnavailable)
+
+        resync()
+        deactivate()
+        activate()
+        assertEquals(2, backend.reads.size)
+    }
+
+    @Test
+    fun submissionAndSavedDecisionRecoverySurviveRefreshWithoutReplayingAnswers() {
+        // Explicit submit cancels an in-flight refresh instead of being dropped.
+        runWithModel {
+            val grant = activateGrant()
+            model.selectInlineChoice(grant, JsonPrimitive("24h"))
+            val refreshGate = CompletableDeferred<Unit>()
+            onRead {
+                refreshGate.await()
+                httpFail(410)
+            }
+            completeOnExit(refreshGate) {
+                resync()
+                assertEquals(2, backend.reads.size)
+                submit(grant)
+                assertEquals(Sent, card(grant).entry)
+                assertEquals(1, backend.reverifyCount)
+                assertEquals(1, backend.answers.size)
+                assertEquals(1, composer.writes.size)
+            }
+            runCurrent()
+            assertEquals(Sent, card(grant).entry)
+            assertEquals(1, backend.answers.size)
+        }
+        // An in-flight submission is not cancelled by deactivate or interrupted by resync.
+        runWithModel {
+            activateEmptyPending()
+            val answerGate = CompletableDeferred<Unit>()
+            onAnswer {
+                answerGate.await()
+                Confirmation("Submitted cleanly", refused = false)
+            }
+            completeOnExit(answerGate) {
+                submit()
+                assertEquals(Sending, card().entry)
+                resync()
+                deactivate()
+                assertEquals(1, backend.reads.size)
+            }
+            runCurrent()
+            assertEquals(Sent, card().entry)
+            assertEquals(1, backend.answers.size)
+            assertEquals(1, composer.writes.size)
+        }
+        // Rejected answer cannot be re-enabled by resync; unconfirmed preserves reconciliation.
+        runWithModel {
+            val grant = activateGrant()
+            onAnswer { httpFail(409) }
+            onRead { networkFail("offline") }
+            submit(grant)
+            assertEquals(Failed, card(grant).entry)
+
+            onRead { memberGrantForm() }
+            resync()
+            assertTrue(card(grant).isUnavailable)
+            submit(grant)
+            assertEquals(1, backend.answers.size)
+            assertTrue(composer.writes.isEmpty())
+        }
+        runWithModel {
+            val grant = activateGrant()
+            onAnswer { networkFail("lost reply") }
+            submit(grant)
+            assertEquals(Failed, card(grant).entry)
+            assertEquals(
+                MemberAnswerStatus.Unconfirmed,
+                (card(grant).memberConfirmation as Pending).answerStatus,
+            )
+
+            // Same pending form keeps Unconfirmed so a retry still reconciles.
+            resync()
+            assertEquals(Failed, card(grant).entry)
+            assertEquals(
+                MemberAnswerStatus.Unconfirmed,
+                (card(grant).memberConfirmation as Pending).answerStatus,
+            )
+
+            // Once the server reports the saved answer, resync recovers it without replaying.
+            val callback = Confirmation("Recovered on resync", refused = false)
+            onRead { answeredMemberForm(callback, memberGrantForm().payload) }
+            resync()
+            assertEquals(Idle, card(grant).entry)
+            val expected = Answered(memberGrantForm().payload, callback)
+            assertEquals(expected, card(grant).memberConfirmation)
+            assertEquals(1, backend.reverifyCount)
+            assertEquals(1, backend.answers.size)
+            assertTrue(composer.writes.isEmpty())
+        }
     }
 }
