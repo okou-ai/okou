@@ -91,7 +91,7 @@ internal fun ConversationDiagram(
     target: ConversationCodeTarget,
     preview: MermaidPreviewActions?,
     onCopySource: (() -> Unit)?,
-    copiedSource: Boolean = false,
+    copiedSource: Boolean,
     sourceExpanded: Boolean,
     onToggleSource: () -> Unit,
     animateSource: Boolean,
