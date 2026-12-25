@@ -67,13 +67,13 @@ private struct ChatWorkspaceHeaderContent: View {
           }
           .accessibilityLabel("Back")
           .accessibilityIdentifier("chat-back-to-for-you")
-        } else if sidebar.layout != .book {
+        } else if !sidebar.hasListColumn {
           Button(action: sidebar.toggleList) {
             OkouToolbarIcon("menu")
               .modifier(OkouUnreadBadge(isVisible: hasUnread))
               .modifier(OkouGlassControl(shape: .circle))
           }
-          .accessibilityLabel(sidebar.hasListColumn ? Text("Hide sidebar") : Text("Open sidebar"))
+          .accessibilityLabel("Open sidebar")
           .accessibilityValue(hasUnread ? Text("Unread") : Text(verbatim: ""))
           .accessibilityIdentifier("open-sidebar")
         }

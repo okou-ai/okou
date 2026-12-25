@@ -23,8 +23,9 @@ struct ChatSidebarHeader: View {
     authentication.workspacePresentation(workspaceID, in: memberships)?.name ?? "Workspace"
   }
 
-  /// The workspace name fades as rows scroll under the bar. Both glass controls stay visible.
+  /// The workspace name fades as rows scroll under the bar. The glass controls stay visible.
   var body: some View {
+    let sidebar = store.sidebarInteraction
     HStack(spacing: OkouSpace.md) {
       workspaceSwitcher
       Text(workspaceName)
@@ -46,6 +47,16 @@ struct ChatSidebarHeader: View {
       )
       .fixedSize(horizontal: true, vertical: false)
       .modifier(OkouGlassControl(shape: .capsule))
+      if sidebar.layout == .columns && sidebar.hasListColumn {
+        Button(action: sidebar.toggleList) {
+          OkouToolbarIcon("panel-left-close")
+            .flipsForRightToLeftLayoutDirection(true)
+            .modifier(OkouGlassControl(shape: .circle))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Hide sidebar")
+        .accessibilityIdentifier("hide-sidebar")
+      }
     }
     .frame(minHeight: headerHeight)
   }
