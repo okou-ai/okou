@@ -103,6 +103,7 @@ type FeishuConnectResult =
   | { readonly kind: "invalid" }
   | { readonly kind: "installation_not_found" }
   | { readonly kind: "setup_incomplete" }
+  | { readonly kind: "oauth_error"; readonly message: string }
   | {
       readonly kind: "success";
       readonly authorizationUrl: string;
@@ -173,6 +174,9 @@ const startFeishuAccountOAuth$ = command(
     );
     signal.throwIfAborted();
     if ("status" in oauth) {
+      if (oauth.status === 400) {
+        return { kind: "oauth_error", message: oauth.body.error.message };
+      }
       return { kind: "installation_not_found" };
     }
     if (oauth.result !== "authorization") {
@@ -200,6 +204,9 @@ function legacyConnectResult(result: FeishuConnectResult): Response {
       return worksRedirect({
         feishuError: "Finish setting up this bot before connecting",
       });
+    }
+    case "oauth_error": {
+      return worksRedirect({ feishuError: result.message });
     }
     case "success": {
       return redirect(result.authorizationUrl);
@@ -270,6 +277,9 @@ const connectFromApp$ = command(async ({ get, set }, signal: AbortSignal) => {
     }
     case "setup_incomplete": {
       return badRequestMessage("Finish setting up this bot before connecting");
+    }
+    case "oauth_error": {
+      return badRequestMessage(result.message);
     }
     case "success": {
       return {

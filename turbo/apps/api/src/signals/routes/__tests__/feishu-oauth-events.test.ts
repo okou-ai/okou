@@ -35,7 +35,7 @@ import { boolean, object, string } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { connectedConnectorsRoutes } from "../connected-connectors";
@@ -53,6 +53,36 @@ const memberships = setupMembershipStore();
 beforeEach(useClerkMembershipHttp);
 
 const FEISHU_API = "https://open.feishu.cn";
+const minutesScopes = [
+  "minutes:minutes.search:read",
+  "minutes:minutes.basic:read",
+  "minutes:minutes.artifacts:read",
+  "minutes:minutes.transcript:export",
+  "vc:meeting.meetingid:read",
+  "vc:note:read",
+] as const;
+
+function serveFeishuAppScopes(
+  appId: string,
+  scopes: readonly { scope: string; token_types: string[] }[],
+) {
+  server.use(
+    http.get(
+      `${FEISHU_API}/open-apis/application/v6/applications/me`,
+      ({ request }) => {
+        if (
+          !request.headers.get("authorization")?.startsWith("Bearer tenant-")
+        ) {
+          return new HttpResponse(null, { status: 401 });
+        }
+        return HttpResponse.json({
+          code: 0,
+          data: { app: { app_id: appId, scopes } },
+        });
+      },
+    ),
+  );
+}
 
 type Platform = "feishu" | "lark";
 
@@ -416,10 +446,26 @@ function browserConnectClient() {
   );
 }
 
+function messageLinkInput(link: URL) {
+  return {
+    installationId: link.searchParams.get("installationId") ?? "",
+    openId: link.searchParams.get("openId") ?? "",
+    chatId: link.searchParams.get("chatId") ?? "",
+    ts: Number(link.searchParams.get("ts")),
+    sig: link.searchParams.get("sig") ?? "",
+  };
+}
+
 async function connectFromMessageLink(platform: Platform) {
   useSeparateOrigins();
   const bot = await installFeishuBot(platform);
   await completeSetup(bot, platform);
+  serveFeishuAppScopes(
+    bot.appId,
+    minutesScopes.map((scope) => {
+      return { scope, token_types: ["tenant", "user"] };
+    }),
+  );
   const sender = {
     openId: `ou_${randomUUID()}`,
     tenantKey: `tenant_${randomUUID()}`,
@@ -438,13 +484,7 @@ async function connectFromMessageLink(platform: Platform) {
   const connected = await accept(
     browserConnectClient().connectFromApp({
       headers: await signIn(bot.admin),
-      body: {
-        installationId: link.searchParams.get("installationId") ?? "",
-        openId: link.searchParams.get("openId") ?? "",
-        chatId: link.searchParams.get("chatId") ?? "",
-        ts: Number(link.searchParams.get("ts")),
-        sig: link.searchParams.get("sig") ?? "",
-      },
+      body: messageLinkInput(link),
     }),
     [200],
   );
@@ -461,6 +501,7 @@ async function connectFromMessageLink(platform: Platform) {
   }
   return {
     linkOrigin: link.origin,
+    scopes: authorize.searchParams.get("scope")?.split(" "),
     authorizeOrigin: authorize.origin,
     authorizeRedirectUri: authorize.searchParams.get("redirect_uri"),
     hexState: /^[0-9a-f]{64}$/.test(state),
@@ -850,6 +891,9 @@ async function assertCustomConnectorOAuthConnectAndReconnect(
   );
 
   // Reconnect the exact account in place through custom-connector OAuth start.
+  serveFeishuAppScopes(bot.appId, [
+    { scope: "vc:note:read", token_types: ["user"] },
+  ]);
   const reconnectStarted = await accept(
     customConnectorOAuth2Client().start({
       headers: await signIn(member),
@@ -863,6 +907,13 @@ async function assertCustomConnectorOAuthConnectAndReconnect(
   }
   const reconnectAuthorize = new URL(reconnectStarted.body.authorizationUrl);
   expect(reconnectAuthorize.searchParams.get("redirect_uri")).toBe(appCallback);
+  expect(
+    reconnectAuthorize.searchParams.get("scope")?.split(" "),
+  ).toStrictEqual(
+    platform === "feishu"
+      ? [...FEISHU_OAUTH_SCOPES, "vc:note:read"]
+      : [...FEISHU_OAUTH_SCOPES],
+  );
   const reconnectDone = await completeAuthorization({
     code: "custom-reconnect-code",
     state: reconnectAuthorize.searchParams.get("state") ?? "",
@@ -1231,6 +1282,69 @@ test.each(["feishu", "lark"] as const)(
 );
 
 describe("feishu integration", () => {
+  it("stops before user consent when Feishu rejects the app credentials during tenant token renewal", async () => {
+    const { bot, member } = await installBotWithMember("feishu");
+    // The bot sends a ten-minute link just before its two-hour token expires.
+    mockNow(now() + 115 * 60 * 1000);
+    const messages = captureBotMessages("feishu");
+    const delivered = await sendDirectMessage(bot, {
+      openId: `ou_${randomUUID()}`,
+      tenantKey: `tenant_${randomUUID()}`,
+    });
+    expect(delivered.status).toBe(200);
+    const messageInput = messageLinkInput(connectLinkIn(messages));
+    mockNow(now() + 5 * 60 * 1000);
+    server.use(
+      http.post(
+        `${FEISHU_API}/open-apis/auth/v3/tenant_access_token/internal`,
+        () => {
+          return HttpResponse.json({ code: 10_014, msg: "app secret invalid" });
+        },
+      ),
+    );
+    const link = new URL(await memberConnectUrl("feishu", member));
+    const result = await accept(
+      oauthClient().connect({
+        query: { state: link.searchParams.get("state") ?? "" },
+      }),
+      [400],
+    );
+    expect(result.body.error).toContain("Feishu app credentials");
+    const browser = await accept(
+      browserConnectClient().connectFromApp({
+        headers: await signIn(member),
+        body: messageInput,
+      }),
+      [400],
+    );
+    expect(browser.body.error.message).toBe(result.body.error);
+  });
+
+  it("offers Minutes user permissions in setup and requests only the ones enabled for this app on reconnect", async () => {
+    const { bot, member } = await installBotWithMember("feishu");
+    const status = await readStatus(bot.admin);
+    expect(status.oauthScopes).toStrictEqual([
+      ...FEISHU_OAUTH_SCOPES,
+      ...minutesScopes,
+    ]);
+    const connectUrl = await memberConnectUrl("feishu", member);
+    acceptFeishuAuthorizationWithWelcome("feishu", `ou_${randomUUID()}`);
+    const initial = await completeMemberOAuth(connectUrl, "initial");
+    expect(
+      initial.authorize.searchParams.get("scope")?.split(" "),
+    ).toStrictEqual([...FEISHU_OAUTH_SCOPES]);
+    serveFeishuAppScopes(bot.appId, [
+      { scope: "minutes:minutes.search:read", token_types: ["user"] },
+      { scope: "vc:note:read", token_types: ["user"] },
+      { scope: "minutes:minutes.transcript:export", token_types: ["tenant"] },
+      { scope: "minutes:minutes.media:export", token_types: ["user"] },
+    ]);
+    const retry = await completeMemberOAuth(connectUrl, "reconnect");
+    expect(retry.authorize.searchParams.get("scope")?.split(" ")).toStrictEqual(
+      [...FEISHU_OAUTH_SCOPES, "minutes:minutes.search:read", "vc:note:read"],
+    );
+  });
+
   it("feishu-oauth-events-004 verifies plaintext and encrypted URL challenges and rejects forged or stale events", async () => {
     const bot = await installFeishuBot();
     const challengeFor = (challenge: string) => {
@@ -1419,6 +1533,7 @@ describe("feishu integration", () => {
 
     await expect(connectFromMessageLink("feishu")).resolves.toStrictEqual({
       linkOrigin: ORIGINS.app,
+      scopes: [...FEISHU_OAUTH_SCOPES, ...minutesScopes],
       authorizeOrigin: PLATFORMS.feishu.accountsOrigin,
       authorizeRedirectUri: appCallback,
       hexState: true,
@@ -1483,6 +1598,7 @@ describe("lark integration", () => {
 
     await expect(connectFromMessageLink("lark")).resolves.toStrictEqual({
       linkOrigin: ORIGINS.app,
+      scopes: [...FEISHU_OAUTH_SCOPES],
       authorizeOrigin: PLATFORMS.lark.accountsOrigin,
       authorizeRedirectUri: appCallback,
       hexState: true,

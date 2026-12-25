@@ -1,6 +1,7 @@
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
+import { matchFirewallRequestDecision } from "@okouai/connectors/firewall-rule-matcher";
 import type { FeishuPlatform } from "@okouai/core/feishu-platform";
 import { http, HttpResponse } from "msw";
 import { expect, test } from "vitest";
@@ -337,6 +338,49 @@ test(
     expect(history).toContain("小明邀请小红, 小李加入了群聊。");
     expect(history.match(/\[system message\]/gu)).toHaveLength(1);
     await runs.requestCancelRun(inbox.admin, execution.runId, [200]);
+  },
+);
+
+test.each(["feishu", "lark"] as const)(
+  "%s scopes the Minutes read routes to managed Feishu runs",
+  async (platform) => {
+    const inbox = await createFeishuPublicInbox(context, platform);
+    const execution = await inbox.receive(
+      inbox.message("Find the meeting notes"),
+    );
+    const firewalls = execution.firewalls?.flatMap((entry) => {
+      return entry.kind === "inline" ? [entry.firewall] : [];
+    });
+    const decide = (method: string, path: string) => {
+      return matchFirewallRequestDecision(
+        firewalls,
+        method,
+        `${inbox.installation.apiOrigin}/open-apis/${path}`,
+        execution.networkPolicies,
+      );
+    };
+    const minute = "minutes/v1/minutes/obcnq3b9jl72l83w4f14xxxx";
+    const denied = { kind: "block", reason: "unknown_endpoint" };
+    const read =
+      platform === "feishu"
+        ? { kind: "allow", permission: "standard:use" }
+        : denied;
+    expect(decide("POST", "minutes/v1/minutes/search")).toMatchObject(read);
+    expect(decide("GET", minute)).toMatchObject(read);
+    expect(decide("GET", `${minute}/artifacts`)).toMatchObject(read);
+    expect(decide("GET", `${minute}/transcript?file_format=txt`)).toMatchObject(
+      read,
+    );
+    expect(decide("GET", "vc/v1/meetings/list_by_no")).toMatchObject(read);
+    expect(decide("GET", "vc/v1/notes/6943848821689040898")).toMatchObject(
+      read,
+    );
+    expect(decide("GET", `${minute}/media`)).toMatchObject(denied);
+    expect(decide("POST", `${minute}/clip`)).toMatchObject(denied);
+    expect(decide("PATCH", "vc/v1/meetings/123/recording/start")).toMatchObject(
+      denied,
+    );
+    await inbox.finish(execution);
   },
 );
 
