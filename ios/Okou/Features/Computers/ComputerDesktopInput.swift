@@ -133,7 +133,7 @@ final class ComputerDesktopInput {
   }
 
   func setPrivacyScreen(_ style: ComputerPrivacy.Style) {
-    guard !closed, !awaitingSelection, privacy?.request(style) == true else { return }
+    guard !closed, !awaitingSelection, privacy?.beginChange(to: style) == true else { return }
     enqueue(.command(Data([8, style.rawValue])))
   }
 

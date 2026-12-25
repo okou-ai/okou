@@ -34,7 +34,7 @@ struct ComputerPrivacy {
     self.locked = locked
   }
 
-  mutating func request(_ style: Style) -> Bool {
+  mutating func beginChange(to style: Style) -> Bool {
     guard pending == nil, current != style else { return false }
     event = nil
     pending = style

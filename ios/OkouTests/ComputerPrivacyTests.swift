@@ -21,8 +21,9 @@ final class ComputerPrivacyTests: XCTestCase {
     var saved: ComputerPrivacy.Style?
     let viewer = ComputerDesktopInput(
       format: format, watching: false,
-      privacy: ComputerPrivacy(saved: nil, remember: { saved = $0 }, locked: { XCTFail() }),
-      write: peer.channel.write, disconnected: { XCTFail() })
+      privacy: ComputerPrivacy(
+        saved: nil, remember: { saved = $0 }, locked: { XCTFail("Unexpected local lock") }),
+      write: peer.channel.write, disconnected: { XCTFail("Unexpected disconnection") })
     defer { viewer.close() }
     _ = try viewer.configure(catalog(epoch: 1, selection: 0))
     viewer.setPrivacyScreen(.black)
@@ -57,7 +58,7 @@ final class ComputerPrivacyTests: XCTestCase {
     let viewer = ComputerDesktopInput(
       format: format, watching: false,
       privacy: ComputerPrivacy(saved: nil, remember: { saved = $0 }, locked: { locked = true }),
-      write: peer.channel.write, disconnected: { XCTFail() })
+      write: peer.channel.write, disconnected: { XCTFail("Unexpected disconnection") })
     defer { viewer.close() }
     viewer.setPrivacyScreen(.work)
     try viewer.receivePrivacy(Data([0, 1]))
@@ -78,7 +79,8 @@ final class ComputerPrivacyTests: XCTestCase {
   func testLegacyHostNeverReceivesPrivacyOrQualityCommands() async throws {
     let peer = DesktopPeer()
     let viewer = ComputerDesktopInput(
-      format: format, watching: true, write: peer.channel.write, disconnected: { XCTFail() })
+      format: format, watching: true, write: peer.channel.write,
+      disconnected: { XCTFail("Unexpected disconnection") })
     defer { viewer.close() }
     _ = try viewer.configure(catalog(epoch: 1, selection: 0))
     viewer.setPrivacyScreen(.work)
