@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.214.16](https://github.com/okou-ai/okou/compare/android-v0.214.15...android-v0.214.16) (2026-12-25)
+
+
+### Bug Fixes
+
+* **android:** schedule reset credit expiry clock without active quotas ([#59721](https://github.com/okou-ai/okou/issues/59721)) ([2dc9e50](https://github.com/okou-ai/okou/commit/2dc9e50994460e99b9aa60d31bf2113733553f9f))
+
+
+### Documentation
+
+* **android:** update authentication docs for first-party native sign-in flow ([#59762](https://github.com/okou-ai/okou/issues/59762)) ([b1b46e6](https://github.com/okou-ai/okou/commit/b1b46e66ff5c8f648ed70b4ae56a09bf84bdc63f))
+
+
+### Refactoring
+
+* **android:** extract the chat composer into :feature:composer ([#59664](https://github.com/okou-ai/okou/issues/59664)) ([e375c54](https://github.com/okou-ai/okou/commit/e375c54ca02eba6d12c3109f22803f0946761335))
+
+
+### Performance Improvements
+
+* **android:** avoid quadratic update work while streaming mail batch reviews ([#59700](https://github.com/okou-ai/okou/issues/59700)) ([94d10b6](https://github.com/okou-ai/okou/commit/94d10b69a5c39423d8f63bfd6d9b8b68a1b7897f))
+* **android:** reuse streaming timeline order and usage anchors on text-only updates ([#59701](https://github.com/okou-ai/okou/issues/59701)) ([a209d69](https://github.com/okou-ai/okou/commit/a209d694c0dd9a0eeed3932459c49addcd1ba1b2))
+
 ## [0.214.15](https://github.com/okou-ai/okou/compare/android-v0.214.14...android-v0.214.15) (2026-12-25)
 
 
