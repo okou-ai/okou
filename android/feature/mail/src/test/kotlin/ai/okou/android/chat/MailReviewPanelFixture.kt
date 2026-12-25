@@ -422,6 +422,11 @@ abstract class MailReviewPanelFixture {
             invalidateFirstDraft()
         }
 
+        fun makeBatchMemberUnavailable(id: String) {
+            drafts[id] = null
+            resync()
+        }
+
         fun invalidateFirstDraft() {
             changes.tryEmit(checkNotNull(chatChanges("mailDraftChanged:$firstMailId")))
         }
