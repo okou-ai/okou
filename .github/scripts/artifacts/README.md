@@ -45,14 +45,11 @@ applies deletions. Disabling the schedule stops future cleanup.
   [the archive cutover](https://github.com/okou-ai/okou/pull/23991). The same
   commit protections apply. Mixed layouts and unknown files keep the whole
   directory. Later sweeps can finish interrupted work on this fixed set.
-- Production publishes hashed JavaScript source maps from the verified archive
-  next to the chunks under `okou-app/assets/`. Preview builds keep maps in the
-  archive. Standalone maps older than seven days are eligible for cleanup
-  unless the serving App manifest still lists them. Reusing the same hash
-  leaves the R2 last-modified time unchanged. When there are expired maps,
-  the collector checks the build SHA on `app.okou.ai` and its manifest on
-  `static.okou.io` before deleting anything. Shared JS, CSS, fonts and other
-  runtime assets stay available.
+- Standalone hashed source maps directly under `okou-app/assets/` expire when
+  their R2 last-modified time is more than seven days old. Reusing the same
+  hash leaves that timestamp unchanged. A browser may lose the mapping for an
+  older chunk. Shared JS, CSS, fonts and other runtime assets stay available.
+  Release jobs upload source maps to Sentry from the build archive.
 
 The collector inventories all categories before deleting anything. It removes
 `ready.json` first and rechecks payloads before deletion. A failed operation

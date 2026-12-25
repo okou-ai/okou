@@ -1562,6 +1562,7 @@ jobs:
         run: |
           cd turbo
           pnpm --filter @okouai/app exec vite build --sourcemap
+          pnpm --filter @okouai/app exec sentry-cli sourcemaps inject dist
 
       - name: Create artifact manifest
         if: steps.existing.outputs.exists != 'true'

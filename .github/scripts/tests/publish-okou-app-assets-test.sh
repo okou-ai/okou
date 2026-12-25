@@ -109,15 +109,13 @@ publish_assets() {
   PATH="${fake_bin}:$PATH" \
     MOCK_AWS_LOG="$aws_log" \
     MOCK_OBJECT_STORE="$object_store" \
-    bash "$script" "$@" \
+    bash "$script" \
       https://test.r2.example \
       test-bucket \
       "$assets_directory"
 }
 output="$(publish_assets 2>&1)"
 
-grep -Fq 'Skipping source map: app-AbCd1234.js.map' <<< "$output" ||
-  fail "hashed source map was not reported as skipped"
 grep -Fq 'Skipping source map: runtime.js.map' <<< "$output" ||
   fail "unhashed source map was not reported as skipped"
 grep -Fq 'App asset already exists: okou-app/assets/existing-UvWx1234.js' <<< "$output" ||
@@ -128,34 +126,35 @@ grep -Fq 'App asset publication complete' <<< "$output" ||
   fail "publication did not complete"
 
 # Every eligible current-build file makes exactly one conditional request;
-# source maps are skipped and retained history cannot increase request volume.
-[[ "$(wc -l < "$aws_log")" -eq 8 ]] ||
+# retained history cannot increase request volume.
+[[ "$(wc -l < "$aws_log")" -eq 9 ]] ||
   fail "request count did not match the eligible current-build assets"
-[[ "$(sort -u "$aws_log" | wc -l)" -eq 8 ]] ||
+[[ "$(sort -u "$aws_log" | wc -l)" -eq 9 ]] ||
   fail "an asset was requested more than once"
 
 assert_put 'okou-app/assets/app-AbCd1234.js' 'application/javascript'
 assert_put 'okou-app/assets/style-EfGh5678.css' 'text/css; charset=utf-8'
 assert_put 'okou-app/assets/data-IjKl9012.json' 'application/json'
 assert_put 'okou-app/assets/font-MnOp3456.woff2' 'font/woff2'
+assert_put 'okou-app/assets/app-AbCd1234.js.map' 'application/json'
 assert_put 'okou-app/assets/nested/logo-Qrst7890.svg' 'image/svg+xml'
 assert_put 'okou-app/assets/nested/space name-Zyxw9876.js' 'application/javascript'
 assert_put 'okou-app/assets/existing-UvWx1234.js' 'application/javascript'
 assert_put 'okou-app/assets/race-Yzab5678.js' 'application/javascript'
 
-if grep -Fq '.map' "$aws_log"; then
-  fail "source map reached R2"
+if grep -Fq 'runtime.js.map' "$aws_log"; then
+  fail "unhashed source map reached R2"
 fi
-[[ ! -f "${object_store}/okou-app/assets/app-AbCd1234.js.map" ]] ||
-  fail "hashed source map was published to R2"
-[[ ! -f "${object_store}/okou-app/assets/runtime.js.map" ]] ||
-  fail "unhashed source map was published to R2"
 grep -Fqx 'retained existing bytes' \
   "${object_store}/okou-app/assets/existing-UvWx1234.js" ||
   fail "existing object was modified"
 grep -Fqx 'concurrent writer bytes' \
   "${object_store}/okou-app/assets/race-Yzab5678.js" ||
   fail "conditional upload replaced the concurrent writer"
+cmp -s \
+  "${assets_directory}/app-AbCd1234.js.map" \
+  "${object_store}/okou-app/assets/app-AbCd1234.js.map" ||
+  fail "hashed source map was not published"
 
 printf 'partial publication\n' > "${assets_directory}/partial-Cdef3456.js"
 printf 'recover publication\n' > "${assets_directory}/recover-Ghij7890.js"
@@ -184,9 +183,9 @@ cmp -s "${assets_directory}/partial-Cdef3456.js" \
 for publication in repair repeat; do
   : > "$aws_log"
   output="$(publish_assets 2>&1)"
-  grep -Fq 'App asset publication complete: 10 assets' <<< "$output" ||
+  grep -Fq 'App asset publication complete: 11 assets' <<< "$output" ||
     fail "$publication did not finish"
-  [[ "$(wc -l < "$aws_log")" -eq 10 ]] ||
+  [[ "$(wc -l < "$aws_log")" -eq 11 ]] ||
     fail "$publication request volume exceeded the current asset set"
   for name in partial-Cdef3456 recover-Ghij7890; do
     cmp -s "${assets_directory}/${name}.js" \
@@ -203,7 +202,7 @@ done
 
 maps_only_directory="${test_root}/maps-only"
 mkdir -p "$maps_only_directory"
-printf '{}\n' > "${maps_only_directory}/only-AbCd1234.js.map"
+printf '{}\n' > "${maps_only_directory}/only.js.map"
 : > "$aws_log"
 if output="$(PATH="${fake_bin}:$PATH" \
   MOCK_AWS_LOG="$aws_log" \
@@ -218,41 +217,5 @@ grep -Fq 'app assets directory contains no publishable assets' <<< "$output" ||
   fail "map-only assets directory failure diagnostic was lost"
 [[ ! -s "$aws_log" ]] ||
   fail "map-only assets directory issued unexpected R2 requests"
-
-# A bad map must stop the release before any part of the set is made public.
-assets_directory="${test_root}/release/assets"
-mkdir -p "$assets_directory"
-manifest="${test_root}/release/manifest.json"
-entry="index-AbCd1234.js"
-chunk="vendor-1-EfGh5678.js"
-printf '//# sourceMappingURL=%s.map\n' "$chunk" > "$assets_directory/$chunk"
-printf '{}\n' > "$assets_directory/$chunk.map"
-printf '{"files":[{"path":"assets/%s"},{"path":"assets/%s.map"},{"path":"assets/%s"}]}\n' \
-  "$chunk" "$chunk" "$entry" > "$manifest"
-
-assert_rejected_maps() {
-  if publish_assets --source-maps-only > /dev/null 2>&1; then
-    fail "production accepted $1"
-  fi
-  [[ ! -s "$aws_log" ]] || fail "production started uploading with $1"
-}
-assert_rejected_maps "a vendor map but no entry map"
-printf '//# sourceMappingURL=%s.map\n' "$entry" > "$assets_directory/$entry"
-assert_rejected_maps "a missing entry map"
-printf '{}\n' > "$assets_directory/$entry.map"
-assert_rejected_maps "a map outside the manifest"
-printf '{"files":[{"path":"assets/%s"},{"path":"assets/%s.map"},{"path":"assets/%s"},{"path":"assets/%s.map"}]}\n' \
-  "$chunk" "$chunk" "$entry" "$entry" > "$manifest"
-printf '//# sourceMappingURL=wrong.js.map\n' > "$assets_directory/$chunk"
-assert_rejected_maps "a mismatched sourceMappingURL"
-printf '//# sourceMappingURL=%s.map\n' "$chunk" > "$assets_directory/$chunk"
-for publication in release repeat; do
-  : > "$aws_log"
-  publish_assets --source-maps-only > /dev/null
-  [[ "$(wc -l < "$aws_log")" -eq 2 ]] || fail "$publication must only write the two maps"
-  for name in "$entry" "$chunk"; do
-    assert_put "okou-app/assets/$name.map" 'application/json'
-  done
-done
 
 echo "publish okou app assets tests passed"

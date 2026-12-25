@@ -1,15 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Production passes the assets directory of a verified App archive. The build
-# publishes runtime assets separately, before the archive is marked ready.
-maps_only=false
-if [[ "${1:-}" == --source-maps-only ]]; then
-  maps_only=true
-  shift
-fi
 if (( $# != 3 )); then
-  echo "usage: $0 [--source-maps-only] <r2-endpoint> <bucket> <assets-directory>" >&2
+  echo "usage: $0 <r2-endpoint> <bucket> <assets-directory>" >&2
   exit 1
 fi
 
@@ -30,7 +23,7 @@ content_type_for_app_asset() {
   case "${1,,}" in
     *.js) printf '%s\n' 'application/javascript' ;;
     *.css) printf '%s\n' 'text/css; charset=utf-8' ;;
-    *.json | *.js.map) printf '%s\n' 'application/json' ;;
+    *.json | *.map) printf '%s\n' 'application/json' ;;
     *.wasm) printf '%s\n' 'application/wasm' ;;
     *.svg) printf '%s\n' 'image/svg+xml' ;;
     *.png) printf '%s\n' 'image/png' ;;
@@ -87,34 +80,13 @@ sorted_assets="$(mktemp)"
 trap 'rm -f "$pending_assets" "$sorted_assets"' EXIT
 
 asset_count=0
-has_entry_map=false
 find "$OKOU_APP_ASSETS_DIRECTORY" -type f -print0 | sort -z > "$sorted_assets"
 while IFS= read -r -d '' source_path; do
   relative_path="${source_path#"$OKOU_APP_ASSETS_DIRECTORY"/}"
+  asset_name="${relative_path##*/}"
 
-  if [[ "$maps_only" == true ]]; then
-    # Publish only sibling maps referenced by hashed Vite chunks. Standalone
-    # scripts such as Clerk UI have no map. The entry must always have one.
-    [[ "$relative_path" =~ ^[[:alnum:]_.-]+-[[:alnum:]_-]{8,}\.js$ ]] || continue
-    if ! grep -Fxq "//# sourceMappingURL=$relative_path.map" "$source_path"; then
-      if [[ "$relative_path" == index-* || -e "$source_path.map" ]]; then
-        echo "missing or incorrect sourceMappingURL: $relative_path" >&2
-        exit 1
-      fi
-      continue
-    fi
-    source_path+=.map
-    if [[ ! -f "$source_path" || ! -s "$source_path" || -L "$source_path" ]] ||
-      ! jq -e --arg js "assets/$relative_path" '
-        any(.files[]; .path == $js) and any(.files[]; .path == ($js + ".map"))
-      ' "$OKOU_APP_ASSETS_DIRECTORY/../manifest.json" >/dev/null; then
-      echo "source map missing from verified app artifact: $relative_path.map" >&2
-      exit 1
-    fi
-    if [[ "$relative_path" == index-* ]]; then
-      has_entry_map=true
-    fi
-  elif [[ "${relative_path,,}" == *.map ]]; then
+  if [[ "${relative_path,,}" == *.map ]] &&
+    [[ ! "$asset_name" =~ -[[:alnum:]_-]{8,}\.[^.]+\.map$ ]]; then
     echo "Skipping source map: $relative_path"
     continue
   fi
@@ -122,11 +94,6 @@ while IFS= read -r -d '' source_path; do
   printf '%s\0' "$source_path" >> "$pending_assets"
   asset_count=$((asset_count + 1))
 done < "$sorted_assets"
-
-if [[ "$maps_only" == true && "$has_entry_map" != true ]]; then
-  echo "app artifact contains no hashed entry source map" >&2
-  exit 1
-fi
 
 if (( asset_count == 0 )); then
   echo "app assets directory contains no publishable assets: $OKOU_APP_ASSETS_DIRECTORY" >&2

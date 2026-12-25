@@ -1,6 +1,6 @@
 """Expire unreferenced Web App and Desktop builds and Web App source maps in R2.
 
-Run from the checkout with git access to origin, curl, AWS CLI v2, and the static
+Run from the checkout with git access to origin, AWS CLI v2, and the static
 R2 environment from cleanup-app-artifacts.yml. Defaults to preview. Only the
 scheduled main workflow may apply. An incomplete listing or delete fails the job.
 """
@@ -209,45 +209,9 @@ def source_map_batches(cutoff):
             after = rows[-1]["Key"]
 
 
-def serving_source_maps():
-    # Conditional uploads do not refresh LastModified when a release reuses
-    # a chunk. The serving shell identifies its build even after a rollback.
-    def fetch(url):
-        return subprocess.check_output(
-            ["curl", "-qfsS", "--max-time", "20", "--max-filesize", "2097152", url],
-            text=True,
-            timeout=25,
-        )
-
-    commits = re.findall(
-        r'<meta name="okou-app-git-commit-sha" content="([0-9a-f]{40})"',
-        fetch("https://app.okou.ai/"),
-    )
-    if len(commits) != 1:
-        raise RuntimeError("Unknown serving App build, refusing map cleanup")
-    sha = commits[0]
-    manifest = json.loads(fetch(f"https://static.okou.io/okou-app/{sha}/manifest.json"))
-    if manifest["version"] != 1 or manifest["commitSha"] != sha:
-        raise RuntimeError("Serving App manifest mismatch, refusing map cleanup")
-    maps = {
-        "okou-app/" + item["path"]
-        for item in manifest["files"]
-        if item["path"].endswith(".js.map")
-    }
-    if not any(key.startswith(ASSETS + "index-") for key in maps):
-        raise RuntimeError("Serving App has no entry source map, refusing map cleanup")
-    return maps
-
-
 def cleanup_source_maps(batches, apply):
-    serving = serving_source_maps() if batches else set()
     count = size = skipped = 0
     for after, batch in batches:
-        for key in serving.intersection(batch):
-            del batch[key]
-            skipped += 1
-        if not batch:
-            continue
         if apply:
             # Re-read just this page. New keys can move candidates off the page.
             # Leave those and any changed objects for the next daily inventory.
@@ -265,7 +229,7 @@ def cleanup_source_maps(batches, apply):
     noun = "source map" if count == 1 else "source maps"
     print(
         f"{'Deleted' if apply else 'Would delete'} {count} standalone {noun}, "
-        f"{size} bytes. Skipped {skipped} serving, changed or displaced maps."
+        f"{size} bytes. Skipped {skipped} changed or displaced maps."
     )
 
 
@@ -334,7 +298,6 @@ def cleanup(apply):
     print(
         f"Cutoff {cutoff.isoformat()}, {len(protected)} protected commits", flush=True
     )
-    cleanup_source_maps(map_batches, apply)
     selected = {"Web App": [], "July Web App": [], "Desktop": []}
     changed = 0
     for prefix, builds in inventory.items():
@@ -367,6 +330,7 @@ def cleanup(apply):
             f"{count} objects, {size} bytes."
         )
     print(f"Skipped {changed} changed or newly protected builds.")
+    cleanup_source_maps(map_batches, apply)
 
 
 if __name__ == "__main__":

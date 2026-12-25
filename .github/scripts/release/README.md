@@ -20,13 +20,6 @@ command. [Artifact tools](../artifacts/) own build, fetch, verification and smok
 | Rollback dashboard body                        | `update-rollback-dashboard-body.sh`          |
 | Presentation archive build, verify and publish | `publish-presentation-template-archives.mjs` |
 
-Run `publish-okou-app-assets.sh <r2-endpoint> <bucket> <assets-directory>`
-with the AWS CLI and static bucket credentials to publish runtime assets.
-Production passes `--source-maps-only` before the three arguments after
-verifying the archive. This mode uses `jq` to check the JS and map against
-the parent directory's manifest and publishes only referenced, hashed JS maps.
-Both modes use conditional writes and fail if no eligible files exist.
-
 Run `python3 .github/scripts/release/upload-android-play.py SIGNED.aab VERSION_CODE`
 only from the approved Android release job with a short-lived
 `GOOGLE_PLAY_ACCESS_TOKEN`. The command verifies the uploaded version code and

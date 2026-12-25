@@ -90,11 +90,10 @@ export function clerkUiAssetPlugin(): Plugin {
           )}`,
         );
       }
-      // The old 16-character keys contain post-build sentry-cli instrumentation.
       const hash = createHash("sha256")
         .update(chunk.code)
         .digest("hex")
-        .slice(0, 20);
+        .slice(0, 16);
       assetFile = `assets/clerk-ui-${hash}.js`;
       this.emitFile({
         type: "asset",

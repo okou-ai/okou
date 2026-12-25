@@ -12,12 +12,10 @@ python3 - \
   "${repo_root}/turbo/apps/app-worker/wrangler.jsonc" \
   "${repo_root}/.github/workflows/turbo.yml" << 'PY'
 from pathlib import Path
-import hashlib
 import json
 import os
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 import yaml
@@ -125,6 +123,7 @@ if worker_release_job.get("environment") != "production":
 prepare_step = find_step(
     worker_release_job, "Prepare standalone App Worker production deployment"
 )
+sentry_step = find_step(worker_release_job, "Upload App source maps to Sentry")
 deploy_step = find_step(worker_release_job, "Deploy App Worker production")
 start_step = find_step(worker_release_job, "Start GitHub Deployment")
 finish_step = find_step(worker_release_job, "Finish GitHub Deployment")
@@ -334,7 +333,7 @@ touch {side}.finished
                 assert fragment in ready_call, (fragment, ready_call)
 
 # Verify upload-okou-app-artifact.sh uploads dist.tar.gz (retaining source maps
-# for production publication) and manifest.json without committing ready.json.
+# for release-please Sentry upload) and manifest.json without committing ready.json.
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     dist_assets = root / "turbo/apps/platform/dist/assets"
@@ -417,103 +416,85 @@ with tempfile.TemporaryDirectory() as directory:
     )
     if command_log.read_text().splitlines() != [
         "--filter @okouai/app exec vite build --sourcemap",
+        "--filter @okouai/app exec sentry-cli sourcemaps inject dist",
     ]:
-        raise RuntimeError("App deployment must build once and leave hashed Vite output unchanged")
-require_fragments(preview_prepare_step, ["bash .github/scripts/prepare-okou-app-worker-shell.sh"])
-assert not prepare_step.get("continue-on-error")
-assert "SENTRY_AUTH_TOKEN" not in str(worker_release_job)
-
-# Promote a ready archive through the real fetch, verification and shell steps.
-# Only the storage boundary is simulated. Production must leave runtime assets alone.
+        raise RuntimeError("App deployment must build once and retain source map injection")
+for shell_prepare_step in (prepare_step, preview_prepare_step):
+    require_fragments(
+        shell_prepare_step, ["bash .github/scripts/prepare-okou-app-worker-shell.sh"]
+    )
+require_fragments(
+    prepare_step,
+    [
+        "bash .github/scripts/artifacts/fetch-okou-app-artifact.sh",
+        "bash .github/scripts/artifacts/verify-okou-app-artifact.sh",
+        "bash .github/scripts/prepare-okou-app-worker-shell.sh",
+        'echo "canonical-dist=$canonical_dist"',
+    ],
+)
+expected_canonical_dist = "${{ steps.worker-production.outputs.canonical-dist }}"
+if sentry_step.get("env", {}).get("CANONICAL_DIST") != expected_canonical_dist:
+    raise RuntimeError("source map upload must use the Worker canonical artifact")
+assert sentry_step["env"]["APP_RELEASE"] == (
+    "${{ needs.release-please.outputs.app_version }}"
+)
+# Execute the production step; only the external Sentry command is controlled.
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
-    (root / ".github").symlink_to(repo_root / ".github")
-    (root / "turbo/apps/app-worker").mkdir(parents=True)
-    bucket = root / "bucket"
-    artifact = bucket / test_artifact_prefix
-    artifact.mkdir(parents=True)
-    dist = root / "dist"
-    for name in (
-        "index.html", "sw.js", "manifest.webmanifest", "robots.txt",
-        "icons/icon-192.png", "icons/icon-512.png", "icons/icon-512-maskable.png",
-        "assets/clerk-ui-AbCd1234.js", "assets/runtime.js.map",
-        "assets/unreferenced-AbCd1234.js.map",
-    ):
-        (dist / name).parent.mkdir(parents=True, exist_ok=True)
-        (dist / name).write_text(name)
-    chunk = "index-AbCd1234.js"
-    (dist / "assets" / chunk).write_text(f"run();\n//# sourceMappingURL={chunk}.map\n")
-    source_map = dist / "assets" / f"{chunk}.map"
-    source_map.write_text('{"version":3,"sources":["src/main.ts"],"mappings":"AAAA"}')
-    sha = "a" * 40
-    manifest = artifact / "manifest.json"
-    files = [
-        {"path": path.relative_to(dist).as_posix(), "size": path.stat().st_size,
-         "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
-        for path in dist.rglob("*") if path.is_file()
-    ]
-    manifest.write_text(json.dumps({"version": 1, "commitSha": sha, "files": files}))
-    (artifact / "ready.json").write_text(json.dumps({
-        "version": 1, "commitSha": sha,
-        "manifestSha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
-    }))
-    aws = root / "aws"
-    aws.write_text(f"#!{sys.executable}\n" + """
-import os, shutil, sys
+    canonical_dist = root / "canonical dist"
+    canonical_dist.mkdir()
+    command_log = root / "commands.log"
+    command_boundary = '''pnpm() {
+      python3 - "$@" <<'COMMAND'
+import json
+import os
+import sys
 from pathlib import Path
-args = sys.argv[1:]
-def value(flag):
-    return args[args.index(flag) + 1]
-assert value("--endpoint-url") == "https://test.r2.cloudflarestorage.com"
-bucket = Path("bucket")
-if args[:2] == ["s3", "cp"]:
-    assert args[2].startswith("s3://test-bucket/")
-    shutil.copyfile(bucket / args[2].removeprefix("s3://test-bucket/"), args[3])
-else:
-    assert value("--bucket") == "test-bucket"
-    path = bucket / value("--key")
-    if args[:2] == ["s3api", "head-object"]:
-        assert path.is_file()
-    else:
-        assert args[:2] == ["s3api", "put-object"]
-        assert value("--if-none-match") == "*"
-        assert value("--content-type") == "application/json"
-        assert value("--cache-control") == "public, max-age=31536000, immutable"
-        if os.environ["FAIL_UPLOAD"]:
-            print("map upload denied", file=sys.stderr)
-            sys.exit(23)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(value("--body"), path)
-""")
-    aws.chmod(0o755)
-    public = bucket / "okou-app/assets"
-    verified_bytes = source_map.read_bytes()
-    for failure in ("tampered", "upload", ""):
-        source_map.write_bytes(b"tampered" if failure == "tampered" else verified_bytes)
-        with tarfile.open(artifact / "dist.tar.gz", "w:gz") as archive:
-            archive.add(dist, arcname=".")
+with Path(os.environ["COMMAND_LOG"]).open("a") as stream:
+    stream.write(json.dumps({"args": sys.argv[1:], "release": os.environ.get("SENTRY_RELEASE")}) + "\\n")
+COMMAND
+      if [[ "$*" == *"sourcemaps upload"* ]]; then
+        return "$UPLOAD_STATUS"
+      fi
+    }
+    '''
+
+    for app_release, upload_status in (("0.1034.0", 0), ("", 0), ("0.1034.0", 23)):
+        command_log.unlink(missing_ok=True)
         result = subprocess.run(
-            ["bash", "-euo", "pipefail", "-c", prepare_step["run"]],
+            ["bash", "-euo", "pipefail", "-c", command_boundary + sentry_step["run"]],
             cwd=root,
             env={
-                **os.environ, "PATH": f"{root}:{os.environ['PATH']}", "TMPDIR": str(root),
-                "AWS_ACCESS_KEY_ID": "test", "AWS_SECRET_ACCESS_KEY": "test",
-                "R2_ACCOUNT_ID": "test", "R2_BUCKET_NAME": "test-bucket",
-                "ARTIFACT_SHA": sha, "FAIL_UPLOAD": "yes" if failure == "upload" else "",
+                **os.environ,
+                "APP_RELEASE": app_release,
+                "CANONICAL_DIST": str(canonical_dist),
+                "COMMAND_LOG": str(command_log),
+                "UPLOAD_STATUS": str(upload_status),
             },
             capture_output=True,
             text=True,
         )
-        assert (result.returncode != 0) == bool(failure), (result.stdout, result.stderr)
-        if failure == "tampered":
-            assert not public.exists()
-        elif failure == "upload":
-            assert "map upload denied" in result.stderr, result.stderr
-            assert not public.exists()
-            (root / "turbo/apps/app-worker/shell").rename(root / "failed-shell")
+        assert result.returncode == upload_status, result.stderr
+        commands = (
+            [json.loads(line) for line in command_log.read_text().splitlines()]
+            if command_log.exists()
+            else []
+        )
+        if app_release:
+            prefix = ["--filter", "@okouai/app", "exec", "sentry-cli"]
+            assert commands == [
+                {
+                    "args": prefix + ["releases", "new", app_release, "--finalize"],
+                    "release": app_release,
+                },
+                {
+                    "args": prefix + ["sourcemaps", "upload", "--release", app_release, str(canonical_dist)],
+                    "release": app_release,
+                },
+            ], commands
         else:
-            assert list(public.iterdir()) == [public / source_map.name]
-            assert (public / source_map.name).read_bytes() == verified_bytes
+            assert commands == [], commands
+            assert "::warning::" in result.stdout, result.stdout
 
 deploy_source = require_fragments(
     deploy_step,
@@ -574,10 +555,13 @@ if finish_step.get("with", {}).get("env_url") != "https://app.okou.ai":
 steps = worker_release_job["steps"]
 if not (
     steps.index(prepare_step)
+    < steps.index(sentry_step)
     < steps.index(deploy_step)
     < steps.index(finish_step)
 ):
     raise RuntimeError("Worker artifact preparation must precede deployment reporting")
+if "publish-okou-app-assets.sh" in str(worker_release_job):
+    raise RuntimeError("production promotion must not republish immutable app assets")
 
 dashboard_needs = release_dashboard_job.get("needs", [])
 if "promote-app-worker-production" not in dashboard_needs:

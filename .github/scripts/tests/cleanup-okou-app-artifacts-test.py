@@ -17,23 +17,6 @@ FILES = ["dist.tar.gz", "manifest.json", "ready.json"]
 MAP = "okou-app/assets/index-AbCd1234.js.map"
 JULY = "2026-07-25T12:00:00Z"
 
-CURL = r"""import json, os, sys
-sha = "b" * 40
-fault = os.environ.get("FAULT")
-if sys.argv[-1] == "https://app.okou.ai/":
-    if fault != "no-serving-sha":
-        print(f'<meta name="okou-app-git-commit-sha" content="{sha}">')
-else:
-    assert sys.argv[-1] == f"https://static.okou.io/okou-app/{sha}/manifest.json"
-    print(json.dumps({
-        "version": 1, "commitSha": "c" * 40 if fault == "wrong-manifest" else sha,
-        "files": [] if fault == "empty-manifest" else [
-            {"path": "assets/index-Serving0.js.map"},
-            {"path": "assets/vendor-1-Reused00.js.map"},
-        ],
-    }))
-"""
-
 AWS = r"""import json, os, sys
 from pathlib import Path
 
@@ -134,9 +117,6 @@ class CleanupTest(unittest.TestCase):
         aws = self.root / "aws"
         aws.write_text(f"#!{sys.executable} -ISB\n" + AWS)
         aws.chmod(0o700)
-        curl = self.root / "curl"
-        curl.write_text(f"#!{sys.executable} -ISB\n" + CURL)
-        curl.chmod(0o700)
         self.git("init", "-q", "-b", "main")
         self.git("remote", "add", "origin", ".")
         self.protected = {}
@@ -313,25 +293,6 @@ class CleanupTest(unittest.TestCase):
             ),
             old,
         )
-
-    def test_serving_build_keeps_reused_maps_past_the_cutoff(self):
-        serving = {
-            "okou-app/assets/index-Serving0.js.map": OLD,
-            "okou-app/assets/vendor-1-Reused00.js.map": OLD,
-        }
-        objects = serving | {MAP: OLD}
-        self.assertEqual(self.collect(objects, "--dry-run"), objects)
-        self.assertIn("Would delete 1 standalone source map, 10 bytes", self.output)
-        self.assertEqual(self.collect(objects, "--apply", PAGE_SIZE="1"), serving)
-
-    def test_unknown_serving_build_prevents_cleanup(self):
-        objects = archive("0" * 40) | {MAP: OLD}
-        for fault in ("no-serving-sha", "wrong-manifest", "empty-manifest"):
-            with self.subTest(fault=fault):
-                self.assertEqual(
-                    self.collect(objects, "--apply", FAULT=fault, success=False),
-                    objects,
-                )
 
     def test_republished_map_survives_page_recheck(self):
         first = {"okou-app/assets/a-AbCd1234.js.map": OLD}
