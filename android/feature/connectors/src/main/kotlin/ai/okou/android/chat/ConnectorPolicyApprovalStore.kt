@@ -328,49 +328,28 @@ internal constructor(
     private class PermissionUnavailable : Exception()
 
     private class PermissionBatchSession(val cardId: String, slugs: Set<String>) {
-        private data class CompletedGroup(val version: Long, val rows: List<PermissionRow>)
-
         private val lock = Any()
         private val versions =
             HashMap<String, Long>(slugs.size).apply {
                 for (slug in slugs) put(slug, 0L)
             }
-        private val completed = HashMap<String, CompletedGroup>(slugs.size)
-        private var trackedInvalidation = false
-
-        private fun resetAll() {
-            for (slug in versions.keys) {
-                versions[slug] = versions.getValue(slug) + 1L
-            }
-            completed.clear()
-        }
+        private val completed = HashMap<String, List<PermissionRow>>(slugs.size)
 
         fun invalidateAll() {
             synchronized(lock) {
-                resetAll()
-                trackedInvalidation = true
+                for (slug in versions.keys) {
+                    versions[slug] = versions.getValue(slug) + 1L
+                }
+                completed.clear()
             }
         }
 
         fun invalidateSlugs(affected: Set<String>) {
             synchronized(lock) {
-                var matched = false
                 for (slug in affected) {
                     val current = versions[slug] ?: continue
                     versions[slug] = current + 1L
                     completed.remove(slug)
-                    matched = true
-                }
-                if (matched) trackedInvalidation = true
-            }
-        }
-
-        fun reconcilePending() {
-            synchronized(lock) {
-                if (trackedInvalidation) {
-                    trackedInvalidation = false
-                } else {
-                    resetAll()
                 }
             }
         }
@@ -380,22 +359,19 @@ internal constructor(
         fun record(slug: String, startedVersion: Long, rows: List<PermissionRow>) {
             synchronized(lock) {
                 if (versions[slug] == startedVersion) {
-                    completed[slug] = CompletedGroup(startedVersion, rows)
+                    completed[slug] = rows
                 }
             }
         }
 
         fun cached(slug: String, now: Instant): List<PermissionRow>? =
             synchronized(lock) {
-                val saved = completed[slug]
-                when {
-                    saved == null -> null
-                    saved.version != versions[slug] ||
-                        saved.rows.any { it.grant?.isActive(now) == false } -> {
-                        completed.remove(slug)
-                        null
-                    }
-                    else -> saved.rows
+                val saved = completed[slug] ?: return null
+                if (saved.any { it.grant?.isActive(now) == false }) {
+                    completed.remove(slug)
+                    null
+                } else {
+                    saved
                 }
             }
     }
@@ -461,13 +437,10 @@ internal constructor(
         val grouped = action.items.groupBy { it.slug }
         val session = PermissionBatchSession(id, grouped.keys)
         synchronized(activePermissionBatches) { activePermissionBatches.add(session) }
-        var attempt = 0
         val rows =
             try {
                 readWithBoundedRetry(canRead) {
-                    if (attempt++ > 0 && book.cards.takePending(id)) {
-                        session.reconcilePending()
-                    }
+                    book.cards.takePending(id)
                     loadPermissionsAttempt(grouped, session)
                 }
             } finally {
