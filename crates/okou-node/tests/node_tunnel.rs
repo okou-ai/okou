@@ -742,6 +742,7 @@ async fn concurrent_script_execs_complete_without_unexpected_eof() {
                     match kind {
                         exec_codec::STARTED => started = true,
                         exec_codec::STDOUT => stdout.extend_from_slice(&payload),
+                        exec_codec::STDERR => {}
                         exec_codec::EXIT => {
                             let exit: exec_codec::ExitPayload =
                                 serde_json::from_slice(&payload).unwrap();
