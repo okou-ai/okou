@@ -415,8 +415,7 @@ internal constructor(
     private suspend fun loadWithRetry(id: String, entry: Entry, canRead: () -> Boolean): Entry {
         val review =
             when (val action = entry.action) {
-                is MemberApproval ->
-                    readWithBoundedRetry(canRead) { loadMember(id, entry, action) }
+                is MemberApproval -> readWithBoundedRetry(canRead) { loadMember(id, entry, action) }
                 is Permissions -> loadPermissionsWithRetry(id, entry, action, canRead)
             } ?: return entry.withChosenDuration(null).copy(phase = Phase.Unavailable)
         return review.copy(
@@ -518,17 +517,16 @@ internal constructor(
                                         if (requests.any { !review.supports(it.name) }) {
                                             throw PermissionUnavailable()
                                         }
-                                        val groupRows =
-                                            requests.map { item ->
-                                                PermissionRow(
-                                                    item,
-                                                    review.label,
-                                                    review.icon,
-                                                    review.description(item.name),
-                                                    review.defaultDecision(item.name),
-                                                    review.grants[item.name],
-                                                )
-                                            }
+                                        val groupRows = requests.map { item ->
+                                            PermissionRow(
+                                                item,
+                                                review.label,
+                                                review.icon,
+                                                review.description(item.name),
+                                                review.defaultDecision(item.name),
+                                                review.grants[item.name],
+                                            )
+                                        }
                                         session.record(slug, startedVersion, groupRows)
                                         slug to groupRows
                                     }

@@ -166,7 +166,9 @@ class ConnectorPermissionBatchRetryTest {
                 val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
                 val slug =
                     checkNotNull(
-                        body.getValue("target").jsonObject["connectorSlug"]
+                        body
+                            .getValue("target")
+                            .jsonObject["connectorSlug"]
                             ?.jsonPrimitive
                             ?.contentOrNull,
                     )
@@ -471,6 +473,8 @@ class ConnectorPermissionBatchRetryTest {
         assertEquals(1, env.api.grantReads("github"))
         assertEquals(1, env.api.catalogReads("slack"))
         assertEquals(1, env.api.grantReads("slack"))
+        env.policy.deactivate(immediateId)
+        runCurrent()
 
         // Transient 503 followed by terminal 404 stops without consuming the remaining retry.
         val retry404Id = cardId(4)
@@ -568,6 +572,8 @@ class ConnectorPermissionBatchRetryTest {
         assertEquals(1, env.api.grantReads("linear"))
         assertEquals(2, env.api.catalogReads("slack"))
         assertEquals(2, env.api.grantReads("slack"))
+        env.policy.deactivate(scopedId)
+        runCurrent()
 
         // Broad permission invalidation during backoff revalidates all completed groups.
         val broadId = cardId(7)
@@ -628,6 +634,8 @@ class ConnectorPermissionBatchRetryTest {
         assertEquals(2, env.api.grantReads("github"))
         assertEquals(2, env.api.catalogReads("slack"))
         assertEquals(2, env.api.grantReads("slack"))
+        env.policy.deactivate(expiredId)
+        runCurrent()
 
         // If the expired grant was renewed on the server before retry, revalidation observes it.
         val renewedId = cardId(9)
@@ -716,8 +724,7 @@ class ConnectorPermissionBatchRetryTest {
     }
 
     @Test
-    fun partialWriteRecheckAndRetryFollowupStartFreshAndReuseWithinOwnRetry() =
-        withBatchEnv { env ->
+    fun partialWriteRecheckAndRetryFollowupStartFreshAndReuseOnRetry() = withBatchEnv { env ->
         val id = cardId(11)
         val request = batchReq(duration = Dur.Day)
         env.policy.activate(id, request)
