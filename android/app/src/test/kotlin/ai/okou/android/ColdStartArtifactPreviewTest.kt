@@ -157,7 +157,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                         SearchArtifactPreviewHost(
                             model = model,
                             searchArtifactId = fixture.slides.id,
-                            openingMode = ArtifactPreviewMode.Presentation,
+                            openingMode = ArtifactPreviewMode.HostedWeb,
                         )
                     }
                     val loading = tag("artifact_preview_loading")
@@ -184,7 +184,7 @@ internal class ColdStartArtifactPreviewTest : ActivityComposeFixture() {
                         grantResponse.countDown()
                         waitMainIdle {
                             owner.observePreview(fixture.slides.id).value?.content is
-                                ArtifactContent.HostedPresentation
+                                ArtifactContent.HostedWeb
                         }
                         advance(32)
                         loading.assertIsDisplayed()

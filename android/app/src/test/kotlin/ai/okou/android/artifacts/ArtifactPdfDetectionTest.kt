@@ -710,14 +710,14 @@ class ArtifactPdfDetectionTest {
             model.select(artifactId)
             assertEquals(Kind.File, model.await<Content.Text>(artifactId).item?.kind)
 
-            // 4. Convert PDF to hosted site while closed -> reopening renders website cover.
+            // 4. Convert PDF to hosted site while closed -> reopening loads hosted web preview.
             model.select(siteConvertedId)
             model.await<Content.Pdf>(siteConvertedId)
 
             model.select(null)
             siteMode = true
             model.select(siteConvertedId)
-            val actualKind = model.await<Content.WebsiteCover>(siteConvertedId).item?.kind
+            val actualKind = model.await<Content.HostedWeb>(siteConvertedId).item?.kind
             assertEquals(Kind.Website, actualKind)
         }
     }

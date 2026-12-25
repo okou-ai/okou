@@ -113,8 +113,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             assertFalse(
                 ArtifactPreviewState(pptxId, info.item, problem = ArtifactProblem.Denied).isHosted,
             )
-            val hosted =
-                ArtifactPreviewEntry(pptxId, info.item.title, item = info.item).isHostedPresentation
+            val hosted = ArtifactPreviewEntry(pptxId, info.item.title, item = info.item).isHosted
             assertFalse(hosted)
             compose.withViewModelStore { viewModels ->
                 val model =
@@ -178,7 +177,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         compose.runWithManualClock {
             compose.setOkouContent {
                 CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
-                    PresentationViewerPage(
+                    HostedWebViewerPage(
                         preview = preview,
                         description = "Slides",
                         modifier = Modifier.fillMaxSize(),
@@ -310,7 +309,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             assertTrue(loaded.isHosted)
             assertFalse(loaded.isFullScreenMedia)
             val webView = checkNotNull(activeWebView())
-            assertTrue(webView is PresentationWebView)
+            assertTrue(webView is HostedArtifactWebView)
             val layoutParams = checkNotNull(webView.layoutParams)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.width)
             assertEquals(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
@@ -333,7 +332,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     @Test
     fun hostedPresentationRestoresScrollWithoutRecomposingOnScroll() {
         val url = "https://slides.okou.app/deck".toHttpUrl()
-        val content = ArtifactContent.HostedPresentation(url, remainingRetries = 2)
+        val content = ArtifactContent.HostedWeb(url, remainingRetries = 2)
         val preview = ArtifactPreviewState("slides", item = null, content = content)
         val counter = PreviewCompositionCounter()
         val restoration = StateRestorationTester(compose)
@@ -345,7 +344,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 onDispose { handle.dispose() }
             }
             OkouTheme(false) {
-                PresentationViewerPage(
+                HostedWebViewerPage(
                     preview,
                     "Slides",
                     Modifier,
@@ -450,7 +449,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         var observedMoves = 0
         var settledPage = 1
         var scrollInProgress = false
-        class ControllablePresentationWebView(context: Context) : PresentationWebView(context) {
+        class ControllableHostedWebView(context: Context) : HostedArtifactWebView(context) {
             private var moveCount = 0
 
             override fun canScrollHorizontally(direction: Int): Boolean =
@@ -498,7 +497,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                     1 ->
                         AndroidView(
                             modifier = Modifier.fillMaxSize().testTag("presentation_webview"),
-                            factory = { ControllablePresentationWebView(it) },
+                            factory = { ControllableHostedWebView(it) },
                         )
                     else -> Box(Modifier.fillMaxSize()) { Text("Next item") }
                 }
@@ -813,8 +812,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             saveLauncher = saveLauncher,
             scopeTitle = if (standalone) "Presentations" else null,
             standalone =
-                if (standalone) StandalonePreviewOptions(ArtifactPreviewMode.Presentation)
-                else null,
+                if (standalone) StandalonePreviewOptions(ArtifactPreviewMode.HostedWeb) else null,
             actions = rememberArtifactPreviewActions(),
         )
     }

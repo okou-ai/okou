@@ -61,19 +61,19 @@ class ArtifactPreviewRecoveryTest {
     }
 
     @Test
-    fun aWebsiteWithoutACoverSaysSoAndOpensInTheBrowser() {
-        val url = "https://fixture.okou.app/".toHttpUrl()
-        val site = ArtifactItem("site", "Release site", ArtifactKind.Website, null)
+    fun anUnsupportedWebArtifactOffersToOpenInTheBrowser() {
+        val url = "https://app.okou.ai/share/threads/share-1".toHttpUrl()
+        val shared = ArtifactItem("share-1", "Shared thread", ArtifactKind.SharedConversation, null)
         show(
             ArtifactPreviewState(
-                site.id,
-                site,
-                ArtifactInfo(site, null, ArtifactResource.Site(url), browserUrl = url),
-                content = ArtifactContent.WebsiteCover(null),
+                shared.id,
+                shared,
+                ArtifactInfo(shared, null, ArtifactResource.Unsupported, browserUrl = url),
+                content = ArtifactContent.Unsupported,
             ),
         )
 
-        compose.onNodeWithText("No preview is available for this website").assertIsDisplayed()
+        compose.onNodeWithText("No preview is available for this file").assertIsDisplayed()
         compose.onNodeWithText("Open in browser").assertIsDisplayed().performClick()
         assertEquals(1, browsed)
     }

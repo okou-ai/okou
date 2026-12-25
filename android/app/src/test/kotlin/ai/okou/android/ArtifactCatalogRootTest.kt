@@ -111,6 +111,19 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
 
     protected fun websiteView(): WebView? = onIdle { compose.activity.window.decorView.website() }
 
+    protected fun commitWebsite(
+        view: WebView = checkNotNull(websiteView()),
+        url: String = checkNotNull(loadedWebsiteUrl()),
+        finish: Boolean = true,
+        scrollToY: Int? = null,
+        expectedScrollY: Int? = null,
+    ) = compose.runOnIdle {
+        view.webViewClient.onPageCommitVisible(view, url)
+        if (finish) view.webViewClient.onPageFinished(view, url)
+        if (scrollToY != null) view.scrollTo(0, scrollToY)
+        if (expectedScrollY != null) assertEquals(expectedScrollY, view.scrollY)
+    }
+
     internal fun openArtifactsHub() {
         tag("workspace_search_entry").performClick()
         selectTab("Artifacts")
@@ -136,6 +149,7 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
 
     protected fun openWebsite(fixture: ArtifactApiFixture) {
         openFilteredItem(fixture, "Websites", fixture.site.title)
+        awaitUrl(::loadedWebsiteUrl)
         waitDesc("Open in browser")
     }
 
@@ -342,10 +356,6 @@ private fun hasCustomAction(label: String) =
         node.config.contains(SemanticsActions.CustomActions) &&
             node.config[SemanticsActions.CustomActions].any { it.label == label }
     }
-
-private fun verticalScrollParent(child: SemanticsMatcher) =
-    hasAnyDescendant(child) and
-        SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
 
 internal fun ArtifactCatalogRootTestFixture.clickAfter(label: String) {
     awaitAnyMatch(hasText(label)).performClick()
@@ -646,23 +656,19 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h640dp")
     fun deletingAnEarlierRowKeepsTheOpenWebsiteReadingPosition() {
-        val artifactApiFixture =
-            ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 680))
-        val api = installAndOpen(HUB, artifactApiFixture, clickItem = { it.site.title })
-        val cover = hasTestTag("artifact_website_cover")
-        val displayed = awaitMatch(cover)
-        val top = displayed.bounds().top
-        node(verticalScrollParent(cover)).scrollBy(180f)
-        val reading = displayed.bounds()
-        assertTrue(reading.top < top)
+        val fixture = ArtifactApiFixture(app.fixture)
+        val api = installAndOpen(HUB, fixture, clickItem = { it.site.title })
+        awaitUrl(::loadedWebsiteUrl)
+        val view = checkNotNull(websiteView())
+        commitWebsite(view, scrollToY = 48, expectedScrollY = 48)
         actionsFor(api.checklist.title)
         clickAfter("Delete")
         awaitText("Delete artifact?")
         text("Delete").performClick()
         awaitRemovedFromCatalog(api.checklist.id)
         waitTextGone("Delete artifact?")
-        displayed.assertIsDisplayed()
-        assertEquals(reading, displayed.bounds())
+        assertTrue(websiteView() === view)
+        compose.runOnIdle { assertEquals(48, view.scrollY) }
     }
 
     @Test
@@ -3284,19 +3290,6 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         closeArtifactActions()
     }
 
-    private fun commitWebsite(
-        view: WebView = checkNotNull(websiteView()),
-        url: String = checkNotNull(loadedWebsiteUrl()),
-        finish: Boolean = true,
-        scrollToY: Int? = null,
-        expectedScrollY: Int? = null,
-    ) = compose.runOnIdle {
-        view.webViewClient.onPageCommitVisible(view, url)
-        if (finish) view.webViewClient.onPageFinished(view, url)
-        if (scrollToY != null) view.scrollTo(0, scrollToY)
-        if (expectedScrollY != null) assertEquals(expectedScrollY, view.scrollY)
-    }
-
     private fun assertSurfaceFillsPreviewBelowToolbar() =
         surfaceBounds().also { surfaceBounds ->
             val toolbarBounds = tag("artifact_image_toolbar").bounds()
@@ -3444,7 +3437,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             advanceFrame()
             waitMainIdle {
                 artifactModel.observePreview(fixture.slides.id).value?.content is
-                    ArtifactContent.HostedPresentation
+                    ArtifactContent.HostedWeb
             }
             advanceFrame()
             checkNotNull(websiteView())
@@ -3632,13 +3625,6 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             .apply { install() }
             .also(::openWebsite)
 
-    private fun awaitFourByThreeCover(): DpRect {
-        return awaitTagNode("artifact_website_cover").bounds().also { bounds ->
-            assertEquals(20.dp, bounds.left)
-            assertEquals(bounds.width.value * 4f / 3f, bounds.height.value, 1f)
-        }
-    }
-
     @Test
     fun browserReturnKeepsManualFocusWhenWebsiteAccessIsLost() {
         val release = CountDownLatch(1)
@@ -3666,7 +3652,9 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         withInputMode(release) {
             val fixture = ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 320))
             openLinkedWebsite(fixture)
-            val bounds = awaitFourByThreeCover()
+            val initialUrl = checkNotNull(loadedWebsiteUrl())
+            val view = checkNotNull(websiteView())
+            commitWebsite(view, initialUrl)
             val browser = browserAction()
             browser.performClick()
             assertExternalBrowserLaunched("https://fixture.okou.app/")
@@ -3676,20 +3664,21 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             resumeArtifactRoute()
             awaitLatch(recheckStarted, "site recheck started")
             browser.assertIsFocused()
-            assertEquals(bounds, tag("artifact_website_cover").bounds())
+            assertTrue(websiteView() === view)
             release.countDown()
             awaitText("Source unavailable")
-            assertMissing(browser, tag("artifact_website_cover"))
+            assertMissing(browser)
+            assertNull(websiteView())
             tag("artifact_preview_title").assertIsDisplayed()
             desc("Back").focus().assertIsFocused()
         }
     }
 
     @Test
-    fun linkedWebsiteWithoutCoverKeepsItsActionWhenNoBrowserIsAvailable() {
+    fun linkedWebsiteLoadsInWebViewAndKeepsItsActionWhenNoBrowserIsAvailable() {
         val fixture = ArtifactApiFixture(app.fixture)
         openLinkedWebsite(fixture)
-        tag("artifact_website_cover").assertDoesNotExist()
+        assertNotNull(websiteView())
         assertTrue(fixture.requestedSiteCovers.isEmpty())
         val application = shadowOf(compose.activity.application)
         compose.runOnIdle { application.checkActivities(true) }
@@ -3710,6 +3699,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         app.fixture.historyReply = "[${fixture.site.title}](https://fixture.okou.app/)"
         startChat(fixture)
         clickAfter(fixture.site.title)
+        awaitUrl(::loadedWebsiteUrl)
         waitDesc("Open in browser")
     }
 
@@ -3722,19 +3712,16 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun chatResourceSourceReturnsToTheSameWebsiteReadingPosition() {
-        val fixture = ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 680))
+        val fixture = ArtifactApiFixture(app.fixture)
         installAndOpen(RESOURCES, fixture, clickItem = { it.site.title })
-        val website = hasTestTag("artifact_website_cover")
-        waitExists(website)
-        val initial = node(website).bounds()
-        node(verticalScrollParent(website)).scrollBy(56f)
-        val start = node(website).bounds()
-        assertTrue(start.top < initial.top)
+        awaitUrl(::loadedWebsiteUrl)
+        val initialView = checkNotNull(websiteView())
+        commitWebsite(initialView, scrollToY = 48, expectedScrollY = 48)
         openSource()
         tag("conversation").assertIsDisplayed()
         backToPreview()
-        waitExists(website)
-        assertEquals(start, node(website).bounds())
+        awaitUrl(::loadedWebsiteUrl)
+        commitWebsite(expectedScrollY = 48)
         tag("artifact_preview_title").assertTextEquals(fixture.site.title)
     }
 
@@ -3774,7 +3761,8 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         desc("Back to artifact preview").assertIsDisplayed()
         setSourceHidden(24, true)
         waitDesc("Open in browser")
-        val viewport = desc(fixture.site.title).assertIsFocused()
+        node(toolbarMore()).assertIsFocused()
+        val viewport = desc(fixture.site.title)
         openArtifactActions()
         awaitText("Details")
         val source = hasText("View source conversation")
@@ -3795,18 +3783,17 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun websiteCoverUsesItsOriginalRatioAndOpensTheCanonicalAddressExternally() {
+    fun websitePreviewFillsViewportAndOpensTheCanonicalAddressExternally() {
         val longTitle =
             "A deliberately long website title that keeps its full accessible name in the preview"
         val fixture = openSite(cover = testPngBytes(240, 320), title = longTitle)
-        val _ = awaitFourByThreeCover()
+        assertSurfaceFillsPreviewBelowToolbar()
         val title = tag("artifact_preview_title").assertTextContains(fixture.site.title)
         val layout = title.textLayoutResult()
         assertEquals(1, layout.lineCount)
         assertEquals(TextOverflow.MiddleEllipsis, layout.layoutInput.overflow)
         assertEquals(64.dp, tag("artifact_image_toolbar").bounds().height)
-        assertNull(websiteView())
-        assertEquals(1, fixture.requestedSiteGrants.size)
+        assertEquals(fixture.requestedSiteGrants.single(), loadedWebsiteUrl())
         val open = browserAction()
         open.performClick()
         assertExternalBrowserLaunched("https://fixture.okou.app/")
@@ -3815,48 +3802,37 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun unavailableWebsiteCoverLeavesMetadataAndBrowserActionInPlace() {
-        val release = CountDownLatch(1)
+    fun websiteIgnoresBrokenCoverAndClearsBrowserActionWhenGrantIsMissing() {
         val fixture =
             ArtifactApiFixture(app.fixture, websiteCover = byteArrayOf(1)).apply {
-                siteCoverResponse = {
-                    release.waitOrFail()
-                    httpStatusResponse(404)
-                }
+                siteCoverResponse = { httpStatusResponse(404) }
                 install()
             }
-        val loading = hasTestTag("artifact_preview_surface")
-        releaseLatches(release) {
-            openWebsite(fixture)
-            waitMainIdle { fixture.requestedSiteCovers.isNotEmpty() }
-            waitExists(loading)
-        }
-        awaitText("No preview is available for this website")
-        tag("artifact_website_cover").assertDoesNotExist()
+        openWebsite(fixture)
+        assertEquals(fixture.requestedSiteGrants.single(), loadedWebsiteUrl())
         tag("artifact_preview_title").assertTextContains(fixture.site.title).assertIsDisplayed()
         awaitSource()
-        assertNull(websiteView())
-        text("No preview is available for this website").assertIsDisplayed()
-        browserAction().assertIsEnabled()
-        text("Open in browser").assertEnabledAndClick()
+        browserAction().assertEnabledAndClick()
         assertExternalBrowserLaunched("https://fixture.okou.app/")
         assertEquals(1, fixture.requestedSiteGrants.size)
+        failPath("/api/host/sites/fixture/preview", 404)
+        resumeArtifactRoute()
+        awaitText("Source unavailable")
+        assertNull(websiteView())
+        assertOnlySourceAction()
+        tag("artifact_preview_title").assertTextContains(fixture.site.title).assertIsDisplayed()
     }
 
     @Test
-    fun failedWebsiteRefreshKeepsTheCoverAndReadingPosition() {
-        val fixture = openSite(cover = testPngBytes(240, 680))
-        val website = hasTestTag("artifact_website_cover")
-        val displayedCover = awaitMatch(website)
-        val topBounds = displayedCover.bounds()
-        node(verticalScrollParent(website)).scrollBy(180f)
-        val readingBounds = displayedCover.bounds()
-        assertTrue(readingBounds.top < topBounds.top)
+    fun failedWebsiteRefreshKeepsTheDocumentAndReadingPosition() {
+        val fixture = openSite()
+        val view = checkNotNull(websiteView())
+        commitWebsite(view, scrollToY = 48, expectedScrollY = 48)
         failPath("/api/artifacts/catalog/${fixture.site.id}", 503, "0")
         resumeArtifactRoute()
         // The read has exhausted its retries when the preview reports the failure.
         waitExists(hasText("Couldn’t load preview"))
-        displayedCover.assertIsDisplayed()
-        assertEquals(readingBounds, displayedCover.bounds())
+        assertTrue(websiteView() === view)
+        compose.runOnIdle { assertEquals(48, view.scrollY) }
     }
 }

@@ -204,26 +204,27 @@ without overlaying `Preview only` on PDF pages.
 
 ## Presentation viewer
 
-Both Android and iOS render hosted HTML presentations in an isolated ephemeral
-HTTPS web viewer with no app tokens, cookies, or native bridge, restricting
-in-view navigation to the content's own origin and handing user-activated
-external links off to the system browser.
+Both Android and iOS render hosted HTML presentations and hosted websites in an
+isolated ephemeral HTTPS web viewer with no app tokens, cookies, or native
+bridge, restricting in-view navigation to the content's own origin and handing
+user-activated external links off to the system browser.
 
 ### Platform differences (Presentation viewer)
 
 - **Android:**
-  - Renders hosted HTML presentations full-viewport (`0dp` stage padding, `16:9`
-    `250ms` shimmering skeleton `Loading preview…`, isolated HTTPS presentation
-    origin with no app tokens or native bridge, same-origin navigation only,
-    deferred activation behind overlays, scroll preservation across refreshes).
-    Hosted websites use a static server cover rather than an embedded web view
-    (see [Artifacts](artifacts.md#preview-framing-and-containers)).
+  - Renders both hosted HTML presentations and hosted websites full-viewport
+    (`0dp` stage padding, `16:9` `250ms` shimmering skeleton `Loading preview…`,
+    isolated HTTPS content origin with no app tokens or native bridge,
+    same-origin navigation in-view, user-activated external `http`/`https` and
+    `mailto:` links handed off to Custom Tabs / mail apps without entering the
+    authenticated web view, deferred activation behind overlays, scroll
+    preservation across refreshes).
   - File-backed `.pptx` files use the standard summary fallback card.
   - Places `Open in browser` in the toolbar (opening the authorized preview URL
     in Custom Tabs and restoring focus to it on return). Reports refresh
-    failures while a slide deck remains visible in a bottom `FloatingControl`
+    failures while a hosted page remains visible in a bottom `FloatingControl`
     pill. Hands off horizontal swipes to the pager only at horizontal scroll
-    edges (keeping vertical scroll and pinch zoom inside the presentation).
+    edges (keeping vertical scroll and pinch zoom inside the hosted web view).
   - If the viewer receives a certificate warning, even for an embedded resource,
     cancel the load and show `Couldn’t load preview` immediately. Do not offer a
     bypass or automatically retry on resume. A new authorization received after
@@ -264,8 +265,9 @@ external links off to the system browser.
     status kept inside `Details` without overlaying the video canvas.
   - Verify PDF password unlocking, link confirmation, pager locking, and
     restricted `Preview only` status kept inside `Details` without overlaying
-    PDF pages; verify hosted presentation isolation and shimmering vs.
-    reduced-motion media skeletons.
+    PDF pages; verify hosted website and presentation WebView isolation,
+    user-activated external link handoff to Custom Tabs / mail apps, and
+    shimmering vs. reduced-motion media skeletons.
   - Verify a certificate error alone ends presentation loading and a later
     authorized preview remains usable if the previous load reports more errors.
 - On iOS:

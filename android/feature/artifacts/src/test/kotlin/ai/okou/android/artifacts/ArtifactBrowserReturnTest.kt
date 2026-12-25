@@ -43,7 +43,7 @@ class ArtifactBrowserReturnTest {
             item.id,
             item,
             ArtifactInfo(item, null, ArtifactResource.Site(url), browserUrl = url),
-            content = ArtifactContent.WebsiteCover(null),
+            content = ArtifactContent.HostedWeb(url, remainingRetries = 0),
         )
 
     @Test

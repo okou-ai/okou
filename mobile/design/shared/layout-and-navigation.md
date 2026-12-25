@@ -221,8 +221,8 @@ platforms.
     death, the transient web view does not restore and returns to the
     underlying native screen.
   - **Session isolation & navigation safety:** Isolate web session storage from
-    hosted presentation previews and clear it on fresh sign-in handoff,
-    sign-out, or account reset. Keep in-view navigation strictly on Okou's
+    hosted website and presentation previews and clear it on fresh sign-in
+    handoff, sign-out, or account reset. Keep in-view navigation strictly on Okou's
     first-party web origin without ever exposing Web sign-in or sign-up forms;
     route external links and popups to Custom Tabs (and `mailto:` to email
     apps). On session transfer failure, auth redirect, network/TLS error, or
