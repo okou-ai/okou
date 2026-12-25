@@ -120,7 +120,11 @@ class MessageArtifactCoversTest {
             }
         }
         val covers =
-            MessageArtifactCovers(api.artifacts, backgroundScope) { ArtifactProblem.Temporary }
+            MessageArtifactCovers(
+                api.artifacts,
+                backgroundScope,
+                onFailure = { ArtifactProblem.Temporary },
+            )
         val sized = covers.awaitCover(refWithSize, withPicture = false)
         assertEquals(MessageCoverStatus.Missing, sized.status)
         assertEquals("report.csv", sized.filename)
@@ -159,7 +163,11 @@ class MessageArtifactCoversTest {
             }
         }
         val covers =
-            MessageArtifactCovers(api.artifacts, backgroundScope) { ArtifactProblem.Temporary }
+            MessageArtifactCovers(
+                api.artifacts,
+                backgroundScope,
+                onFailure = { ArtifactProblem.Temporary },
+            )
         val slide = covers.awaitCover(slideRef, maxHeight = 360)
         assertEquals(MessageCoverStatus.Ready, slide.status)
         assertEquals(1048576L, slide.sizeBytes)
