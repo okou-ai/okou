@@ -227,27 +227,39 @@ class OkouOutlinedTextFieldTest {
     fun okouOutlinedTextFieldSupportingHeightAnimationDefersToLayoutPhase() {
         val platformScale = mutableFloatStateOf(1f)
         val errorMessage = mutableStateOf<String?>(null)
-        var placeholderCompositions = 0
+        var frameCompositions = 0
         renderThemedField(width = 180.dp, platformScale = platformScale) {
-            OkouOutlinedTextField(
-                state = remember { TextFieldState() },
+            val state = remember { TextFieldState() }
+            OkouOutlinedFieldFrame(
                 label = "Name",
-                modifier = Modifier.testTag("animated_field"),
-                placeholder = {
-                    SideEffect { placeholderCompositions++ }
-                    Text("Name")
-                },
+                showLabel = true,
                 supportingText = errorMessage.value,
+                reserveSupportingSpace = true,
                 supportingReferences = listOf("Required"),
                 isError = errorMessage.value != null,
-            )
+                minInputHeight = OutlinedTextFieldDefaults.MinHeight,
+                modifier = Modifier.testTag("animated_field"),
+            ) { fieldModifier, labelContent, supportingContent ->
+                SideEffect { frameCompositions++ }
+                OutlinedTextField(
+                    state = state,
+                    modifier = fieldModifier,
+                    textStyle = okouFormInputStyle(),
+                    labelPosition = TextFieldLabelPosition.Above(),
+                    label = labelContent,
+                    supportingText = supportingContent,
+                    isError = errorMessage.value != null,
+                    shape = OkouTextFieldDefaults.shape,
+                    colors = OkouTextFieldDefaults.colors(),
+                )
+            }
         }
         val field = compose.onNodeWithTag("animated_field")
         val initialHeight = field.height()
         compose.withManualClock {
             trigger { errorMessage.value = wrappedError }
             compose.drawFrame()
-            val afterExpandStart = placeholderCompositions
+            val afterExpandStart = frameCompositions
             val heights =
                 List(6) {
                     compose.drawFrame()
@@ -260,7 +272,7 @@ class OkouOutlinedTextFieldTest {
                 "Expected animated height between $initialHeight and $settledHeight, saw $heights",
                 heights.any { it > initialHeight && it < settledHeight },
             )
-            assertEquals(afterExpandStart, placeholderCompositions)
+            assertEquals(afterExpandStart, frameCompositions)
         }
     }
 

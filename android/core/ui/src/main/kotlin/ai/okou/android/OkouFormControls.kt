@@ -355,7 +355,7 @@ fun OkouFormFieldSupport(
 }
 
 @Composable
-private fun OkouOutlinedFieldFrame(
+internal fun OkouOutlinedFieldFrame(
     label: String,
     showLabel: Boolean,
     supportingText: String?,

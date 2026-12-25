@@ -8,6 +8,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
@@ -158,7 +159,7 @@ class PreviewPullToDismissTest {
                     CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                         key(pageKey) {
                             OkouPreviewWindowPage(onDismissed = { dismissed++ }) { close ->
-                                dismiss = close
+                                SideEffect { dismiss = close }
                                 Preview {}
                             }
                         }
@@ -173,9 +174,13 @@ class PreviewPullToDismissTest {
             compose.mainClock.advanceTimeBy(OkouMotion.pageMillis.toLong() + 100L)
             compose.waitForIdle()
             assertEquals(0.dp, compose.onNodeWithTag("preview").getUnclippedBoundsInRoot().top)
+            assertEquals(0, dismissed)
 
             // Keep Compose MotionDurationScale at 1f so only rememberReducedMotion() snaps.
-            compose.runOnIdle { platformScale.floatValue = 0f }
+            compose.runOnIdle {
+                platformScale.floatValue = 0f
+                Snapshot.sendApplyNotifications()
+            }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
             compose.runOnIdle { checkNotNull(dismiss).invoke() }
@@ -184,7 +189,10 @@ class PreviewPullToDismissTest {
             assertEquals(1, dismissed)
 
             // A fresh window opened under reduced motion starts at rest with no off-screen frame.
-            compose.runOnIdle { pageKey++ }
+            compose.runOnIdle {
+                pageKey++
+                Snapshot.sendApplyNotifications()
+            }
             compose.mainClock.advanceTimeByFrame()
             assertEquals(0.dp, compose.onNodeWithTag("preview").getUnclippedBoundsInRoot().top)
         } finally {
