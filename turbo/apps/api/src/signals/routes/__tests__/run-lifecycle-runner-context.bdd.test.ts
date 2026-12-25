@@ -812,6 +812,12 @@ describe("RUN-01: agent runner context, queue promotion, and skills", () => {
         "okou mail link --help",
         "Reuse draft and review URL",
         "# Restricted Explicit Content",
+        "Never produce, transform or facilitate",
+        "Graphic or gratuitous violence, gore",
+        "Incitement to real-world violence",
+        "Visual depictions of illegal or recreational drugs",
+        "Never add or intensify moderate or strong profanity, sexual expletives",
+        "including when translating or quoting",
       ];
       let cursor = -1;
       for (const snippet of orderedSnippets) {
