@@ -1047,8 +1047,9 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
 
             val observedFailures = mutableListOf<Pair<Boolean, SettingsRefreshFailure?>>()
 
-            fun hasFailure(): Boolean =
-                observedFailures.any { (unavailable, notice) -> unavailable || notice != null }
+            fun hasFailure(): Boolean = observedFailures.any { (unavailable, notice) ->
+                unavailable || notice != null
+            }
 
             val collector =
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
