@@ -82,6 +82,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -1467,15 +1468,18 @@ class SessionModel(
                 requireCurrent(ticket, snapshot)
                 authentication.refresh(session)
                 requireCurrent(ticket, snapshot)
-                val memberships = authentication.memberships(session)
-                requireCurrent(ticket, snapshot)
-                val invitations = authentication.pendingInvitations(session)
-                requireCurrent(ticket, snapshot)
-                EntryWorkspaces(
-                    memberships = memberships,
-                    invitations = invitations,
-                    canCreateWorkspace = canCreateWorkspace(session),
-                )
+                coroutineScope {
+                    val memberships = async { authentication.memberships(session) }
+                    val invitations = async { authentication.pendingInvitations(session) }
+                    val resolvedMemberships = memberships.await()
+                    val resolvedInvitations = invitations.await()
+                    requireCurrent(ticket, snapshot)
+                    EntryWorkspaces(
+                        memberships = resolvedMemberships,
+                        invitations = resolvedInvitations,
+                        canCreateWorkspace = canCreateWorkspace(session),
+                    )
+                }
             },
         ) ?: throw CancellationException("Workspace entry retired")
     }
