@@ -367,8 +367,9 @@ class MailDraftModelTest {
             drafts[id] = draft
         }
 
-        override fun batchMembers(): Map<String, MailDraft?> =
-            drafts.mapValues { (id, draft) -> draft.takeUnless { id in unavailableBatchMembers } }
+        override fun batchMembers(): Map<String, MailDraft?> = drafts.mapValues { (id, draft) ->
+            draft.takeUnless { id in unavailableBatchMembers }
+        }
 
         override suspend fun get(id: String): MailDraft {
             reads += id
