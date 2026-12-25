@@ -77,7 +77,7 @@ internal fun phonePath(path: String): List<String> {
     if (path == "/" || path == "~" || path == "~/") return emptyList()
     require(path.startsWith('/') || path.startsWith("~/"))
     val parts = path.removePrefix("~").drop(1).split('/')
-    require(parts.size <= 32 && parts.all(::validFileName))
+    require(parts.size <= MaxPhonePathDepth && parts.all(::validFileName))
     return parts
 }
 

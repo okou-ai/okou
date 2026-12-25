@@ -9,9 +9,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
+// The opaque mount is the first path component, even when searching from home.
+internal const val MaxPhonePathDepth = 32
 private const val MaxEntries = 4096
 private const val MaxDirectories = 128
 private val skippedDirectories = setOf("node_modules", "dist", "build", "target")
+
+// Still resolve the parent and probe for truncation at the last addressable level.
+private fun childLimit(depth: Int, budget: Int) = if (depth < MaxPhonePathDepth) budget else 0
 
 internal fun directoryListing(
     path: String,
@@ -43,14 +48,15 @@ internal fun DocumentTree.listFolders(
     path: String,
     relative: List<String>,
 ): JsonObject {
+    val limit = childLimit(1 + relative.size, MaxEntries)
     val directories =
-        children(resolve(relative), MaxEntries + 1) { name, directory ->
+        children(resolve(relative), limit + 1) { name, directory ->
             directory && validFileName(name) && !name.startsWith('.')
         }
     return directoryListing(
         path,
-        directories.take(MaxEntries).map { it.name to "$path/" + it.name },
-        directories.size > MaxEntries,
+        directories.take(limit).map { it.name to "$path/" + it.name },
+        directories.size > limit,
     )
 }
 
@@ -115,9 +121,11 @@ internal fun searchFolders(
         }
         val dir = pending.removeFirst()
         val parent = dir.document ?: dir.tree.resolve(relative)
-        val rows = dir.tree.children(parent, budget + 1)
-        if (rows.size > budget) truncated = true
-        for (row in rows.take(budget)) {
+        val depth = 1 + relative.size + dir.prefix.count { it == '/' }
+        val available = childLimit(depth, budget)
+        val rows = dir.tree.children(parent, available + 1)
+        if (rows.size > available) truncated = true
+        for (row in rows.take(available)) {
             budget--
             if (
                 !validFileName(row.name) ||
@@ -127,7 +135,7 @@ internal fun searchFolders(
                 continue
             val path = dir.prefix + row.name
             if (row.directory) {
-                if (relative.size + path.count { it == '/' } < 30)
+                if (depth + 1 < MaxPhonePathDepth)
                     pending.add(dir.copy(prefix = "$path/", document = row))
                 else truncated = true
             }

@@ -79,7 +79,10 @@ internal class PhoneFilesTest {
     private var secondName = "Projects"
     private var onRootQuery: (() -> Unit)? = null
 
-    private fun installProvider(listedSize: Long? = null) {
+    private fun installProvider(
+        listedSize: Long? = null,
+        subfolders: Map<String, String> = emptyMap(),
+    ) {
         val note = File(context.cacheDir, "note.txt").apply { writeText("hello") }
         val provider =
             object : DocumentsProvider() {
@@ -90,7 +93,8 @@ internal class PhoneFilesTest {
 
                 override fun isChildDocument(parentDocumentId: String, documentId: String) =
                     when (parentDocumentId) {
-                        "r" -> documentId in listOf("sub", "file")
+                        "r" ->
+                            documentId in listOf("sub", "file") || documentId in subfolders.values
                         "second" -> documentId == "other"
                         "sub" -> documentId == "file"
                         else -> false
@@ -104,6 +108,7 @@ internal class PhoneFilesTest {
                             "sub" -> "Reports"
                             "file" -> "note.txt"
                             "other" -> "note.pdf"
+                            in subfolders.values -> id
                             else -> throw FileNotFoundException()
                         }
                     newRow()
@@ -163,6 +168,7 @@ internal class PhoneFilesTest {
                                 if (duplicate) document("file")
                             }
                         }
+                        subfolders[parentDocumentId]?.let { document(it) }
                     }
 
                 override fun openDocument(
@@ -368,6 +374,38 @@ internal class PhoneFilesTest {
             assertFalse("length" in result)
             assertEquals("hello", checkNotNull(read.read()).decodeToString())
             assertNull(read.read())
+        } finally {
+            phone.deactivate()
+        }
+    }
+
+    @Test
+    fun listingAndSearchStopAtTheLastAddressableFolder() = runTest {
+        val names = (1..32).map { "folder$it" }
+        installProvider(subfolders = (listOf("r") + names).zipWithNext().toMap())
+        val phone = PhoneFolders({ context }, "test-depth")
+        val selection = phone.inspectSelection(tree, flags, null)
+        phone.add(selection, true)
+        phone.activate(Long.MAX_VALUE)
+        val session = checkNotNull(phone.session)
+        val parent = "/${selection.entry.folder.mount}/" + names.take(30).joinToString("/")
+        fun search(path: String) =
+            session.transfer().open("search", path, ""","q":"","limit":10""").body
+        try {
+            val child = "$parent/folder31"
+            val listed = session.transfer().open("list", parent).body
+            val only = listed.getValue("directories").jsonArray.single().jsonObject
+            assertEquals(child, only.getValue("path").jsonPrimitive.content)
+            val hit = search(parent).getValue("items").jsonArray.single().jsonObject
+            assertEquals("folder31", hit.getValue("path").jsonPrimitive.content)
+            val last = session.transfer().open("list", child).body
+            assertTrue(last.getValue("directories").jsonArray.isEmpty())
+            assertTrue(last.getValue("truncated").jsonPrimitive.boolean)
+            val results = search(child)
+            assertTrue(results.getValue("items").jsonArray.isEmpty())
+            assertTrue(results.getValue("truncated").jsonPrimitive.boolean)
+            assertEquals(404, session.transfer().open("list", "$parent/missing").status)
+            assertEquals(400, session.transfer().open("list", "$child/folder32").status)
         } finally {
             phone.deactivate()
         }
