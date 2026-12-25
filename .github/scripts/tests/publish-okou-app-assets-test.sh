@@ -109,7 +109,7 @@ publish_assets() {
   PATH="${fake_bin}:$PATH" \
     MOCK_AWS_LOG="$aws_log" \
     MOCK_OBJECT_STORE="$object_store" \
-    bash "$script" \
+    bash "$script" "$@" \
       https://test.r2.example \
       test-bucket \
       "$assets_directory"
@@ -218,5 +218,41 @@ grep -Fq 'app assets directory contains no publishable assets' <<< "$output" ||
   fail "map-only assets directory failure diagnostic was lost"
 [[ ! -s "$aws_log" ]] ||
   fail "map-only assets directory issued unexpected R2 requests"
+
+# A bad map must stop the release before any part of the set is made public.
+assets_directory="${test_root}/release/assets"
+mkdir -p "$assets_directory"
+manifest="${test_root}/release/manifest.json"
+entry="index-AbCd1234.js"
+chunk="vendor-1-EfGh5678.js"
+printf '//# sourceMappingURL=%s.map\n' "$chunk" > "$assets_directory/$chunk"
+printf '{}\n' > "$assets_directory/$chunk.map"
+printf '{"files":[{"path":"assets/%s"},{"path":"assets/%s.map"},{"path":"assets/%s"}]}\n' \
+  "$chunk" "$chunk" "$entry" > "$manifest"
+
+assert_rejected_maps() {
+  if publish_assets --source-maps-only > /dev/null 2>&1; then
+    fail "production accepted $1"
+  fi
+  [[ ! -s "$aws_log" ]] || fail "production started uploading with $1"
+}
+assert_rejected_maps "a vendor map but no entry map"
+printf '//# sourceMappingURL=%s.map\n' "$entry" > "$assets_directory/$entry"
+assert_rejected_maps "a missing entry map"
+printf '{}\n' > "$assets_directory/$entry.map"
+assert_rejected_maps "a map outside the manifest"
+printf '{"files":[{"path":"assets/%s"},{"path":"assets/%s.map"},{"path":"assets/%s"},{"path":"assets/%s.map"}]}\n' \
+  "$chunk" "$chunk" "$entry" "$entry" > "$manifest"
+printf '//# sourceMappingURL=wrong.js.map\n' > "$assets_directory/$chunk"
+assert_rejected_maps "a mismatched sourceMappingURL"
+printf '//# sourceMappingURL=%s.map\n' "$chunk" > "$assets_directory/$chunk"
+for publication in release repeat; do
+  : > "$aws_log"
+  publish_assets --source-maps-only > /dev/null
+  [[ "$(wc -l < "$aws_log")" -eq 2 ]] || fail "$publication must only write the two maps"
+  for name in "$entry" "$chunk"; do
+    assert_put "okou-app/assets/$name.map" 'application/json'
+  done
+done
 
 echo "publish okou app assets tests passed"

@@ -80,6 +80,10 @@ export default defineConfig(({ command }) => ({
   },
   envPrefix: ["VITE_", "PUBLIC_"],
   worker: {
+    // The old eight-character keys contain JS rewritten after hashing by sentry-cli.
+    rolldownOptions: {
+      output: { entryFileNames: "assets/[name]-[hash:16].js" },
+    },
     plugins: () => {
       return [
         workerDomGlobalsPlugin(),
@@ -101,12 +105,12 @@ export default defineConfig(({ command }) => ({
     clientDescriptorsPlugin(),
     applicationResourcePriorityHtmlPlugin(),
     // Tags bundles with the application key for the runtime third-party filter.
-    // Uploads happen only in release-please.yml, so the build never uploads.
+    // Vite emits the public maps. Keep Sentry's Debug ID injection and upload off.
     sentryVitePlugin({
       applicationKey: SENTRY_APPLICATION_KEY,
       telemetry: false,
       release: { create: false },
-      sourcemaps: { disable: "disable-upload" },
+      sourcemaps: { disable: true },
     }),
   ],
   server: {
@@ -117,7 +121,7 @@ export default defineConfig(({ command }) => ({
   },
   build: {
     outDir: "dist",
-    // Source maps feed `sentry-cli sourcemaps inject` and the release upload.
+    // Keep the relative sourceMappingURL next to each production chunk.
     sourcemap: true,
     rolldownOptions: {
       preserveEntrySignatures: false,
