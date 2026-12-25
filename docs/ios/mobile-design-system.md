@@ -933,7 +933,7 @@ python3 ios/scripts/sync-design-tokens.py --check
 python3 ios/scripts/sync-design-assets.py --check
 python3 ios/scripts/sync-workspace-assets.py --check
 python3 ios/scripts/sync-okou-avatar.py --check
-python3 scripts/check-mobile-design-docs.py
+python3 .github/scripts/checks/check-mobile-design-docs.py
 xcrun swift-format lint --strict --recursive ios/Okou ios/OkouTests ios/Push
 ```
 

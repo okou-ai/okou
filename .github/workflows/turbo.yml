@@ -121,7 +121,8 @@ jobs:
       skip: ${{ steps.release.outputs.skip }}
       lookup-failed: ${{ steps.release.outputs.lookup-failed }}
       turbo-ts-checks-needed: ${{ steps.ts-checks.outputs.turbo-ts-checks-needed }}
-      ios-only: ${{ steps.ts-checks.outputs.ios-only }}
+      deploy-app-needed: ${{ steps.ts-checks.outputs.deploy-app-needed }}
+      runtime-api-compat-needed: ${{ steps.ts-checks.outputs.runtime-api-compat-needed }}
       browser-contract: ${{ steps.ts-checks.outputs.browser-contract }}
       job-ref: ${{ steps.set-job-ref.outputs.job-ref }}
       runner-image-job-ref: ${{ steps.set-job-ref.outputs.runner-image-job-ref }}
@@ -1422,7 +1423,7 @@ jobs:
         needs.preflight.result == 'success' &&
         (
           needs.preflight.outputs.skip == 'true' ||
-          needs.preflight.outputs.ios-only == 'false'
+          needs.preflight.outputs.deploy-app-needed == 'true'
         ) &&
         github.actor != 'dependabot[bot]' &&
         (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -2655,7 +2656,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     needs: [preflight]
-    if: github.event_name != 'push' && needs.preflight.outputs.skip != 'true'
+    if: github.event_name != 'push' && needs.preflight.outputs.skip != 'true' && needs.preflight.outputs.runtime-api-compat-needed == 'true'
     # Blocking for Desktop-, iOS- and Android-owned routes (docs/deployment-compatibility.md#desktop-contract-gate);
     # Runner, Guest Agent, and MITM findings only warn.
     container:
@@ -2992,10 +2993,10 @@ jobs:
           fi
           CF_APP_SKIP_ALLOWED=""
           RUNTIME_API_COMPAT_SKIP_ALLOWED=""
-          if [ "${{ needs.preflight.outputs.ios-only }}" = "true" ]; then
+          if [ "${{ needs.preflight.outputs.deploy-app-needed }}" = "false" ]; then
             CF_APP_SKIP_ALLOWED="true"
           fi
-          if [ "$EVENT_NAME" = "push" ]; then
+          if [ "$EVENT_NAME" = "push" ] || [ "${{ needs.preflight.outputs.runtime-api-compat-needed }}" = "false" ]; then
             RUNTIME_API_COMPAT_SKIP_ALLOWED="skipped"
           fi
           SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED="skipped"

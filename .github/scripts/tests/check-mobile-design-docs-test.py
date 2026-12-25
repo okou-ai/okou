@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
-    "design_docs_audit", Path(__file__).with_name("check-mobile-design-docs.py")
+    "design_docs_audit",
+    Path(__file__).resolve().parents[1] / "checks" / "check-mobile-design-docs.py",
 )
 audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
@@ -432,6 +433,11 @@ class DesignDocsAuditTest(unittest.TestCase):
             }
         )
         self.assertEqual(0, audit.main(["check-mobile-design-docs.py", str(root)]))
+
+    def test_default_repo_root_points_to_repository(self):
+        root = audit.default_repo_root()
+        self.assertEqual(Path(__file__).resolve().parents[3], root)
+        self.assertTrue((root / "mobile/design/README.md").is_file())
 
 
 if __name__ == "__main__":

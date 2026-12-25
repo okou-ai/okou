@@ -388,6 +388,7 @@ ci_script_path_matches() {
     .github/scripts/checks/check-action-pins.py | \
     .github/scripts/checks/check-db-boundary.sh | \
     .github/scripts/checks/check-gitleaks-config.py | \
+    .github/scripts/checks/check-mobile-design-docs.py | \
     .github/scripts/checks/check-pr-ci-capacity.sh | \
     .github/scripts/checks/check-pr-title.sh | \
     .github/scripts/checks/check-product-names.py | \
