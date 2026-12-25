@@ -472,7 +472,8 @@ clears unmatched streaming previews; failure or stop keeps partial text visible.
 On normal completion, show a `>= 24`-unit finish row (`24` optical gap after
 final content or reply actions): one of the 8 shared mobile finish phrases with
 the localized completion time (serif italic `bodyMedium` in `OnSurfaceVariant`
-at `80%`) aligned to the reply's prose edge, then a `1`-unit rule in `divider`
+at `80%` on Android and `50%` on iOS) aligned to the reply's prose edge, then a
+`1`-unit rule in `divider`
 at `40%` to the end (`8` gaps).
 
 Recommended follow-ups stand in the empty [composer](composer.md), never as

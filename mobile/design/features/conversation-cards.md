@@ -15,16 +15,22 @@ looks like a URL or Markdown remains a literal label; only its
 open. Keep quoted excerpts, invalid actions, share selection, and snapshot
 previews free of active links. Long press selects text.
 
-- **Streaming bare URLs:** Hold a bare URL at the active stream tail as plain
-  text until a clear boundary arrives (whitespace, unmatched closing delimiter,
-  table pipe, supported inline HTML tag, or finalized persistence) while
-  promoting closed Markdown links and closed emphasis wrappers immediately.
-- **Chat & message links:** Render inline chat links with a `message-circle`
-  icon (on Android, transparent `OnSurface` inline chips with `16dp` icon and
-  `4dp` gap), wrapping naturally, jumping to the target chat or message, and
+- **Streaming bare URLs:** On Android, hold a bare URL at the active stream tail
+  as plain text until a clear boundary arrives (whitespace, unmatched closing
+  delimiter, table pipe, supported inline HTML tag, or finalized persistence)
+  while promoting closed Markdown links and closed emphasis wrappers
+  immediately. On iOS, Markdown links parse directly while streaming, while
+  unclosed `html-preview` fences and streaming elicitation, mail-batch, and
+  one-run Gmail attachment card promotions stay deferred until settled.
+- **Chat & message links:** On Android, render inline chat links as transparent
+  `OnSurface` inline chips with a `16dp` `message-circle` icon and `4dp` gap,
+  wrapping naturally, jumping to the target chat, run, or message anchor, and
   restoring draft/anchor/focus on return (case-insensitive chat IDs; explain
-  unavailable targets in the source). Keep remote-device approval and Gmail
-  attachment picker/trigger links out of plain chat-jump routing.
+  unavailable targets in the source). On iOS, render inline chat links as
+  ordinary `link`-colored Markdown text links, routing chat and run anchors
+  in-app (presenting `Unable to open chat` when unavailable). Keep
+  remote-device approval and Gmail attachment picker/trigger links out of plain
+  chat-jump routing.
 - **External & provisional links:** External URLs and valid platform links
   without a native card use
   [External links](../shared/layout-and-navigation.md#external-links). During a
@@ -34,10 +40,15 @@ previews free of active links. Long press selects text.
   unavailable.
 - **Tables & invalid action links:** Inside Markdown tables, keep bare artifact
   and valid action links inline (invalid actions render as plain text). Outside
-  tables, render malformed, retired, cross-chat, or cross-member action URLs as
-  a read-only `Action unavailable` card using the shared summary/action card
-  container, omitting empty wrapper punctuation or quote borders around
-  standalone cards.
+  tables, Android renders malformed, retired, cross-chat, or cross-member action
+  URLs as a read-only `Action unavailable` card using the shared summary/action
+  card container, omitting empty wrapper punctuation or quote borders around
+  standalone cards. On iOS, invalid, cross-chat, or cross-member permission
+  links render a read-only `Permission request unavailable` card
+  (`shield-alert`), invalid or cross-chat elicitations and ineligible
+  plan-upgrade cards render `Action unavailable`, and other malformed or
+  cross-chat action URLs fall back to ordinary Markdown links without stripping
+  surrounding punctuation or quote borders.
 - **Artifacts in replies:** Keep artifact cards in reading order (including
   previewable inline links inside tables in the
   [reply preview sequence](artifacts.md#continuous-browsing)). Retain artifacts
@@ -713,17 +724,19 @@ and a primary filled `Choose file` button:
 
 ## Verification
 
-- Verify shared card behaviors on both Android and iOS: streaming bare URL
-  boundaries, table inline link preservation, `Action unavailable` cards,
-  result cards (`16:9` covers, `200 × 180` image tiles, image stacks,
-  collapsed-work `Deliverables` rail/sheet), Remote device single and batch
-  approvals, connector connect/reconnect and single/batch firewall permission
-  reviews, MCP tool grants / Google & Gmail approvals / inline & sheet forms /
-  saved-decision callback recovery, one-run Gmail attachments (`Allow once and
-  continue` disappearing when approved on Web, returning one chat input), Cloud
-  Browser authorization, and Codex usage reset idempotency.
+- Verify shared card behaviors on both Android and iOS: table inline link
+  preservation, result cards (`16:9` covers, `200 × 180` image tiles, image
+  stacks, collapsed-work `Deliverables` rail/sheet), Remote device single and
+  batch approvals, connector connect/reconnect and single/batch firewall
+  permission reviews, MCP tool grants / Google & Gmail approvals / inline &
+  sheet forms / saved-decision callback recovery, one-run Gmail attachments
+  (`Allow once and continue` disappearing when approved on Web, returning one
+  chat input), Cloud Browser authorization, and Codex usage reset idempotency.
 - On Android:
-  - Check that workflow recap connector names agree across summary and steps
+  - Verify streaming bare URL boundary holding, `message-circle` inline chat
+    chips (chat, run, and message anchors), and universal `Action unavailable`
+    fallback cards with wrapper/quote-border stripping; check that workflow
+    recap connector names agree across summary and steps
     with and without catalog data; verify the lower edge of the header opens
     the workflow, body stays independent, keyboard focus follows the header,
     card/toolbar gaps and step text selection work beside adjacent cards, and
@@ -743,7 +756,10 @@ and a primary filled `Choose file` button:
     wrapping/reachability across light/dark, compact height, and `320dp` at
     `200%` font scale.
 - On iOS:
-  - Verify Cloud Browser session summary card + approval sheet (`Extend lease`,
+  - Verify plain `link`-colored inline chat and run links (`Unable to open
+    chat` when unavailable), `Permission request unavailable` (`shield-alert`)
+    vs. `Action unavailable` card fallbacks, Cloud Browser session summary card
+    + approval sheet (`Extend lease`,
     `Open live view`, `Resume browser`, `Open on Web`), `Shell access` (`Allow
     for 1 hour` / `Deny` / `Revoke access`) alongside `Cloud Browser`
     (`Authorize`), `Banking access` card shipping without App Store suppression
