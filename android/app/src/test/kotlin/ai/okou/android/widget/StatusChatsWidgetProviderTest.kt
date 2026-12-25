@@ -59,6 +59,7 @@ class StatusChatsWidgetProviderTest {
     ): StatusChatsWidgetSnapshot =
         StatusChatsWidgetSnapshot(
             userId = "user-a",
+            sessionId = "session-a",
             workspaceId = "org-a",
             unreadCount = unreadCount,
             workingCount = workingCount,
@@ -125,9 +126,9 @@ class StatusChatsWidgetProviderTest {
 
             override suspend fun read(): StatusChatsWidgetSnapshot? = onRead()
 
-            override suspend fun write(snapshot: StatusChatsWidgetSnapshot) = Unit
+            override suspend fun write(snapshot: StatusChatsWidgetSnapshot): Boolean = true
 
-            override suspend fun clear() = Unit
+            override suspend fun clear(): Boolean = true
         }
 
     @Test

@@ -327,6 +327,7 @@ class StatusChatsWidgetOrderingTest {
     private fun privateSnapshot(): StatusChatsWidgetSnapshot =
         StatusChatsWidgetSnapshot(
             userId = "user-a",
+            sessionId = "session-a",
             workspaceId = "org-a",
             unreadCount = 1,
             workingCount = 0,

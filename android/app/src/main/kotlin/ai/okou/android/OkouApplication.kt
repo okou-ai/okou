@@ -282,6 +282,7 @@ open class OkouApplication :
             store = widgetSnapshotStore,
             untitledLabel = { ContextCompat.getString(this, UiR.string.composer_new) },
             onChanged = { snapshot -> StatusChatsWidgetProvider.refreshAll(this, snapshot) },
+            authentication = authentication,
         )
     }
 

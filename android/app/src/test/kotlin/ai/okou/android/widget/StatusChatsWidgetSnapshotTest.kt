@@ -2,19 +2,36 @@ package ai.okou.android.widget
 
 import ai.okou.android.LatchGate
 import ai.okou.android.SuspendGate
+import ai.okou.android.TestAuthentication
 import ai.okou.android.api.generated.*
+import ai.okou.android.auth.Authentication
+import ai.okou.android.auth.AuthenticationState
+import ai.okou.android.auth.MembershipAccess
+import ai.okou.android.auth.NativeSession
 import ai.okou.android.chat.*
 import ai.okou.android.entry.*
 import ai.okou.android.push.AndroidPushPayload
 import ai.okou.android.push.AndroidPushRunStatus as RunStatus
+import ai.okou.android.testAuthenticationState
 import ai.okou.android.widget.WidgetChatState as ChatState
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
+import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.*
 import org.junit.*
 import org.junit.Assert.*
@@ -63,10 +80,14 @@ class StatusChatsWidgetSnapshotTest {
         workingCount: Int = 0,
         updatedAtMillis: Long = 1_000L,
         chats: List<WidgetChatRow> = emptyList(),
+        userId: String = "user-a",
+        sessionId: String = "session-a",
+        workspaceId: String = "org-a",
     ): StatusChatsWidgetSnapshot =
         StatusChatsWidgetSnapshot(
-            userId = "user-a",
-            workspaceId = "org-a",
+            userId = userId,
+            sessionId = sessionId,
+            workspaceId = workspaceId,
             unreadCount = unreadCount,
             workingCount = workingCount,
             updatedAtMillis = updatedAtMillis,
@@ -428,6 +449,26 @@ class StatusChatsWidgetSnapshotTest {
         val corruptFile = temp.newFolder().resolve("corrupt.preferences_pb")
         corruptFile.writeBytes(byteArrayOf(0x00, 0x01, 0x7f, 0x55))
         withStore(corruptFile) { recovered -> assertNull(recovered.read()) }
+
+        val legacyV1File = temp.newFolder().resolve("legacy-v1.preferences_pb")
+        withFaultStore(legacyV1File) { raw, _ ->
+            raw.edit { prefs ->
+                prefs[stringPreferencesKey("snapshot")] =
+                    """
+                    {
+                      "version": 1,
+                      "userId": "user-a",
+                      "workspaceId": "org-a",
+                      "unreadCount": 1,
+                      "workingCount": 0,
+                      "updatedAtMillis": 1000,
+                      "chats": []
+                    }
+                    """
+                        .trimIndent()
+            }
+        }
+        withStore(legacyV1File) { legacy -> assertNull(legacy.read()) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -490,6 +531,448 @@ class StatusChatsWidgetSnapshotTest {
         assertEquals(listOf("t1"), store.read()?.chats?.map { it.threadId })
     }
 
+    @Test
+    fun failedClearClearsVisiblyDoesNotBlockSignOutAndRecoversAfterStorageRestores() = runTest {
+        val file = temp.newFolder().resolve("widget-clear-recovery.preferences_pb")
+        val privateChats =
+            ChatListUiState(
+                threads = listOf(homeSurfaceChat("t-private", "10:00:00", title = "private-A")),
+                confirmedAt = 1_000L,
+                indicators =
+                    Indicators(
+                        threads = mapOf("t-private" to IndicatorsThreadsValue.UNREAD),
+                        unreadAt = mapOf("t-private" to "2026-12-17T10:00:00Z"),
+                    ),
+            )
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val owner = Any()
+
+        // Scenario 1: direct publisher.clear() retry after HomeScreenSync.clearAndAwait failed I/O.
+        withFaultStore(file) { faultStore, snapshotStore ->
+            val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+            val publisher =
+                publisher(snapshotStore, onChanged = { refreshes += it }, ioDispatcher = dispatcher)
+            val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val sync =
+                HomeScreenSync(
+                    scope = syncScope,
+                    dynamicShortcuts = { null },
+                    widgetSnapshot = { publisher },
+                    projectionDispatcher = dispatcher,
+                )
+            try {
+                publisher.publish(identity, privateChats)
+                assertEquals(1, faultStore.updateCalls)
+                assertEquals("private-A", snapshotStore.read()?.chats?.single()?.title)
+
+                faultStore.failWrites = true
+                sync.clearAndAwait(owner)
+                assertEquals(2, faultStore.updateCalls)
+                assertNull(refreshes.last())
+                assertNull(snapshotStore.peekCached())
+                assertNull(snapshotStore.read())
+
+                // Once I/O recovers, publisher.clear() retries persistence and deduplicates after.
+                faultStore.failWrites = false
+                assertTrue(publisher.clear())
+                assertEquals(3, faultStore.updateCalls)
+                assertTrue(publisher.clear())
+                assertEquals(3, faultStore.updateCalls)
+            } finally {
+                sync.close()
+                syncScope.cancel()
+            }
+        }
+        withStore(file) { reopened -> assertNull(reopened.read()) }
+
+        // Scenario 2: repeated HomeScreenSync Clear (e.g. signingOut -> SignIn) retries disk wipe.
+        val syncRetryFile = temp.newFolder().resolve("widget-sync-retry.preferences_pb")
+        withFaultStore(syncRetryFile) { faultStore, snapshotStore ->
+            val publisher = publisher(snapshotStore, ioDispatcher = dispatcher)
+            val syncScope = CoroutineScope(SupervisorJob() + dispatcher)
+            val sync =
+                HomeScreenSync(
+                    scope = syncScope,
+                    dynamicShortcuts = { null },
+                    widgetSnapshot = { publisher },
+                    projectionDispatcher = dispatcher,
+                )
+            try {
+                publisher.publish(identity, privateChats)
+                faultStore.failWrites = true
+                sync.clearAndAwait(owner)
+                assertEquals(2, faultStore.updateCalls)
+
+                faultStore.failWrites = false
+                sync.clearAndAwait(owner)
+                assertEquals(3, faultStore.updateCalls)
+            } finally {
+                sync.close()
+                syncScope.cancel()
+            }
+        }
+        withStore(syncRetryFile) { reopened -> assertNull(reopened.read()) }
+    }
+
+    @Test
+    fun clearIfMismatchAndPublishRetryAfterPersistenceFailuresAndRejectSessionMismatch() = runTest {
+        val file = temp.newFolder().resolve("widget-mismatch-recovery.preferences_pb")
+        val confirmed = confirmedThread()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+
+        // Failed clear leaves persistence dirty; clearIfMismatch retries despite cached null.
+        withFaultStore(file) { faultStore, snapshotStore ->
+            val publisher = publisher(snapshotStore, ioDispatcher = dispatcher)
+            publisher.publish(identity, confirmed)
+            faultStore.failWrites = true
+            assertFalse(publisher.clear())
+            assertNull(snapshotStore.read())
+
+            faultStore.failWrites = false
+            assertTrue(publisher.clearIfMismatch(identity.copy(workspaceId = "org-b")))
+            assertEquals(3, faultStore.updateCalls)
+        }
+        withStore(file) { reopened -> assertNull(reopened.read()) }
+
+        // Transient read failure must not cache null as confirmed empty; mismatch clears disk.
+        val readFailFile = temp.newFolder().resolve("widget-read-fail.preferences_pb")
+        withStore(readFailFile) { writer ->
+            writer.write(widgetSnapshot(chats = listOf(widgetRow("t1", "Alpha", 1_000L))))
+        }
+        withFaultStore(readFailFile) { faultStore, snapshotStore ->
+            faultStore.failReads = true
+            assertNull(snapshotStore.read())
+            assertFalse(snapshotStore.hasCachedValue)
+
+            faultStore.failReads = false
+            val publisher = publisher(snapshotStore, ioDispatcher = dispatcher)
+            assertTrue(publisher.clearIfMismatch(identity.copy(sessionId = "session-b")))
+            assertEquals(1, faultStore.updateCalls)
+        }
+        withStore(readFailFile) { reopened -> assertNull(reopened.read()) }
+
+        // Failed write keeps dedup key unset so a subsequent identical publish retries persistence.
+        val writeFailFile = temp.newFolder().resolve("widget-write-fail.preferences_pb")
+        withFaultStore(writeFailFile) { faultStore, snapshotStore ->
+            val publisher = publisher(snapshotStore, ioDispatcher = dispatcher)
+            faultStore.failWrites = true
+            publisher.publish(identity, confirmed)
+            assertEquals(1, faultStore.updateCalls)
+
+            faultStore.failWrites = false
+            publisher.publish(identity, confirmed)
+            assertEquals(2, faultStore.updateCalls)
+        }
+        withStore(writeFailFile) { reopened ->
+            assertEquals(listOf("t1"), reopened.read()?.chats?.map { it.threadId })
+        }
+    }
+
+    @Test
+    fun pushReceiptRejectsAndClearsUnauthorizedPersistedSnapshot() = runTest {
+        val file = temp.newFolder().resolve("widget-push-auth.preferences_pb")
+        val initial =
+            widgetSnapshot(
+                unreadCount = 1,
+                chats = listOf(widgetRow("t-private", "private-A", 1_000L, ChatState.Unread)),
+            )
+        withStore(file) { writer -> assertTrue(writer.write(initial)) }
+
+        val auth = TestAuthentication(testAuthenticationState(workspace = "org-b"))
+        val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        withStore(file) { reopened ->
+            val failedAuth = TestAuthentication(AuthenticationState(failed = true))
+            val failedPublisher =
+                publisher(
+                    reopened,
+                    onChanged = { refreshes += it },
+                    ioDispatcher = dispatcher,
+                    authentication = failedAuth,
+                )
+            assertFalse(
+                failedPublisher.onRunPushReceived(
+                    payload(userId = "user-a", workspaceId = "org-a", title = "Secret update"),
+                ),
+            )
+            assertTrue(refreshes.isEmpty())
+            assertEquals(initial, reopened.read())
+        }
+        withStore(file) { reopened ->
+            val publisher =
+                publisher(
+                    reopened,
+                    onChanged = { refreshes += it },
+                    ioDispatcher = dispatcher,
+                    authentication = auth,
+                )
+            assertFalse(
+                publisher.onRunPushReceived(
+                    payload(userId = "user-a", workspaceId = "org-a", title = "Secret update"),
+                ),
+            )
+            assertEquals(listOf<StatusChatsWidgetSnapshot?>(null), refreshes)
+            assertNull(reopened.read())
+        }
+        withStore(file) { afterClear -> assertNull(afterClear.read()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun readCurrentEnforcesAuthClearsStaleDiskAndFailsClosedOnAuthErrors() = runTest {
+        val file = temp.newFolder().resolve("widget-cold-auth.preferences_pb")
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val expected =
+            widgetSnapshot(
+                unreadCount = 1,
+                chats = listOf(widgetRow("t-private", "private-A", 1_000L, ChatState.Unread)),
+            )
+
+        // Authorized match with membershipAccess = null or containing org-a displays titles.
+        withStore(file) { writer -> assertTrue(writer.write(expected)) }
+        for (authorizedState in
+            listOf(
+                testAuthenticationState(),
+                testAuthenticationState()
+                    .copy(
+                        membershipAccess =
+                            listOf(MembershipAccess("org-a", "org:member", emptyList())),
+                    ),
+            )) {
+            withStore(file) { reopened ->
+                val auth = TestAuthentication(authorizedState)
+                val subject = publisher(reopened, ioDispatcher = dispatcher, authentication = auth)
+                assertEquals(expected, subject.readCurrent())
+            }
+        }
+
+        // Auth init failure and timeout fail closed without deleting persisted data.
+        withStore(file) { reopened ->
+            val failedAuth = TestAuthentication(AuthenticationState(failed = true))
+            val subject =
+                publisher(reopened, ioDispatcher = dispatcher, authentication = failedAuth)
+            assertNull(subject.readCurrent())
+        }
+        withStore(file) { reopened ->
+            val pendingAuth = TestAuthentication(AuthenticationState(initialized = false))
+            val subject =
+                publisher(reopened, ioDispatcher = dispatcher, authentication = pendingAuth)
+            val deferred = async { subject.readCurrent(authReadyTimeoutMillis = 50L) }
+            advanceTimeBy(50L)
+            runCurrent()
+            assertNull(deferred.await())
+        }
+        withStore(file) { stillPersisted -> assertEquals(expected, stillPersisted.read()) }
+
+        // Definitively unauthorized states reject private titles and wipe stale persistence.
+        val unauthorizedStates =
+            listOf(
+                AuthenticationState(initialized = true),
+                testAuthenticationState().copy(complete = false),
+                testAuthenticationState()
+                    .copy(
+                        session = NativeSession("user-a", "session-a", "org-a", active = false),
+                    ),
+                testAuthenticationState()
+                    .copy(
+                        session =
+                            NativeSession(
+                                "user-a",
+                                "session-a",
+                                "org-a",
+                                active = true,
+                                choosingWorkspace = true,
+                            ),
+                    ),
+                testAuthenticationState(user = "user-b"),
+                testAuthenticationState(session = "session-b"),
+                testAuthenticationState(workspace = "org-b"),
+                testAuthenticationState(workspace = null),
+                testAuthenticationState().copy(membershipAccess = emptyList()),
+                testAuthenticationState()
+                    .copy(
+                        membershipAccess =
+                            listOf(MembershipAccess("org-b", "org:member", emptyList())),
+                    ),
+            )
+        for (unauthorized in unauthorizedStates) {
+            withStore(file) { writer -> assertTrue(writer.write(expected)) }
+            var clearedCallback = 0
+            withStore(file) { reopened ->
+                val auth = TestAuthentication(unauthorized)
+                val subject =
+                    publisher(
+                        reopened,
+                        onChanged = { if (it == null) clearedCallback++ },
+                        ioDispatcher = dispatcher,
+                        authentication = auth,
+                    )
+                assertNull(subject.readCurrent())
+                assertEquals(1, clearedCallback)
+                assertNull(reopened.read())
+            }
+            withStore(file) { afterClear -> assertNull(afterClear.read()) }
+        }
+
+        // Uninitialized auth settling to signed out while waiting also rejects and clears disk.
+        withStore(file) { writer -> assertTrue(writer.write(expected)) }
+        withStore(file) { reopened ->
+            val auth = TestAuthentication(AuthenticationState(initialized = false))
+            val subject = publisher(reopened, ioDispatcher = dispatcher, authentication = auth)
+            val readJob = async { subject.readCurrent() }
+            runCurrent()
+            auth.state.value = AuthenticationState(initialized = true)
+            assertNull(readJob.await())
+        }
+        withStore(file) { afterClear -> assertNull(afterClear.read()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun coldClearRetriesAfterIoFailureAndPublisherRewritesAfterUnauthorizedRead() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val confirmed = confirmedThread()
+        val privateSnapshot =
+            widgetSnapshot(
+                unreadCount = 1,
+                chats = listOf(widgetRow("t-private", "private-A", 1_000L, ChatState.Unread)),
+            )
+
+        // Failed clear inside readCurrent stays pending and retries on next read/render once I/O
+        // recovers, without extra writes afterward.
+        val retryFile = temp.newFolder().resolve("cold-clear-retry.preferences_pb")
+        withStore(retryFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withFaultStore(retryFile) { faultStore, snapshotStore ->
+            val signedOut = TestAuthentication(AuthenticationState(initialized = true))
+            val subject =
+                publisher(snapshotStore, ioDispatcher = dispatcher, authentication = signedOut)
+            faultStore.failWrites = true
+            assertNull(subject.readCurrent())
+            assertEquals(1, faultStore.updateCalls)
+
+            faultStore.failWrites = false
+            var rendered: StatusChatsWidgetSnapshot? = privateSnapshot
+            subject.renderCurrent { rendered = it }
+            assertNull(rendered)
+            assertEquals(2, faultStore.updateCalls)
+
+            assertNull(subject.readCurrent())
+            assertEquals(2, faultStore.updateCalls)
+        }
+        withStore(retryFile) { afterRetry -> assertNull(afterRetry.read()) }
+
+        // Failed cold clear is also retried by clearIfMismatch and onRunPushReceived after I/O
+        // recovers.
+        val mismatchFile = temp.newFolder().resolve("cold-clear-mismatch.preferences_pb")
+        withStore(mismatchFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withFaultStore(mismatchFile) { faultStore, snapshotStore ->
+            val orgBAuth = TestAuthentication(testAuthenticationState(workspace = "org-b"))
+            val subject =
+                publisher(snapshotStore, ioDispatcher = dispatcher, authentication = orgBAuth)
+            faultStore.failWrites = true
+            assertNull(subject.readCurrent())
+            assertEquals(1, faultStore.updateCalls)
+
+            faultStore.failWrites = false
+            assertTrue(subject.clearIfMismatch(identity.copy(workspaceId = "org-b")))
+            assertEquals(2, faultStore.updateCalls)
+        }
+        withStore(mismatchFile) { afterMismatch -> assertNull(afterMismatch.read()) }
+
+        val pushRetryFile = temp.newFolder().resolve("cold-clear-push-retry.preferences_pb")
+        withStore(pushRetryFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withFaultStore(pushRetryFile) { faultStore, snapshotStore ->
+            val signedOut = TestAuthentication(AuthenticationState(initialized = true))
+            val subject =
+                publisher(snapshotStore, ioDispatcher = dispatcher, authentication = signedOut)
+            faultStore.failWrites = true
+            assertFalse(subject.clear())
+            assertEquals(1, faultStore.updateCalls)
+
+            faultStore.failWrites = false
+            assertFalse(subject.onRunPushReceived(payload()))
+            assertEquals(2, faultStore.updateCalls)
+        }
+        withStore(pushRetryFile) { afterPush -> assertNull(afterPush.read()) }
+
+        // A newer authorized publish supersedes a pending clear and stays readable afterward.
+        val writeWinsFile = temp.newFolder().resolve("pending-clear-write-wins.preferences_pb")
+        withStore(writeWinsFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withFaultStore(writeWinsFile) { faultStore, snapshotStore ->
+            val auth = TestAuthentication(testAuthenticationState(workspace = "org-b"))
+            val subject = publisher(snapshotStore, ioDispatcher = dispatcher, authentication = auth)
+            faultStore.failWrites = true
+            assertFalse(subject.clear())
+
+            faultStore.failWrites = false
+            val orgBIdentity = identity.copy(workspaceId = "org-b")
+            subject.publish(orgBIdentity, confirmed)
+            assertEquals("org-b", subject.readCurrent()?.workspaceId)
+        }
+        withStore(writeWinsFile) { check -> assertEquals("org-b", check.read()?.workspaceId) }
+
+        // Unauthorized readCurrent clearing the store must not leave publish skipping an identical
+        // subsequent publish once authorized again.
+        val republishFile = temp.newFolder().resolve("unauthorized-republish.preferences_pb")
+        withStore(republishFile) { snapshotStore ->
+            val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+            val auth = TestAuthentication(testAuthenticationState())
+            val subject =
+                publisher(
+                    snapshotStore,
+                    onChanged = { refreshes += it },
+                    ioDispatcher = dispatcher,
+                    authentication = auth,
+                )
+            subject.publish(identity, confirmed)
+            assertEquals(1, refreshes.size)
+
+            auth.state.value = AuthenticationState(initialized = true)
+            assertNull(subject.readCurrent())
+            assertEquals(2, refreshes.size)
+            assertNull(refreshes.last())
+
+            auth.state.value = testAuthenticationState()
+            subject.publish(identity, confirmed)
+            assertEquals(3, refreshes.size)
+            assertEquals(listOf("t1"), snapshotStore.read()?.chats?.map { it.threadId })
+        }
+        withStore(republishFile) { reopened ->
+            assertEquals(listOf("t1"), reopened.read()?.chats?.map { it.threadId })
+        }
+
+        // Waiting for auth initialization must not block concurrent publish, and readCurrent
+        // must see the newer authorized snapshot without erasing it.
+        val concurrentFile = temp.newFolder().resolve("concurrent-authorized-write.preferences_pb")
+        withStore(concurrentFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withStore(concurrentFile) { reopened ->
+            val pendingAuth = TestAuthentication(AuthenticationState(initialized = false))
+            val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+            val subject =
+                publisher(
+                    reopened,
+                    onChanged = { refreshes += it },
+                    ioDispatcher = dispatcher,
+                    authentication = pendingAuth,
+                )
+            val readJob = async { subject.readCurrent() }
+            runCurrent()
+            assertTrue(readJob.isActive)
+
+            val orgBIdentity = identity.copy(workspaceId = "org-b")
+            subject.publish(orgBIdentity, confirmed)
+            assertEquals("org-b", reopened.read()?.workspaceId)
+
+            pendingAuth.state.value = testAuthenticationState(workspace = "org-b")
+            val resolved = readJob.await()
+            assertEquals("org-b", resolved?.workspaceId)
+            assertEquals(listOf("t1"), resolved?.chats?.map { it.threadId })
+            assertEquals(1, refreshes.size)
+            assertEquals("org-b", refreshes.single()?.workspaceId)
+        }
+        withStore(concurrentFile) { check -> assertEquals("org-b", check.read()?.workspaceId) }
+    }
+
     private suspend fun TestScope.withStore(
         file: File,
         block: suspend (DataStoreWidgetSnapshotStore) -> Unit,
@@ -503,12 +986,62 @@ class StatusChatsWidgetSnapshotTest {
         }
     }
 
+    private suspend fun TestScope.withFaultStore(
+        file: File,
+        block: suspend (FaultInjectingDataStore, DataStoreWidgetSnapshotStore) -> Unit,
+    ) {
+        val job = SupervisorJob(backgroundScope.coroutineContext[Job])
+        val scope = CoroutineScope(backgroundScope.coroutineContext + job)
+        try {
+            val raw =
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                    scope = scope,
+                    produceFile = { file },
+                )
+            val faultStore = FaultInjectingDataStore(raw)
+            block(faultStore, DataStoreWidgetSnapshotStore(faultStore))
+        } finally {
+            withContext(NonCancellable) { job.cancelAndJoin() }
+        }
+    }
+
     private fun publisher(
         store: WidgetSnapshotStore,
         onChanged: (StatusChatsWidgetSnapshot?) -> Unit = {},
         clock: () -> Long = System::currentTimeMillis,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    ) = StatusChatsWidgetPublisher(store, { "New chat" }, onChanged, clock, ioDispatcher)
+        authentication: Authentication? = null,
+    ) =
+        StatusChatsWidgetPublisher(
+            store,
+            { "New chat" },
+            onChanged,
+            clock,
+            ioDispatcher,
+            authentication,
+        )
+}
+
+internal class FaultInjectingDataStore(private val delegate: DataStore<Preferences>) :
+    DataStore<Preferences> {
+    @Volatile var failReads = false
+    @Volatile var failWrites = false
+    var updateCalls = 0
+        private set
+
+    override val data: Flow<Preferences> = flow {
+        if (failReads) throw IOException("Injected read failure")
+        emitAll(delegate.data)
+    }
+
+    override suspend fun updateData(
+        transform: suspend (Preferences) -> Preferences,
+    ): Preferences {
+        updateCalls++
+        if (failWrites) throw IOException("Injected write failure")
+        return delegate.updateData(transform)
+    }
 }
 
 internal class InMemoryWidgetSnapshotStore(
@@ -524,14 +1057,16 @@ internal class InMemoryWidgetSnapshotStore(
 
     override suspend fun read(): StatusChatsWidgetSnapshot? = current
 
-    override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
+    override suspend fun write(snapshot: StatusChatsWidgetSnapshot): Boolean {
         beforeWrite(snapshot)
         current = snapshot
         writeCount++
+        return true
     }
 
-    override suspend fun clear() {
+    override suspend fun clear(): Boolean {
         current = null
         clearCount++
+        return true
     }
 }

@@ -408,6 +408,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         val staleSnapshot =
             StatusChatsWidgetSnapshot(
                 userId = "user-a",
+                sessionId = "session-a",
                 workspaceId = "org-stale",
                 unreadCount = 1,
                 workingCount = 0,
@@ -823,16 +824,18 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
 
         override suspend fun read(): StatusChatsWidgetSnapshot? = latest
 
-        override suspend fun write(snapshot: StatusChatsWidgetSnapshot) {
+        override suspend fun write(snapshot: StatusChatsWidgetSnapshot): Boolean {
             latest = snapshot
             writeCount++
+            return true
         }
 
-        override suspend fun clear() {
+        override suspend fun clear(): Boolean {
             onClear?.invoke()
             latest = null
             clearCount++
             afterClear?.invoke()
+            return true
         }
     }
 
