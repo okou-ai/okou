@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
@@ -30,7 +31,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelStore
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
@@ -168,6 +171,7 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : ActivityComposeFixtu
                             host =
                                 OkouAppHost(
                                     settingsContent = { destination, _, _, _, _, openChat ->
+                                        val openChatScope = rememberCoroutineScope()
                                         Column {
                                             Text(
                                                 destination.name,
@@ -179,7 +183,9 @@ internal class ConversationMenuAndRecoveryReturnFocusTest : ActivityComposeFixtu
                                             ) {
                                                 Button(
                                                     onClick = {
-                                                        assertTrue(openChat(CHAT_IN_PROJECT))
+                                                        openChatScope.launch {
+                                                            assertNull(openChat(CHAT_IN_PROJECT))
+                                                        }
                                                     },
                                                     modifier =
                                                         Modifier.testTag("settings_open_second"),
