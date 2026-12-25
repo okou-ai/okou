@@ -394,24 +394,32 @@ public actor NodeProcessManager {
   }
 
   private func retryChrome(_ notice: String) {
-    chromeStatus = ChromeStatus(notice: notice)
+    guard chromeRetry == nil else { return }
+    // A closing port can emit another null snapshot after the stop acknowledgement.
+    // Keep accepting the new listener's reply until the retry actually runs.
+    chromeStatus.profiles = []
     chromeAttempt += 1
     let delay = restartPolicy.delay(attempt: chromeAttempt)
     chromeRetry = Task {
       do { try await Task.sleep(for: delay) } catch { return }
       guard !Task.isCancelled else { return }
       chromeRetry = nil
+      chromeExtensionID = nil
+      chromeStatus = ChromeStatus(notice: notice)
       startChromeIfNeeded()
     }
   }
 
-  private func suspendChrome() {
+  private func resetChromeRetry() {
     chromeRetry?.cancel()
     chromeRetry = nil
     chromeAttempt = 0
+  }
+
+  private func suspendChrome() {
+    resetChromeRetry()
     chromeStatus = ChromeStatus()
-    // A stop and a failed start both reply with a null extension. Serialize them
-    // so a fast reconnect cannot attribute the old listener's reply to the new one.
+    // Drain the old listener's snapshots before accepting profiles for the same ID again.
     if !isReady {
       awaitingChromeStop = false
     } else if chromeExtensionID != nil {
@@ -700,13 +708,17 @@ public actor NodeProcessManager {
     processGeneration += 1
     let generation = processGeneration
     do {
+      // Keep stdout order, including consecutive stop and start acknowledgements.
+      let (output, continuation) = AsyncStream<Data>.makeStream()
       process = try launcher(
-        { [weak self] line in
-          Task { await self?.handleOutput(line, generation: generation) }
-        },
-        { [weak self] in
-          Task { await self?.handleExit(generation: generation) }
-        })
+        { line in continuation.yield(line) },
+        { continuation.finish() })
+      Task { [weak self] in
+        for await line in output {
+          await self?.handleOutput(line, generation: generation)
+        }
+        await self?.handleExit(generation: generation)
+      }
       launchedAt = .now
       sendConfiguration()
     } catch {
@@ -728,11 +740,10 @@ public actor NodeProcessManager {
       if value["extension"].string == chromeExtensionID,
         let envelope = try? JSONDecoder().decode(ChromeProfileEnvelope.self, from: line)
       {
-        chromeAttempt = 0
+        resetChromeRetry()
         chromeStatus = ChromeStatus(profiles: envelope.profiles)
         chromeReady = true
-      } else if value["extension"].string == nil {
-        self.chromeExtensionID = nil
+      } else if value["extension"] == .null {
         chromeReady = false
         retryChrome("Could not start Chrome messaging. Retrying…")
       }

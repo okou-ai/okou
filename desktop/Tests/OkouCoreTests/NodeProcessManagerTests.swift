@@ -259,7 +259,7 @@ final class NodeProcessManagerTests: XCTestCase {
         resumed.fulfill()
       }
     }
-    let manager = makeManager(recorder)
+    let manager = NodeProcessManager(launcher: recorder.launch)
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
     let registration = try chromeRegistration()
@@ -268,6 +268,7 @@ final class NodeProcessManagerTests: XCTestCase {
     let connected = expectation(description: "Profile connected")
     let renamed = expectation(description: "Same profile renamed and idle")
     let cleared = expectation(description: "Permission loss cleared the profile")
+    let restored = expectation(description: "Profile restored after duplicate stop events")
     let closed = expectation(description: "The previous host's stream ended")
     let stream = await manager.configureChrome(registration)
     let updates = try XCTUnwrap(stream)
@@ -278,6 +279,7 @@ final class NodeProcessManagerTests: XCTestCase {
           XCTAssertEqual(row.id, profile)
           if row.name == "Work" && row.active == 1 { connected.fulfill() }
           if row.name == "Personal" && row.active == 0 { renamed.fulfill() }
+          if row.name == "Restored" { restored.fulfill() }
         } else {
           cleared.fulfill()
         }
@@ -319,6 +321,13 @@ final class NodeProcessManagerTests: XCTestCase {
     node.output(#"{"type":"chromeProfiles","extension":null,"profiles":[]}"#)
     await fulfillment(of: [resumed], timeout: 2)
     XCTAssertEqual(node.messages.last?["extension"].string, id)
+    // The disconnected port can publish another empty snapshot after the listener stopped.
+    node.output(#"{"type":"chromeProfiles","extension":null,"profiles":[]}"#)
+    node.output(
+      #"{"type":"chromeProfiles","extension":"\#(id)","profiles":[{"profileId":"\#(profile)","name":"Restored","active":0,"version":"0.1.0","compatible":true}]}"#
+    )
+    await fulfillment(of: [restored], timeout: 2)
+    XCTAssertEqual(node.messageTypes.filter { $0 == "chrome" }.count, 3)
     await manager.setHostId(UUID().uuidString)
     await fulfillment(of: [closed], timeout: 2)
     await manager.stop()
