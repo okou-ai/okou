@@ -9,6 +9,7 @@ import {
   Laptop,
   Monitor,
   SlidersHorizontal,
+  Smartphone,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
@@ -77,7 +78,11 @@ function DeviceDetails({
                 "min-w-0 flex-1 px-2 text-left font-normal text-foreground",
               )}
             >
-              <Laptop size={16} className="shrink-0" aria-hidden />
+              {connection.kind === "android" ? (
+                <Smartphone size={16} className="shrink-0" aria-hidden />
+              ) : (
+                <Laptop size={16} className="shrink-0" aria-hidden />
+              )}
               <span className="min-w-0 flex-1 truncate">
                 {connection.displayName}
               </span>

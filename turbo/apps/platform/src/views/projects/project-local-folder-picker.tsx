@@ -64,7 +64,7 @@ function desktopDeviceOptions(
   const options: DesktopDeviceOption[] = [];
   for (const device of devices) {
     const connection = device.connections[0];
-    if (!connection) {
+    if (!connection || connection.kind === "android") {
       continue;
     }
     options.push({

@@ -99,4 +99,24 @@ final class RemoteConsentTests: XCTestCase {
     let after = try await graph.get(card.outcome).value
     XCTAssertEqual(after, .revoked)
   }
+
+  func testMentionSuggestionsIncludeLinkedAndroidDevices() throws {
+    let phoneID = UUID().uuidString.lowercased()
+    let unlinkedID = UUID().uuidString.lowercased()
+    let data = Data(
+      """
+      [
+        {"id":"\(phoneID)","displayName":"Pixel","connections":[
+          {"id":"\(phoneID)","kind":"android","displayName":"Pixel"}
+        ]},
+        {"id":"\(unlinkedID)","displayName":"Pixel Draft","connections":[]}
+      ]
+      """.utf8)
+    let devices = try JSONDecoder().decode([ChatRemoteDevice].self, from: data)
+    let source = ComposerMentionSource(threads: [])
+    let suggestions = source.suggestions(for: "Pix", devices: devices)
+    XCTAssertEqual(
+      suggestions,
+      [ComposerMentionSuggestion(referenceID: phoneID, title: "Pixel", kind: .computer)])
+  }
 }

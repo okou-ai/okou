@@ -47,6 +47,7 @@ export function createComputerSuggestions(
           kind: "remote_device",
           id: device.id,
           title: device.displayName,
+          deviceKind: device.connections[0]?.kind,
         };
       });
     return rankMentionMatches(computers, range.query, SUGGESTIONS_PER_SOURCE);

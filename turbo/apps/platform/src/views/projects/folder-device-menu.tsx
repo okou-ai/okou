@@ -21,6 +21,7 @@ import { formatLocalDateTime } from "../../i18n/format.ts";
 import { openThreadRemote$ } from "../../signals/chat-page/panel-coordinator.ts";
 import type { ComposerSignals } from "../../signals/okou-page/composer-signals.ts";
 import { useViewSignal } from "@okouai/ui/components/ui/view-lifetime";
+import { canOpenBrowserPanel } from "../../signals/remote-device-directory.ts";
 import {
   deviceAccessAllowed,
   mountRemoteHostStatus$,
@@ -127,7 +128,7 @@ function DeviceMenuContent({
               {identity}
             </OfflineNode>
           </div>
-        ) : paired ? (
+        ) : canOpenBrowserPanel(device, paired) ? (
           <PopoverClose
             className="flex w-full items-center gap-2 rounded-md p-2 text-left hover:bg-state-hover"
             onClick={() => {

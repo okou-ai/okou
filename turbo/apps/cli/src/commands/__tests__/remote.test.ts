@@ -1281,6 +1281,7 @@ it("runs local-agent ls, read, approve, and deny through the Control daemon", as
               { service: "exec", action: "allow", expiresAt: null },
               { service: "fs", action: "allow", expiresAt: null },
             ],
+            resourcePolicy: { action: "allow", expiresAt: null },
           },
           {
             ...devices[1],
@@ -1631,6 +1632,135 @@ it("runs local-agent ls, read, approve, and deny through the Control daemon", as
     ).rejects.toThrow("process.exit called");
     expect(error.mock.calls.flat().join("\n")).toContain(
       "okou remote request-access",
+    );
+  } finally {
+    await new Promise<void>((resolve) => {
+      daemonServer.close(() => {
+        resolve();
+      });
+    });
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+it("uses the non-resources Control daemon for resource-less devices and rejects remote update uniformly", async () => {
+  vi.stubEnv(
+    "OKOU_TOKEN",
+    capturedRunToken(["computer-use:shell:write", "computer-use:update"]),
+  );
+  vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
+  const phoneId = "c0000000-0000-4000-8000-000000000009";
+  server.use(
+    http.get("http://localhost:3000/api/run/remote-devices/directory", () => {
+      return HttpResponse.json({
+        chatThreadId,
+        devices: [
+          {
+            id: phoneId,
+            displayName: "Pixel",
+            accessAllowed: true,
+            accessExpiresAt: null,
+            supportsTunnelV3: true,
+            serviceSessions: true,
+            services: [
+              { service: "exec", action: "allow", expiresAt: null },
+              { service: "fs", action: "allow", expiresAt: null },
+              { service: "forward", action: "ask", expiresAt: null },
+            ],
+            connections: [
+              {
+                id: phoneId,
+                displayName: "Pixel",
+                kind: "android",
+                lastSeenAt: null,
+              },
+            ],
+          },
+        ],
+      });
+    }),
+  );
+
+  const tempDir = mkdtempSync(join(tmpdir(), "okou-remote-android-daemon-"));
+  vi.stubEnv("TMPDIR", tempDir);
+  const key = await daemonKey(phoneId, "shared-control");
+  ensurePrivateDir(connectionDir(key));
+  const sockPath = daemonSocketPath(key);
+
+  let receivedCommand: string | undefined;
+  const daemonServer = createServer((socket) => {
+    let buf = "";
+    socket.on("data", (chunk) => {
+      buf += chunk.toString("utf8");
+      const newlineIdx = buf.indexOf("\n");
+      if (newlineIdx === -1) return;
+      const req = JSON.parse(buf.slice(0, newlineIdx)) as {
+        readonly type: string;
+        readonly command?: string;
+      };
+      if (req.type === "ping") {
+        socket.end(`${JSON.stringify({ ok: true })}\n`);
+        return;
+      }
+      if (req.type === "exec") {
+        receivedCommand = req.command;
+        socket.write(
+          `${JSON.stringify({
+            type: "created",
+            jobId: "job-android",
+            dir: tempDir,
+            stdoutPath: join(tempDir, "stdout"),
+            stderrPath: join(tempDir, "stderr"),
+            statusPath: join(tempDir, "status.json"),
+          })}\n`,
+        );
+        socket.end(
+          `${JSON.stringify({
+            type: "exited",
+            status: {
+              jobId: "job-android",
+              exitCode: 0,
+              signal: null,
+              timedOut: false,
+              stdoutBytes: 0,
+              stderrBytes: 0,
+              remoteStdoutPath: null,
+              remoteStderrPath: null,
+            },
+          })}\n`,
+        );
+        return;
+      }
+      socket.end(`${JSON.stringify({ ok: false, error: "unexpected" })}\n`);
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    daemonServer.once("error", reject);
+    daemonServer.listen(sockPath, () => {
+      daemonServer.off("error", reject);
+      resolve();
+    });
+  });
+
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("process.exit called");
+  });
+
+  try {
+    await createRemoteCommand().parseAsync(
+      ["exec", "--connection-id", phoneId, "--reason", "Check phone", "true"],
+      { from: "user" },
+    );
+    expect(receivedCommand).toBe("true");
+    expect(process.exitCode).toBe(0);
+
+    await expect(
+      createRemoteCommand().parseAsync(["update", phoneId], { from: "user" }),
+    ).rejects.toThrow("process.exit called");
+    expect(error.mock.calls.flat().join("\n")).toContain(
+      "Remote update unavailable. Update locally on the computer.",
     );
   } finally {
     await new Promise<void>((resolve) => {

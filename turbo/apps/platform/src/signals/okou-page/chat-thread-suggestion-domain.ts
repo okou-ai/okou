@@ -1,3 +1,4 @@
+import type { RemoteDeviceConnectionKind } from "@okouai/api-contracts/contracts/remote-devices";
 import type { Project } from "@okouai/api-contracts/validators/projects";
 
 export interface ChatThreadSuggestionRange {
@@ -18,6 +19,7 @@ export type ComposerChatThreadSuggestion =
       readonly kind: "remote_device";
       readonly id: string;
       readonly title: string;
+      readonly deviceKind?: RemoteDeviceConnectionKind;
       readonly project?: false;
     }
   | {

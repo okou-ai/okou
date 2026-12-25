@@ -57,6 +57,12 @@ internal class ComputerToolsUiTest {
         assertEquals(local.id, local.copy(sharedWithMe = true).routeId(link))
         assertEquals(local.id, local.copy(isAndroidHost = false).routeId(link))
         assertEquals("other-id", phoneRow("other-id").routeId(link))
+        assertTrue(link.allowsGrants(local))
+        assertFalse(PhoneLink.Loading.allowsGrants(local))
+        assertFalse(PhoneLink.ReadFailed.allowsGrants(local))
+        assertFalse(PhoneLink.Corrupt.allowsGrants(local))
+        assertFalse(link.canManageRemotely(local))
+        assertTrue(link.canManageRemotely(phoneRow("other-id")))
     }
 
     private fun testPhone(
@@ -263,7 +269,7 @@ internal class ComputerToolsUiTest {
             compose.onNodeWithTag("computer-rename-input").assertExists()
             compose.onNodeWithText("Cancel").performClick()
             compose.onNodeWithTag("computer-agent-access-row").performScrollTo().performClick()
-            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+            compose.onNodeWithText("Allow for 1 hour").assertIsEnabled()
             compose.onNodeWithText("Stop access and ask every time").performClick()
             compose.runOnIdle {
                 assertEquals(RemoteDevicePolicyChoice.Ask, service.policyCalls.single().third)
@@ -374,7 +380,7 @@ internal class ComputerToolsUiTest {
             compose.onNode(hasText("Go online") and hasAnyAncestor(isDialog())).performClick()
             compose.runOnIdle { runBlocking { engine.sendEvent(EmbeddedHostEvent.Ready) } }
             compose.onNodeWithTag("computer-agent-access-row").performScrollTo().performClick()
-            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+            compose.onNodeWithText("Allow for 1 hour").assertIsEnabled()
             compose.onNodeWithText("Stop access and ask every time").performClick()
             compose.onNodeWithText("Go offline").performScrollTo().performClick()
             slot.assertExists()

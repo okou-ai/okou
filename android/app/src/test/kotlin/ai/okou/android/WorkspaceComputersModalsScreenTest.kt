@@ -178,7 +178,7 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
     }
 
     @Test
-    fun linkedPhoneOffersManagementWithoutAComputerChatShortcut() {
+    fun linkedPhoneOffersManagementAndChatShortcut() {
         val phone =
             RemoteDeviceItem(
                 id = "phone",
@@ -188,18 +188,23 @@ internal class WorkspaceComputersModalsScreenTest : ActivityFileFixture() {
                 isAndroidHost = true,
             )
         val model = buildModel(DirectoryStub(listOf(phone)))
+        var selected: Pair<String, String>? = null
         compose.setOkouContent {
             WorkspaceHubStandalone(
                 initialType = WorkspaceSearchType.Computers,
                 initialComputerId = phone.id,
                 computers = model,
                 currentUserId = "user-1",
-                onNewComputerChat = { _, _ -> true },
+                onNewComputerChat = { id, name ->
+                    selected = id to name
+                    true
+                },
             )
         }
         tag("computer-manage").performClick()
-        assertDisplayed("Rename computer", "Delete computer")
-        text("New chat").assertDoesNotExist()
+        assertDisplayed("New chat", "Rename computer", "Delete computer")
+        text("New chat").performClick()
+        onIdle { org.junit.Assert.assertEquals(phone.id to phone.displayName, selected) }
     }
 
     @Test

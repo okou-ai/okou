@@ -1,7 +1,10 @@
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
-import type { RemoteDirectoryDevice } from "@okouai/api-contracts/contracts/remote-devices";
+import type {
+  RemoteDeviceConnectionKind,
+  RemoteDirectoryDevice,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { computed, type Computed } from "ccstate";
-import { remoteDeviceInventory$ } from "./remote-device-directory.ts";
+import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
 import { createRemoteHostDetail } from "./remote-devices.ts";
 
 export type ComputerSharing = "shared" | "sharedWithMe";
@@ -13,6 +16,7 @@ export type ComputerSharing = "shared" | "sharedWithMe";
  */
 export interface ComputerSignals {
   readonly connectionId: string;
+  readonly kind$: Computed<Promise<RemoteDeviceConnectionKind | null>>;
   readonly name$: Computed<Promise<string | null>>;
   readonly sharing$: Computed<Promise<ComputerSharing | null>>;
   /**
@@ -35,7 +39,7 @@ export function computerSharing(
 
 const connections$ = computed(async (get) => {
   const entries = new Map<string, RemoteDirectoryDevice>();
-  for (const device of await get(remoteDeviceInventory$)) {
+  for (const device of await get(remoteDeviceDirectory$)) {
     for (const connection of device.connections) {
       entries.set(connection.id, device);
     }
@@ -56,6 +60,14 @@ function createComputerSignals(connectionId: string): ComputerSignals {
   return {
     connectionId,
     host$,
+    kind$: computed(async (get) => {
+      const entry = await get(entry$);
+      return (
+        entry?.connections.find((connection) => {
+          return connection.id === connectionId;
+        })?.kind ?? null
+      );
+    }),
     name$: computed(async (get) => {
       return (await get(entry$))?.displayName ?? null;
     }),
