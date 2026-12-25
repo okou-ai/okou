@@ -1,3 +1,4 @@
+import { useClosePanel } from "./use-panel-actions.ts";
 import { ThreadPanelHeader } from "./workspace-panel-header.tsx";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { useAttachmentLink } from "./attachment-link.ts";
@@ -400,7 +401,7 @@ import {
   currentRightThread$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
 import type { ChatThreadPaneState } from "../../signals/chat-page/chat-thread-pane-state.ts";
-import { setChatKeyboardScrollRoot$ } from "../../signals/chat-page/chat-keyboard.ts";
+import { chatListBindings$ } from "../../signals/chat-page/chat-list-bindings.ts";
 import { ChatNoticeCard } from "./components/chat-notice-card.tsx";
 import { ChatCardDetails } from "./components/chat-card-details.tsx";
 import { IconTooltip, IconTooltipButton } from "../components/icon-tooltip.tsx";
@@ -2244,13 +2245,13 @@ export function ThreadAutomationsSidebarSlot({
 }: {
   thread: ToolPanel;
 }) {
-  const close = useSet(thread.panel.close$);
+  const close = useClosePanel(thread.panel.close$);
   return <HeaderAutomationSidebar thread={thread} onClose={close} />;
 }
 
 export function ChatThreadPage() {
   const leftPane = useGet(currentLeftPane$);
-  const setKeyboardScrollRoot = useSet(setChatKeyboardScrollRoot$);
+  const setKeyboardScrollRoot = useSet(useGet(chatListBindings$).keyboardRoot$);
   return (
     <>
       <div

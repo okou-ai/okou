@@ -23,7 +23,6 @@ import {
 import { onRef, resetSignal } from "../utils.ts";
 import { createObjectUrlResource } from "../object-url-resource.ts";
 import { createArtifactDiagramPreviewSignals } from "../artifact-diagram-preview.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import {
   emptyMessageArtifact$,
@@ -145,6 +144,8 @@ export const lightboxDialogInitialFocus$ = command(({ get }) => {
     dialog
   );
 });
+// The shell disposes its last preview on root shutdown. Swaps, dialog exit
+// and a real unmount replace it earlier, independently of the opening view.
 const resetLightboxPreviewSignal$ = resetSignal();
 export const attachmentLightboxImageCanvasSignals =
   createZoomableImageCanvasSignals();
@@ -339,7 +340,7 @@ function withTextPreview(
 }
 
 export const openAttachmentLightbox$ = command(
-  ({ get, set }, value: AttachmentOpenInput, signal: AbortSignal) => {
+  ({ set }, value: AttachmentOpenInput, signal: AbortSignal) => {
     const input =
       value.kind === "image"
         ? {
@@ -366,7 +367,7 @@ export const openAttachmentLightbox$ = command(
     if (input.kind === "image") {
       set(attachmentLightboxImageCanvasSignals.reset$);
     }
-    const owner = set(resetLightboxPreviewSignal$, get(rootSignal$));
+    const owner = set(resetLightboxPreviewSignal$);
     set(attachmentDiagramPreview.dispose$);
     const source =
       input.kind === "image" ? imageLightboxState(input, owner) : input;
@@ -401,7 +402,7 @@ export const openDiagramLightbox$ = command(
  */
 export const navigateImageLightbox$ = command(
   (
-    { get, set },
+    { set },
     value: {
       url: string;
       filename?: string;
@@ -413,7 +414,7 @@ export const navigateImageLightbox$ = command(
     },
   ) => {
     set(attachmentLightboxImageCanvasSignals.reset$);
-    const ownerSignal = set(resetLightboxPreviewSignal$, get(rootSignal$));
+    const ownerSignal = set(resetLightboxPreviewSignal$);
     set(attachmentDiagramPreview.dispose$);
     set(
       publishLightbox$,

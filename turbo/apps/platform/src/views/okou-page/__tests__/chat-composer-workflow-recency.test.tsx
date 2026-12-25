@@ -38,6 +38,11 @@ import {
   findComposerEditor,
 } from "./chat-composer-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
+import { findFastControl } from "./chat-message-experience-test-helpers.ts";
+import {
+  continuityThread,
+  installContinuityWorkspace,
+} from "./chat-continuity-test-helpers.ts";
 
 const context = testContext();
 
@@ -787,4 +792,150 @@ test("A late read from a disposed session cannot overwrite the current session's
   await userEvent.setup().keyboard("{Escape}");
   await openMenu(editor);
   expect(workflowNames()).toStrictEqual(ordered("echo"));
+});
+
+async function leaveChat(editor: HTMLElement) {
+  click(await findFastControl("link", "Workflows"));
+  await screen.findByRole("heading", { name: "Workflows" });
+  expect(editor).not.toBeInTheDocument();
+}
+
+test("An empty composer defers history and a pending slash read survives leaving chat", async () => {
+  installBrowserStorage();
+  const id = installWorkflows();
+  const response = context.mocks.deferred<void>();
+  const reading = context.mocks.deferred<void>();
+  let latest = id("echo");
+  context.mocks.api(
+    workflowsCollectionContract.recent,
+    async ({ respond, withSignal }) => {
+      const mostRecent = latest;
+      reading.resolve();
+      await withSignal(response.promise);
+      return respond(200, { workflowIds: [mostRecent] });
+    },
+  );
+  const editor = await openPage();
+  try {
+    // Usage on another device changes before the first slash query.
+    latest = id("zulu");
+    await fill(editor, "Draft /qz");
+    await reading.promise;
+    latest = id("delta");
+    await leaveChat(editor);
+  } finally {
+    response.resolve();
+  }
+  click(await findFastControl("link", "Okou"));
+  await openMenu(await findComposerEditor());
+  expect(workflowNames()).toStrictEqual(ordered("zulu"));
+});
+
+test("An accepted workflow use receives the server order after the sending editor unmounts", async () => {
+  installBrowserStorage();
+  const id = installWorkflows();
+  mockRemote([]);
+  const writing = context.mocks.deferred<void>();
+  const response = context.mocks.deferred<void>();
+  context.mocks.api(
+    workflowsCollectionContract.recordRecentUse,
+    async ({ body, respond, withSignal }) => {
+      writing.resolve();
+      await withSignal(response.promise);
+      return respond(200, { workflowIds: [...body.workflowIds, id("echo")] });
+    },
+  );
+  const editor = await openPage();
+  try {
+    await sendWorkflow(editor, "delta");
+    await writing.promise;
+    await leaveChat(editor);
+  } finally {
+    response.resolve();
+  }
+  click(await findFastControl("link", "Okou"));
+  await openMenu(await findComposerEditor());
+  expect(workflowNames()).toStrictEqual(ordered("delta", "echo"));
+});
+
+test("Side chat shares the pending history read while keeping its slash query separate", async () => {
+  const main = continuityThread(986, 1, "Agenda");
+  const side = continuityThread(986, 2, "Minutes");
+  const workspace = installContinuityWorkspace(context, {
+    caseId: 986,
+    threads: [main, side],
+  });
+  const entries = workflowOptions(context, defaultNames());
+  const reading = context.mocks.deferred<void>();
+  const release = context.mocks.deferred<void>();
+  let latest = entries[5].id;
+  context.mocks.api(
+    workflowsCollectionContract.recent,
+    async ({ respond, withSignal }) => {
+      const mostRecent = latest;
+      reading.resolve();
+      await withSignal(release.promise);
+      return respond(200, { workflowIds: [mostRecent] });
+    },
+  );
+  await setupPage({
+    context,
+    ...workspace.pageOptions,
+    path: `/chats/${main.id}?pnl_type=chat&pnl_threadId=${side.id}`,
+  });
+  const [left, right] = await waitFor(() => {
+    const editors = document.querySelectorAll<HTMLElement>(
+      '[data-slot="chat-composer-card"] [contenteditable="true"]',
+    );
+    expect(editors).toHaveLength(2);
+    return editors;
+  });
+  try {
+    await fill(left, "Agenda /a");
+    await reading.promise;
+    latest = entries[4].id;
+    await fill(right, "Minutes /");
+  } finally {
+    release.resolve();
+  }
+  await slashChoice("zulu");
+  expect(order()[0]).toBe("zulu");
+  expect(left.textContent).toBe("Agenda /a");
+  expect(right.textContent).toBe("Minutes /");
+});
+
+test("Disposing the app cancels an accepted use before another account opens its history", async () => {
+  installBrowserStorage();
+  const id = installWorkflows();
+  mockRemote([]);
+  const started = context.mocks.deferred<AbortSignal>();
+  const response = context.mocks.deferred<void>();
+  context.mocks.api(
+    workflowsCollectionContract.recordRecentUse,
+    async ({ request, respond, withSignal }) => {
+      started.resolve(request.signal);
+      await withSignal(response.promise);
+      return respond(200, { workflowIds: [id("zulu")] });
+    },
+  );
+  try {
+    await sendWorkflow(await openPage(firstPage), "delta");
+    const write = await started.promise;
+    expect(write.aborted).toBeFalsy();
+    disposeFirstPage();
+    expect(write.aborted).toBeTruthy();
+    mockRemote([id("echo")]);
+    await setupPage({
+      context: nextPage,
+      path: `/chats/${THREAD_ID}`,
+      auth: {
+        user: { id: "second-user", fullName: "Second User" },
+        session: { token: "second-token", id: "second-session" },
+      },
+    });
+    await openMenu(await findComposerEditor());
+    expect(workflowNames()).toStrictEqual(ordered("echo"));
+  } finally {
+    response.resolve();
+  }
 });

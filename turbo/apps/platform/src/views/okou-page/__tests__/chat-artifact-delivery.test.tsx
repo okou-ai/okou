@@ -6,7 +6,10 @@ import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 import { initSentry } from "../../../lib/sentry.ts";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   artifactFile,
   findNamedButton,
@@ -100,6 +103,28 @@ test.each([
     expect(browser.blobForUrl(saved.url)).toBeNull();
   },
 );
+
+test("Closing the app releases a handed-off download while the preview is still open", async () => {
+  const runtime = createTestRuntime(context);
+  runtime.mocks.browser.requestCacheMode();
+  const file = artifactFile("handoff.pdf", { contentType: "application/pdf" });
+  runtime.mocks.http.get(file.url, () => {
+    return HttpResponse.arrayBuffer(Uint8Array.from([37, 80, 68, 70]).buffer, {
+      headers: { "Content-Type": "application/pdf" },
+    });
+  });
+  const browser = runtime.mocks.browser.blobDownload({ deferRead: true });
+  const viewer = await openMessageFile(runtime, file);
+  await chooseDownload(viewer);
+  const download = await waitFor(() => {
+    const saved = browser.downloads[0];
+    expect(saved?.filename).toBe(file.filename);
+    return saved!;
+  });
+  expect(browser.blobForUrl(download.url)).toBeTruthy();
+  runtime.dispose();
+  expect(browser.blobForUrl(download.url)).toBeNull();
+});
 
 test.each([
   { id: "003", filename: "photo.png", type: "image", contentType: "image/png" },

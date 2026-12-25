@@ -3,7 +3,7 @@ import { chatThreadsContract } from "@okouai/api-contracts/client/chat-threads";
 
 import type { Indicators } from "@okouai/api-contracts/contracts/chat-threads";
 import { createSessionRead } from "../external/account-reads.ts";
-import { rootSignal$, rootVersion$ } from "../root-signal.ts";
+import { rootVersion$ } from "../root-signal.ts";
 import { detach, Reason, throttleCommand } from "../utils.ts";
 import {
   clearOptimisticReadMark$,
@@ -62,17 +62,20 @@ const chatThreadIndicatorsRefreshThrottle$ = computed((get) => {
  * cursors (`chatThreadReadCursorUpdated`). Run output does not refetch them.
  * Both topics share this throttle so bursty run/read transitions coalesce.
  */
-export const startChatThreadIndicatorsRefresh$ = command(({ get, set }) => {
-  const signal = get(rootSignal$);
-  detach(
-    set(get(chatThreadIndicatorsRefreshThrottle$), signal),
-    Reason.Daemon,
-    "chat thread indicators refresh",
-  );
-});
+export const startChatThreadIndicatorsRefresh$ = command(
+  ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    detach(
+      set(get(chatThreadIndicatorsRefreshThrottle$), signal),
+      Reason.Daemon,
+      "chat thread indicators refresh",
+    );
+  },
+);
 
 export const handleChatThreadReadCursorUpdated$ = command(
-  ({ set }, payload: unknown) => {
+  ({ set }, payload: unknown, signal: AbortSignal) => {
+    signal.throwIfAborted();
     if (
       typeof payload === "object" &&
       payload !== null &&
@@ -91,7 +94,7 @@ export const handleChatThreadReadCursorUpdated$ = command(
         }
       }
     }
-    set(startChatThreadIndicatorsRefresh$);
+    set(startChatThreadIndicatorsRefresh$, signal);
   },
 );
 

@@ -2,7 +2,6 @@ import { command } from "ccstate";
 import { TEXT_TOAST_ACTION, toast } from "@okouai/ui/components/ui/sonner";
 import { i18n } from "../../i18n/index.ts";
 import { navigateToChat$ } from "../okou-page/nav.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { navigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { onDomEventFn } from "../utils.ts";
@@ -69,8 +68,9 @@ export const setChatThreadArchivedWithFeedback$ = command(
           await set(
             setChatThreadArchived$,
             { threadId, archived: !archived },
-            get(rootSignal$),
+            signal,
           );
+          signal.throwIfAborted();
           if (leaving) {
             set(navigateToChat$, threadId);
           }

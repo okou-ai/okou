@@ -201,7 +201,7 @@ function ChatThreadArchiveMenuItem({
   const { t } = useTranslation();
   const archived = useGet(signals.archived$);
   const toggleArchived = useSet(signals.toggleArchived$);
-  const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const label = archived
     ? t(($) => {
         return $.chat.sidebar.unarchive;
@@ -217,7 +217,7 @@ function ChatThreadArchiveMenuItem({
         GLOBAL_KEYBOARD_SHORTCUTS.toggleArchive.ariaKeyShortcuts
       }
       onClick={() => {
-        detach(toggleArchived(pageSignal), Reason.DomCallback);
+        detach(toggleArchived(rootSignal), Reason.DomCallback);
       }}
     >
       {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
@@ -237,7 +237,7 @@ function ChatThreadMuteMenuItem({
   const { t } = useTranslation();
   const muted = useGet(signals.muted$);
   const toggleMuted = useSet(signals.toggleMuted$);
-  const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
   const label = muted
     ? t(($) => {
         return $.chat.sidebar.unmute;
@@ -249,7 +249,7 @@ function ChatThreadMuteMenuItem({
     <DropdownMenuItem
       aria-label={label}
       onClick={() => {
-        detach(toggleMuted(pageSignal), Reason.DomCallback);
+        detach(toggleMuted(rootSignal), Reason.DomCallback);
       }}
     >
       {muted ? <Bell size={16} /> : <BellOff size={16} />}
@@ -462,6 +462,7 @@ function ChatThreadMenuItems({
   const move = useSet(openProjectMembership$);
   const fork = useSet(forkChatThread$);
   const pageSignal = useGet(pageSignal$);
+  const rootSignal = useGet(rootSignal$);
 
   return (
     <>
@@ -471,7 +472,10 @@ function ChatThreadMenuItems({
       <ChatThreadArchiveMenuSection signals={signals} />
       <DropdownMenuItem
         onClick={() => {
-          detach(fork(signals.threadId, pageSignal), Reason.DomCallback);
+          detach(
+            fork(signals.threadId, pageSignal, rootSignal),
+            Reason.DomCallback,
+          );
         }}
       >
         <GitFork size={16} />
