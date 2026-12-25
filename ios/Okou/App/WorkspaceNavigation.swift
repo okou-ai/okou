@@ -79,7 +79,8 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
 
     func install(on container: WorkspaceColumnsController) {
       self.container = container
-      container.navigation.setViewControllers([list] + pages, animated: false)
+      container.placeList(list, inColumn: false)
+      container.navigation.setViewControllers([container.listPage] + pages, animated: false)
       container.navigation.delegate = self
       container.reconcile = { [weak self] layout in self?.applySelection(layout) }
     }
@@ -108,20 +109,18 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       }
     }
 
-    private func applySelection(_ layout: SidebarInteraction.Layout) -> UIViewController? {
-      guard let container else { return nil }
+    private func applySelection(_ layout: SidebarInteraction.Layout) {
+      guard let container, pathAtTransitionStart == nil else { return }
       let navigation = container.navigation
-      guard pathAtTransitionStart == nil else { return list.parent === container ? list : nil }
       sidebar.arrange(layout)
       let paired = sidebar.hasListColumn
       let movingList = paired != (list.parent === container)
-      if !paired { container.detachList() }
-      let stack = paired ? pages : [list] + pages
+      container.placeList(list, inColumn: paired)
+      let stack = paired ? pages : [container.listPage] + pages
       if navigation.viewControllers != stack {
         let animate = !movingList && navigation.topViewController !== stack.last
         navigation.setViewControllers(stack, animated: animate)
       }
-      return paired ? list : nil
     }
 
     func navigationController(
@@ -142,7 +141,7 @@ struct WorkspaceNavigation<Sidebar: View, ForYou: View, Chat: View>: UIViewContr
       if sidebar.path == pathAtTransitionStart {
         let stack = navigationController.viewControllers
         let settled: [WorkspacePage] = stack.compactMap { controller in
-          if controller === list { return nil }
+          if controller === container?.listPage { return nil }
           return controller === forYou ? .forYou : .chat
         }
         if settled != sidebar.visiblePages { sidebar.path = settled }

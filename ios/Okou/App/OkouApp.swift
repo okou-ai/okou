@@ -320,7 +320,8 @@ private struct WorkspaceRootView: View {
   }
 
   private func chatPage(selected: ConversationStore?) -> some View {
-    let edge = selected?.sharing.isSelecting == true ? nil : display.barEdge
+    let edge =
+      display.division != nil || selected?.sharing.isSelecting == true ? nil : display.barEdge
     let header = edge == nil ? topContentHeight : 0
     let readingHeight = display.readingHeight.map { localFoldTop ?? max(0, $0 - header) }
     return Group {

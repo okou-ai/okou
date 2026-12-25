@@ -98,9 +98,11 @@ clear of them at rest.
   - **Conversation bar:** Carries no title—the circular sidebar menu button
     sits at the leading edge and the `•••` chat menu sits at the trailing edge
     (the selected sidebar row names the open chat, and the `•••` menu is titled
-    with the chat). When the system requests a vertical bar, stack those same
-    controls at the preferred edge, clear of the camera. Omit the list toggle
-    when the fold fixes the list in place. Keep the sharing count horizontal.
+    with the chat). On a flat display, honor a vertical bar preference by
+    stacking those same controls at the preferred edge, clear of the camera.
+    On a partially open display, reserve a horizontal row above the transcript
+    for the controls. Omit the list toggle when the fold fixes the list in
+    place. Keep the sharing count horizontal.
   - **Behind floating bars:** Uses the native `.soft` progressive top
     scroll-edge blur (limited to the status bar band via content insets in the
     chat transcript so text under the header's glass controls stays sharp; the

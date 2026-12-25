@@ -22,6 +22,7 @@ struct ChatDetailView: View {
   @Environment(\.openURL) private var openURL
   @Environment(\.chatFeedbackClearance) private var feedbackClearance
   @Environment(\.chatReadingHeight) private var readingHeight
+  @Environment(\.workspaceDisplay) private var display
   @Environment(\.aiDataSharingGate) private var requireAIDataSharing
   @State private var scrolling: ConversationScrollCoordinator
   @State private var composerHeight: CGFloat = 0
@@ -102,11 +103,14 @@ struct ChatDetailView: View {
 
   var body: some View {
     let displayedMessages = window.items.compactMap(\.message)
+    // A half-open screen has little room for text. Keep the header outside the
+    // scrolling area and let its safe area reserve the space exactly once.
+    let separateHeader = display.division != nil
     ConversationCollectionView(
       rows: rows, markdown: conversation.messageMarkdown, renderContext: renderContext,
       measurements: conversation.measurements,
       contentInsets: EdgeInsets(
-        top: topContentInset, leading: 0,
+        top: separateHeader ? 0 : topContentInset, leading: 0,
         bottom: readingHeight == nil ? composerHeight : OkouSpace.lg, trailing: 0),
       anchor: scrolling.anchor,
       scroll: scrolling.scroll,
@@ -134,7 +138,7 @@ struct ChatDetailView: View {
           .environment(\.aiDataSharingGate, requireAIDataSharing)
       }
     )
-    .ignoresSafeArea(.container, edges: .vertical)
+    .ignoresSafeArea(.container, edges: separateHeader ? .bottom : .vertical)
     .overlay {
       if transcript.history == nil && syncStatus.historyError != nil {
         OkouEmptyState(

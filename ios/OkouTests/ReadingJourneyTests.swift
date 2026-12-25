@@ -142,11 +142,22 @@ final class ReadingJourneyTests: XCTestCase {
     }
     await store.refresh()
     store.setPhase(.active)
+    let sidebar = store.sidebarInteraction
+    let listVisit = sidebar.visit
+    for layout in [SidebarInteraction.Layout.columns, .book, .stack] {
+      sidebar.arrange(layout)
+      XCTAssertTrue(sidebar.isOpen)
+      XCTAssertEqual(sidebar.showsChat, layout != .stack)
+      XCTAssertNil(store.selectedConversation)
+      XCTAssertEqual(sidebar.visit, listVisit)
+    }
+    try assertSidebar(store, id: id, unread: true)
+    XCTAssertTrue(fixture.state.value.withLock { $0.writes.isEmpty })
+
     store.selectChat(id)
-    store.sidebarInteraction.setOpen(false)
+    sidebar.setOpen(false)
     let reader = try XCTUnwrap(store.selectedConversation)
     await reader.refresh(waitForCurrent: true)
-    let sidebar = store.sidebarInteraction
     let visit = sidebar.visit
     sidebar.arrange(.columns)
     sidebar.toggleList()

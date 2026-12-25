@@ -4,8 +4,11 @@ import UIKit
 /// navigation controller stays attached, including its keyboard, edit selection and sheets.
 final class WorkspaceColumnsController: UIViewController {
   let navigation = WorkspaceNavigationController()
+  // UIKit can retain the outgoing top view after changing the stack. Give it a
+  // permanent page of its own so it never owns the list host that changes parents.
+  let listPage = UIViewController()
   var display = WorkspaceDisplay()
-  var reconcile: ((SidebarInteraction.Layout) -> UIViewController?)?
+  var reconcile: ((SidebarInteraction.Layout) -> Void)?
   private let separator = UIView()
   private weak var leading: UIViewController?
 
@@ -27,26 +30,27 @@ final class WorkspaceColumnsController: UIViewController {
     // didShow requests another layout once the transition settles.
     guard navigation.popPan.transition == nil else { return }
     let layout = columnLayout
-    let list = reconcile?(layout.mode)
-    if let list, list.parent == nil {
-      addChild(list)
-      list.view.frame = layout.list
-      view.addSubview(list.view)
-      list.didMove(toParent: self)
-    }
-    leading = list
-    list?.view.frame = layout.list
-    navigation.view.frame = list == nil ? bounds : layout.detail
-    separator.isHidden = list == nil || layout.mode == .book
+    reconcile?(layout.mode)
+    leading?.view.frame = layout.list
+    navigation.view.frame = leading == nil ? bounds : layout.detail
+    separator.isHidden = leading == nil || layout.mode == .book
     separator.frame = layout.separator
   }
 
-  func detachList() {
-    guard let leading else { return }
-    leading.willMove(toParent: nil)
-    leading.view.removeFromSuperview()
-    leading.removeFromParent()
-    self.leading = nil
+  func placeList(_ list: UIViewController, inColumn: Bool) {
+    let destination = inColumn ? self : listPage
+    guard list.parent !== destination else { return }
+    if list.parent != nil {
+      list.willMove(toParent: nil)
+      list.view.removeFromSuperview()
+      list.removeFromParent()
+    }
+    leading = inColumn ? list : nil
+    destination.addChild(list)
+    list.view.frame = inColumn ? columnLayout.list : destination.view.bounds
+    list.view.autoresizingMask = inColumn ? [] : [.flexibleWidth, .flexibleHeight]
+    destination.view.addSubview(list.view)
+    list.didMove(toParent: destination)
   }
 
   private var columnLayout: WorkspaceColumns {
