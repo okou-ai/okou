@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.214.6](https://github.com/okou-ai/okou/compare/android-v0.214.5...android-v0.214.6) (2026-12-25)
+
+
+### Performance Improvements
+
+* **android:** overlap membership and invitation reads on initial workspace entry ([#59597](https://github.com/okou-ai/okou/issues/59597)) ([6bf27e7](https://github.com/okou-ai/okou/commit/6bf27e71ee1655fc55bab61d26fe75276cedac2e))
+* **android:** reuse fuzzy query tokens across slash suggestions ([#59602](https://github.com/okou-ai/okou/issues/59602)) ([ded3ca1](https://github.com/okou-ai/okou/commit/ded3ca1bbe290cf358e89314904e9aba329d66ef))
+* **android:** reuse provider mime lookups when staging pasted or dropped attachments ([#59600](https://github.com/okou-ai/okou/issues/59600)) ([3780440](https://github.com/okou-ai/okou/commit/3780440b9b16bcbe60d9dafce47cf9cd8e0624ed))
+
 ## [0.214.5](https://github.com/okou-ai/okou/compare/android-v0.214.4...android-v0.214.5) (2026-12-25)
 
 
