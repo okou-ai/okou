@@ -9,7 +9,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import { findComposerEditor } from "./chat-composer-test-helpers.ts";
 import {
   continuitySidebarLink,
@@ -493,4 +496,121 @@ test("reopening a mention retries a failed directory once and reuses the recover
   await fill(editor, "@plan");
   await findArtifactMenu(recoveredPlan.title);
   expect(requests).toHaveLength(2);
+});
+
+test("A replacement composer reuses the pending Project directory but searches only its own keyword", async () => {
+  const { atlas, first, sibling, pageOptions } = artifactWorkspace(957);
+  const directory = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  const current = artifact("Nimbus analysis", sibling);
+  const previous = artifact("Orchid plan", first);
+  const queries: (string | undefined)[] = [];
+  context.mocks.api(
+    artifactMentionCandidatesContract.list,
+    async ({ query, request, respond, withSignal }) => {
+      queries.push(query.keyword);
+      if (!query.keyword) {
+        directory.resolve(request.signal);
+        await withSignal(release.promise);
+        return respond(200, {
+          projectId: atlas.id,
+          artifacts: [],
+          nextCursor: "another-page",
+        });
+      }
+      return respond(200, {
+        projectId: atlas.id,
+        artifacts: [query.keyword === "Nimbus" ? current : previous],
+        nextCursor: null,
+      });
+    },
+  );
+  await setupPage({ context, ...pageOptions, path: "/chats/" + first.id });
+  const original = await findComposerEditor();
+  try {
+    await fill(original, "Compare @Orchid");
+    const pending = await directory.promise;
+    const replacement = await openChat(sibling, atlas.name);
+    expect(original).not.toBeInTheDocument();
+    await fill(replacement, "Review @Nimbus");
+    expect(pending.aborted).toBeFalsy();
+    expect(queries).toStrictEqual([undefined]);
+  } finally {
+    release.resolve();
+  }
+  const menu = await findArtifactMenu(current.title);
+  expect(within(menu).queryByText(previous.title)).toBeNull();
+  expect(queries).toStrictEqual([undefined, "Nimbus"]);
+});
+
+test("Rapidly replacing a partial directory search retires the previous keyword", async () => {
+  const { atlas, first, pageOptions } = artifactWorkspace(958);
+  const older = artifact("Orchid plan", first);
+  const newer = artifact("Nimbus report", first);
+  const searching = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactMentionCandidatesContract.list,
+    async ({ query, request, respond }) => {
+      if (query.keyword === "Orchid") {
+        searching.resolve(request.signal);
+        await release.promise;
+      }
+      return respond(200, {
+        projectId: atlas.id,
+        artifacts: query.keyword
+          ? [query.keyword === "Orchid" ? older : newer]
+          : [],
+        nextCursor: query.keyword ? null : "another-page",
+      });
+    },
+  );
+  await setupPage({ context, ...pageOptions, path: "/chats/" + first.id });
+  const editor = await findComposerEditor();
+  try {
+    await fill(editor, "@Orchid");
+    const pending = await searching.promise;
+    await fill(editor, "@Nimbus");
+    await findArtifactMenu(newer.title);
+    expect(pending.aborted).toBeTruthy();
+  } finally {
+    release.resolve();
+  }
+  await userEvent.setup({ delay: null }).keyboard("{Enter}");
+  expect(editor).toHaveTextContent(newer.title);
+  expect(editor).not.toHaveTextContent(older.title);
+});
+
+const directoryRuntime = createTestRuntime(context);
+
+test("The Project directory request ends when the application exits", async () => {
+  const { first, atlas, pageOptions } = artifactWorkspace(959);
+  const reading = context.mocks.deferred<AbortSignal>();
+  const release = context.mocks.deferred<void>();
+  context.mocks.api(
+    artifactMentionCandidatesContract.list,
+    async ({ request, respond, withSignal }) => {
+      reading.resolve(request.signal);
+      await withSignal(release.promise);
+      return respond(200, {
+        projectId: atlas.id,
+        artifacts: [],
+        nextCursor: null,
+      });
+    },
+  );
+  await setupPage({
+    context: directoryRuntime,
+    ...pageOptions,
+    path: "/chats/" + first.id,
+  });
+  try {
+    await fill(await findComposerEditor(), "Find @");
+    const request = await reading.promise;
+    expect(request.aborted).toBeFalsy();
+    directoryRuntime.dispose();
+    expect(request.aborted).toBeTruthy();
+  } finally {
+    release.resolve();
+  }
 });

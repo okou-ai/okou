@@ -1,4 +1,5 @@
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
+import { composerDraftContract } from "@okouai/api-contracts/contracts/composer-draft";
 import { buildBuiltinTemplatesResponse } from "@okouai/core/builtin-templates-catalog";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -11,6 +12,7 @@ import {
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { SIDEBAR_DESKTOP_MEDIA_QUERY } from "../sidebar-breakpoint.ts";
+import { draftPlainText } from "./chat-continuity-test-helpers.ts";
 import {
   findAction,
   queryAction,
@@ -509,4 +511,61 @@ test("the New Year gallery lists each design once and opens its matching editor"
     "data-card-prompt",
     expect.stringContaining("/C30.webp"),
   );
+});
+
+test("A retired holiday card cannot change the replacement card or its saved prompt", async () => {
+  const saves: string[] = [];
+  context.mocks.api(composerDraftContract.patch, ({ body, respond }) => {
+    saves.push(draftPlainText(body.draftUserMessage));
+    return respond(204);
+  });
+  await start(true);
+  const editor = await screen.findByLabelText("Message");
+  click(await findAction("button", "Christmas Studio"));
+
+  async function openCard(title: string) {
+    const trigger = await findAction("button", "Make a card · " + title);
+    const cover = trigger.querySelector("img")!.src;
+    click(trigger);
+    const dialog = await screen.findByRole("dialog");
+    const frame = within(dialog).getByTitle<HTMLIFrameElement>(title);
+    // Remote frames in the test DOM have no browsing context.
+    Object.defineProperty(frame, "contentWindow", {
+      configurable: true,
+      value: {},
+    });
+    const source = frame.contentWindow;
+    const origin = new URL(frame.src).origin;
+    return {
+      dialog,
+      cover,
+      customize() {
+        fireEvent(
+          window,
+          new MessageEvent("message", {
+            origin,
+            source,
+            data: "holiday-card.customize",
+          }),
+        );
+      },
+    };
+  }
+
+  const original = await openCard("Sweater weather");
+  click(await findAction("button", "Close", original.dialog));
+  await waitFor(() => {
+    expect(original.dialog).not.toBeInTheDocument();
+  });
+  const next = await openCard("Winter wishes");
+  original.customize();
+  expect(next.dialog).toBeInTheDocument();
+  expect(editor).not.toHaveTextContent(original.cover);
+  next.customize();
+  await waitFor(() => {
+    expect(next.dialog).not.toBeInTheDocument();
+    expect(saves.at(-1)).toContain(next.cover);
+  });
+  expect(editor).toHaveTextContent(next.cover);
+  expect(saves.join(" ")).not.toContain(original.cover);
 });
