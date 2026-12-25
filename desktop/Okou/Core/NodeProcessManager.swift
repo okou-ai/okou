@@ -354,6 +354,7 @@ public actor NodeProcessManager {
   private var chromeRetry: Task<Void, Never>?
   private var chromeAttempt = 0
   private var chromeExtensionID: String?
+  private var awaitingChromeStop = false
   private var chromeReady = false {
     didSet {
       if isReady, chromeReady != oldValue { notifyReadinessObserver() }
@@ -379,7 +380,7 @@ public actor NodeProcessManager {
 
   private func startChromeIfNeeded() {
     guard let registration = chromeRegistration, isReady, nativeScreenEnabled,
-      chromeExtensionID == nil, chromeRetry == nil
+      chromeExtensionID == nil, !awaitingChromeStop, chromeRetry == nil
     else { return }
     do {
       try registration.install()
@@ -409,7 +410,13 @@ public actor NodeProcessManager {
     chromeRetry = nil
     chromeAttempt = 0
     chromeStatus = ChromeStatus()
-    if isReady, chromeExtensionID != nil { _ = send(.chrome(nil)) }
+    // A stop and a failed start both reply with a null extension. Serialize them
+    // so a fast reconnect cannot attribute the old listener's reply to the new one.
+    if !isReady {
+      awaitingChromeStop = false
+    } else if chromeExtensionID != nil {
+      awaitingChromeStop = send(.chrome(nil))
+    }
     chromeExtensionID = nil
     chromeReady = false
   }
@@ -712,6 +719,11 @@ public actor NodeProcessManager {
     guard generation == processGeneration, wanted, exitWaiters.isEmpty, process != nil else { return }
     guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { return }
     if value["type"].string == "chromeProfiles" {
+      if awaitingChromeStop, value["extension"] == .null {
+        awaitingChromeStop = false
+        startChromeIfNeeded()
+        return
+      }
       guard let chromeExtensionID else { return }
       if value["extension"].string == chromeExtensionID,
         let envelope = try? JSONDecoder().decode(ChromeProfileEnvelope.self, from: line)

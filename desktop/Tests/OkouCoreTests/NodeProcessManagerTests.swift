@@ -251,7 +251,14 @@ final class NodeProcessManagerTests: XCTestCase {
   }
 
   func testChromeRequiresPermissionsAndAnAcknowledgedBundledHost() async throws {
-    let recorder = NodeLaunchRecorder()
+    let resumed = expectation(description: "Chrome reopens after the stop acknowledgement")
+    let recorder = NodeLaunchRecorder { message, node in
+      if message["type"].string == "chrome", message["extension"].string != nil,
+        node.messages.contains(where: { $0["type"].string == "chrome" && $0["extension"] == .null })
+      {
+        resumed.fulfill()
+      }
+    }
     let manager = makeManager(recorder)
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
@@ -307,6 +314,10 @@ final class NodeProcessManagerTests: XCTestCase {
     let after = await manager.supportedCapabilities()
     XCTAssertFalse(after.contains("node.chrome.v2"))
     await manager.updatePermissions(permissions)
+    // A delayed stop acknowledgement must not be treated as a failed startup.
+    XCTAssertEqual(node.messages.last?["type"].string, "configure")
+    node.output(#"{"type":"chromeProfiles","extension":null,"profiles":[]}"#)
+    await fulfillment(of: [resumed], timeout: 2)
     XCTAssertEqual(node.messages.last?["extension"].string, id)
     await manager.setHostId(UUID().uuidString)
     await fulfillment(of: [closed], timeout: 2)
