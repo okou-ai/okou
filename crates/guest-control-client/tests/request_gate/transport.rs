@@ -152,7 +152,7 @@ async fn host_eof_does_not_cancel_guest_before_actual_terminal_drain() {
     drop(host);
     let mut byte = [0];
     {
-        let mut observe_guest_eof = Box::pin(guest.stream.read(&mut byte));
+        let mut observe_guest_eof = std::pin::pin!(guest.stream.read(&mut byte));
         pending_once(observe_guest_eof.as_mut()).await;
     }
     let terminal = guest.send(MSG_OPERATIONS_QUIESCED, 81, &[]).await.unwrap();
@@ -170,7 +170,7 @@ async fn host_eof_does_not_cancel_guest_before_actual_terminal_drain() {
         .unwrap();
     assert!(bounded(exchange.join()).await.unwrap().is_err());
     {
-        let mut join = Box::pin(connection.join());
+        let mut join = std::pin::pin!(connection.join());
         pending_once(join.as_mut()).await;
     }
     drop(guest);
@@ -215,7 +215,7 @@ async fn host_framing_failure_keeps_dispatched_guest_work_until_terminal_drain()
             expected
         );
         {
-            let mut join = Box::pin(connection.join());
+            let mut join = std::pin::pin!(connection.join());
             pending_once(join.as_mut()).await;
         }
         drop(guest);
@@ -243,7 +243,7 @@ async fn guest_eof_keeps_a_real_held_terminal_until_delivery() {
     bounded(&mut controls.response).await.unwrap().unwrap();
     drop(guest);
     {
-        let mut join = Box::pin(exchange.join());
+        let mut join = std::pin::pin!(exchange.join());
         pending_once(join.as_mut()).await;
     }
     controls

@@ -307,7 +307,7 @@ async fn upload_with_counted_batches(
         };
         tokio::select! {
             result = capture_async_log_events(upload_network_logs(&http, run_id, path)) => result,
-            _ = server => unreachable!("batch server is an accept loop"),
+            _ = server => panic!("batch server stopped before the upload finished"),
         }
     };
     (batches, events)

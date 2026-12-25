@@ -41,7 +41,7 @@ async fn live(
     proof.require_full_lease()?;
     if context.budget.allocated() != (2, 4096, 1)
         || backing.identity() != *original
-        || futures_util::poll!(Box::pin(backing.exit_confirmed()).as_mut()).is_ready()
+        || futures_util::poll!(backing.exit_confirmed()).is_ready()
     {
         return Err(io::Error::other("batch ABA lost its live original full lease/backing").into());
     }

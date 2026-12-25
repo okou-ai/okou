@@ -164,7 +164,7 @@ pub async fn exercise(
             return Err(io::Error::other("later parking final wait lost exact original completion").into());
         }
         proof.require_original_lease_released()?;
-        if futures_util::poll!(Box::pin(later_backing.exit_confirmed()).as_mut()).is_ready() {
+        if futures_util::poll!(later_backing.exit_confirmed()).is_ready() {
             return Err(io::Error::other("later backing completed in the original batch").into());
         }
         // The result receiver can wake before the producer drops its final
@@ -203,7 +203,7 @@ pub async fn exercise(
         let field = if blank { "blank_sandboxes" } else { "idle_sandboxes" };
         if current.revision != revision || published_current.get(field) != expected.get(field)
             || published_current.get(other).is_some() || context.budget.allocated() != (2,4096,1)
-            || futures_util::poll!(Box::pin(later_backing.exit_confirmed()).as_mut()).is_ready() {
+            || futures_util::poll!(later_backing.exit_confirmed()).is_ready() {
             return Err(io::Error::other("original batch publication lost later live inventory").into());
         }
         proof.later_parking_witness("original_completed", json!({
