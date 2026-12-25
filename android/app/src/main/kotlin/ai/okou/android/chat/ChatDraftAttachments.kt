@@ -171,7 +171,9 @@ internal fun ChatDraftAttachments(
                     images == null &&
                     available &&
                     previews?.canPreviewLocalFile(resolvedType, preview.filename) == true
-            if (request != requestedKey) return@LaunchedWhenInteractive
+            if (request != requestedKey || (request == null && openFileKey != preview.key)) {
+                return@LaunchedWhenInteractive
+            }
             requestedKey = null
             val reference = preview.reference
             val openUploaded = previews?.openUploaded
