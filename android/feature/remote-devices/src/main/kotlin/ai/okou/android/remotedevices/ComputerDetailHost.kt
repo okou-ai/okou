@@ -554,7 +554,7 @@ fun ComputerDetailHost(
                                 onOpenSharing = {
                                     restoreFocus = null
                                     model?.openEditor(
-                                        ComputerEditor.Sharing(device.id, currentUserId)
+                                        ComputerEditor.Sharing(device.id, currentUserId),
                                     )
                                 },
                             )
