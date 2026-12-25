@@ -1,11 +1,10 @@
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Command } from "ccstate";
 import {
   refreshChatListLayout$,
   refreshWorkspaceLayout$,
 } from "../chat-page/workspace-layout.ts";
 
 import { localStorageSignals } from "../external/local-storage.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import {
   detach,
   onDomEventFn,
@@ -37,21 +36,25 @@ function clampChatListWidth(width: number): number {
 
 const chatListHiddenStorage = localStorageSignals("chat-list-hidden");
 
+// Both dividers can borrow space from the chat list. Only the terminal
+// sample should change the width or visibility remembered across pages.
+const liveChatList$ = state<{ width: number | null; hidden: boolean } | null>(
+  null,
+);
+
 export const storedChatListHidden$ = computed((get) => {
-  return get(chatListHiddenStorage.get$) === "true";
+  return (
+    get(liveChatList$)?.hidden ?? get(chatListHiddenStorage.get$) === "true"
+  );
 });
 
 export const setStoredChatListHidden$ = command(
-  ({ get, set }, hidden: boolean, signal?: AbortSignal) => {
-    if (get(storedChatListHidden$) !== hidden) {
+  ({ get, set }, hidden: boolean, signal: AbortSignal) => {
+    if (!signal.aborted && get(storedChatListHidden$) !== hidden) {
       set(chatListHiddenStorage.set$, String(hidden));
       // Preserve synchronous callers while the page or gesture owns geometry work.
       detach(
-        set(
-          refreshChatListLayout$,
-          hidden ? 0 : get(chatListWidth$),
-          signal ?? get(pageSignal$),
-        ),
+        set(refreshChatListLayout$, hidden ? 0 : get(chatListWidth$), signal),
         Reason.DomCallback,
         "chat list visibility layout",
       );
@@ -60,13 +63,11 @@ export const setStoredChatListHidden$ = command(
 );
 
 const chatListWidthStorage = localStorageSignals("chat-list-width");
-// A drag shows its width live and writes storage once, when it ends.
-const internalLiveChatListWidth$ = state<number | null>(null);
 
 export const chatListWidth$ = computed((get) => {
-  const live = get(internalLiveChatListWidth$);
-  if (live !== null) {
-    return live;
+  const live = get(liveChatList$);
+  if (live && live.width !== null) {
+    return live.width;
   }
   const stored = Number(get(chatListWidthStorage.get$));
   return Number.isFinite(stored) && stored > 0
@@ -74,46 +75,68 @@ export const chatListWidth$ = computed((get) => {
     : CHAT_LIST_DEFAULT_WIDTH;
 });
 
-export const setLiveChatListWidth$ = command(
-  ({ get, set }, width: number | null, signal?: AbortSignal) => {
+export const previewChatListLayout$ = command(
+  (
+    { get, set },
+    width: number | null,
+    hidden: boolean,
+    signal: AbortSignal,
+  ) => {
     const next = width === null ? null : clampChatListWidth(width);
-    if (get(internalLiveChatListWidth$) === next) {
+    const visibilityChanged = get(storedChatListHidden$) !== hidden;
+    if (
+      signal.aborted ||
+      (!visibilityChanged && (get(liveChatList$)?.width ?? null) === next)
+    ) {
       return;
     }
-    set(internalLiveChatListWidth$, next);
+    set(liveChatList$, { width: next, hidden });
     detach(
-      set(refreshWorkspaceLayout$, signal ?? get(pageSignal$)),
+      visibilityChanged
+        ? set(refreshChatListLayout$, hidden ? 0 : get(chatListWidth$), signal)
+        : set(refreshWorkspaceLayout$, signal),
       Reason.DomCallback,
-      "live chat list width layout",
+      "live chat list layout",
     );
   },
 );
 
-export const commitChatListWidth$ = command(({ get, set }) => {
-  const live = get(internalLiveChatListWidth$);
-  if (live === null) {
+export const discardChatListLayout$ = command(({ set }) => {
+  set(liveChatList$, null);
+});
+
+export const commitChatListLayout$ = command(({ get, set }) => {
+  const live = get(liveChatList$);
+  if (!live) {
     return;
   }
-  set(chatListWidthStorage.set$, String(live));
-  set(internalLiveChatListWidth$, null);
+  if (live.width !== null) {
+    set(chatListWidthStorage.set$, String(live.width));
+  }
+  if (live.hidden !== (get(chatListHiddenStorage.get$) === "true")) {
+    set(chatListHiddenStorage.set$, String(live.hidden));
+  }
+  set(liveChatList$, null);
 });
 
 const setChatListWidth$ = command(
   async ({ set }, width: number, signal: AbortSignal) => {
-    set(internalLiveChatListWidth$, null);
+    set(liveChatList$, null);
     set(chatListWidthStorage.set$, String(clampChatListWidth(width)));
     await set(refreshWorkspaceLayout$, signal);
   },
 );
 
 const resetChatListWidth$ = command(async ({ set }, signal: AbortSignal) => {
-  set(internalLiveChatListWidth$, null);
+  set(liveChatList$, null);
   set(chatListWidthStorage.clear$);
   set(setStoredChatListHidden$, false, signal);
   await set(refreshWorkspaceLayout$, signal);
 });
 
-const resetChatListResize$ = resetSignal();
+// Starting a drag on either divider retires the previous gesture before it
+// can clear the next gesture's preview after paint.
+export const resetWorkspaceResize$ = resetSignal();
 
 const internalChatListResizing$ = state(false);
 export const chatListResizing$ = computed((get) => {
@@ -246,8 +269,7 @@ const resizeChatList$ = command(
     const threshold =
       foldWidth + (get(storedChatListHidden$) ? CHAT_LIST_RESTORE_DISTANCE : 0);
     const hidden = desired < threshold;
-    set(setLiveChatListWidth$, hidden ? null : desired, signal);
-    set(setStoredChatListHidden$, hidden, signal);
+    set(previewChatListLayout$, hidden ? null : desired, hidden, signal);
     return hidden;
   },
 );
@@ -255,12 +277,12 @@ const resizeChatList$ = command(
 const finishChatListResize$ = command(
   async ({ set }, signal: AbortSignal, ownerSignal: AbortSignal) => {
     // Persist the terminal sample before page cancellation can interrupt paint.
-    set(commitChatListWidth$);
+    set(commitChatListLayout$);
     // Paint the final coordinate while this gesture still owns transitions.
     await waitForBrowserPaint(signal);
     signal.throwIfAborted();
     // Capture and the mask are already released; now relinquish transitions.
-    set(resetChatListResize$);
+    set(resetWorkspaceResize$);
     await set(refreshWorkspaceLayout$, ownerSignal);
   },
 );
@@ -274,9 +296,9 @@ const startChatListResize$ = command(
     ownerSignal: AbortSignal,
   ): void => {
     ownerSignal.throwIfAborted();
+    const dragSignal = set(resetWorkspaceResize$, ownerSignal);
     const startedHidden = get(storedChatListHidden$);
     const startWidth = startedHidden ? 0 : get(chatListWidth$);
-    const dragSignal = set(resetChatListResize$, ownerSignal);
     handle.setPointerCapture(pointerId);
     const mask = createResizeMask("data-chat-list-resize-mask");
 
@@ -303,6 +325,7 @@ const startChatListResize$ = command(
           return set(finishChatListResize$, dragSignal, ownerSignal);
         },
         onAbort: () => {
+          set(discardChatListLayout$);
           set(internalChatListResizing$, false);
         },
       },
@@ -343,68 +366,75 @@ function chatListKeyWidth(
   }
 }
 
-export const chatListResizeHandleRef$ = onRef(
-  command(({ get, set }, handle: HTMLDivElement, mountSignal: AbortSignal) => {
-    handle.addEventListener(
-      "pointerdown",
-      (event) => {
-        if (!event.isPrimary || event.button !== 0) {
-          return;
-        }
-        const ownerSignal = AbortSignal.any([mountSignal, get(pageSignal$)]);
-        if (ownerSignal.aborted) {
-          return;
-        }
-        // Resizing owns this gesture; do not start native text selection.
-        event.preventDefault();
-        set(
-          startChatListResize$,
-          handle,
-          event.pointerId,
-          event.clientX,
-          ownerSignal,
-        );
-      },
-      { signal: mountSignal },
+type ResizeInput =
+  | { readonly pointerId: number; readonly startX: number }
+  | "reset"
+  | {
+      readonly key: "ArrowLeft" | "ArrowRight" | "Home" | "End";
+      readonly shiftKey: boolean;
+    };
+
+// A divider survives page changes. Each input belongs to the page receiving
+// it, but removing the divider must also release a held pointer immediately.
+export function createWorkspaceResizeHandle(
+  resize$: Command<
+    void | Promise<void>,
+    [HTMLDivElement, ResizeInput, AbortSignal]
+  >,
+) {
+  const mounted$ = state<HTMLDivElement | null>(null);
+  const resetInput$ = resetSignal();
+  const ref$ = onRef(
+    command(({ get, set }, handle: HTMLDivElement, signal: AbortSignal) => {
+      set(resetInput$);
+      set(mounted$, handle);
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (get(mounted$) === handle) {
+            set(mounted$, null);
+            set(resetInput$);
+          }
+        },
+        { once: true },
+      );
+    }),
+  );
+  const input$ = command(
+    (
+      { get, set },
+      handle: HTMLDivElement,
+      input: ResizeInput,
+      signal: AbortSignal,
+    ) => {
+      if (signal.aborted || get(mounted$) !== handle) {
+        return;
+      }
+      return set(resize$, handle, input, set(resetInput$, signal));
+    },
+  );
+  return { ref$, input$ };
+}
+
+export const chatListResizeHandle = createWorkspaceResizeHandle(
+  command(({ get, set }, handle, input, signal) => {
+    if (input === "reset") {
+      return set(resetChatListWidth$, signal);
+    }
+    if ("pointerId" in input) {
+      set(startChatListResize$, handle, input.pointerId, input.startX, signal);
+      return;
+    }
+    const next = chatListKeyWidth(
+      input.key,
+      get(chatListWidth$),
+      input.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP,
+      get(storedChatListHidden$),
     );
-    handle.addEventListener(
-      "dblclick",
-      onDomEventFn(() => {
-        return set(
-          resetChatListWidth$,
-          AbortSignal.any([mountSignal, get(pageSignal$)]),
-        );
-      }),
-      { signal: mountSignal },
-    );
-    handle.addEventListener(
-      "keydown",
-      onDomEventFn<KeyboardEvent>((event) => {
-        const signal = AbortSignal.any([mountSignal, get(pageSignal$)]);
-        const step = event.shiftKey ? KEYBOARD_LARGE_STEP : KEYBOARD_STEP;
-        const next = chatListKeyWidth(
-          event.key,
-          get(chatListWidth$),
-          step,
-          get(storedChatListHidden$),
-        );
-        if (event.key === "Enter") {
-          // The focused separator owns Enter as "restore the default width".
-          event.preventDefault();
-          return set(resetChatListWidth$, signal);
-        }
-        if (next === null) {
-          return;
-        }
-        // Arrow, Home and End keys resize instead of scrolling the list.
-        event.preventDefault();
-        if (next === 0) {
-          return;
-        }
-        set(setStoredChatListHidden$, false, signal);
-        return set(setChatListWidth$, next, signal);
-      }),
-      { signal: mountSignal },
-    );
+    if (next === null || next === 0) {
+      return;
+    }
+    set(setStoredChatListHidden$, false, signal);
+    return set(setChatListWidth$, next, signal);
   }),
 );

@@ -262,9 +262,13 @@ async fn execute_inner_preserves_workload_oom_diagnostic_and_exit_code() {
     .with_cli_observed_exit(CliObservedExitDiagnostic::from_signal(libc::SIGKILL))
     .with_failure_detail_source(FailureDetailSource::FallbackExitCode)
     .with_workload_resource_limit(workload_resource_limit);
-    overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
+    let ctx = minimal_context();
     let guest_error = "Process killed by signal 9; workload resource limit reached";
-    overrides.push_read_file_result(Ok(Some(guest_error.as_bytes().to_vec())));
+    overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+        ctx.run_id,
+        Some(guest_error),
+        Some(diagnostic.clone()),
+    ))));
     overrides.add_exec_matcher(sandbox_mock::ExecMatcher {
         pattern: "dmesg".to_string(),
         exit_code: 0,
@@ -273,7 +277,7 @@ async fn execute_inner_preserves_workload_oom_diagnostic_and_exit_code() {
     });
     let factory = sandbox_mock::MockSandboxFactory::with_overrides(Arc::clone(&overrides));
 
-    let outcome = run_new_sandbox_outcome(&factory, &minimal_context(), &config, &default_params())
+    let outcome = run_new_sandbox_outcome(&factory, &ctx, &config, &default_params())
         .await
         .unwrap();
 
@@ -482,12 +486,15 @@ async fn execute_inner_codex_backfill_timeout_rejects_sandbox_reuse() {
     let config = test_executor_config(dir.path()).await;
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     overrides.push_wait_process_exit(ProcessExit::new(1, 1, Vec::new(), Vec::new()));
-    overrides.push_read_file_result(Ok(None));
-    let guest_error = "execution: codex app-server child exited while waiting for initialize: exit status: 1; stderr tail: Error: failed to initialize sqlite state runtime under /home/user/.codex: timed out waiting for state db backfill at /home/user/.codex after 30s (status: running)";
-    overrides.push_read_file_result(Ok(Some(guest_error.as_bytes().to_vec())));
-    let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
     let mut context = minimal_context();
     context.cli_agent_type = "codex".to_string();
+    let guest_error = "execution: codex app-server child exited while waiting for initialize: exit status: 1; stderr tail: Error: failed to initialize sqlite state runtime under /home/user/.codex: timed out waiting for state db backfill at /home/user/.codex after 30s (status: running)";
+    overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+        context.run_id,
+        Some(guest_error),
+        None,
+    ))));
+    let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
 
     let outcome = run_new_sandbox_outcome(&factory, &context, &config, &default_params())
         .await
@@ -717,10 +724,13 @@ async fn execute_inner_structured_guest_execution_timeout_marks_failure_kind() {
     .with_cli_termination(guest_contracts::diagnostics::CliTerminationDiagnostic::new(
         guest_contracts::diagnostics::CliTerminationReason::ExecutionTimeout,
     ));
-    overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
-    overrides.push_read_file_result(Ok(Some(b"Agent execution timed out".to_vec())));
-    let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
     let ctx = minimal_context();
+    overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+        ctx.run_id,
+        Some("Agent execution timed out"),
+        Some(diagnostic),
+    ))));
+    let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
     let outcome = run_new_sandbox_outcome(&factory, &ctx, &config, &default_params())
         .await
         .unwrap();
@@ -958,13 +968,17 @@ async fn execute_inner_nonzero_with_stderr_and_guest_error_skips_bootstrap_diagn
     let config = test_executor_config(dir.path()).await;
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     overrides.push_wait_process_exit(ProcessExit::new(1, 7, Vec::new(), b"guest stderr".to_vec()));
-    overrides.push_read_file_result(Ok(None));
-    overrides.push_read_file_result(Ok(Some(b"guest transcript error".to_vec())));
+    let ctx = minimal_context();
+    overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+        ctx.run_id,
+        Some("guest transcript error"),
+        None,
+    ))));
     let factory = sandbox_mock::MockSandboxFactory::with_overrides(Arc::clone(&overrides));
 
     let (result, events) = capture_async_events(run_new_sandbox_status(
         &factory,
-        &minimal_context(),
+        &ctx,
         &config,
         &default_params(),
     ))
@@ -1047,11 +1061,15 @@ async fn execute_inner_nonzero_with_failure_diagnostic_skips_abnormal_exit_diagn
         }),
         drain_timeout: None,
     });
-    overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
-    overrides.push_read_file_result(Ok(None));
+    let ctx = minimal_context();
+    overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+        ctx.run_id,
+        None,
+        Some(diagnostic.clone()),
+    ))));
     let factory = sandbox_mock::MockSandboxFactory::with_overrides(Arc::clone(&overrides));
 
-    let outcome = run_new_sandbox_outcome(&factory, &minimal_context(), &config, &default_params())
+    let outcome = run_new_sandbox_outcome(&factory, &ctx, &config, &default_params())
         .await
         .unwrap();
 
@@ -1080,9 +1098,13 @@ async fn execute_inner_codex_enospc_preserves_structured_failure_and_collects_re
     )
     .with_cli_exit_code(1)
     .with_failure_detail_source(FailureDetailSource::CodexJsonl);
-    overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
+    let ctx = minimal_context();
     let guest_error = "thread store initialization failed: No space left on device (os error 28)";
-    overrides.push_read_file_result(Ok(Some(guest_error.as_bytes().to_vec())));
+    overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+        ctx.run_id,
+        Some(guest_error),
+        Some(diagnostic),
+    ))));
     overrides.add_exec_matcher(sandbox_mock::ExecMatcher {
         pattern: "guest-agent-binary".into(),
         exit_code: 0,
@@ -1091,7 +1113,7 @@ async fn execute_inner_codex_enospc_preserves_structured_failure_and_collects_re
     });
     let factory = sandbox_mock::MockSandboxFactory::with_overrides(Arc::clone(&overrides));
 
-    let outcome = run_new_sandbox_outcome(&factory, &minimal_context(), &config, &default_params())
+    let outcome = run_new_sandbox_outcome(&factory, &ctx, &config, &default_params())
         .await
         .unwrap();
 
@@ -1156,9 +1178,12 @@ async fn execute_inner_disk_diagnostics_distinguish_home_rootfs_and_missing_evid
         )
         .with_cli_exit_code(1)
         .with_failure_detail_source(FailureDetailSource::CodexJsonl);
-        overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
-        overrides
-            .push_read_file_result(Ok(Some(b"No space left on device (os error 28)".to_vec())));
+        let ctx = minimal_context();
+        overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+            ctx.run_id,
+            Some("No space left on device (os error 28)"),
+            Some(diagnostic.clone()),
+        ))));
         overrides.add_exec_matcher(sandbox_mock::ExecMatcher {
             pattern: "guest-agent-binary".into(),
             exit_code: 0,
@@ -1166,10 +1191,9 @@ async fn execute_inner_disk_diagnostics_distinguish_home_rootfs_and_missing_evid
             stderr: Vec::new(),
         });
         let factory = sandbox_mock::MockSandboxFactory::with_overrides(Arc::clone(&overrides));
-        let outcome =
-            run_new_sandbox_outcome(&factory, &minimal_context(), &config, &default_params())
-                .await
-                .unwrap();
+        let outcome = run_new_sandbox_outcome(&factory, &ctx, &config, &default_params())
+            .await
+            .unwrap();
         let failure = outcome.failure.expect("execution failed");
         assert_eq!(
             failure.resource_diagnostics.and_then(|d| d.failure_kind),
@@ -1204,8 +1228,12 @@ async fn execute_inner_unattributed_sigkill_failure_collects_resource_diagnostic
     .with_cli_exit_code(137)
     .with_cli_observed_exit(CliObservedExitDiagnostic::from_signal(libc::SIGKILL))
     .with_failure_detail_source(FailureDetailSource::FallbackExitCode);
-    overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
-    overrides.push_read_file_result(Ok(Some(b"Agent exited with code 137".to_vec())));
+    let ctx = minimal_context();
+    overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+        ctx.run_id,
+        Some("Agent exited with code 137"),
+        Some(diagnostic),
+    ))));
     overrides.add_exec_matcher(sandbox_mock::ExecMatcher {
         pattern: "guest-agent-binary".to_string(),
         exit_code: 0,
@@ -1214,7 +1242,7 @@ async fn execute_inner_unattributed_sigkill_failure_collects_resource_diagnostic
     });
     let factory = sandbox_mock::MockSandboxFactory::with_overrides(Arc::clone(&overrides));
 
-    let outcome = run_new_sandbox_outcome(&factory, &minimal_context(), &config, &default_params())
+    let outcome = run_new_sandbox_outcome(&factory, &ctx, &config, &default_params())
         .await
         .unwrap();
 
@@ -1321,9 +1349,13 @@ async fn execute_inner_reports_a_broken_oom_evidence_envelope_without_leaking_it
             guest_contracts::oom_evidence::EVIDENCE_PREFIX
         );
         overrides.push_wait_process_exit(exit);
-        overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
-        let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
         let ctx = minimal_context();
+        overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+            ctx.run_id,
+            None,
+            Some(diagnostic.clone()),
+        ))));
+        let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
         let evidence_path = config.log_paths.oom_evidence_log(ctx.run_id);
 
         let (outcome, events) = capture_async_events(run_new_sandbox_outcome(
@@ -1700,13 +1732,14 @@ async fn execute_inner_attributes_nested_codex_sigkill_only_with_main_domain_oom
             );
         }
         overrides.push_wait_process_exit(exit);
-        overrides.push_read_file_result(Ok(diagnostic
-            .as_ref()
-            .map(|d| serde_json::to_vec(d).unwrap())));
-        let original = "execution: codex app-server child exited while waiting for turn notification: signal: 9 (SIGKILL)";
-        overrides.push_read_file_result(Ok(Some(original.as_bytes().to_vec())));
-        let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
         let ctx = minimal_context();
+        let original = "execution: codex app-server child exited while waiting for turn notification: signal: 9 (SIGKILL)";
+        overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+            ctx.run_id,
+            Some(original),
+            diagnostic.clone(),
+        ))));
+        let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
         let outcome = tokio::time::timeout(
             Duration::from_secs(10),
             run_new_sandbox_outcome(&factory, &ctx, &config, &default_params()),
@@ -1892,5 +1925,183 @@ async fn execute_inner_attributes_runtime_counter_oom_with_truncated_tool_record
                 ExecutionFailureKind::RunnerJobTimeout { .. }
             ));
         }
+    }
+}
+
+fn encoded_failure_report(
+    run_id: runner_types::ids::RunId,
+    error_message: Option<&str>,
+    diagnostic: Option<FailureDiagnostic>,
+) -> Vec<u8> {
+    guest_contracts::failure_report::GuestFailureReport::new(
+        run_id.to_string(),
+        error_message,
+        diagnostic,
+    )
+    .expect("test failure report must not be empty")
+    .encode()
+    .unwrap()
+}
+
+#[tokio::test]
+async fn execute_inner_transient_full_home_preserves_diagnostic_logs_at_info_and_keeps_reuse() {
+    use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
+    use guest_contracts::deferred_completion::{DeferredCompletion, GuestOutputs};
+    use guest_contracts::stdout_framing::CompletionOwner;
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_executor_config(dir.path()).await;
+    let mut ctx = minimal_context();
+    ctx.reuse_key = Some("thread:transient-full-home".into());
+    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    overrides.push_start_process_stdout_chunks(vec![ProcessOutputChunk {
+        bytes: CompletionOwner::Runner.marker().to_vec(),
+        truncated: false,
+    }]);
+    overrides.push_wait_process_exit(ProcessExit::new(1, 2, Vec::new(), Vec::new()));
+
+    let diagnostic = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("investigate"),
+    )
+    .with_cli_exit_code(2)
+    .with_failure_detail_source(FailureDetailSource::FallbackExitCode)
+    .with_failure_reason(guest_contracts::diagnostics::FailureReason::GuestHomeFilesystemFull);
+    let guest_error = "Antigravity exited without a terminal result";
+    overrides.push_read_file_result(Ok(Some(encoded_failure_report(
+        ctx.run_id,
+        Some(guest_error),
+        Some(diagnostic.clone()),
+    ))));
+
+    let staged = DeferredCompletion::Guest {
+        exit_code: 2,
+        failure_reason: Some(RequestFailureReason::GuestHomeFilesystemFull),
+        outputs: Box::new(GuestOutputs {
+            completion: None,
+            last_event_sequence: Some(41),
+            diagnostics: None,
+        }),
+    }
+    .encode(&ctx.run_id.to_string(), &ctx.sandbox_token)
+    .unwrap();
+    overrides.push_read_file_result(Ok(Some(staged)));
+    overrides.add_exec_matcher(sandbox_mock::ExecMatcher {
+        pattern: "guest-agent-binary".into(),
+        exit_code: 0,
+        stdout: b"VM0_DF_BLOCKS_V1\n/dev/root 8388608 5368709 3019899 64% /\n/dev/vdb 24000000 1680000 22320000 7% /home/user\nVM0_DF_INODES_V1\n/dev/root 524288 100000 424288 19% /\n/dev/vdb 1500000 30000 1470000 2% /home/user\nMem: 4096 500 3596 0 0 3596\n".to_vec(),
+        stderr: Vec::new(),
+    });
+    let factory = sandbox_mock::MockSandboxFactory::with_overrides(Arc::clone(&overrides));
+
+    let (outcome, events) = capture_async_events(run_new_sandbox_outcome(
+        &factory,
+        &ctx,
+        &config,
+        &default_params(),
+    ))
+    .await;
+    let outcome = outcome.unwrap();
+
+    let failure = outcome.failure.as_ref().expect("expected failure");
+    assert_eq!(failure.exit_code, 2);
+    assert_eq!(failure.error, guest_error);
+    assert_eq!(failure.diagnostic, Some(diagnostic));
+    let resources = failure
+        .resource_diagnostics
+        .expect("post-exit df probe should run");
+    assert_eq!(resources.failure_kind, None);
+    assert_eq!(resources.guest_home_fs_used_percent, Some(7));
+    assert_eq!(
+        outcome.sandbox_reuse_disposition,
+        SandboxReuseDisposition::Eligible(SandboxReuseTerminal::NonzeroExit),
+    );
+    assert!(
+        find_captured_event(&events, "agent bootstrap abnormal exit diagnostics").is_none(),
+        "bootstrap warning must not fire when Guest failure report exists: {events:#?}"
+    );
+    for message in [
+        "agent abnormal exit in-vm diagnostics",
+        "agent abnormal exit env diagnostics",
+    ] {
+        assert_eq!(
+            captured_event(&events, message).level,
+            tracing::Level::INFO,
+            "{message} should log at INFO for Guest-diagnosed transient disk full"
+        );
+    }
+}
+
+#[tokio::test]
+async fn execute_inner_deferred_guest_disk_full_without_failure_report_aligns_logs_at_info() {
+    use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
+    use guest_contracts::deferred_completion::{DeferredCompletion, GuestOutputs};
+    use guest_contracts::stdout_framing::CompletionOwner;
+
+    let dir = tempfile::tempdir().unwrap();
+    let config = test_executor_config(dir.path()).await;
+    let mut ctx = minimal_context();
+    ctx.reuse_key = Some("thread:deferred-only-disk-full".into());
+    let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+    overrides.push_start_process_stdout_chunks(vec![ProcessOutputChunk {
+        bytes: CompletionOwner::Runner.marker().to_vec(),
+        truncated: false,
+    }]);
+    overrides.push_wait_process_exit(ProcessExit::new(1, 2, Vec::new(), Vec::new()));
+    // Failure report absent, but verified DeferredCompletion::Guest survived.
+    overrides.push_read_file_result(Ok(None));
+    let staged = DeferredCompletion::Guest {
+        exit_code: 2,
+        failure_reason: Some(RequestFailureReason::GuestHomeFilesystemFull),
+        outputs: Box::new(GuestOutputs {
+            completion: None,
+            last_event_sequence: Some(12),
+            diagnostics: None,
+        }),
+    }
+    .encode(&ctx.run_id.to_string(), &ctx.sandbox_token)
+    .unwrap();
+    overrides.push_read_file_result(Ok(Some(staged)));
+    overrides.add_exec_matcher(sandbox_mock::ExecMatcher {
+        pattern: "guest-agent-binary".into(),
+        exit_code: 0,
+        stdout: b"VM0_DF_BLOCKS_V1\n/dev/root 8388608 5368709 3019899 64% /\n/dev/vdb 24000000 1680000 22320000 7% /home/user\n".to_vec(),
+        stderr: Vec::new(),
+    });
+    let factory = sandbox_mock::MockSandboxFactory::with_overrides(Arc::clone(&overrides));
+
+    let (outcome, events) = capture_async_events(run_new_sandbox_outcome(
+        &factory,
+        &ctx,
+        &config,
+        &default_params(),
+    ))
+    .await;
+    let outcome = outcome.unwrap();
+
+    let failure = outcome.failure.as_ref().expect("expected failure");
+    assert_eq!(failure.exit_code, 2);
+    assert!(failure.diagnostic.is_none());
+    assert_eq!(
+        failure
+            .resource_diagnostics
+            .expect("df probe runs for deferred Guest disk full")
+            .failure_kind,
+        None
+    );
+    assert_eq!(
+        outcome.sandbox_reuse_disposition,
+        SandboxReuseDisposition::Eligible(SandboxReuseTerminal::NonzeroExit),
+    );
+    assert!(
+        find_captured_event(&events, "agent bootstrap abnormal exit diagnostics").is_none(),
+        "verified DeferredCompletion::Guest must suppress bootstrap warning"
+    );
+    for message in [
+        "agent abnormal exit in-vm diagnostics",
+        "agent abnormal exit env diagnostics",
+    ] {
+        assert_eq!(captured_event(&events, message).level, tracing::Level::INFO);
     }
 }

@@ -1014,7 +1014,7 @@ private fun SearchResults(
             SearchItem.Loading(
                 when {
                     searchingMessages -> R.string.chat_search_messages_loading
-                    remotePending -> R.string.chat_search_loading
+                    remotePending -> UiR.string.chat_search_loading
                     else -> ChatListR.string.chat_loading
                 },
             )
@@ -1248,7 +1248,7 @@ private fun SearchResults(
                             icon = UiR.drawable.okou_ic_account_tree,
                             separator = separator,
                             badge =
-                                if (row in topMatches) R.string.chat_search_workflow_match
+                                if (row in topMatches) UiR.string.chat_search_workflow_match
                                 else null,
                             snippet =
                                 hit.description?.takeIf(String::isNotBlank)?.let { purpose ->
@@ -1308,7 +1308,7 @@ private fun SearchResults(
                             row.key,
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.name, keyword),
-                            icon = R.drawable.ic_extension,
+                            icon = UiR.drawable.okou_ic_extension,
                             separator = separator,
                             badge =
                                 if (row in topMatches) R.string.chat_search_connector_match

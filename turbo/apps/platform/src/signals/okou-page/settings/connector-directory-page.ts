@@ -1,12 +1,11 @@
 import { command, computed } from "ccstate";
 import type { PlatformConnectorCatalogStatusItem } from "../../connector-domain.ts";
-import { pageSignal$ } from "../../page-signal.ts";
 import {
   connectedConnectorTargetKeys$,
   connectedConnectorsBadge$,
 } from "../connector-accounts.ts";
 import { openBuiltinAccountManager$ } from "./connector-account-dialogs.ts";
-import { setManagedConnectorAccessSlug$ } from "./connector-access-management.ts";
+import { openConnectorAccessManagement$ } from "./connector-access-management.ts";
 import { filteredDirectoryCustomConnectors$ } from "./connector-directory-custom.ts";
 import {
   connectorCatalogDiscovery$,
@@ -23,11 +22,11 @@ function createDirectoryCardSignals(
     polling$: computed((get) => {
       return get(builtinPollingOAuthDeviceAuthSlug$) === connector.slug;
     }),
-    openAccountManager$: command(({ get, set }) => {
-      set(openBuiltinAccountManager$, connector, get(pageSignal$));
+    openAccountManager$: command(({ set }, signal: AbortSignal) => {
+      set(openBuiltinAccountManager$, connector, signal);
     }),
-    manageAccess$: command(({ set }) => {
-      set(setManagedConnectorAccessSlug$, connector.slug);
+    manageAccess$: command(({ set }, signal: AbortSignal) => {
+      set(openConnectorAccessManagement$, connector.slug, signal);
     }),
   };
 }

@@ -7,11 +7,7 @@
     <string name="inline_image_view_original">Ver original</string>
     <string name="inline_image_open_link">Abrir link</string>
     <string name="inline_media_thumbnails">Miniaturas de mídia, %1$d de %2$d</string>
-    <string name="chat_options_title">Adicionar ao chat</string>
-    <string name="chat_options_model">Modelo</string>
     <string name="workflow_creation_prompt">Ajude-me a criar um fluxo de trabalho privado. Consulte primeiro o guia com okou workflow guide. Pergunte qual tarefa quero repetir e mostre as instruções para eu confirmar antes de salvar. Crie uma automação só se eu pedir.</string>
     <string name="workflow_draft_unavailable">Não foi possível abrir o rascunho do novo chat. Seu rascunho atual foi preservado.</string>
     <string name="workflow_history_scheduled">Acionamento programado</string>
-    <string name="chat_options_open">Adicionar anexos e ferramentas</string>
-    <string name="chat_options_clear_draft">Limpar rascunho</string>
 </resources>

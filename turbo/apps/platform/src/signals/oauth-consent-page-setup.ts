@@ -2,7 +2,7 @@ import { orgContract } from "@okouai/api-contracts/client/org-routes";
 import { apiClient$ } from "./api-client.ts";
 import { accept } from "../lib/accept.ts";
 import { reverify$ } from "./reverification.ts";
-import { command } from "ccstate";
+import { command, computed } from "ccstate";
 import { createElement } from "react";
 import { enableViewportZoom } from "../lib/viewport-pinch.ts";
 import { OAuthConsentPage } from "../views/oauth-consent-page/oauth-consent-page.tsx";
@@ -15,21 +15,27 @@ import { createDeferredPromise, settle } from "./utils.ts";
 const L = logger("OAuthConsent");
 
 // Clerk owns the final consent exchange. Audit only the identity check.
-const verifyConsent$ = command(async ({ get, set }, signal: AbortSignal) => {
-  if (!(await set(reverify$, signal))) {
-    return false;
-  }
-  signal.throwIfAborted();
-  await accept(
-    get(apiClient$)(orgContract).verifyConsent({
-      body: {},
-      fetchOptions: { signal },
-    }),
-    [200],
-    signal,
-  );
-  return true;
-});
+const verifyConsent$ = command(
+  async ({ get, set }, mounted: Promise<void>, signal: AbortSignal) => {
+    await mounted;
+    signal.throwIfAborted();
+    const verified = await set(reverify$, signal);
+    signal.throwIfAborted();
+    if (!verified) {
+      return false;
+    }
+    await accept(
+      get(apiClient$)(orgContract).verifyConsent({
+        body: {},
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    return true;
+  },
+);
 
 export const setupOAuthConsentPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -57,9 +63,13 @@ export const setupOAuthConsentPage$ = command(
     // On a direct visit the router can run before React commits the Clerk
     // provider. Mount the loading shell first, without exposing consent.
     const mounted = createDeferredPromise<void>(signal);
+    const verification = set(verifyConsent$, mounted.promise, signal);
     set(
       updatePage$,
       createElement(OAuthConsentPage, {
+        verification$: computed(() => {
+          return verification;
+        }),
         loadingRef: (node: HTMLDivElement | null) => {
           if (node && !mounted.settled()) {
             mounted.resolve();
@@ -67,16 +77,5 @@ export const setupOAuthConsentPage$ = command(
         },
       }),
     );
-    await mounted.promise;
-    signal.throwIfAborted();
-    const [verification] = await Promise.allSettled([
-      set(verifyConsent$, signal),
-    ]);
-    signal.throwIfAborted();
-    if (verification.status === "rejected" || !verification.value) {
-      set(updatePage$, createElement(AuthV1LoadError));
-      return;
-    }
-    set(updatePage$, createElement(OAuthConsentPage, { loadingRef: null }));
   },
 );

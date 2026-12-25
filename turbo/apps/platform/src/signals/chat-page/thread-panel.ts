@@ -19,7 +19,6 @@ import {
   type TextPreviewComputed,
 } from "../text-preview.ts";
 import { detach, onRef, Reason, resetSignal } from "../utils.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import { refreshWorkspaceLayout$ } from "./workspace-layout.ts";
 import type {
   createMessageArtifactDetails,
@@ -173,7 +172,7 @@ export interface ThreadPanelSignals {
   readonly selectedArtifactResourceUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactImageUrl$: Computed<Promise<string | null>>;
   readonly selectedArtifactShareUrl$: Computed<Promise<string | null>>;
-  readonly close$: Command<void, []>;
+  readonly close$: Command<void, [AbortSignal]>;
   readonly editingAutomation$: Computed<ThreadAutomationEditor | null>;
   readonly closeEditingAutomation$: Command<
     void,
@@ -189,7 +188,7 @@ export interface ThreadPanelSignals {
    * clears whenever the target type changes or the panel closes.
    */
   readonly fullscreen$: Computed<boolean>;
-  readonly toggleFullscreen$: Command<void, []>;
+  readonly toggleFullscreen$: Command<Promise<void>, [AbortSignal]>;
   readonly imageCanvas: ZoomableImageCanvasSignals;
   readonly computers: ReturnType<typeof createComputersPanel>;
   readonly diagram: ArtifactDiagramPreviewSignals;
@@ -227,7 +226,7 @@ function createThreadPanelSessionSignals(dispose$: Command<void, []>) {
 
 function createAttachmentCommands(
   startSession$: Command<AbortSignal, [AbortSignal]>,
-  publishTarget$: Command<void, [ThreadPanelTarget]>,
+  publishTarget$: Command<void, [ThreadPanelTarget, AbortSignal]>,
   previewContext: ThreadArtifactPreviewContext,
   artifactDetails: ReturnType<typeof createMessageArtifactDetails>,
 ) {
@@ -256,14 +255,18 @@ function createAttachmentCommands(
         ...source,
         artifactReads: set(artifactDetails.register$, source.url),
       };
-      set(publishTarget$, {
-        type: "artifact",
-        source: {
-          kind: "attachment",
-          ownerSignal: sessionSignal,
-          ref,
+      set(
+        publishTarget$,
+        {
+          type: "artifact",
+          source: {
+            kind: "attachment",
+            ownerSignal: sessionSignal,
+            ref,
+          },
         },
-      });
+        sessionSignal,
+      );
       set(
         selectArtifactPreviewSessions$,
         "sidebar",
@@ -291,7 +294,7 @@ function createAttachmentCommands(
 
 function createOpenCatalogArtifactCommand(
   startSession$: Command<AbortSignal, [AbortSignal]>,
-  publishTarget$: Command<void, [ThreadPanelTarget]>,
+  publishTarget$: Command<void, [ThreadPanelTarget, AbortSignal]>,
   artifactCatalog: ArtifactCatalogViewSignals,
   contentReady$: Computed<Promise<void>>,
   refreshPreviewSessions$: Command<Promise<void>, [AbortSignal]>,
@@ -300,10 +303,14 @@ function createOpenCatalogArtifactCommand(
     async ({ set }, artifactId: string, signal: AbortSignal): Promise<void> => {
       const sessionSignal = set(startSession$, signal);
 
-      set(publishTarget$, {
-        type: "artifact",
-        source: { kind: "catalog", artifactId, ownerSignal: sessionSignal },
-      });
+      set(
+        publishTarget$,
+        {
+          type: "artifact",
+          source: { kind: "catalog", artifactId, ownerSignal: sessionSignal },
+        },
+        sessionSignal,
+      );
       await set(refreshPreviewSessions$, sessionSignal);
       signal.throwIfAborted();
       sessionSignal.throwIfAborted();
@@ -464,7 +471,7 @@ export function createThreadPanelSignals(
     createThreadPanelSessionSignals(preview.diagram.dispose$);
 
   const publishTarget$ = command(
-    ({ get, set }, target: ThreadPanelTarget): void => {
+    ({ get, set }, target: ThreadPanelTarget, signal: AbortSignal): void => {
       set(prepareNarrowPanelScroll$);
       if (get(tool$)?.type !== target.type) {
         set(internalFullscreen$, false);
@@ -472,10 +479,7 @@ export function createThreadPanelSignals(
       set(imageCanvas.reset$);
 
       set(selectPreview$, target);
-      detach(
-        set(refreshWorkspaceLayout$, get(pageSignal$)),
-        Reason.DomCallback,
-      );
+      detach(set(refreshWorkspaceLayout$, signal), Reason.DomCallback);
     },
   );
 
@@ -494,13 +498,17 @@ export function createThreadPanelSignals(
     artifactDetails,
   );
 
-  const dismiss$ = command(({ get, set }) => {
+  const close$ = command(({ set }, signal: AbortSignal) => {
+    if (signal.aborted) {
+      return;
+    }
     set(resetPanelSessionSignal$);
     set(selectPreview$, null);
     set(internalFullscreen$, false);
     set(automationEditor.setEditingAutomation$, null);
     set(imageCanvas.reset$);
-    detach(set(refreshClosedLayout$, get(pageSignal$)), Reason.DomCallback);
+    set(updatePanelParams$, new URLSearchParams());
+    detach(set(refreshClosedLayout$, signal), Reason.DomCallback);
   });
 
   return {
@@ -517,23 +525,18 @@ export function createThreadPanelSignals(
     openCatalogArtifact$,
     ...attachment,
     refreshPreviewSessions$,
-    close$: command(({ set }) => {
-      set(dismiss$);
-      set(updatePanelParams$, new URLSearchParams());
-    }),
+    close$,
     ...automationEditor,
     fullscreen$: computed((get) => {
       return get(internalFullscreen$);
     }),
-    toggleFullscreen$: command(({ get, set }) => {
+    toggleFullscreen$: command(async ({ set }, signal: AbortSignal) => {
+      signal.throwIfAborted();
       set(imageCanvas.reset$);
       set(internalFullscreen$, (fullscreen) => {
         return !fullscreen;
       });
-      detach(
-        set(refreshWorkspaceLayout$, get(pageSignal$)),
-        Reason.DomCallback,
-      );
+      await set(refreshWorkspaceLayout$, signal);
     }),
     imageCanvas,
     artifactCatalog,

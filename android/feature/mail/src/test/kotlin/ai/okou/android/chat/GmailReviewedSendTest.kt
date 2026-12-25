@@ -81,10 +81,9 @@ class GmailReviewedSendTest {
         val trash = model.gmailReviews.value.getValue(firstMailId)
         idle { model.chooseGmail(trash, trash.approval.deny) }
         assertTrue(entryOf(firstMailId).canDelete)
-        assertEquals(
-            listOf(GmailAction.Read, GmailAction.Read, GmailAction.Trash, GmailAction.Trash),
-            fixture.reviewActions,
-        )
+        val expected =
+            listOf(GmailAction.Read, GmailAction.Read, GmailAction.Trash, GmailAction.Trash)
+        assertEquals(expected, fixture.reviewActions)
         assertTrue(fixture.deletes.isEmpty())
         assertTrue(fixture.sends.isEmpty())
     }
@@ -160,10 +159,7 @@ class GmailReviewedSendTest {
             model.chooseGmail(second, second.approval.allow)
         }
         val gmailAnswer = GmailAnswer("first", "ALLOW_TOOL_ALWAYS")
-        assertEquals(
-            listOf(null, gmailAnswer, GmailAnswer("second", "ALLOW_ONCE")),
-            answers,
-        )
+        assertEquals(listOf(null, gmailAnswer, GmailAnswer("second", "ALLOW_ONCE")), answers)
         assertEquals(fixture[firstMailId], entryOf(firstMailId).draft)
         assertTrue(model.gmailReviews.value.isEmpty())
         assertTrue(fixture.sends.isEmpty())

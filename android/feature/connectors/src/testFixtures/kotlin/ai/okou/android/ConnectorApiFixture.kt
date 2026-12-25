@@ -1,14 +1,15 @@
 package ai.okou.android
 
+import ai.okou.android.FixtureCustomConnector as Connector
+import ai.okou.android.FixtureCustomOAuthConfig as OAuthConfig
 import ai.okou.android.api.*
 import ai.okou.android.connectors.ConnectorService
 import java.io.Closeable
 import java.net.ConnectException
 import java.util.concurrent.*
 import java.util.concurrent.atomic.*
-import kotlin.time.Clock
+import kotlin.time.*
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Instant
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.*
 
@@ -97,9 +98,7 @@ data class FixtureCustomConnector(
         if (authMode == "manual") listOf(FixtureCustomField("api_key", "API Key")) else emptyList(),
     val headerInjections: List<FixtureCustomInjection> = emptyList(),
     val queryInjections: List<FixtureCustomInjection> = emptyList(),
-    val oauthConfig: FixtureCustomOAuthConfig? = providerAdapter?.let {
-        FixtureCustomOAuthConfig(providerAdapter = it)
-    },
+    val oauthConfig: OAuthConfig? = providerAdapter?.let { OAuthConfig(providerAdapter = it) },
     val managedConnected: Boolean = false,
     val managedAccountId: String? = null,
 ) {
@@ -113,18 +112,15 @@ data class FixtureCustomConnector(
         endpoint?.let { put("endpoint", it) }
         put("prefixTemplates", JsonArray(prefixTemplates.map(::JsonPrimitive)))
         if (accessMode != null && providerAdapter != "feishu") {
-            put(
-                "access",
-                buildJsonObject {
-                    put("mode", accessMode)
-                    put("owner", accessOwner)
-                },
-            )
+            val jsonObject = buildJsonObject {
+                put("mode", accessMode)
+                put("owner", accessOwner)
+            }
+            put("access", jsonObject)
         }
         if (iconDataUrl != null) put("iconDataUrl", iconDataUrl)
         put("authMode", authMode)
-        put(
-            "fields",
+        val jsonArray =
             JsonArray(
                 fields.map { field ->
                     buildJsonObject {
@@ -135,13 +131,13 @@ data class FixtureCustomConnector(
                         field.description?.let { put("description", it) }
                     }
                 },
-            ),
-        )
+            )
+        put("fields", jsonArray)
         put("headerInjections", headerInjections.toJson())
         put("queryInjections", queryInjections.toJson())
         val effectiveOAuth =
-            oauthConfig ?: providerAdapter?.let { FixtureCustomOAuthConfig(providerAdapter = it) }
-        if (effectiveOAuth != null) {
+            oauthConfig ?: providerAdapter?.let { OAuthConfig(providerAdapter = it) }
+        if (effectiveOAuth != null)
             put(
                 "oauthConfig",
                 buildJsonObject {
@@ -160,7 +156,6 @@ data class FixtureCustomConnector(
                     )
                 },
             )
-        }
         if (providerAdapter == "feishu") {
             put("connected", managedConnected)
             managedAccountId?.let { put("connectedAccountId", it) }
@@ -205,7 +200,7 @@ class ConnectorApiFixture(
     val customValuesWrites = CopyOnWriteArrayList<Pair<String, JsonObject>>()
     val customShareWrites = CopyOnWriteArrayList<Pair<String, String>>()
     val customDeleteRequests = CopyOnWriteArrayList<String>()
-    private val customConnectors = linkedMapOf<String, FixtureCustomConnector>()
+    private val customConnectors = linkedMapOf<String, Connector>()
     private val nextCustomConnectorSequence = AtomicInteger(1)
     private val nextCustomAccountSequence = AtomicInteger(100)
     @Volatile var discoveryRetryAfterSeconds: Long? = null
@@ -317,15 +312,15 @@ class ConnectorApiFixture(
     val disconnectRequests = AtomicInteger()
     val manualRequests = AtomicInteger()
     private val entries = buildList {
-        add(
+        val catalogEntry =
             CatalogEntry(
                 CONNECTOR_CALENDAR,
                 "Google Calendar",
                 "查看日程、查找空闲时间和创建会议。",
                 "meetings-scheduling",
                 0,
-            ),
-        )
+            )
+        add(catalogEntry)
         if (includeGrantExamples) {
             add(
                 CatalogEntry(
@@ -360,7 +355,7 @@ class ConnectorApiFixture(
         }
         add(CatalogEntry("gmail", "Gmail", "查找邮件、整理往来记录和起草回复。", "email", 1))
         add(CatalogEntry("slack", "Slack", "查找团队消息、读取频道并起草更新。", "communication-collaboration", 2))
-        if (includeStravaExample) {
+        if (includeStravaExample)
             add(
                 CatalogEntry(
                     "strava",
@@ -370,7 +365,6 @@ class ConnectorApiFixture(
                     null,
                 ),
             )
-        }
         add(
             CatalogEntry(
                 "google-drive",
@@ -443,9 +437,8 @@ class ConnectorApiFixture(
                                 url.encodedPath to url.queryParameter("connectorSlug"),
                             )
                     }
-                    if (url.encodedPath == "/api/connector-accounts/connections") {
+                    if (url.encodedPath == "/api/connector-accounts/connections")
                         accountsReplyGate?.await()
-                    }
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
                         customConnectorRequests.incrementAndGet()
                         val gate = customConnectorsReplyGate
@@ -506,21 +499,20 @@ class ConnectorApiFixture(
                                     category != null ||
                                     it.slug !in omittedFromDefaultBrowse)
                         }
-                        return json(
-                            buildJsonObject {
-                                put("connectors", JsonArray(matched.map { it.body(icon(it.slug)) }))
-                                put("totalConnectorCount", available.size)
-                                put(
-                                    "categoryConnectorCounts",
-                                    buildJsonObject {
-                                        for ((key, entry) in available.groupBy { it.category }) put(
-                                            key,
-                                            entry.size,
-                                        )
-                                    },
-                                )
-                            },
-                        )
+                        val jsonObject = buildJsonObject {
+                            put("connectors", JsonArray(matched.map { it.body(icon(it.slug)) }))
+                            put("totalConnectorCount", available.size)
+                            put(
+                                "categoryConnectorCounts",
+                                buildJsonObject {
+                                    for ((key, entry) in available.groupBy { it.category }) put(
+                                        key,
+                                        entry.size,
+                                    )
+                                },
+                            )
+                        }
+                        return json(jsonObject)
                     }
                     if (request.method == "GET") {
                         when (url.encodedPath) {
@@ -559,9 +551,8 @@ class ConnectorApiFixture(
                     }
                     if (url.encodedPath == "/api/connector-accounts/inspect")
                         inspectionReplyGate?.await()
-                    if (url.encodedPath == "/api/connector-account-access/policies") {
+                    if (url.encodedPath == "/api/connector-account-access/policies")
                         policyReadReplyGate?.await()
-                    }
                     if (url.pathSegments.size == 3 && url.pathSegments[1] == "connector-catalog")
                         detailReplyGate?.await()
                     if (request.method == "POST" && url.encodedPath == DEVICE_POLL_PATH) {
@@ -630,11 +621,8 @@ class ConnectorApiFixture(
         synchronized(accounts) {
             val existing = accounts[CONNECTOR_STRAVA_ACCOUNT]
             accounts[CONNECTOR_STRAVA_ACCOUNT] =
-                if (existing != null) {
-                    existing.copy(expired = false, scopeMismatch = false)
-                } else {
-                    FixtureAccount("strava", displayName, "ada@strava.example")
-                }
+                if (existing != null) existing.copy(expired = false, scopeMismatch = false)
+                else FixtureAccount("strava", displayName, "ada@strava.example")
             oauthCompletion = CONNECTOR_STRAVA_ACCOUNT
         }
 
@@ -703,9 +691,7 @@ class ConnectorApiFixture(
             firewallWrites += payload
             (firewallWriteStatusForSlug?.invoke(targetSlug) ?: firewallWriteStatus)?.let {
                 val response = rejected(it)
-                firewallWriteRetryAfterSeconds?.let { seconds ->
-                    response.setHeader("Retry-After", seconds)
-                }
+                firewallWriteRetryAfterSeconds?.let { response.setHeader("Retry-After", it) }
                 return response
             }
         }
@@ -753,16 +739,11 @@ class ConnectorApiFixture(
     fun setAccountName(id: String, name: String): Unit =
         synchronized(accounts) { accounts.getValue(id).name = name }
 
-    fun addCustomConnector(connector: FixtureCustomConnector): Unit =
+    fun addCustomConnector(connector: Connector): Unit =
         synchronized(accounts) { customConnectors[connector.id] = connector }
 
-    fun updateCustomConnector(
-        id: String,
-        update: (FixtureCustomConnector) -> FixtureCustomConnector,
-    ): Unit =
-        synchronized(accounts) {
-            customConnectors[id]?.let { customConnectors[id] = update(it) }
-        }
+    fun updateCustomConnector(id: String, update: (Connector) -> Connector): Unit =
+        synchronized(accounts) { customConnectors[id]?.let { customConnectors[id] = update(it) } }
 
     fun removeCustomConnector(id: String): Unit =
         synchronized(accounts) {
@@ -817,10 +798,7 @@ class ConnectorApiFixture(
         }
     }
 
-    private fun saveCustomConnector(
-        requestBody: JsonObject,
-        existing: FixtureCustomConnector?,
-    ): MockResponse {
+    private fun saveCustomConnector(requestBody: JsonObject, existing: Connector?): MockResponse {
         val kind = requestBody["kind"]?.jsonPrimitive?.contentOrNull ?: existing?.kind ?: "http"
         val displayName = requestBody["displayName"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
         if (displayName.isEmpty()) return rejected(400)
@@ -828,9 +806,8 @@ class ConnectorApiFixture(
             requestBody["prefixTemplates"]?.jsonArray.orEmpty().map { it.jsonPrimitive.content }
         if (kind == "http") {
             val badPrefix = prefixes.firstOrNull { !it.startsWith("https://") }
-            if (badPrefix != null) {
+            if (badPrefix != null)
                 return rejectedWithError(400, "BAD_REQUEST", "Invalid prefix URL: $badPrefix")
-            }
         }
         val iconDataUrl =
             when {
@@ -843,7 +820,7 @@ class ConnectorApiFixture(
             existing
                 ?: run {
                     val seq = nextCustomConnectorSequence.getAndIncrement()
-                    FixtureCustomConnector(
+                    Connector(
                         "60000000-0000-4000-8000-%012d".format(seq),
                         "_custom_$seq",
                         displayName,
@@ -891,9 +868,8 @@ class ConnectorApiFixture(
             existing.authMode == "automatic" &&
                 (updated.authMode != "automatic" || existing.endpoint != updated.endpoint)
         customConnectors[existing.id] = updated
-        if (disconnectedOAuth || disconnectedAutomatic) {
+        if (disconnectedOAuth || disconnectedAutomatic)
             accounts.values.removeAll { it.customConnectorId == existing.id }
-        }
         return json(updated.toJson())
     }
 
@@ -905,13 +881,11 @@ class ConnectorApiFixture(
         val querySlug = url.queryParameter("connectorSlug")
         val queryCustomId = url.queryParameter("customConnectorId")
         return when {
-            path == "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
+            path == "/api/feature-switches/enabled" -> """{"enabled":[]}""".toJsonResponse()
             path == "/api/custom-connectors" && request.method == "GET" -> {
                 val snapshot = customConnectors.values.toList()
                 json(
-                    buildJsonObject {
-                        put("connectors", JsonArray(snapshot.map { it.toJson() }))
-                    },
+                    buildJsonObject { put("connectors", JsonArray(snapshot.map { it.toJson() })) },
                 )
             }
             path == "/api/custom-connectors" && request.method == "POST" -> {
@@ -936,9 +910,8 @@ class ConnectorApiFixture(
                 if (
                     existing.providerAdapter == "feishu" ||
                         (!existing.accessOwner && existing.accessMode != "editor")
-                ) {
+                )
                     return rejected(403)
-                }
                 saveCustomConnector(requestBody, existing)
             }
             parts.size == 3 &&
@@ -962,9 +935,8 @@ class ConnectorApiFixture(
                     return rejected(it)
                 }
                 val connector = customConnectors[id] ?: return rejected(404)
-                if (connector.providerAdapter == "feishu" || !connector.accessOwner) {
+                if (connector.providerAdapter == "feishu" || !connector.accessOwner)
                     return rejected(403)
-                }
                 customConnectors[id] = connector.copy(accessMode = mode)
                 MockResponse().setResponseCode(204)
             }
@@ -978,9 +950,8 @@ class ConnectorApiFixture(
                     return rejected(it)
                 }
                 val connector = customConnectors[id] ?: return rejected(404)
-                if (connector.providerAdapter == "feishu" || !connector.accessOwner) {
+                if (connector.providerAdapter == "feishu" || !connector.accessOwner)
                     return rejected(403)
-                }
                 customConnectors.remove(id)
                 accounts.values.removeAll { it.customConnectorId == id }
                 MockResponse().setResponseCode(204)
@@ -1050,14 +1021,11 @@ class ConnectorApiFixture(
                     return rejected(400)
                 oauthStartRequests.incrementAndGet()
                 customOAuthStartError?.let { (status, code) ->
-                    return if (code != null) {
+                    return if (code != null)
                         rejectedWithError(status, code, "Automatic OAuth failure")
-                    } else {
-                        rejected(status)
-                    }
+                    else rejected(status)
                 }
-                val requestBody = body(request)
-                val accountSpec = requestBody["account"]?.jsonObject ?: return rejected(400)
+                val accountSpec = body(request)["account"]?.jsonObject ?: return rejected(400)
                 val intent = accountSpec["intent"]?.jsonPrimitive?.contentOrNull
                 val existingId = accountSpec["connectionId"]?.jsonPrimitive?.contentOrNull
                 if (connector.authMode == "automatic") {
@@ -1175,9 +1143,8 @@ class ConnectorApiFixture(
                         }
                     val count = customNames?.size ?: 2
                     val categories = firewallPermissionCategories ?: JsonNull
-                    jsonResponse(
-                        """{"permissions":{"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":$count,"permissions":[$items],"categories":$categories,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}""",
-                    )
+                    """{"permissions":{"connectorSlug":"$slug","label":"${entry.name}","icon":${icon(entry.slug)},"permissionCount":$count,"permissions":[$items],"categories":$categories,"defaultPolicy":{"permissionDefault":"ask","unknownPolicy":"deny"}}}"""
+                        .toJsonResponse()
                 } else if (denyCatalogDetail) rejected(403)
                 else {
                     val startOptions =
@@ -1343,9 +1310,7 @@ class ConnectorApiFixture(
                 }
                 rejectPolicyWrite?.let {
                     val response = rejected(it)
-                    policyWriteRetryAfterSeconds?.let { sec ->
-                        response.setHeader("Retry-After", sec)
-                    }
+                    policyWriteRetryAfterSeconds?.let { response.setHeader("Retry-After", it) }
                     return response
                 }
                 val hours =
@@ -1380,7 +1345,7 @@ class ConnectorApiFixture(
                         else -> account.customConnectorId == null && account.slug == querySlug
                     }
                 if (parts.last() != latestOauthAttemptId || !matchesTarget) return rejected(404)
-                jsonResponse("""{"connectionId":"$id"}""")
+                """{"connectionId":"$id"}""".toJsonResponse()
             }
             request.method == "POST" &&
                 (path == "/api/connectors/gmail/oauth/start" ||
@@ -1417,19 +1382,18 @@ class ConnectorApiFixture(
                 )
                     return rejected(400)
                 val scopes =
-                    if (reconnect) {
+                    if (reconnect)
                         listOf(
                             "https://www.googleapis.com/auth/calendar",
                             "https://www.googleapis.com/auth/userinfo.email",
                         )
-                    } else {
+                    else
                         listOf(
                             "https://www.googleapis.com/auth/gmail.modify",
                             "openid",
                             "email",
                             "profile",
                         )
-                    }
                 val isGoogleSlug = slug == "gmail" || slug == CONNECTOR_CALENDAR
                 val useGoogleNative =
                     enableAndroidGoogleNative && isGoogleSlug && nativeAppAuthorization == "android"
@@ -1441,21 +1405,16 @@ class ConnectorApiFixture(
                     (enableAndroidGoogleNative && isGoogleSlug && !useGoogleNative) ||
                         (enableAndroidStravaNative && slug == "strava" && !useStravaNative)
                 val attemptId =
-                    if (isFallbackAttempt) {
-                        CONNECTOR_FALLBACK_OAUTH_ATTEMPT
-                    } else {
-                        CONNECTOR_OAUTH_ATTEMPT
-                    }
+                    if (isFallbackAttempt) CONNECTOR_FALLBACK_OAUTH_ATTEMPT
+                    else CONNECTOR_OAUTH_ATTEMPT
                 latestOauthAttemptId = attemptId
                 json(
                     buildJsonObject {
                         put(
                             "authorizationUrl",
-                            if (useStravaNative) {
+                            if (useStravaNative)
                                 stravaNativeAuthorizationUrlOverride ?: CONNECTOR_STRAVA_MOBILE_URL
-                            } else {
-                                CONNECTOR_AUTHORIZATION_URL
-                            },
+                            else CONNECTOR_AUTHORIZATION_URL,
                         )
                         put("oauthAttemptId", attemptId)
                         if (useGoogleNative) {
@@ -1503,9 +1462,9 @@ class ConnectorApiFixture(
                     )
                 }
                 if (slug == CONNECTOR_CALENDAR) reauthorizeCalendar() else authorizeGmail()
-                if (loseFirstGoogleNativeCallbackReply && googleNativeCallbackRequests.size == 1) {
+                if (loseFirstGoogleNativeCallbackReply && googleNativeCallbackRequests.size == 1)
                     rejected(503)
-                } else {
+                else
                     json(
                         buildJsonObject {
                             put("status", "success")
@@ -1519,7 +1478,6 @@ class ConnectorApiFixture(
                             )
                         },
                     )
-                }
             }
             path == "/api/connectors/$CONNECTOR_DEVICE_EXAMPLE/oauth/device/sessions" &&
                 request.method == "POST" -> {
@@ -1539,9 +1497,8 @@ class ConnectorApiFixture(
                 )
                     return rejected(400)
                 deviceStartRequests.incrementAndGet()
-                jsonResponse(
-                    """{"sessionId":"$CONNECTOR_OAUTH_ATTEMPT","sessionToken":"fixture-only","connectorSlug":"$CONNECTOR_DEVICE_EXAMPLE","status":"pending","userCode":"$CONNECTOR_EXAMPLE_DEVICE_CODE","verificationUri":"$CONNECTOR_AUTHORIZATION_URL","expiresIn":$deviceExpiresIn,"interval":$devicePollInterval}""",
-                )
+                """{"sessionId":"$CONNECTOR_OAUTH_ATTEMPT","sessionToken":"fixture-only","connectorSlug":"$CONNECTOR_DEVICE_EXAMPLE","status":"pending","userCode":"$CONNECTOR_EXAMPLE_DEVICE_CODE","verificationUri":"$CONNECTOR_AUTHORIZATION_URL","expiresIn":$deviceExpiresIn,"interval":$devicePollInterval}"""
+                    .toJsonResponse()
             }
             path == DEVICE_POLL_PATH && request.method == "POST" -> {
                 if (body(request)["sessionToken"]?.jsonPrimitive?.content != "fixture-only")
@@ -1553,7 +1510,8 @@ class ConnectorApiFixture(
                 val response =
                     when (val status = devicePollStatus) {
                         "pending" ->
-                            jsonResponse("""{"status":"pending","interval":$devicePollInterval}""")
+                            """{"status":"pending","interval":$devicePollInterval}"""
+                                .toJsonResponse()
                         "complete" -> {
                             accounts[CONNECTOR_DEVICE_ACCOUNT] =
                                 FixtureAccount(
@@ -1562,11 +1520,10 @@ class ConnectorApiFixture(
                                     "device@example.com",
                                     authMethod = "device-auth",
                                 )
-                            jsonResponse(
-                                """{"status":"complete","connectionId":"$CONNECTOR_DEVICE_ACCOUNT"}""",
-                            )
+                            """{"status":"complete","connectionId":"$CONNECTOR_DEVICE_ACCOUNT"}"""
+                                .toJsonResponse()
                         }
-                        else -> jsonResponse("""{"status":"$status"}""")
+                        else -> """{"status":"$status"}""".toJsonResponse()
                     }
                 if (attempt == 1 && loseFirstDevicePollReply) rejected(503) else response
             }
@@ -1577,9 +1534,8 @@ class ConnectorApiFixture(
                         input["account"]?.jsonObject?.get("intent")?.jsonPrimitive?.content != "add"
                 )
                     return rejected(400)
-                jsonResponse(
-                    """{"sessionId":"$CONNECTOR_OAUTH_ATTEMPT","sessionToken":"fixture-only","connectorSlug":"$CONNECTOR_EXTERNAL_EXAMPLE","status":"pending","authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","expiresIn":600}""",
-                )
+                """{"sessionId":"$CONNECTOR_OAUTH_ATTEMPT","sessionToken":"fixture-only","connectorSlug":"$CONNECTOR_EXTERNAL_EXAMPLE","status":"pending","authorizationUrl":"$CONNECTOR_AUTHORIZATION_URL","expiresIn":600}"""
+                    .toJsonResponse()
             }
             path == EXTERNAL_COMPLETE_PATH && request.method == "POST" -> {
                 externalCodeRequests.incrementAndGet()
@@ -1603,9 +1559,8 @@ class ConnectorApiFixture(
                     )
                 if (firstCompletion && loseFirstExternalCodeReply) rejected(503)
                 else
-                    jsonResponse(
-                        """{"status":"complete","connectionId":"$CONNECTOR_EXTERNAL_ACCOUNT"}""",
-                    )
+                    """{"status":"complete","connectionId":"$CONNECTOR_EXTERNAL_ACCOUNT"}"""
+                        .toJsonResponse()
             }
             path == MANUAL_GRANT_PATH && request.method == "POST" -> {
                 val requestBody = body(request)
@@ -1632,7 +1587,8 @@ class ConnectorApiFixture(
                                 it.slug == CONNECTOR_MANUAL_EXAMPLE && it.isDefault
                             },
                     )
-                if (loseManualReply) rejected(503) else jsonResponse("""{"connectionId":"$id"}""")
+                if (loseManualReply) rejected(503)
+                else """{"connectionId":"$id"}""".toJsonResponse()
             }
             parts.getOrNull(1) == "connector-accounts" && parts.size >= 3 -> {
                 val id = parts[2]
@@ -1655,9 +1611,8 @@ class ConnectorApiFixture(
                             }
                         if (!matchesTarget) return rejected(404)
                         if (parts.last() == "deletion-impact") {
-                            jsonResponse(
-                                """{"connectionId":"$id","explicitSelectionCount":2,"hasSibling":true}""",
-                            )
+                            """{"connectionId":"$id","explicitSelectionCount":2,"hasSibling":true}"""
+                                .toJsonResponse()
                         } else {
                             val exact =
                                 if (id == expiredExactAccountId) account.copy(expired = true)
@@ -1679,9 +1634,8 @@ class ConnectorApiFixture(
                         disconnectRequests.incrementAndGet()
                         accounts.remove(id)
                         if (loseDisconnectReply) return rejected(503)
-                        jsonResponse(
-                            """{"deletedConnectionId":"$id","resolvedSelectionCount":2,"promotedDefaultConnectionId":null}""",
-                        )
+                        """{"deletedConnectionId":"$id","resolvedSelectionCount":2,"promotedDefaultConnectionId":null}"""
+                            .toJsonResponse()
                     }
                     else -> rejected(405)
                 }
@@ -1784,10 +1738,8 @@ class ConnectorApiFixture(
             put("scopeMismatch", scopeMismatch)
             put("oauthScopes", Json.parseToJsonElement("null"))
             put("reconnectReason", effectiveReason)
-            put(
-                "connectionStatus",
-                if (effectiveReason != null) "reconnect-required" else "connected",
-            )
+            val key = "connectionStatus"
+            put(key, if (effectiveReason != null) "reconnect-required" else "connected")
             put("tokenExpiresAt", Json.parseToJsonElement("null"))
             put("createdAt", "2026-11-01T00:00:00.000Z")
             put("updatedAt", "2026-11-01T00:00:00.000Z")
@@ -1804,21 +1756,14 @@ class ConnectorApiFixture(
             rejectedWithError(code, "TEST_REJECTED", "Fixture request rejected")
 
         private fun rejectedWithError(code: Int, errorCode: String, message: String) =
-            MockResponse()
-                .setResponseCode(code)
-                .setHeader("Content-Type", "application/json")
-                .setBody(
-                    buildJsonObject {
-                        put(
-                            "error",
-                            buildJsonObject {
-                                put("code", errorCode)
-                                put("message", message)
-                            },
-                        )
-                    }
-                        .toString(),
-                )
+            buildJsonObject {
+                putJsonObject("error") {
+                    put("code", errorCode)
+                    put("message", message)
+                }
+            }
+            .toString()
+            .toJsonResponse(code)
 
         private fun parseFixtureFields(body: JsonObject): List<FixtureCustomField> =
             body["fields"]?.jsonArray.orEmpty().map { element ->
@@ -1847,9 +1792,9 @@ class ConnectorApiFixture(
                 )
             }
 
-        private fun parseFixtureOAuthConfig(body: JsonObject): FixtureCustomOAuthConfig? {
+        private fun parseFixtureOAuthConfig(body: JsonObject): OAuthConfig? {
             val obj = body["oauthConfig"]?.takeUnless { it is JsonNull }?.jsonObject ?: return null
-            return FixtureCustomOAuthConfig(
+            return OAuthConfig(
                 providerAdapter =
                     obj["providerAdapter"]?.jsonPrimitive?.contentOrNull ?: "standard",
                 clientId = obj.getValue("clientId").jsonPrimitive.content,
@@ -1868,7 +1813,7 @@ class ConnectorApiFixture(
         }
 
         private fun json(value: kotlinx.serialization.json.JsonElement) =
-            jsonResponse(value.toString())
+            value.toString().toJsonResponse()
 
         private fun target(slug: String) = buildJsonObject {
             put("kind", "builtin")

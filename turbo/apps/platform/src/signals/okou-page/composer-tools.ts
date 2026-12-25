@@ -1,3 +1,4 @@
+import pLimit, { type LimitFunction } from "p-limit";
 import { command, computed, state } from "ccstate";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import { authenticatedSessionKey$, clerk$ } from "../auth.ts";
@@ -21,23 +22,7 @@ function createComposerToolsSignals(
   );
   // Receipts belong to the member, not the popup or a refreshed catalog row.
   const receipts$ = state<ReadonlyMap<string, Promise<void>>>(new Map());
-  const save$ = command(
-    async (
-      { set },
-      tool: PaidToolSettings | DataFamilySettings,
-      enabled: boolean,
-      previous: Promise<void> | undefined,
-      signal: AbortSignal,
-    ) => {
-      if (previous) {
-        // An explicit retry can recover the previous same-tool failure only.
-        await Promise.allSettled([previous]);
-      }
-      signal.throwIfAborted();
-      assertCurrent();
-      await set(tool.update$, enabled, signal);
-    },
-  );
+  const writes = new Map<string, LimitFunction>();
   function withReceipt<T extends PaidToolSettings | DataFamilySettings>(
     tool: T,
   ) {
@@ -51,13 +36,13 @@ function createComposerToolsSignals(
           signal.throwIfAborted();
           assertCurrent();
           const receipts = get(receipts$);
-          const receipt = set(
-            save$,
-            tool,
-            enabled,
-            receipts.get(tool.toolId),
-            signal,
-          );
+          const enqueue = writes.get(tool.toolId) ?? pLimit(1);
+          writes.set(tool.toolId, enqueue);
+          const receipt = enqueue(() => {
+            signal.throwIfAborted();
+            assertCurrent();
+            return set(tool.update$, enabled, signal);
+          });
           set(receipts$, new Map(receipts).set(tool.toolId, receipt));
           return receipt;
         },

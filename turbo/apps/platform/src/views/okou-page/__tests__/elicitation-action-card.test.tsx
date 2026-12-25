@@ -842,8 +842,8 @@ test("inline member confirmation automatically loads the saved prompt and sends 
       answer: { action: "accept", content: { decision: "allow" } },
     },
   ]);
-  await view.findByText("Permissions allowed");
-  await within(cards[1]!).findByText("Permissions allowed");
+  await view.findByText("Allowed");
+  await within(cards[1]!).findByText("Allowed");
 });
 
 test("a missing member confirmation is unavailable on display", async () => {
@@ -886,7 +886,7 @@ test("an expired grant becomes unavailable in place when the decision is rejecte
   click(await findEnabledButton("Deny", card));
   await within(card).findByText("Action unavailable");
   expect(screen.getByTestId("elicitation-action-card")).toBe(card);
-  expect(queryButton("Allow and continue", card)).toBeNull();
+  expect(queryButton("Allow for 1 hour", card)).toBeNull();
   expect(queryButton("Deny", card)).toBeNull();
   expect(writes).toBe(1);
   expect(sends).toHaveLength(0);
@@ -975,11 +975,10 @@ test("a tool grant appears before verification and a mismatched tool cannot be a
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
   expect(view.getByText("Create a label")).toBeInTheDocument();
-  expect(view.getByLabelText("Permission duration")).toBeInTheDocument();
-  expect(queryButton("Allow and continue", card)).toBeNull();
+  expect(queryButton("Allow for 1 hour", card)).toBeNull();
   gate.resolve();
   await view.findByText("Action unavailable");
-  expect(queryButton("Allow and continue", card)).toBeNull();
+  expect(queryButton("Allow for 1 hour", card)).toBeNull();
   expect(screen.getByTestId("elicitation-action-card")).toBe(card);
 });
 
@@ -1040,7 +1039,7 @@ test.each(["provider", "okou"] as const)(
     expect(preflights).toBe(0);
     if (source === "okou") {
       await view.findByText("Create a filter");
-      click(await findEnabledButton("Allow and continue", card));
+      click(await findEnabledButton("Allow for 1 hour", card));
     } else {
       await view.findByText("Move this message to trash?");
       await view.findByText("gmail · trash_message · user@example.com");
@@ -1064,9 +1063,9 @@ test.each(["provider", "okou"] as const)(
       },
     ]);
     if (source === "okou") {
-      await view.findByText("Permissions updated");
+      await view.findByText("Allowed");
     } else {
-      await view.findByText("Permissions allowed");
+      await view.findByText("Allowed");
     }
   },
 );
@@ -1113,23 +1112,20 @@ test("dismissed verification leaves a member approval unanswered and ready to re
   });
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  const duration = view.getByLabelText("Permission duration");
-  click(duration);
-  click(await screen.findByText("24 hours"));
+  expect(queryButton("More options", card)).toBeNull();
   gate.resolve();
-  const allow = await findEnabledButton("Allow and continue", card);
-  expect(view.getByLabelText("Permission duration")).toBe(duration);
-  expect(duration).toHaveTextContent("24 hours");
-  click(allow);
+  click(await findEnabledButton("More options", card));
+  click(await screen.findByText("Allow for 24 hours"));
   await waitFor(() => {
     expect(verifySession).toHaveBeenCalledTimes(1);
   });
-  const retry = await findEnabledButton("Allow and continue", card);
+  // The label keeps the duration that was picked.
+  const retry = await findEnabledButton("Allow for 24 hours", card);
   expect(answers).toStrictEqual([]);
   expect(messages).toStrictEqual([]);
 
   click(retry);
-  await view.findByText("Permissions updated");
+  await view.findByText("Allowed");
   expect(verifySession).toHaveBeenCalledTimes(2);
   expect(answers).toStrictEqual([
     { action: "accept", content: { duration: "24h" } },
@@ -1180,7 +1176,7 @@ test("an interrupted Chat notification retries the saved approval without answer
   await view.findByRole("alert");
   expect(queryButton("Decline to answer", card)).toBeNull();
   click(await findEnabledButton("Tell Okou I approved", card));
-  await view.findByText("Permissions allowed");
+  await view.findByText("Allowed");
   expect(answers).toHaveLength(1);
   expect(sends).toMatchObject([
     { prompt: message, clientEventId: requestId },
@@ -1235,7 +1231,7 @@ test("a lost approval response checks the saved decision before another submissi
     clientEventId: requestId,
     prompt: message,
   });
-  await view.findByText("Permissions allowed");
+  await view.findByText("Allowed");
 });
 
 test("reopening a saved refusal can notify Chat without showing an editable form", async () => {
@@ -1269,7 +1265,7 @@ test("reopening a saved refusal can notify Chat without showing an editable form
     clientEventId: requestId,
     prompt: message,
   });
-  await within(card).findByText("Permission denied");
+  await within(card).findByText("Denied");
 });
 
 test("a concurrent answer with a queued notification needs no second decision or message", async () => {
@@ -1313,7 +1309,7 @@ test("a concurrent answer with a queued notification needs no second decision or
   } finally {
     receipt.resolve(true);
   }
-  await within(card).findByText("Permissions allowed");
+  await within(card).findByText("Allowed");
   expect(writes).toBe(1);
   expect(queryButton("Tell Okou I approved", card)).toBeNull();
 });
@@ -1335,7 +1331,7 @@ test("reopening an already queued Chat notification keeps the tool decision subm
     path: memberConfirmationPath(requestId, threadId),
   });
   const card = await screen.findByTestId("elicitation-action-card");
-  await within(card).findByText("Permissions allowed");
+  await within(card).findByText("Allowed");
   expect(queryButton("Tell Okou I approved", card)).toBeNull();
 });
 

@@ -1,9 +1,9 @@
 package ai.okou.android
 
 import ai.okou.android.chat.*
+import ai.okou.android.chat.WorkspaceSearchType as SearchType
 import ai.okou.android.connectors.withConnectorHub
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
-import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
+import ai.okou.android.remotedevices.*
 import ai.okou.android.workflows.WorkflowModel
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.test.*
@@ -28,14 +28,13 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
         checkPreview()
     }
 
-    @Test
-    fun removedWorkflowDropsOutOfAllWhileComposing() = checkWorkflowRemoval(WorkspaceSearchType.All)
+    @Test fun removedWorkflowDropsOutOfAllWhileComposing() = checkWorkflowRemoval(SearchType.All)
 
     @Test
     fun removedWorkflowDropsOutOfTheDirectoryWhileComposing() =
-        checkWorkflowRemoval(WorkspaceSearchType.Workflows)
+        checkWorkflowRemoval(SearchType.Workflows)
 
-    private fun checkWorkflowRemoval(type: WorkspaceSearchType): Unit =
+    private fun checkWorkflowRemoval(type: SearchType): Unit =
         WorkflowApiFixture().use { fixture ->
             val model = compose.runOnUiThread {
                 compose.activity.viewModelStore
@@ -43,7 +42,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
                         WorkflowModel(fixture.service.workflowService, { true }, { throw it })
                     }
                     .apply {
-                        if (type == WorkspaceSearchType.All) searchVisibilityChanged(true)
+                        if (type == SearchType.All) searchVisibilityChanged(true)
                         else visibilityChanged(true)
                         foregroundChanged(true)
                     }
@@ -58,7 +57,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             fun checkBoth() {
                 waitExists(hasText(original))
                 assertDisplayed(text(original), text(fixture.sharedTitle))
-                if (type == WorkspaceSearchType.All) assertSearchCount("Workflows", 2)
+                if (type == SearchType.All) assertSearchCount("Workflows", 2)
             }
             startComposing("elease", ::checkBoth)
             fixture.releaseTitle = "Updated release plan"
@@ -74,20 +73,19 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             compose.runOnIdle { model.realtimeChanged(resync = true) }
 
             waitGone(hasText(original))
-            if (type == WorkspaceSearchType.All) assertSearchCount("Workflows", 1)
+            if (type == SearchType.All) assertSearchCount("Workflows", 1)
             text(original).assertDoesNotExist()
             text(fixture.sharedTitle).assertIsDisplayed()
             tag("chat_search_query").assertTextContains("eleasebu").assertIsFocused()
         }
 
-    @Test
-    fun withdrawnComputerLeavesAllWhileComposing() = checkComputerRemoval(WorkspaceSearchType.All)
+    @Test fun withdrawnComputerLeavesAllWhileComposing() = checkComputerRemoval(SearchType.All)
 
     @Test
     fun withdrawnComputerLeavesTheDirectoryWhileComposing() =
-        checkComputerRemoval(WorkspaceSearchType.Computers)
+        checkComputerRemoval(SearchType.Computers)
 
-    private fun checkComputerRemoval(type: WorkspaceSearchType) {
+    private fun checkComputerRemoval(type: SearchType) {
         val invalidations =
             MutableSharedFlow<RemoteDeviceRealtimeInvalidation>(extraBufferCapacity = 1)
         val mine = ownedDevice()
@@ -112,7 +110,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
 
         startComposing("ac") {
             awaitLabel(shared.displayName).assertIsDisplayed()
-            if (type == WorkspaceSearchType.All) assertSearchCount("Computers", 2)
+            if (type == SearchType.All) assertSearchCount("Computers", 2)
         }
         compose.runOnIdle {
             devices = listOf(mine, added)
@@ -122,25 +120,24 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
         }
 
         waitGone(hasText(shared.displayName))
-        if (type == WorkspaceSearchType.All) assertSearchCount("Computers", 1)
+        if (type == SearchType.All) assertSearchCount("Computers", 1)
         text(mine.displayName).assertIsDisplayed()
         assertMissing(text(shared.displayName), text(added.displayName))
         tag("chat_search_query").assertTextContains("acbu").assertIsFocused()
         ime.runConnection { commitText("", 1) }
         waitExists(hasText(added.displayName))
-        if (type == WorkspaceSearchType.All) assertSearchCount("Computers", 2)
+        if (type == SearchType.All) assertSearchCount("Computers", 2)
         text(added.displayName).assertIsDisplayed()
     }
 
     @Test
-    fun withdrawnConnectorMatchesLeaveAllWhileComposing() =
-        checkConnectorRemoval(WorkspaceSearchType.All)
+    fun withdrawnConnectorMatchesLeaveAllWhileComposing() = checkConnectorRemoval(SearchType.All)
 
     @Test
     fun withdrawnConnectorMatchesLeaveTheDirectoryWhileComposing() =
-        checkConnectorRemoval(WorkspaceSearchType.Connectors)
+        checkConnectorRemoval(SearchType.Connectors)
 
-    private fun checkConnectorRemoval(type: WorkspaceSearchType) {
+    private fun checkConnectorRemoval(type: SearchType) {
         val custom =
             FixtureCustomConnector(
                 "52000000-0000-4000-8000-000000000002",
@@ -158,7 +155,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
             startComposing("Quarterly") {
                 waitExists(hasText(custom.displayName))
                 waitExists(hasText("Google Calendar"))
-                if (type == WorkspaceSearchType.All) assertSearchCount("Connectors", 2)
+                if (type == SearchType.All) assertSearchCount("Connectors", 2)
             }
             fixture.removeCustomConnector(custom.id)
             fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
@@ -166,7 +163,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
                 model.invalidateRealtime(emptySet(), accountAccessChanged = true, resync = false)
             }
 
-            if (type == WorkspaceSearchType.All) {
+            if (type == SearchType.All) {
                 waitExists(hasText("No results"))
                 assertSearchCount("Connectors", null)
             } else {
@@ -179,9 +176,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
 
     @Test
     fun delayedFirstConnectorHitDoesNotConfirmAnEmptySearchWhileComposing() =
-        checkDelayedDiscovery("Drive", total = 1) {
-            text("No results").assertDoesNotExist()
-        }
+        checkDelayedDiscovery("Drive", total = 1) { text("No results").assertDoesNotExist() }
 
     @Test
     fun partialConnectorPreviewDoesNotBecomeATotalWhileComposing() =
@@ -190,7 +185,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
     private fun checkDelayedDiscovery(keyword: String, total: Int, checkPreview: () -> Unit) {
         val discovery = CountDownLatch(1)
         compose.withConnectorHub(
-            initialType = WorkspaceSearchType.All,
+            initialType = SearchType.All,
             configure = { it.keywordDiscoveryGate = discovery },
             container = { InterceptPlatformTextInput(ime.interceptor, it) },
         ) { _, model ->
@@ -229,7 +224,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
                 "Google Reports",
             )
         compose.withConnectorHub(
-            initialType = WorkspaceSearchType.All,
+            initialType = SearchType.All,
             configure = { it.addCustomConnector(custom) },
             container = { InterceptPlatformTextInput(ime.interceptor, it) },
         ) { fixture, model ->

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="composer_mention_title">Insert a reference</string>
+    <string name="composer_mention_search">Search references</string>
+    <string name="composer_mention_empty">No references available</string>
+    <string name="composer_mention_no_match">No matching references</string>
+    <string name="composer_mention_loading">Loading references…</string>
+    <string name="composer_mention_unavailable">Some references are unavailable</string>
+    <string name="composer_mention_resource_item">%1$s, %2$s</string>
+    <string name="composer_mention_chat_item">%1$s, chat</string>
+    <string name="composer_mention_project_item">%1$s, Project</string>
+    <string name="composer_suggestions_dismiss">Dismiss suggestions</string>
+    <string name="composer_chrome_profiles">Chrome profiles</string>
+    <string name="composer_chrome_apply">Apply</string>
+    <string name="composer_chrome_unavailable">Check Computer Control and connect a Chrome profile in Okou Desktop.</string>
+    <string name="composer_chrome_missing">%1$s · Unavailable</string>
+    <string name="composer_chrome_changed">The draft changed. Reopen Add to chat.</string>
+</resources>

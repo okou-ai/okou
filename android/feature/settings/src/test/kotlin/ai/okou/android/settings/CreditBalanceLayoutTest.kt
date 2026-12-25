@@ -61,9 +61,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
 
     @Test
     fun memberBalancesShowsZeroCreditMemberAndExpandsAdditionsWithoutDuplicateHeading() {
-        compose.setScaledContent {
-            MemberBalances()
-        }
+        compose.setScaledContent { MemberBalances() }
 
         text("Alex Chen", substring = true).performScrollTo().assertIsDisplayed()
         text("林 明", substring = true).performScrollTo().assertIsDisplayed()
@@ -83,11 +81,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun expandedMemberAdditionsFollowTheCardWidthWithinAWiderWindow() {
         val cardWidth = mutableStateOf(312.dp)
-        compose.setScaledContent {
-            Column(Modifier.width(cardWidth.value)) {
-                MemberBalances()
-            }
-        }
+        compose.setScaledContent { Column(Modifier.width(cardWidth.value)) { MemberBalances() } }
 
         text("Credit additions (1)").performScrollTo().performClick()
         val label = text("Purchased", useUnmergedTree = true)
@@ -174,9 +168,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi", fontScale = 2f)
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun memberBalancesStackCleanlyAndKeepMonogramInsideCircleAtLargeFontScale() {
-        compose.setScaledContent {
-            MemberBalances()
-        }
+        compose.setScaledContent { MemberBalances() }
         compose.assertNoVisualOverflow(
             "Alex Chen",
             "林 明",
@@ -210,8 +202,7 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
             val pixels = row.captureToImage().toPixelMap()
             val x = with(compose.density) { 5.dp.roundToPx() }
             val y = with(compose.density) { ((label.bottom - label.top) / 2).roundToPx() }
-            val expected = creditBalanceCategoryColor(Category.PLAN, "team", dark)
-            assertEquals(expected, pixels[x, y])
+            assertEquals(creditBalanceCategoryColor(Category.PLAN, "team", dark), pixels[x, y])
         } else {
             assertTrue(value.left >= label.right)
             assertEquals(label.top, value.top)
@@ -247,27 +238,24 @@ internal class CreditBalanceLayoutTest : SettingsLayoutFixture() {
                 creditGrants = listOf(packGrant),
                 hasUsagePack = true,
             )
-        val memberCredits =
-            listOf(
-                UsagePackMemberCredits(
-                    memberId = "user-1",
-                    totalCredits = 860,
-                    purchasedCredits = 800,
-                    bonusCredits = 60,
-                    creditGrants = listOf(packGrant),
-                ),
+        val usagePackMemberCredits =
+            UsagePackMemberCredits(
+                memberId = "user-1",
+                totalCredits = 860,
+                purchasedCredits = 800,
+                bonusCredits = 60,
+                creditGrants = listOf(packGrant),
             )
+        val memberCredits = listOf(usagePackMemberCredits)
         val autoRecharge =
-            if (pausedAutoRecharge) {
+            if (pausedAutoRecharge)
                 WorkspaceAutoRechargeSummary(
                     enabled = false,
                     threshold = 500.0,
                     amount = 2000.0,
                     disabledReason = WorkspaceAutoRechargeDisabledReason.CONSECUTIVE_FAILURES,
                 )
-            } else {
-                WorkspaceAutoRechargeSummary(enabled = true, threshold = 500.0, amount = 2000.0)
-            }
+            else WorkspaceAutoRechargeSummary(enabled = true, threshold = 500.0, amount = 2000.0)
         val workspaceSummary =
             WorkspaceCreditSummary(
                 credits = 2750.0,

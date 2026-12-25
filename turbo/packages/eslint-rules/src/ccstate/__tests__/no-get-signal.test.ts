@@ -186,23 +186,23 @@ ruleTester.run("no-get-signal", rule, {
   ],
 });
 
-// Exercise a real removal follow-up. Even here, only the original statement
-// under the original owner can consume the entry, and only once.
-const layout = `${signals}/chat-page/chat-list-layout.ts`;
-const followUp = `import { rootSignal$ } from "../root-signal.ts";
-  const refreshSidebarChatThreadLayoutOnRef$ = onRef(
-    command(({ get }, element, signal) => {
-      const rootSignal = get(rootSignal$);
-      signal.addEventListener("abort", () => refresh(rootSignal));
-    })
-  );`;
+// Only one existing read in the same statement and owner consumes an entry.
+const mail = `${signals}/chat-page/thread-mail.ts`;
+const confirmation = `import { rootSignal$ } from "../root-signal.ts";
+  function createMailBulkConfirmCommand() {
+    const confirm$ = command(({ get }) => {
+      const signal = get(rootSignal$);
+      send(signal);
+    });
+    return confirm$;
+  }`;
 
 ruleTester.run("no-get-signal legacy sites", rule, {
   valid: [
-    { filename: layout, code: followUp },
+    { filename: mail, code: confirmation },
     {
-      filename: layout,
-      code: followUp.replace(
+      filename: mail,
+      code: confirmation.replace(
         "get(rootSignal$)",
         "get(\n /* owner */ rootSignal$,\n)",
       ),
@@ -211,35 +211,32 @@ ruleTester.run("no-get-signal legacy sites", rule, {
   invalid: [
     {
       filename,
-      code: followUp,
+      code: confirmation,
       errors: [{ messageId: "noGetSignal" }],
     },
     {
-      filename: layout,
-      code: followUp.replace(
-        "signal.addEventListener",
-        "{ const rootSignal = get(rootSignal$); } signal.addEventListener",
+      filename: mail,
+      code: confirmation.replace(
+        "send(signal)",
+        "{ const signal = get(rootSignal$); } send(signal)",
       ),
       errors: [{ messageId: "noGetSignal", line: 5 }],
     },
     {
-      filename: layout,
-      code: followUp.replace(
+      filename: mail,
+      code: confirmation.replace(
         "get(rootSignal$)",
         "fallback ?? get(rootSignal$)",
       ),
       errors: [{ messageId: "stale" }, { messageId: "noGetSignal" }],
     },
     {
-      filename: layout,
-      code: followUp.replace(
-        "refreshSidebarChatThreadLayoutOnRef$",
-        "otherRef$",
-      ),
+      filename: mail,
+      code: confirmation.replace("confirm$", "otherCommand$"),
       errors: [{ messageId: "stale" }, { messageId: "noGetSignal" }],
     },
     {
-      filename: layout,
+      filename: mail,
       code: "export const migrated$ = command((ctx, signal: AbortSignal) => refresh(signal));",
       errors: [{ messageId: "stale" }],
     },

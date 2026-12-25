@@ -161,8 +161,7 @@ internal class PageGroundRootTest : ArtifactCatalogRootTestFixture() {
             }
             tag("chat_search").assertIsDisplayed()
 
-            val backNode = node(hasContentDescription("Back") and inTag("chat_search"))
-            val back = backNode.clickAction()
+            val back = node(hasContentDescription("Back") and inTag("chat_search")).clickAction()
             compose.runWithManualClock {
                 compose.runOnUiThread { assertTrue(back()) }
                 repeat(3) {

@@ -18,8 +18,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.SemanticsNodeInteraction as Node
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
 import kotlin.math.abs
 import org.junit.Assert.*
 import org.junit.Test
@@ -36,9 +38,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             Column {
                 OkouSegmentedItem(
                     position = SegmentedRowPosition(0, 3),
-                    onClick = {
-                        clicks++
-                    },
+                    onClick = { clicks++ },
                     modifier = Modifier.testTag("padded_first"),
                 ) {
                     Text("First")
@@ -148,6 +148,83 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun indeterminateProgressIndicatorsPauseBelowStartedAndResume() {
+        val maxState = mutableStateOf(Lifecycle.State.RESUMED)
+        val scale = mutableFloatStateOf(1f)
+        var expectedTrack = Color.Unspecified
+        var expectedIndicator = Color.Unspecified
+        compose.withManualClock {
+            renderThemed {
+                expectedTrack = ProgressIndicatorDefaults.linearTrackColor
+                expectedIndicator = ProgressIndicatorDefaults.linearColor
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    ScopedEntryLifecycleOwner(maxState.value) {
+                        Column(Modifier.width(200.dp)) {
+                            OkouCircularProgressIndicator(Modifier.testTag("lifecycle_circular"))
+                            OkouLinearProgressIndicator(
+                                Modifier.fillMaxWidth().testTag("lifecycle_linear"),
+                            )
+                        }
+                    }
+                }
+            }
+            compose.drawFrame()
+            compose.mainClock.advanceTimeBy(352)
+            val circular = tag("lifecycle_circular")
+            val linear = tag("lifecycle_linear")
+            val circularBefore = circular.captureToImage().asAndroidBitmap()
+            val linearBefore = linear.captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(200)
+            assertFalse(
+                "Expected circular indicator to animate while RESUMED",
+                circularBefore.sameAs(circular.captureToImage().asAndroidBitmap()),
+            )
+            assertFalse(
+                "Expected linear indicator to animate while RESUMED",
+                linearBefore.sameAs(linear.captureToImage().asAndroidBitmap()),
+            )
+
+            // Back-stacked destinations drop to CREATED while the host Activity stays RESUMED.
+            compose.runOnIdle { maxState.value = Lifecycle.State.CREATED }
+            compose.drawFrames(2)
+            val pausedCircular = circular.captureToImage().asAndroidBitmap()
+            val pausedLinearImage = linear.captureToImage()
+            val pausedLinear = pausedLinearImage.asAndroidBitmap()
+            val linearPixels = pausedLinearImage.toPixelMap()
+            val midY = linearPixels.height / 2
+            val linearWidth = linearPixels.width
+            assertEquals(expectedIndicator, linearPixels[linearWidth * 15 / 100, midY])
+            assertEquals(expectedTrack, linearPixels[linearWidth * 60 / 100, midY])
+            compose.mainClock.advanceTimeBy(400)
+            assertTrue(
+                "Expected circular indicator to hold still at CREATED",
+                pausedCircular.sameAs(circular.captureToImage().asAndroidBitmap()),
+            )
+            assertTrue(
+                "Expected linear indicator to hold still at CREATED",
+                pausedLinear.sameAs(linear.captureToImage().asAndroidBitmap()),
+            )
+
+            // Visible underlays move to STARTED and resume animating.
+            compose.runOnIdle { maxState.value = Lifecycle.State.STARTED }
+            compose.drawFrame()
+            compose.mainClock.advanceTimeBy(352)
+            val resumedCircular = circular.captureToImage().asAndroidBitmap()
+            val resumedLinear = linear.captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(200)
+            assertFalse(
+                "Expected circular indicator to resume animating at STARTED",
+                resumedCircular.sameAs(circular.captureToImage().asAndroidBitmap()),
+            )
+            assertFalse(
+                "Expected linear indicator to resume animating at STARTED",
+                resumedLinear.sameAs(linear.captureToImage().asAndroidBitmap()),
+            )
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun okouFilterChipPairsFocusOutlineWithSelectionAndReservesMultiSelectSlot() {
         val multiSelected = mutableStateOf(false)
         var multiClicks = 0
@@ -198,10 +275,9 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         val multiChip = tag("multi_chip")
         multiChip.assertIsNotSelected()
         val multiUnselectedBounds = multiChip.bounds()
-        assertTrue(
-            "multiSelect OkouFilterChip should reserve leading icon space while unselected",
-            multiUnselectedBounds.width > singleBounds.width,
-        )
+        val message =
+            "multiSelect OkouFilterChip should reserve leading icon space while unselected"
+        assertTrue(message, multiUnselectedBounds.width > singleBounds.width)
         multiChip.performClick()
         assertEquals(1, multiClicks)
         multiChip.assertIsSelected()
@@ -220,9 +296,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
                 FocusHost("primary_action_host") {
                     OkouActionButton(
                         label = if (pending.value) "Saving…" else "Save",
-                        onClick = {
-                            primaryClicks++
-                        },
+                        onClick = { primaryClicks++ },
                         modifier = Modifier.testTag("primary_action_btn"),
                         enabled = !pending.value,
                         treatment = OkouActionTreatment.Primary,
@@ -310,9 +384,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
                 confirm = "Close",
                 dismissLabel = null,
                 onDismiss = {},
-                onConfirm = {
-                    confirmed++
-                },
+                onConfirm = { confirmed++ },
             ) {
                 Text("This computer must be online to update remotely.")
             }
@@ -473,10 +545,9 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         val hostBefore = host.captureToImage().toPixelMap()
         val buttonBefore = button.captureToImage().toPixelMap()
         val touchMarginPx = (hostBefore.height - buttonBefore.height) / 2
-        assertTrue(
-            "$buttonTag host (${hostBefore.height}px) should wrap the centered 48dp button (${buttonBefore.height}px) with a 4dp touch margin",
-            touchMarginPx >= expectedTouchMarginPx,
-        )
+        val message =
+            "$buttonTag host (${hostBefore.height}px) should wrap the centered 48dp button (${buttonBefore.height}px) with a 4dp touch margin"
+        assertTrue(message, touchMarginPx >= expectedTouchMarginPx)
         button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val hostImage = host.captureToImage()
         assertTrue(
@@ -490,11 +561,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         return hostImage.asAndroidBitmap()
     }
 
-    private fun assertPendingFocusAndNoRipples(
-        host: SemanticsNodeInteraction,
-        button: SemanticsNodeInteraction,
-        clicks: () -> Int,
-    ) {
+    private fun assertPendingFocusAndNoRipples(host: Node, button: Node, clicks: () -> Int) {
         val initialClicks = clicks()
         button.assertIsFocused().assertIsNotEnabled()
         val diagnostic = "Pending Primary OkouActionButton should announce via live region"
@@ -556,9 +623,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
                 leading = { ColorSlot("leading") },
                 modifier = Modifier.testTag("row"),
                 value = "Confirmed model",
-                onClick = {
-                    clicks++
-                },
+                onClick = { clicks++ },
                 enabled = false,
                 valueLeading = { ColorSlot("value icon") },
                 supportingText = "Image generation is off",
@@ -617,7 +682,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         composited: Color,
         texts: List<String>,
         slots: List<String>,
-        row: SemanticsNodeInteraction? = null,
+        row: Node? = null,
         surface: Color? = null,
     ) {
         assertTextColor(disabledContent, *texts.toTypedArray())
@@ -649,7 +714,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         assertTrue(tag, matchesColor(pixels[pixels.width / 2, pixels.height / 2], expected))
     }
 
-    private fun assertTrailingColor(row: SemanticsNodeInteraction, expected: Color) {
+    private fun assertTrailingColor(row: Node, expected: Color) {
         val pixels = row.captureToImage().toPixelMap()
         val slotWidth = with(compose.density) { 40.dp.roundToPx() }
         val markerPresent =
@@ -659,7 +724,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         assertTrue("Expected trailing marker with $expected", markerPresent)
     }
 
-    private fun assertRowSurface(row: SemanticsNodeInteraction, expected: Color) {
+    private fun assertRowSurface(row: Node, expected: Color) {
         val pixels = row.captureToImage().toPixelMap()
         assertEquals(expected, pixels[pixels.width / 2, 2])
     }
@@ -702,9 +767,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
                 FocusHost("card_action_host", padding = 8.dp) {
                     OkouActionButton(
                         label = "Allow",
-                        onClick = {
-                            clicks++
-                        },
+                        onClick = { clicks++ },
                         modifier = Modifier.testTag("card_action_btn"),
                         enabled = !pending.value,
                         pending = pending.value,
@@ -755,9 +818,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
             OkouCheckRow(
                 "Model option",
                 selected = selected.value,
-                onClick = {
-                    clicks++
-                },
+                onClick = { clicks++ },
                 modifier = Modifier.testTag("radio"),
                 leading = { ColorSlot("radio icon") },
                 detail = "Restricted for this plan",
@@ -833,7 +894,7 @@ class OkouSharedPrimitivesTest : CoreUiActivityFixture() {
         )
     }
 
-    private fun assertNoTrailingMark(row: SemanticsNodeInteraction) {
+    private fun assertNoTrailingMark(row: Node) {
         val pixels = row.captureToImage().toPixelMap()
         val slotWidth = with(compose.density) { 40.dp.roundToPx() }
         for (x in pixels.width - slotWidth until pixels.width) {

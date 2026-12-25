@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.httpError
 import java.io.IOException
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
@@ -386,14 +385,12 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     fun markingUnreadAfterSwitchingChatsTakesPrecedenceOverTheOutstandingAutomaticRead() {
         val explicit = CompletableDeferred<ReadState>()
         var markingUnread = false
-        gatedDisplayedTest(
-            setup = {
-                markExplicitlyUnread = {
-                    markingUnread = true
-                    explicit.await()
-                }
-            },
-        ) { receipt, service, model, visit ->
+        gatedDisplayedTest({
+            markExplicitlyUnread = {
+                markingUnread = true
+                explicit.await()
+            }
+        }) { receipt, service, model, visit ->
             assertFalse(model.isProjectChatUnread())
             syncAndDisplayNext(service, visit)
             assertEquals(1, service.submissions)
@@ -415,14 +412,12 @@ internal class ChatListAutomaticReadModelTest : ChatListWorkspaceTestFixture() {
     @Test
     fun manualUnreadProceedsAsSoonAsAnAutomaticSubmissionFailsBeforeRetry() {
         var unreadWrites = 0
-        gatedDisplayedTest(
-            setup = {
-                markExplicitlyUnread = {
-                    unreadWrites++
-                    ReadState(null)
-                }
-            },
-        ) { receipt, service, model, visit ->
+        gatedDisplayedTest({
+            markExplicitlyUnread = {
+                unreadWrites++
+                ReadState(null)
+            }
+        }) { receipt, service, model, visit ->
             workspaceHistory.endVisit(visit)
             runRowAction(model, ChatRowAction.MarkUnread, CHAT_IN_PROJECT)
             assertEquals(0, unreadWrites)

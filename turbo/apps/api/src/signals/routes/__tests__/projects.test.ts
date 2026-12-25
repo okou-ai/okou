@@ -12,7 +12,7 @@ import { v7 } from "uuid";
 
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { now } from "../../../lib/time";
+import { mockNow, now } from "../../../lib/time";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadDraftGetRoutes } from "../chat-threads-draft-get";
 import { chatThreadPatchRoutes } from "../chat-threads-patch";
@@ -20,12 +20,15 @@ import { composerDraftRoutes } from "../composer-draft";
 import { projectRoutes } from "../projects";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
-import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
+import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import { publicChatActor } from "./helpers/public-chat-actor";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const bdd = createBddApi(context);
-const chat = createChatFilesBddApi(context);
+const { chat, chatCallbacks, completeChatRunOk } =
+  createChatEventsFixture(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 /** Project operation identities are fresh UUIDv7 values. */
@@ -84,6 +87,40 @@ async function createProject(
     [201],
   );
   return response.body;
+}
+
+async function startReply(
+  owner: Awaited<ReturnType<typeof publicChatActor>>,
+  projectId: string,
+  prompt: string,
+) {
+  const thread = await chat.createThread(owner.actor, {
+    model: null,
+    projectId,
+  });
+  const { runId, threadId } = await owner.sendChatRun(owner.actor, {
+    threadId: thread.id,
+    prompt,
+  });
+  const { sandboxHeaders } = await owner.runExecution(runId);
+  return {
+    threadId,
+    finish() {
+      return completeChatRunOk(runId, sandboxHeaders);
+    },
+  };
+}
+
+async function archiveProject(actor: ApiTestUser, id: string) {
+  const { body } = await accept(
+    as(actor).update({
+      headers,
+      params: { id },
+      body: { eventId: operationId(), archived: true },
+    }),
+    [200],
+  );
+  return body;
 }
 
 async function listNames(actor: ApiTestUser) {
@@ -288,17 +325,10 @@ describe("private Projects", () => {
     const archives = recordSnapshots();
 
     const indicatorUpdates = captureIndicatorUpdates(member);
-    const archived = await accept(
-      as(member).update({
-        headers,
-        params: { id: project.id },
-        body: { eventId: operationId(), archived: true },
-      }),
-      [200],
-    );
-    expect(archived.body.archived).toBeTruthy();
+    const archived = await archiveProject(member, project.id);
+    expect(archived.archived).toBeTruthy();
     expect(indicatorUpdates()).toHaveLength(1);
-    const lastArchivedAt = archived.body.lastArchivedAt;
+    const lastArchivedAt = archived.lastArchivedAt;
     expect(typeof lastArchivedAt).toBe("string");
     const snapshot = await accept(as(member).snapshot({ headers }), [200]);
     expect(archives).toHaveLength(1);
@@ -363,6 +393,109 @@ describe("private Projects", () => {
     );
     expect(indicatorUpdates()).toHaveLength(3);
   });
+
+  it.each(["shared", "separate"] as const)(
+    "projects-013 delivers both concurrent replies and restores each Project once (%s)",
+    async (placement) => {
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      chatCallbacks.enableVapid();
+      await chatCallbacks.registerPushSubscription(actor);
+      const launch = await createProject(actor, "Launch");
+      const notes =
+        placement === "shared" ? launch : await createProject(actor, "Notes");
+      const first = await startReply(
+        owner,
+        launch.id,
+        "Review the launch plan",
+      );
+      const second = await startReply(
+        owner,
+        notes.id,
+        "Check the release notes",
+      );
+      const archived = [await archiveProject(actor, launch.id)];
+      if (notes.id !== launch.id) {
+        archived.push(await archiveProject(actor, notes.id));
+      }
+
+      await Promise.all([first.finish(), second.finish()]);
+
+      const channel = `user-org:${actor.userId}:${actor.orgId}`;
+      const finished = publishedChannelMessages(
+        context.mocks,
+        "chatRunFinished",
+      );
+      const pushes = context.mocks.webpush.sendNotification.mock.calls.map(
+        (call) => {
+          return JSON.parse(String(call[1])) as unknown;
+        },
+      );
+      expect(finished).toHaveLength(2);
+      expect(pushes).toHaveLength(2);
+      for (const { threadId } of [first, second]) {
+        expect(finished).toContainEqual({ channel, payload: { threadId } });
+        expect(pushes).toContainEqual(
+          expect.objectContaining({
+            url: expect.stringContaining(`/chats/${threadId}`),
+          }),
+        );
+      }
+      const events = await accept(
+        as(actor).events({ headers, query: {} }),
+        [200],
+      );
+      const recalls = events.body.events.filter((event) => {
+        return event.kind === "renamed" && event.archived === false;
+      });
+      expect(recalls).toHaveLength(archived.length);
+      const list = await accept(as(actor).list({ headers }), [200]);
+      for (const { id, name, sortOrder, lastArchivedAt } of archived) {
+        const restored = { name, sortOrder, lastArchivedAt, archived: false };
+        expect(recalls).toContainEqual(
+          expect.objectContaining({ projectId: id, ...restored }),
+        );
+        expect(list.body.projects).toContainEqual(
+          expect.objectContaining({ id, ...restored }),
+        );
+      }
+    },
+  );
+
+  it.each(["muted", "older than the archive"] as const)(
+    "projects-014 keeps a Project archived when the reply is %s",
+    async (reason) => {
+      const owner = await publicChatActor(context);
+      const { actor } = owner;
+      const { id } = await createProject(actor, "Launch");
+      const reply = await startReply(owner, id, "Check the launch date");
+      const archived = await archiveProject(actor, id);
+      if (reason === "muted") {
+        await chat.requestSetThreadMuted(actor, reply.threadId, true, [204]);
+      } else {
+        // Project archives use the database clock. Model a late terminal marker.
+        if (!archived.lastArchivedAt) {
+          throw new Error("Expected the archive timestamp");
+        }
+        mockNow(Date.parse(archived.lastArchivedAt) - 1);
+      }
+      await reply.finish();
+
+      const result = await accept(
+        as(actor).get({ headers, params: { id } }),
+        [200],
+      );
+      expect(result.body).toMatchObject({
+        archived: true,
+        lastArchivedAt: archived.lastArchivedAt,
+      });
+      const events = await accept(
+        as(actor).events({ headers, query: {} }),
+        [200],
+      );
+      expect(events.body.events).toHaveLength(2);
+    },
+  );
 
   it("projects-007 preserves structured Project references through Thread and composer drafts", async () => {
     const member = await onboardedMember();

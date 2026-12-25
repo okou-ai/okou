@@ -1,4 +1,4 @@
-import { command } from "ccstate";
+import { command, state } from "ccstate";
 import { acquisitionEventsContract } from "@okouai/api-contracts/client/acquisition-events";
 import type { AcquisitionEventRequest } from "@okouai/api-contracts/contracts/acquisition-events";
 import {
@@ -12,7 +12,6 @@ import {
 import { resolveApiBaseForTarget } from "../api-base.ts";
 import { clerk$ } from "../auth.ts";
 import { readClerkToken } from "../clerk-token.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { detach, Reason } from "../utils.ts";
 
 const postEvent$ = command(
@@ -66,10 +65,31 @@ const postEvent$ = command(
   },
 );
 
+// Checkout can replace the page before authentication finishes. Bind the
+// token read to this application while leaving the sent request independent.
+function createAcquisitionReporter(signal: AbortSignal) {
+  return command(({ set }, tag: AcquisitionEventRequest["tag"]) => {
+    return set(postEvent$, tag, signal);
+  });
+}
+
+const reporter$ = state<ReturnType<typeof createAcquisitionReporter> | null>(
+  null,
+);
+
+export const setupAcquisitionEvents$ = command(
+  ({ set }, signal: AbortSignal) => {
+    set(reporter$, createAcquisitionReporter(signal));
+  },
+);
+
 /** Root-owned fire-and-forget events never delay navigation or retry. */
 export const sendAcquisitionEvent$ = command(
   ({ get, set }, tag: AcquisitionEventRequest["tag"]): void => {
-    const signal = get(rootSignal$);
-    detach(set(postEvent$, tag, signal), Reason.Daemon, "acquisition event");
+    const report$ = get(reporter$);
+    if (!report$) {
+      throw new Error("Acquisition events require application bootstrap");
+    }
+    detach(set(report$, tag), Reason.Daemon, "acquisition event");
   },
 );

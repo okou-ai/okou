@@ -68,4 +68,8 @@
     <string name="inline_video_loading">동영상 불러오는 중…</string>
     <string name="inline_video_unavailable">동영상을 사용할 수 없음</string>
     <string name="artifact_find">찾기</string>
+    <string name="chat_attachment_too_large">파일이 512 MiB를 초과합니다</string>
+    <string name="chat_attachment_type_image">이미지</string>
+    <string name="chat_attachment_type_text">텍스트</string>
+    <string name="chat_attachments">첨부파일</string>
 </resources>

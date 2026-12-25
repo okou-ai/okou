@@ -119,7 +119,6 @@ internal constructor(
                 it,
                 scope,
                 { current(generation) && remoteAccessVerified() },
-                ::reportAuthorization,
             )
         }
 

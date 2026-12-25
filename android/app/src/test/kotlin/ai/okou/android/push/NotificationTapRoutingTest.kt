@@ -123,9 +123,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             workspaceChatService(
                 emptyList(),
                 delayedThread = ThreadSpec(THREAD_A, title, RUN_A, replyText),
-                beforeEvents = { read ->
-                    if (read >= 2) catchupGate.hold()
-                },
+                beforeEvents = { if (it >= 2) catchupGate.hold() },
             ),
         )
         ActivityScenario.launch<MainActivity>(notificationTapIntent()).use { scenario ->
@@ -200,9 +198,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             assertEquals(THREAD_B, dest2?.threadId)
             // Recents relaunch flag must be rejected.
             val intent = Intent(intent1).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
-            assertNull(
-                extractNotificationDestination(intent),
-            )
+            assertNull(extractNotificationDestination(intent))
             // Non-UUID threadId or runId and oversized untrusted userId/workspaceId must be
             // rejected.
             listOf(
@@ -229,9 +225,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             allowCatchup.complete(Unit)
             waitMainText("Completed answer A", substring = true)
             assertNull(app.notificationTaps.pending.value)
-            scenario.onActivity { activity ->
-                assertNull(extractNotificationDestination(activity.intent))
-            }
+            scenario.onActivity { assertNull(extractNotificationDestination(it.intent)) }
             // Back from notification-opened chat returns to workspace list.
             clickBack()
             waitMainText("New Message")
@@ -453,18 +447,15 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
     @Test
     fun notificationSwitchFailureIsVisibleOnTheInitialWorkspacePicker() {
         val auth = app.authentication as TestAuthentication
-        auth.state.value =
-            AuthenticationState(
-                initialized = true,
-                session =
-                    NativeSession(
-                        "user-a",
-                        "session-a",
-                        workspaceId = null,
-                        active = true,
-                        choosingWorkspace = true,
-                    ),
+        val nativeSession =
+            NativeSession(
+                "user-a",
+                "session-a",
+                workspaceId = null,
+                active = true,
+                choosingWorkspace = true,
             )
+        auth.state.value = AuthenticationState(initialized = true, session = nativeSession)
         auth.selectAction = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
         val switchFailure = app.getString(R.string.auth_switch_workspace_failed)
         ActivityScenario.launch<MainActivity>(notificationTapIntent(workspaceId = "org-b")).use {
@@ -500,17 +491,17 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             scriptedThreadAService { _, cursor ->
                 val events = buildList {
                     if (cursor.seqId < 10L) {
-                        add(
+                        val event =
                             replyEvent(
                                 "88888888-8888-4888-8888-888888888888",
                                 10L,
                                 THREAD_A,
                                 RUN_A,
                                 "Open reply A",
-                            ),
-                        )
+                            )
+                        add(event)
                     }
-                    if (secondRunReady && cursor.seqId < 20L) {
+                    if (secondRunReady && cursor.seqId < 20L)
                         add(
                             replyEvent(
                                 "99999999-9999-4999-8999-999999999999",
@@ -520,7 +511,6 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                                 "Fresh run B reply",
                             ),
                         )
-                    }
                 }
                 val nextCursor =
                     events.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: cursor
@@ -601,14 +591,14 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                         if (1L > floor) add(createdChatEvent(1L, THREAD_A, "Soon Deleted A"))
                         if (deleteThreadA) {
                             if (2L > floor) {
-                                add(
+                                val event =
                                     chatEventWire(
                                         "10000000-0000-4000-8000-000000000002",
                                         2L,
                                         THREAD_A,
                                         kind = "deleted",
-                                    ),
-                                )
+                                    )
+                                add(event)
                             }
                             if (3L > floor) add(createdChatEvent(3L, THREAD_B, "Arrived Thread B"))
                         }

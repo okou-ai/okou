@@ -45,13 +45,16 @@ Settings, search, or More control and no divider:
     [Workspace search](workspace-search.md) hub alongside their contextual
     entries.
 - **iOS:**
-  - The Sidebar and the active conversation are always two separate full-screen
-    pages on one native navigation stack (edge-swipe right pops from the chat
-    back to the Sidebar; VoiceOver escape returns to the chat).
+  - Follow the [window and pane rules](../shared/layout-and-navigation.md#window-and-pane-rules).
+    In a stack, an edge swipe returns from the chat to the Sidebar and
+    VoiceOver escape returns to the chat. In two columns, selecting a row
+    updates the conversation in place. The circular `Hide sidebar` control
+    beside the list menu collapses the column unless a fold separates the panes.
+    A named filter takes precedence over the workspace name when space is tight.
   - Rows scroll under the header with the native `.soft` top scroll-edge blur
     (bottom scroll edge hidden) and start below the header so selection never
     touches the Liquid Glass controls. As rows scroll under the header, the
-    workspace name beside the logo fades out while both Liquid Glass controls
+    workspace name beside the logo fades out while the Liquid Glass controls
     stay visible.
   - **Workspace switcher:** `28pt` circular logo inside a `44pt` circular
     Liquid Glass control (accessible label `Workspace: <name>`, with the
@@ -142,7 +145,7 @@ illustration:
 
 | State                         | Line                                                                              | Below it                  |
 | ----------------------------- | --------------------------------------------------------------------------------- | ------------------------- |
-| First read, after the delay   | Shared loading row: a small spinner in the status column and `Loading chats…`     | —                         |
+| First read (`250ms` delayed on Android; immediate on iOS) | Shared loading row: a small spinner in the status column and `Loading chats…` | — |
 | First read failed             | `Your chats could not be loaded. Try updating again.` (with inline `Retry` on Android) | —                    |
 | No chats at all               | `Your chats will appear here.`                                                    | —                         |
 | Only archived chats           | `Your inbox is empty`                                                             | `Show archived chats` row |
@@ -266,16 +269,16 @@ expose icon-only capsules with accessible names:
     from the row), first action at the outer edge. Short of the open width the
     capsules grow from dots; past it they stretch. On release the row rests open
     past half the open width (or when flung outward), else closes (`250ms`
-    decelerating). Tapping a capsule performs it (`Delete chat` asks first) and
+    `standard` easing). Tapping a capsule performs it (`Delete chat` asks first) and
     closes the row; tapping the open row, scrolling, or swiping another row
     closes it (one row open at a time). Past half the row (`>= 1.5×` vertical
     travel, or one capsule past open capsules up to `80%`), the first action
     arms with threshold haptics while covering the reveal over `150ms`;
     releasing commits it. Committed swipes staying in the filter (including
-    Project `New chat`) return over `250ms` decelerating; swipes leaving the
+    Project `New chat`) return over `250ms` (`standard` easing); swipes leaving the
     filter (`Chats` archive, `Archived` restore outside archived Projects,
     `Unread` mark read) slide out while fading and closing their slot on one
-    `250ms` decelerating progress (clearing unread dot and Medium title on
+    `250ms` (`standard` easing) progress (clearing unread dot and Medium title on
     release for `Unread` mark read, closing empty `Unread`/`Archived` Project
     headers with their last child, reversing if interrupted/undone, and updating
     directly under reduced motion).
@@ -311,9 +314,10 @@ expose icon-only capsules with accessible names:
 
 ### Manage chat
 
-Currently implemented on Android (iOS exposes all chat actions directly in the
-flat native long-press context menu and open-chat `•••` menu without an
-intermediate panel).
+Currently implemented on Android (iOS exposes chat management actions directly
+in the flat native long-press context menu and open-chat `…` menu without an
+intermediate panel, keeping `Delete chat` and `Mark as read` on Inbox row
+swipes and `Move up`/`Move down` in the Inbox context menu).
 
 On Android, both the row menu and
 [conversation More](conversation.md#transcript-and-app-bar) offer `Manage chat`
@@ -391,8 +395,9 @@ present; run, mute, and unread indicators remain independent.
 ## Reads and local state
 
 Show scoped cached chats, Projects, and unread snapshots immediately on entry or
-resume regardless of age, syncing list and indicators independently with
-[ongoing backoff](../shared/state-and-feedback.md#automatic-retries) and
+resume regardless of age, syncing list and indicators independently under each
+platform's [automatic retry policy](../shared/state-and-feedback.md#automatic-retries)
+(ongoing backoff on Android; bounded `1s`/`3s` read recovery on iOS) and
 [list refresh priority](../shared/state-and-feedback.md#refresh-priority).
 Persist Project expansion and scroll positions locally per account and workspace
 (defaulting to `Chats` with collapsed Projects); local persistence errors stay
@@ -524,6 +529,8 @@ actions on the same object and rolling back failed unconfirmed projections.
   status`, `Remove first emoji`, BOM, panel Snackbar retry), `Move up`/`Move
   down` Project reorder, `Create and move`, and `Chat marked as read` Undo at
   `200%` font scale.
+- On iPad, rotate and resize with a draft, switch chats, and hide and restore
+  the list. Verify the active chat, reading position, draft, and selected filter.
 - On iOS: verify `.soft` top scroll-edge blur and workspace name fade on scroll,
   `Workspace: <name>` and `Chat list` labels, collapsing status column when a
   section has no emojis/Projects, `14pt` translucent row selection, long-press

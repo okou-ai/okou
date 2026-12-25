@@ -1,9 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.*
 import ai.okou.android.api.generated.SendRequestVariant1UserMessage
-import ai.okou.android.api.httpError
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.politeLiveRegion
 import android.provider.Settings
@@ -27,11 +26,9 @@ import org.robolectric.annotation.Config
 internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     @Test
     fun shortRequiredChoiceCanBeRevisedBeforeSubmittingTheOriginalValue() {
-        val form =
-            elicitationFixtureRequest(
-                """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","ALLOW_RESOURCE_ALWAYS","DENY_ONCE"],"enumNames":["Allow once","Always allow this file","Don't allow"]}""",
-                """"approval_choice"""",
-            )
+        val jsonText =
+            """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","ALLOW_RESOURCE_ALWAYS","DENY_ONCE"],"enumNames":["Allow once","Always allow this file","Don't allow"]}"""
+        val form = elicitationFixtureRequest(jsonText, """"approval_choice"""")
         render { ElicitationActionCard(form) }
         await("Decline to answer")
         text("Submit").assertIsNotEnabled()
@@ -48,11 +45,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
 
     @Test
     fun cancellingARequestOmitsTheSelectedDefaultAndKeepsTheOriginalEventId() {
-        val form =
-            elicitationFixtureRequest(
-                """"region":{"type":"string","oneOf":[{"const":"eu","title":"Europe"},{"const":"us","title":"United States"}],"default":"eu"}""",
-                """"region"""",
-            )
+        val jsonText =
+            """"region":{"type":"string","oneOf":[{"const":"eu","title":"Europe"},{"const":"us","title":"United States"}],"default":"eu"}"""
+        val form = elicitationFixtureRequest(jsonText, """"region"""")
         render { ElicitationActionCard(form) }
         await("Cancel request")
         text("Europe").assertIsSelected()
@@ -88,11 +83,8 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
 
     @Test
     fun submitFocusesFirstInvalidFieldInSheet() = compose.withKeyboardInput {
-        val form =
-            nameForm(
-                extraFields = """"confirm":{"type":"boolean","title":"Confirm request"}""",
-                extraRequired = """"confirm"""",
-            )
+        val extraFields = """"confirm":{"type":"boolean","title":"Confirm request"}"""
+        val form = nameForm(extraFields = extraFields, extraRequired = """"confirm"""")
         render { ElicitationActionCard(form) }
         openSheet()
         val nameField = node(hasSetTextAction())
@@ -193,9 +185,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         openSheet()
         text("Select an option").scrollAndClick()
         awaitCardText("APAC").performClick()
-        listOf("Work", "Home", "Notify me", "Clear").forEach {
-            text(it).scrollAndClick()
-        }
+        listOf("Work", "Home", "Notify me", "Clear").forEach { text(it).scrollAndClick() }
         text("Submit").performClick()
         awaitSubmitted()
         val prompt = singleWritePrompt()
@@ -231,11 +221,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
     @Test
     fun passiveReceiptClosingSheetUnblocksOpeningAnotherFormAfterChatSwitch() {
         val formA = nameForm()
+        val newThreadId = "11111111-1111-4111-8111-111111111111"
         val formB =
-            formA.copy(
-                requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                threadId = "11111111-1111-4111-8111-111111111111",
-            )
+            formA.copy(requestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", threadId = newThreadId)
         val history = MutableStateFlow(ConversationUiState())
         val activeForm = mutableStateOf(formA)
         render(history = history) { ElicitationActionCard(activeForm.value) }
@@ -310,10 +298,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         await("Allow once")
         val messageBounds = text(form.payload.message).bounds()
         val fieldLabelBounds = text("File access (required)").bounds()
-        assertTrue(
-            "Expected at least 8.dp gap between message (${messageBounds.bottom}) and inline field (${fieldLabelBounds.top})",
-            fieldLabelBounds.top - messageBounds.bottom >= 8.dp,
-        )
+        val reason =
+            "Expected at least 8.dp gap between message (${messageBounds.bottom}) and inline field (${fieldLabelBounds.top})"
+        assertTrue(reason, fieldLabelBounds.top - messageBounds.bottom >= 8.dp)
         val firstChoiceTop = text("Allow once").bounds().top
         val lastChoiceBottom = text("Don't allow").bounds().bottom
         text("Don't allow").performClick()
@@ -321,10 +308,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         text("Submit").performClick()
         val statusBounds = awaitCardText("Couldn’t submit your response. Try again.").bounds()
         val submitBounds = text("Submit").bounds()
-        assertTrue(
-            "Expected inline status (${statusBounds.top}) below last choice ($lastChoiceBottom)",
-            statusBounds.top >= lastChoiceBottom,
-        )
+        val failureMessage =
+            "Expected inline status (${statusBounds.top}) below last choice ($lastChoiceBottom)"
+        assertTrue(failureMessage, statusBounds.top >= lastChoiceBottom)
         assertTrue(
             "Expected inline status (${statusBounds.bottom}) above action buttons (${submitBounds.top})",
             statusBounds.bottom <= submitBounds.top,
@@ -471,12 +457,9 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
             if (extraFields.isNotEmpty()) add(extraFields)
         }
             .joinToString(",")
+        val jsonText = """"name"""".takeIf { required }
         val req =
-            listOfNotNull(
-                    """"name"""".takeIf { required },
-                    extraRequired.takeIf { it.isNotEmpty() },
-                )
-                .joinToString(",")
+            listOfNotNull(jsonText, extraRequired.takeIf { it.isNotEmpty() }).joinToString(",")
         return elicitationFixtureRequest(fields, req)
     }
 
@@ -508,9 +491,7 @@ internal class ElicitationActionCardTest : ConversationActionCardTestFixture() {
         )
     }
 
-    private fun singleWritePrompt(): String = onIdle {
-        api.writes.single().prompt.orEmpty()
-    }
+    private fun singleWritePrompt(): String = onIdle { api.writes.single().prompt.orEmpty() }
 }
 
 internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
@@ -584,12 +565,8 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     @Test
     fun choosingADropdownOptionRemovesTheTypedAnswer() {
         switches.value = chatForms
-        val form =
-            regionForm(
-                """["us","eu","ap","sa","af"]""",
-                """["US","EU","APAC","SA","Africa"]""",
-                required = false,
-            )
+        val jsonText = """["us","eu","ap","sa","af"]"""
+        val form = regionForm(jsonText, """["US","EU","APAC","SA","Africa"]""", required = false)
         renderQuestion(form)
         openSheet()
         node(singleWriteIn).performTextInput("Japan")
@@ -622,12 +599,9 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     @Test
     fun multipleChoiceCountsDistinctResolvedValuesAndPreservesDraftOnRetry() {
         switches.value = chatForms
-        val form =
-            elicitationFixtureRequest(
-                """"tags":{"type":"array","title":"Tags","minItems":2,"maxItems":2,"items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}}""",
-                """"tags"""",
-            )
-        renderQuestion(form)
+        val jsonText =
+            """"tags":{"type":"array","title":"Tags","minItems":2,"maxItems":2,"items":{"anyOf":[{"const":"work","title":"Work"},{"const":"home","title":"Home"}]}}"""
+        renderQuestion(elicitationFixtureRequest(jsonText, """"tags""""))
         openSheet()
         text("Work").performClick()
         val input = node(hasSetTextAction() and hasContentDescription("Add another answer"))
@@ -683,10 +657,8 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
     @Test
     fun workspaceDecisionSheetRejectsAnUnlistedValueEvenWithChatForms() {
         switches.value = chatForms
-        val question =
-            elicitationFixtureRequest(
-                """"decision":{"type":"string","title":"Access","enum":["Allow","Deny"]}""",
-            )
+        val jsonText = """"decision":{"type":"string","title":"Access","enum":["Allow","Deny"]}"""
+        val question = elicitationFixtureRequest(jsonText)
         val approval = question.copy(payload = question.payload.copy(source = "google-drive"))
         val cards = renderQuestion(approval)
         openSheet()
@@ -776,10 +748,8 @@ internal class ElicitationQuestionTest : ConversationActionCardTestFixture() {
             if (names != null) append(""","enumNames":$names""")
             if (default != null) append(""","default":"$default"""")
         }
-        return elicitationFixtureRequest(
-            """"region":{"type":"string","title":"Region","enum":$values$extra}""",
-            if (required) """"region"""" else "",
-        )
+        val jsonText = """"region":{"type":"string","title":"Region","enum":$values$extra}"""
+        return elicitationFixtureRequest(jsonText, if (required) """"region"""" else "")
     }
 
     private fun renderQuestion(form: ElicitationActionRequest, fontScale: Float = 1f) =

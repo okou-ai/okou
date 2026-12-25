@@ -91,20 +91,10 @@ class HistoryWorkflowRecapTest {
     @Test
     fun userExamplesAndRunCompletionProseStayOrdinaryText() {
         val content = JsonPrimitive(fence(Snapshot))
-        val user =
-            testHistoryEvent(
-                "input",
-                1,
-                type = "input.prompt",
-                payload = promptPartsPayload("""{"type":"text","text":$content}"""),
-            )
-        val completion =
-            testHistoryEvent(
-                "end",
-                2,
-                type = "run.completed",
-                payload = """{"content":$content}""",
-            )
+        val payload = promptPartsPayload("""{"type":"text","text":$content}""")
+        val user = testHistoryEvent("input", 1, type = "input.prompt", payload = payload)
+        val jsonText = """{"content":$content}"""
+        val completion = testHistoryEvent("end", 2, type = "run.completed", payload = jsonText)
         val messages = projectEvents(user, completion).messages
         assertEquals(listOf(HistoryRole.User, HistoryRole.Assistant), messages.map { it.role })
         assertTrue(messages.all { it.blocks.single().kind == HistoryBlockKind.Text })
@@ -170,10 +160,9 @@ class HistoryWorkflowRecapTest {
                 recapEvent(2),
                 recapEvent(3, "Saved as a **private** workflow"),
             )
-        val row = conversationTurns(history.messages, emptySet()).messages.last()
         val actions =
             resolveTurnActions(
-                row,
+                conversationTurns(history.messages, emptySet()).messages.last(),
                 history,
                 emptyMap(),
                 emptyMap(),
@@ -200,10 +189,9 @@ class HistoryWorkflowRecapTest {
         val transcript = projectEvents(*rows.toTypedArray())
         val message = transcript.messages.single()
         val copy = listOf(message).copyText("Image", null, null)
-        assertEquals(
-            "Morning digest\ndaily-digest\nGitHub, Gmail\n1. Fetch changes (GitHub)\nRead the latest release notes\n2. Notify (Gmail)\n✓ Email",
-            copy,
-        )
+        val expected =
+            "Morning digest\ndaily-digest\nGitHub, Gmail\n1. Fetch changes (GitHub)\nRead the latest release notes\n2. Notify (Gmail)\n✓ Email"
+        assertEquals(expected, copy)
         suspend fun find(query: String) =
             conversationFindResults(transcript.messages, rows, false, emptyMap(), query)
         assertEquals(message.id, find("Fetch changes").single().id)

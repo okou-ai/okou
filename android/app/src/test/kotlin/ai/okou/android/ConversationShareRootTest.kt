@@ -156,14 +156,33 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         ConversationShareApiFixture(app.fixture)
         withEnvironment(nonTouch = true) {
             openConversation()
+            val reply = text(SHARE_ANSWER)
+            val bounds = reply.bounds()
             val trigger = desc("Share reply")
             trigger.focus(assertSuccess = false).assertIsFocused().performClick()
             awaitText("Who can view")
             text("Only me").assertIsFocused()
             panelBack().performClick()
             tag("conversation_share_panel").assertDoesNotExist()
+            assertEquals(bounds, reply.bounds())
             trigger.assertIsFocused()
         }
+    }
+
+    @Test
+    fun closingSingleReplyShareInTouchModeLeavesShareReplyUnfocused() {
+        ConversationShareApiFixture(app.fixture)
+        openConversation()
+        val reply = text(SHARE_ANSWER)
+        val bounds = reply.bounds()
+        val trigger = desc("Share reply").assertIsNotFocused()
+        trigger.performClick()
+        awaitText("Who can view")
+        text("Only me").assertIsNotFocused()
+        panelBack().performClick()
+        tag("conversation_share_panel").assertDoesNotExist()
+        assertEquals(bounds, reply.bounds())
+        trigger.assertIsNotFocused()
     }
 
     @Test

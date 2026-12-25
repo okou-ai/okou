@@ -77,9 +77,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             fun PixelMap.titleInk(): Float {
                 var total = 0f
                 for (y in titleTop until titleBottom) {
-                    for (x in titleLeft until titleRight) {
-                        total += (surfaceLuminance - this[x, y].luminance()).coerceAtLeast(0f)
-                    }
+                    for (x in titleLeft until titleRight) total +=
+                        (surfaceLuminance - this[x, y].luminance()).coerceAtLeast(0f)
                 }
                 return total
             }
@@ -150,9 +149,7 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
                 val start = Offset(20.dp.toPx(), (headerTop + 4.dp).toPx())
                 swipe(start, start + Offset(FULL_DRAG_DP.dp.toPx(), 0f), durationMillis = 48)
             }
-            onIdle {
-                assertTrue("Departing header opened $destinations", destinations.isEmpty())
-            }
+            onIdle { assertTrue("Departing header opened $destinations", destinations.isEmpty()) }
             header.assertDoesNotExist()
         }
         assertSmoothClose(positions, target)
@@ -376,10 +373,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
 
     private fun assertProjectHeaderNewChatSwipe(animationScale: Float?) {
         val destinations = mutableListOf<String?>()
-        val uiState =
-            mutableStateOf(projectList(chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT)))
         setChatListContent(
-            uiState,
+            mutableStateOf(projectList(chat(MENU_CHAT_A, "Child", projectId = MENU_PROJECT))),
             animationScale = animationScale,
             newChat = { destinations += it },
         )
@@ -456,10 +451,8 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
             else current.threads - id
         val nextUnreadAt =
             if (unread) current.unreadAt + (id to MENU_TEST_DATE) else current.unreadAt - id
-        value =
-            value.withUpdates(
-                indicators = current.copy(threads = nextThreads, unreadAt = nextUnreadAt),
-            )
+        val updatedCurrent = current.copy(threads = nextThreads, unreadAt = nextUnreadAt)
+        value = value.withUpdates(indicators = updatedCurrent)
     }
 
     private fun showUnreadProject(newChat: (String?) -> Unit = {}): MutableState<ChatListUiState> {

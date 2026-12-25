@@ -15,9 +15,8 @@ class ChatReplayTest {
         runChatApiTest { fixture ->
             val cutoff = "2026-11-14T00:00:00.000Z"
             fixture.projects = {
-                jsonResponse(
-                    """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","sortOrder":"a0","archived":true,"lastArchivedAt":"$cutoff","createdAt":"$CHAT_DATE","updatedAt":"$cutoff","connectionId":"$CHAT_PERSONAL","path":"/project"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
-                )
+                """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","sortOrder":"a0","archived":true,"lastArchivedAt":"$cutoff","createdAt":"$CHAT_DATE","updatedAt":"$cutoff","connectionId":"$CHAT_PERSONAL","path":"/project"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}"""
+                    .toJsonResponse()
             }
             val sync = ProjectSync(fixture.service)
             val snapshot = sync.synchronize(null).checkpoint
@@ -25,12 +24,11 @@ class ChatReplayTest {
             assertEquals(true, archived.archived)
             assertEquals(cutoff, archived.lastArchivedAt)
             fixture.projectEvents = {
-                jsonResponse(
-                    """{"events":[
+                """{"events":[
                     {"id":"11111111-1111-4111-8111-111111111111","seqId":18,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"Research","archived":false,"lastArchivedAt":"$cutoff","createdAt":"2026-11-14T00:00:01.000Z"},
                     {"id":"22222222-2222-4222-8222-222222222222","seqId":19,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"Research plans","createdAt":"2026-11-14T00:00:02.000Z"}
-                    ],"hasMore":false}""",
-                )
+                    ],"hasMore":false}"""
+                    .toJsonResponse()
             }
             val restored = replayProjects(sync.synchronize(snapshot).checkpoint).single()
             assertEquals(false, restored.archived)
@@ -55,8 +53,7 @@ class ChatReplayTest {
                 )
             val threads = listOf(old, boundary, fresh, muted)
             val projectList = ProjectListUiState(rows = listOf(archived, empty))
-            val state =
-                ChatListUiState(threads = threads, projectList = projectList, indicators = unread)
+            val state = ChatListUiState(threads, projectList = projectList, indicators = unread)
             fun ChatListUiState.groups(filter: Filter) =
                 chatListGroups(this, filter).filter { it.project != null }
 
@@ -90,46 +87,41 @@ class ChatReplayTest {
             )
         assertEquals(listOf("Old", "Later"), replayProjects(cached).map { it.name })
         fixture.projectEvents = {
-            jsonResponse(
-                """{"events":[
+            """{"events":[
                     {"id":"11111111-1111-4111-8111-111111111111","seqId":18,"projectId":"$later","kind":"sort_updated","name":null,"sortOrder":"Zz","createdAt":"$CHAT_DATE"},
                     {"id":"22222222-2222-4222-8222-222222222222","seqId":19,"projectId":"$later","kind":"renamed","name":"Moved","createdAt":"$CHAT_DATE"},
                     {"id":"33333333-3333-4333-8333-333333333333","seqId":20,"projectId":"$created","kind":"created","name":"Tie","sortOrder":"Zz","createdAt":"$CHAT_DATE"}
-                    ],"hasMore":false}""",
-            )
+                    ],"hasMore":false}"""
+                .toJsonResponse()
         }
         val confirmed = ProjectSync(fixture.service).synchronize(cached).checkpoint
         val ranked = replayProjects(confirmed)
         assertEquals(listOf("Moved", "Tie", "Old"), ranked.map { it.name })
         assertEquals("Zz", ranked.first().sortOrder)
         assertEquals("2026-11-14T00:00:00Z", ranked.first().createdAt)
-        assertEquals(
-            ranked,
+        val actual =
             replayProjects(
                 Json.decodeFromString<ProjectCheckpoint>(
                     Json.encodeToString(ProjectCheckpoint.serializer(), confirmed),
                 ),
-            ),
-        )
+            )
+        assertEquals(ranked, actual)
     }
 
     @Test
     fun signedSnapshotAndTailPreserveCreatedOrderAndApplyRenamesAndDeletes() =
         runChatApiTest { fixture ->
             fixture.projects = {
-                jsonResponse(
-                    """{"url":"${fixture.server.url("/archive")}","latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
-                )
+                """{"url":"${fixture.server.url("/archive")}","latestEventId":"$CHAT_EVENT","latestSeqId":17}"""
+                    .toJsonResponse()
             }
             fixture.archive = {
-                jsonResponse(
-                    """{"projects":[{"id":"$CHAT_PROJECT","name":"Before","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
-                )
+                """{"projects":[{"id":"$CHAT_PROJECT","name":"Before","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}"""
+                    .toJsonResponse()
             }
             fixture.projectEvents = {
-                jsonResponse(
-                    """{"events":[{"id":"77777777-7777-4777-8777-777777777777","seqId":23,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"After","createdAt":"2026-11-14T00:00:00Z"}],"hasMore":false}""",
-                )
+                """{"events":[{"id":"77777777-7777-4777-8777-777777777777","seqId":23,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"After","createdAt":"2026-11-14T00:00:00Z"}],"hasMore":false}"""
+                    .toJsonResponse()
             }
             val confirmed = ProjectSync(fixture.service).synchronize(null).checkpoint
             assertEquals(23L, confirmed.cursor.seqId)
@@ -138,9 +130,8 @@ class ChatReplayTest {
             assertEquals(CHAT_DATE, project.createdAt)
             assertEquals("2026-11-14T00:00:00Z", project.updatedAt)
             fixture.projectEvents = {
-                jsonResponse(
-                    """{"events":[{"id":"88888888-8888-4888-8888-888888888888","seqId":29,"projectId":"$CHAT_PROJECT","kind":"deleted","name":null,"createdAt":"2026-11-15T00:00:00Z"}],"hasMore":false}""",
-                )
+                """{"events":[{"id":"88888888-8888-4888-8888-888888888888","seqId":29,"projectId":"$CHAT_PROJECT","kind":"deleted","name":null,"createdAt":"2026-11-15T00:00:00Z"}],"hasMore":false}"""
+                    .toJsonResponse()
             }
             assertTrue(
                 replayProjects(ProjectSync(fixture.service).synchronize(confirmed).checkpoint)
@@ -153,9 +144,8 @@ class ChatReplayTest {
         val cached = ProjectCheckpoint(ProjectArchive(listOf(confirmedProject("Before")), null, 0))
         fixture.projects = { MockResponse().setResponseCode(503) }
         fixture.projectEvents = {
-            jsonResponse(
-                """{"events":[{"id":"$CHAT_EVENT","seqId":17,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"After","createdAt":"$CHAT_DATE"}],"hasMore":false}""",
-            )
+            """{"events":[{"id":"$CHAT_EVENT","seqId":17,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"After","createdAt":"$CHAT_DATE"}],"hasMore":false}"""
+                .toJsonResponse()
         }
         val confirmed = ProjectSync(fixture.service).synchronize(cached).checkpoint
         assertEquals("After", replayProjects(confirmed).single().name)
@@ -167,14 +157,13 @@ class ChatReplayTest {
         runChatApiTest { fixture ->
             val cached = ProjectCheckpoint(ProjectArchive(emptyList(), null, 0))
             fixture.projects = {
-                jsonResponse(
-                    """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}""",
-                )
+                """{"projects":[{"id":"$CHAT_PROJECT","name":"Research","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":"$CHAT_EVENT","latestSeqId":17}"""
+                    .toJsonResponse()
             }
             fixture.projectEvents = { request ->
                 if (request.requestUrl?.queryParameter("sinceSeqId") == "0")
                     MockResponse().setResponseCode(410)
-                else jsonResponse("""{"events":[],"hasMore":false}""")
+                else """{"events":[],"hasMore":false}""".toJsonResponse()
             }
             val confirmed = ProjectSync(fixture.service).synchronize(cached).checkpoint
             assertEquals("Research", replayProjects(confirmed).single().name)
@@ -190,18 +179,16 @@ class ChatReplayTest {
             val name = "x".repeat(200)
             fixture.projects = {
                 snapshotSeq += 20
-                jsonResponse(
-                    """{"projects":[{"id":"$CHAT_PROJECT","name":"Before","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":"00000000-0000-4000-8000-${snapshotSeq.toString().padStart(12, '0')}","latestSeqId":$snapshotSeq}""",
-                )
+                """{"projects":[{"id":"$CHAT_PROJECT","name":"Before","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}],"latestEventId":"00000000-0000-4000-8000-${snapshotSeq.toString().padStart(12, '0')}","latestSeqId":$snapshotSeq}"""
+                    .toJsonResponse()
             }
             fixture.projectEvents = { request ->
                 val seq = checkNotNull(request.requestUrl?.queryParameter("sinceSeqId")).toInt()
                 if (seq == 17 || seq == 41) MockResponse().setResponseCode(410)
                 else {
                     val next = seq + 1
-                    jsonResponse(
-                        """{"events":[{"id":"00000000-0000-4000-8000-${next.toString().padStart(12, '0')}","seqId":$next,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"$name","createdAt":"$CHAT_DATE"}],"hasMore":${next == 41}}""",
-                    )
+                    """{"events":[{"id":"00000000-0000-4000-8000-${next.toString().padStart(12, '0')}","seqId":$next,"projectId":"$CHAT_PROJECT","kind":"renamed","name":"$name","createdAt":"$CHAT_DATE"}],"hasMore":${next == 41}}"""
+                        .toJsonResponse()
                 }
             }
             val cached = ProjectCheckpoint(ProjectArchive(emptyList(), CHAT_EVENT, 17))

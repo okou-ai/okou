@@ -1,8 +1,7 @@
 package ai.okou.android.chat
 
 import java.util.Locale
-import org.commonmark.node.HtmlInline
-import org.commonmark.node.Node
+import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -46,9 +45,7 @@ class ConversationMarkdownRichInlineTest {
                 "Intro\n\n<br>\nHello **world**" to "\nHello world",
                 "- <br>\n  Hello **world**" to "\nHello world",
                 "> <br>\n> Hello **world**" to "\nHello world",
-            )) {
-            assertEquals(markdown, expected, passages(markdown).last().text)
-        }
+            )) assertEquals(markdown, expected, passages(markdown).last().text)
     }
 
     @Test
@@ -62,9 +59,7 @@ class ConversationMarkdownRichInlineTest {
                 "\\<br>\n**example**" to "<br> example",
                 "<br class=x>\n**literal**" to "<br class=x>\n**literal**",
                 "<div>\n<br>\n**literal**\n</div>" to "<div>\n<br>\n**literal**\n</div>",
-            )) {
-            assertEquals(source, visible, conversationMarkdownForCopy(source, "Image"))
-        }
+            )) assertEquals(source, visible, conversationMarkdownForCopy(source, "Image"))
     }
 
     @Test
@@ -170,9 +165,7 @@ class ConversationMarkdownRichInlineTest {
                 "mailto:user@example.org#fragment",
                 "mailto:alice%0Abcc@example.org",
                 "mailto:user@example.org?subject=%ZZ",
-            )) {
-            assertNull(invalid, conversationLink(invalid))
-        }
+            )) assertNull(invalid, conversationLink(invalid))
         assertNull(conversationLink("www.example.org"))
     }
 

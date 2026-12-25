@@ -6,10 +6,12 @@ import ai.okou.android.designsystem.catalog.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.runner.RunWith
@@ -98,5 +100,56 @@ class DesignSystemCatalogTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Color tokens").assertIsDisplayed()
+    }
+
+    @Test
+    fun statusAndFeedbackSpecimensPauseBelowStartedAndResume() {
+        val maxState = mutableStateOf(Lifecycle.State.RESUMED)
+        val scale = mutableFloatStateOf(1f)
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    ScopedEntryLifecycleOwner(maxState.value) {
+                        CatalogPageContent(CatalogPage.StatusAndFeedback)
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeBy(400)
+            compose.waitForIdle()
+            val activeBefore = compose.onRoot().captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(400)
+            compose.waitForIdle()
+            assertFalse(
+                "Expected catalog running specimens to animate while RESUMED",
+                activeBefore.sameAs(compose.onRoot().captureToImage().asAndroidBitmap()),
+            )
+
+            compose.runOnIdle { maxState.value = Lifecycle.State.CREATED }
+            repeat(2) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            val paused = compose.onRoot().captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(400)
+            compose.waitForIdle()
+            assertTrue(
+                "Expected catalog running and progress specimens to pause at CREATED",
+                paused.sameAs(compose.onRoot().captureToImage().asAndroidBitmap()),
+            )
+
+            compose.runOnIdle { maxState.value = Lifecycle.State.STARTED }
+            compose.mainClock.advanceTimeBy(400)
+            compose.waitForIdle()
+            val resumedBefore = compose.onRoot().captureToImage().asAndroidBitmap()
+            compose.mainClock.advanceTimeBy(400)
+            compose.waitForIdle()
+            assertFalse(
+                "Expected catalog running specimens to resume animating at STARTED",
+                resumedBefore.sameAs(compose.onRoot().captureToImage().asAndroidBitmap()),
+            )
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }

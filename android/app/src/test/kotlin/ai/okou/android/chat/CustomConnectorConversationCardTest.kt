@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.*
+import ai.okou.android.chat.ConnectorConversationAction as ConversationAction
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.politeLiveRegion
 import androidx.compose.foundation.layout.Column
@@ -31,7 +32,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
 
     private fun customCard(
         path: String,
-        action: ConnectorConversationAction.CustomAuthorization,
+        action: ConversationAction.CustomAuthorization,
         callbackPrompt: String?,
         encodedCallback: String?,
     ): ConversationActionBlock.Connector {
@@ -45,7 +46,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     private fun connectBlock(callbackPrompt: String? = null, encodedCallback: String? = null) =
         customCard(
             "_crm/connect",
-            ConnectorConversationAction.CustomConnect("_crm"),
+            ConversationAction.CustomConnect("_crm"),
             callbackPrompt,
             encodedCallback,
         )
@@ -53,7 +54,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     private fun reconnectBlock(callbackPrompt: String? = null, encodedCallback: String? = null) =
         customCard(
             "custom:$customId/reconnect/$connectionId",
-            ConnectorConversationAction.CustomReconnect(customId, connectionId),
+            ConversationAction.CustomReconnect(customId, connectionId),
             callbackPrompt,
             encodedCallback,
         )
@@ -69,12 +70,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             ConnectorConversationRequest(
                 threadId,
                 prompt,
-                ConnectorConversationAction.MemberApproval(
-                    connectorId,
-                    custom = true,
-                    accountId,
-                    requestId,
-                ),
+                ConversationAction.MemberApproval(connectorId, custom = true, accountId, requestId),
             ),
         )
 
@@ -142,7 +138,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
 
     @Test
     fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() =
-        compose.withConnectorServer(customApi(failListStatus = 500)) {
+        compose.withConnectorServer(customApi(failGetStatus = 500)) {
             renderCard(reconnectBlock())
             val failedText = compose.activity.getString(UiR.string.conversation_action_check_failed)
             waitAny(hasText(failedText, substring = true))
@@ -161,9 +157,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     @Test
     fun oauthCustomConnectorShowsBrowserActionsAndCompletesOnCheck() {
         val sent = CopyOnWriteArrayList<SendRequestVariant1>()
-        compose.withConnectorServer(
-            customApi(authMode = "oauth", fieldsJson = "[]", oauthStartResult = "authorization"),
-        ) {
+        compose.withConnectorServer(customApi(authMode = "oauth", fieldsJson = "[]")) {
             renderCard(connectBlock("Continue OAuth", "Continue%20OAuth"), send = recordSends(sent))
             awaitAnyMatch(connectButton).performClick()
 
@@ -279,8 +273,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     fun unhealthyBuiltinAuthorizationNamesTheAccountAndReconnectRequired() =
         compose.withConnectorApi { fixture ->
             fixture.expiredExactAccountId = CONNECTOR_CALENDAR_PRIMARY
-            val block = calendarCard(threadId, CONNECTOR_CALENDAR_PRIMARY)
-            renderCard(block)
+            renderCard(calendarCard(threadId, CONNECTOR_CALENDAR_PRIMARY))
             waitAny(hasText("Reconnect required", substring = true))
             tag("connector-conversation-card")
                 .assertIsDisplayed()
@@ -292,8 +285,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
     fun reuseAccountRefreshShowsCheckingRequestWithoutStackingConnected() =
         compose.withConnectorApi { fixture ->
             val changes = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 1)
-            val block = calendarCard(threadId)
-            renderCard(block, invalidations = changes)
+            renderCard(calendarCard(threadId), invalidations = changes)
             waitAny(hasText("Connected", substring = true))
             val gate = CountDownLatch(1)
             fixture.accountsReplyGate = gate
@@ -321,7 +313,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
         initialAccountExists: Boolean = false,
         missingRequiredFields: List<String> = emptyList(),
         configuredFieldKeys: List<String> = emptyList(),
-        failListStatus: Int? = null,
+        failGetStatus: Int? = null,
         externalEmail: String? = null,
     ): CustomConnectorTestApi {
         val accounts = mutableListOf<CustomAccountFixture>()
@@ -335,7 +327,7 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
                     configuredFieldKeys = configuredFieldKeys,
                     externalEmail = externalEmail,
                 )
-            if (includeSecondConnectorWithBadIcon) {
+            if (includeSecondConnectorWithBadIcon)
                 accounts +=
                     CustomAccountFixture(
                         id = secondConnectionId,
@@ -343,7 +335,6 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
                         connected = initialConnected,
                         connectorId = secondCustomId,
                     )
-            }
         }
         return CustomConnectorTestApi(
             authMode = authMode,
@@ -355,8 +346,8 @@ internal class CustomConnectorConversationCardTest : ActivityComposeFixture() {
             includeSecondConnectorWithBadIcon = includeSecondConnectorWithBadIcon,
             initialAccounts = accounts,
             defaultConnectionId = connectionId.takeIf { initialAccountExists },
-            failListStatus = failListStatus,
-            failListRetryAfter = "0",
+            failGetStatus = failGetStatus,
+            failGetRetryAfter = "0",
         )
     }
 

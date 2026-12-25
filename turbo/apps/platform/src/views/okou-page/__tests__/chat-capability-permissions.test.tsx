@@ -8,7 +8,6 @@ import {
 } from "@okouai/api-contracts/contracts/connector-permissions";
 import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-contracts";
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 
 import {
@@ -200,15 +199,24 @@ async function openPermissionChat(links: readonly string[]): Promise<void> {
   await expect(screen.findByText(ASSISTANT_TEXT)).resolves.toBeInTheDocument();
 }
 
-async function findCard(request: string): Promise<HTMLElement> {
-  const description = await screen.findByText(request);
+function cardOf(description: HTMLElement): HTMLElement {
   const card = description.closest<HTMLElement>(
     '[data-testid="permission-action-card"]',
   );
   if (!card) {
-    throw new Error(`Expected the permission card for ${request}`);
+    throw new Error("Expected a permission card around its description");
   }
   return card;
+}
+
+async function findCard(permission: string): Promise<HTMLElement> {
+  return cardOf(
+    await screen.findByText(
+      permission === UNKNOWN_PERMISSION_GRANT
+        ? "Other endpoints"
+        : `Use ${permission}.`,
+    ),
+  );
 }
 
 function cardButton(card: HTMLElement, name: string): HTMLElement | undefined {
@@ -217,9 +225,12 @@ function cardButton(card: HTMLElement, name: string): HTMLElement | undefined {
   });
 }
 
-async function confirm(card: HTMLElement): Promise<void> {
+async function confirm(
+  card: HTMLElement,
+  label = "Allow for 1 hour",
+): Promise<void> {
   const button = await waitFor(() => {
-    const found = cardButton(card, "Confirm");
+    const found = cardButton(card, label);
     expect(found).toBeEnabled();
     return found as HTMLElement;
   });
@@ -253,42 +264,28 @@ async function openReportCards(
   return sends;
 }
 
-async function chooseDay(duration: HTMLElement) {
-  const user = userEvent.setup({ delay: null });
-  await user.click(duration);
-  const day = await waitFor(() => {
-    const option = queryAllByRoleFast("option").find((candidate) => {
-      return candidate.textContent?.trim() === "24 hours";
+async function allowForDay(card: HTMLElement) {
+  const more = await waitFor(() => {
+    const found = queryAllByRoleFast("button", card).find((candidate) => {
+      return candidate.getAttribute("aria-label") === "More options";
     });
-    if (!option) {
-      throw new Error("Expected the 24 hours option");
-    }
-    return option;
+    expect(found).toBeEnabled();
+    return found as HTMLElement;
   });
-  await user.click(day);
-  await waitFor(() => {
-    expect(duration).toHaveTextContent("24 hours");
-  });
+  click(more);
+  click(await screen.findByText("Allow for 24 hours"));
 }
 
-test("Identical permission links in separate messages keep their own selected duration and callback", async () => {
+test("Identical permission links in separate messages answer with their own callback", async () => {
   mockNow(new Date(NOW), context.signal);
   const server = mockGrantServer();
   const link = reportCallbackLink();
   const sends = await openReportCards(completedConversation(link, link));
   await readyChat();
   const cards = screen.getAllByTestId("permission-action-card");
-  const first = await within(cards[0]!).findByRole("combobox", {
-    name: "Permission duration",
-  });
-  const second = await within(cards[1]!).findByRole("combobox", {
-    name: "Permission duration",
-  });
-  await chooseDay(first);
-  expect(second).toHaveTextContent("1 hour");
-  await confirm(cards[1]!);
-  await within(cards[1]!).findByText("Permissions updated");
-  expect(server.writes["reports.read"]?.expiresIn).toBe("1h");
+  await allowForDay(cards[1]!);
+  await within(cards[1]!).findByText("Allowed");
+  expect(server.writes["reports.read"]?.expiresIn).toBe("24h");
   const secondId = "4f8dbb5a-d1a0-3011-871e-51e56eab41c4";
   expect(sends).toMatchObject([
     {
@@ -328,7 +325,7 @@ test("A queued follow-up can be rejected after reopening two identical granted r
   const sends = await openReportCards(events);
   await readyChat();
   await waitFor(() => {
-    expect(screen.getAllByText("Already allowed")).toHaveLength(2);
+    expect(screen.getAllByText("Allowed")).toHaveLength(2);
   });
   const cards = screen.getAllByTestId("permission-action-card");
   events.push({
@@ -343,7 +340,7 @@ test("A queued follow-up can be rejected after reopening two identical granted r
   });
   publishRunUpdate(RUN_THREAD_ID);
   await within(cards[0]!).findByText("Follow-up rejected");
-  expect(within(cards[1]!).getByText("Already allowed")).toBeInTheDocument();
+  expect(within(cards[1]!).getByText("Allowed")).toBeInTheDocument();
   expect(sends).toHaveLength(0);
   expect(server.writes).toStrictEqual({});
 });
@@ -363,7 +360,7 @@ test("A receipt arriving during a grant settles the request before the follow-up
     }),
   );
   const sends = await openReportCards(events);
-  const card = await findCard("Allow reports.read");
+  const card = await findCard("reports.read");
   await confirm(card);
   await waitFor(() => {
     expect(server.writes["reports.read"]).toBeDefined();
@@ -406,7 +403,7 @@ test.each(["rejected", "queued", "wrong-thread"] as const)(
         terminal: null,
       });
     });
-    const card = await findCard("Allow reports.read");
+    const card = await findCard("reports.read");
     await confirm(card);
     const expected = {
       rejected: "Follow-up rejected",
@@ -415,7 +412,7 @@ test.each(["rejected", "queued", "wrong-thread"] as const)(
     };
     await within(card).findByText(expected[status]);
     expect(card).toBeInTheDocument();
-    expect(cardButton(card, "Confirm")).toBeUndefined();
+    expect(cardButton(card, "Allow for 1 hour")).toBeUndefined();
     expect(server.writes).toStrictEqual({});
     expect(posts).toBe(0);
   },
@@ -434,12 +431,12 @@ test("Fail closed on permission load and save errors", async () => {
       callbackPrompt: followUp,
     }),
   ]);
-  const card = await findCard("Allow records.read");
+  const card = await findCard("records.read");
 
   await expect(
     within(card).findByText("Couldn't load permission status"),
   ).resolves.toBeInTheDocument();
-  expect(cardButton(card, "Confirm")).toBeUndefined();
+  expect(cardButton(card, "Allow for 1 hour")).toBeUndefined();
   expect(screen.queryByText(followUp)).not.toBeInTheDocument();
 
   // The permission service recovers and announces fresh permission status.
@@ -468,11 +465,12 @@ test("A saved grant for a permission removed from the catalog cannot be confirme
     permissionLink({ connectorSlug: RECORDS, permission: "records.archive" }),
   ]);
 
-  const card = await findCard("Allow records.archive");
+  // The catalog no longer describes it, so the card names the permission.
+  const card = cardOf(await screen.findByText("Allow records.archive"));
   await expect(
     within(card).findByText("Unknown permission"),
   ).resolves.toBeInTheDocument();
-  expect(cardButton(card, "Confirm")).toBeUndefined();
+  expect(cardButton(card, "Allow for 1 hour")).toBeUndefined();
 });
 
 test("Two open Gmail tool cards can approve distinct tools consecutively", async () => {
@@ -491,13 +489,13 @@ test("Two open Gmail tool cards can approve distinct tools consecutively", async
       return permissionLink({ connectorSlug, permission });
     }),
   );
-  const first = await findCard("Allow trash_message");
-  const second = await findCard("Allow create_filter");
-  await within(second).findByText("Confirm");
+  const first = await findCard("trash_message");
+  const second = await findCard("create_filter");
+  await within(second).findByText("Allow for 1 hour");
   await confirm(first);
-  await within(first).findByText("Permissions updated");
+  await within(first).findByText("Allowed");
   await confirm(second);
-  await within(second).findByText("Permissions updated");
+  await within(second).findByText("Allowed");
   expect(preflights).toBe(2);
   expect(server.writes).toMatchObject({
     trash_message: { action: "allow" },
@@ -512,19 +510,19 @@ test("An open tool card cannot confirm while a remote permission change is refre
   const permission = "create_filter";
   mockConnectorPermissions(connectorSlug, "Gmail", [permission], server);
   await openPermissionChat([permissionLink({ connectorSlug, permission })]);
-  const card = await findCard("Allow create_filter");
-  const button = await within(card).findByText("Confirm");
+  const card = await findCard("create_filter");
+  const button = await within(card).findByText("Allow for 1 hour");
   expect(button).toBeEnabled();
 
   const hold = context.mocks.deferred<void>();
   server.metadataHold = hold.promise;
   context.mocks.ably.trigger("connectorPermissionUpdated");
   await waitFor(() => {
-    expect(cardButton(card, "Confirm")).toBeDisabled();
+    expect(cardButton(card, "Allow for 1 hour")).toBeDisabled();
   });
   hold.resolve();
   await confirm(card);
-  await within(card).findByText("Permissions updated");
+  await within(card).findByText("Allowed");
   expect(server.writes[permission]?.action).toBe("allow");
 });
 
@@ -564,20 +562,18 @@ test("Reflect current connector permission decisions", async () => {
     permissionLink({ connectorSlug: RECORDS, permission: "records.archive" }),
   ]);
 
-  const read = await findCard("Allow records.read");
+  const read = await findCard("records.read");
+  await expect(within(read).findByText("Allowed")).resolves.toBeInTheDocument();
+  expect(cardButton(read, "Allow for 1 hour")).toBeUndefined();
+  const write = await findCard("records.write");
   await expect(
-    within(read).findByText("Already allowed"),
+    within(write).findByText("Blocked"),
   ).resolves.toBeInTheDocument();
-  expect(cardButton(read, "Confirm")).toBeUndefined();
-  const write = await findCard("Deny records.write");
-  await expect(
-    within(write).findByText("Already denied"),
-  ).resolves.toBeInTheDocument();
-  const archive = await findCard("Allow records.archive");
+  const archive = await findCard("records.archive");
   await expect(
     within(archive).findByText("Expired"),
   ).resolves.toBeInTheDocument();
-  expect(cardButton(archive, "Confirm")).toBeEnabled();
+  expect(cardButton(archive, "Allow for 1 hour")).toBeEnabled();
 
   // Another tab allows the archive permission until 2027.
   server.grants = server.grants.map((grant) => {
@@ -588,9 +584,9 @@ test("Reflect current connector permission decisions", async () => {
   context.mocks.ably.trigger("connectorPermissionUpdated");
 
   await expect(
-    within(archive).findByText("Already allowed"),
+    within(archive).findByText("Allowed"),
   ).resolves.toBeInTheDocument();
-  expect(cardButton(archive, "Confirm")).toBeUndefined();
+  expect(cardButton(archive, "Allow for 1 hour")).toBeUndefined();
 });
 
 test("Permission cards keep the full operation pending and expose callback failure", async () => {
@@ -621,7 +617,7 @@ test("Permission cards keep the full operation pending and expose callback failu
       error: { code: "SERVICE_UNAVAILABLE", message: "Run dispatch busy" },
     });
   });
-  const card = await findCard("Allow reports.read");
+  const card = await findCard("reports.read");
 
   await confirm(card);
 
@@ -631,15 +627,18 @@ test("Permission cards keep the full operation pending and expose callback failu
   });
   expect(continuation.clientEventId).toBe(REPORT_EVENT_ID);
   expect(continuation.chatThreadSortEventId).toBe(REPORT_EVENT_ID);
-  expect(cardButton(card, "Saving...")).toBeDisabled();
-  expect(within(card).queryByText("Permissions updated")).toBeNull();
+  expect(cardButton(card, "Allow for 1 hour")).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  expect(within(card).queryByText("Allowed")).toBeNull();
 
   release.resolve();
 
   await expect(
     within(card).findByText("Couldn't update permissions"),
   ).resolves.toBeInTheDocument();
-  expect(within(card).queryByText("Permissions updated")).toBeNull();
+  expect(within(card).queryByText("Allowed")).toBeNull();
 
   events.push(revokedInputEvent(REPORT_EVENT_ID, 5));
   publishRunUpdate(RUN_THREAD_ID);
@@ -679,33 +678,34 @@ test("Review and confirm connector permissions individually", async () => {
     }),
   ]);
 
-  const reports = await findCard("Allow reports.read");
-  const duration = await within(reports).findByRole("combobox", {
-    name: "Permission duration",
+  const reports = await findCard("reports.read");
+  await waitFor(() => {
+    expect(cardButton(reports, "Allow for 7 days")).toBeEnabled();
   });
-  expect(duration).toHaveTextContent("7 days");
-  await chooseDay(duration);
-  await confirm(reports);
+  await allowForDay(reports);
   await expect(
-    within(reports).findByText("Permissions updated"),
+    within(reports).findByText("Allowed"),
   ).resolves.toBeInTheDocument();
 
-  const unknown = await findCard("Allow other endpoints");
+  const unknown = await findCard(UNKNOWN_PERMISSION_GRANT);
   await confirm(unknown);
   await expect(
-    within(unknown).findByText("Permissions updated"),
+    within(unknown).findByText("Allowed"),
   ).resolves.toBeInTheDocument();
 
-  const reference = await findCard("Deny reference.read");
-  await confirm(reference);
+  const reference = await findCard("reference.read");
+  await confirm(reference, "Block");
   await expect(
-    within(reference).findByText("Permission denied"),
+    within(reference).findByText("Blocked"),
   ).resolves.toBeInTheDocument();
 
-  const exportsCard = await findCard("Allow exports.run");
+  const exportsCard = await findCard("exports.run");
   await confirm(exportsCard);
   await waitFor(() => {
-    expect(cardButton(exportsCard, "Saving...")).toBeDisabled();
+    expect(cardButton(exportsCard, "Allow for 1 hour")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
   });
   expect(screen.queryByText(followUp)).not.toBeInTheDocument();
 
@@ -713,7 +713,7 @@ test("Review and confirm connector permissions individually", async () => {
 
   await expect(screen.findByText(followUp)).resolves.toBeInTheDocument();
   await expect(
-    within(exportsCard).findByText("Permissions updated"),
+    within(exportsCard).findByText("Allowed"),
   ).resolves.toBeInTheDocument();
   expect(server.writes).toStrictEqual({
     "reports.read": {

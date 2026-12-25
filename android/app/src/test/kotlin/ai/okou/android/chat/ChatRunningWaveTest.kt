@@ -10,8 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -171,10 +170,9 @@ class ChatRunningWaveTest {
         assertEquals(restHollow, countCenterHollowPixels(wrap))
         assertEquals(mid0Hollow, mid1Hollow)
         assertEquals(contractingHollow, expandingHollow)
-        assertTrue(
-            "expected short-axis circle ($mid0Hollow) < contracting ($contractingHollow) < rest ($restHollow)",
-            mid0Hollow < contractingHollow && contractingHollow < restHollow,
-        )
+        val message =
+            "expected short-axis circle ($mid0Hollow) < contracting ($contractingHollow) < rest ($restHollow)"
+        assertTrue(message, mid0Hollow < contractingHollow && contractingHollow < restHollow)
 
         // Full 1.6s (180°) cycle wraps identically back to beat 0 start.
         assertEquals(beat0Start[60, 32], wrap[60, 32])
@@ -186,10 +184,8 @@ class ChatRunningWaveTest {
         var count = 0
         // Outer cleft sits at r ≈ 23.6 px; x/y in 17..47 (max r ≈ 21.2 px) isolates the inner
         // cutout.
-        for (y in 17..47) {
-            for (x in 17..47) {
-                if (pixels[x, y].alpha < 0.5f) count++
-            }
+        for (y in 17..47) for (x in 17..47) {
+            if (pixels[x, y].alpha < 0.5f) count++
         }
         return count
     }
@@ -321,10 +317,8 @@ class ChatRunningWaveComposeTest {
             // static mid-transition once the recomposition frame applies the change.
             compose.runOnIdle { Snapshot.withMutableSnapshot { interactive = false } }
             val pausedFrame = nextFrame()
-            assertTrue(
-                "expected paused frame >= active ($secondFrame), got $pausedFrame",
-                pausedFrame >= secondFrame,
-            )
+            val reason = "expected paused frame >= active ($secondFrame), got $pausedFrame"
+            assertTrue(reason, pausedFrame >= secondFrame)
             assertEquals(pausedFrame, sample())
             assertEquals(pausedFrame, sample())
 

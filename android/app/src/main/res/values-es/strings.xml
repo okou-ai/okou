@@ -4,7 +4,6 @@
     <string name="auth_check_failed">No se pudo comprobar el acceso.</string>
     <string name="auth_selection_failed">No se pudo abrir este espacio de trabajo.</string>
     <string name="auth_sign_out_failed">No se pudo cerrar la sesión.</string>
-    <string name="controls_stop">Detener el trabajo en curso</string>
     <string name="settings">Ajustes</string>
     <string name="auth_preparing_workspace">Preparando tu espacio de trabajo…</string>
     <string name="auth_choose_workspace">Elige un espacio de trabajo</string>
@@ -29,23 +28,19 @@
     <string name="auth_create_workspace">Crear espacio de trabajo</string>
     <string name="auth_create_workspace_pending">Creando espacio de trabajo…</string>
     <string name="auth_create_workspace_failed">No se pudo crear el espacio de trabajo.</string>
-    <string name="composer_message">Mensaje</string>
-    <string name="composer_empty_prompt">¿En qué puedo ayudarte?</string>
-    <string name="composer_send_to">Enviar a</string>
-    <string name="composer_project_target_unavailable">Este proyecto no está disponible. Elige otro destino.</string>
-    <string name="composer_first_send_rejected">No se pudo enviar. Se ha conservado tu borrador.</string>
-    <string name="composer_project_destination">%1$s. Enviar a %2$s</string>
-    <string name="updates_open_settings">Abrir Ajustes</string>
     <string name="settings_sign_out_title">¿Cerrar sesión en Okou?</string>
     <string name="settings_sign_out_body">Solo se cerrará la sesión de la cuenta actual en este dispositivo. Los borradores se conservan en esta cuenta.</string>
-    <string name="composer_skip_attachments_title">¿Omitir los archivos adjuntos que no se subieron?</string>
-    <string name="composer_skip_attachments_edit">Volver a editar</string>
-    <string name="composer_skip_attachments_send">Continuar con el envío</string>
-    <plurals name="composer_skip_attachments_message">
-        <item quantity="one">Se eliminará %1$d archivo adjunto del borrador antes de enviarlo:</item>
-        <item quantity="many">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
-        <item quantity="other">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
-    </plurals>
+    <string name="elicitation_gmail_ask_search">¿Permitir que Okou busque en tu correo?</string>
+    <string name="elicitation_gmail_ask_thread">¿Permitir que Okou lea esta conversación?</string>
+    <string name="elicitation_gmail_ask_email">¿Permitir que Okou lea este correo?</string>
+    <string name="elicitation_gmail_external_sender">Remitente externo · %1$s</string>
+    <string name="elicitation_gmail_external_results">Resultados externos (%1$d)</string>
+    <string name="elicitation_gmail_create_draft">Crear un borrador de correo</string>
+    <string name="elicitation_gmail_forward">Reenviar un correo</string>
+    <string name="elicitation_gmail_send">Enviar un correo</string>
+    <string name="elicitation_gmail_always">Siempre</string>
+    <string name="elicitation_gmail_allow_this_email">Permitir siempre para este correo</string>
+    <string name="elicitation_gmail_allow_this_thread">Permitir siempre para esta conversación</string>
     <string name="elicitation_gmail_policy_reason">Tu organización requiere aprobación para que Okou pueda leer estos correos.</string>
     <string name="elicitation_gmail_read_conversation">Leer conversaciones de correo</string>
     <string name="elicitation_gmail_read_email">Leer un correo</string>
@@ -114,9 +109,5 @@
     <string name="settings_open_web">Abrir Okou en la web</string>
     <string name="settings_signed_in">Sesión iniciada</string>
     <string name="settings_workspace">Espacio de trabajo</string>
-    <string name="composer_accept_followup">Aceptar sugerencia</string>
-    <string name="composer_stopping">Deteniendo…</string>
     <string name="composer_no_project">Sin proyecto</string>
-    <string name="composer_model_settings">Configuración del modelo</string>
-    <string name="composer_model_attention">La configuración del modelo requiere atención</string>
 </resources>

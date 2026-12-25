@@ -94,11 +94,9 @@ class ScopedSettingsColdStartEntryApplication : FreshWorkspaceAccessApplication(
 @Config(application = UnverifiedColdStartEntryApplication::class)
 internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     override fun extraCleanup(application: PendingWorkspaceApplication): List<() -> Unit> =
-        if (application is ColdStartInstructionsApplication) {
+        if (application is ColdStartInstructionsApplication)
             listOf { application.instructionsResponse.cancel() }
-        } else {
-            emptyList()
-        }
+        else emptyList()
 
     @Test
     fun unverifiedWorkspaceOpensAllDirectoryRoutes() {
@@ -156,9 +154,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Config(application = ColdStartInstructionsApplication::class)
     fun instructionsKeepTheVisibleSkeletonWhileTheScopedReadTakesOver() {
         val instructionsApp = app as ColdStartInstructionsApplication
-        val session = onIdle {
-            compose.activity.sessionModel()
-        }
+        val session = onIdle { compose.activity.sessionModel() }
         desc("Settings").performClick()
         text(label(SettingsR.string.instructions_title)).scrollAndClick()
         val skeleton = desc(label(SettingsR.string.instructions_loading))
@@ -174,9 +170,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
                 shadowOf(Looper.getMainLooper()).idle()
                 advanceFrame()
             }
-            waitMainIdle {
-                instructionsApp.instructionsRequested.isCompleted
-            }
+            waitMainIdle { instructionsApp.instructionsRequested.isCompleted }
             advanceFrame()
             skeleton.assertIsDisplayed()
         }
@@ -227,8 +221,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         waitTag("chat_$CHAT_PERSONAL")
         clickThrough(desc("Settings"), text("Credit balance"))
         failAccessCheck()
-        val failure = str(UiR.string.chat_list_first_load_failed)
-        awaitLabel(failure).assertIsDisplayed()
+        awaitLabel(str(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
     }
 
     @Test
@@ -243,8 +236,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         compose.waitUntil(10_000) { searchApp.artifactSearchStarted.isCompleted }
         failAccessCheck()
-        val failure = label(UiR.string.chat_list_first_load_failed)
-        awaitLabel(failure).assertIsDisplayed()
+        awaitLabel(label(UiR.string.chat_list_first_load_failed)).assertIsDisplayed()
         text(label(R.string.chat_search_messages_loading)).assertDoesNotExist()
         query.assertTextContains("quarterly")
     }
@@ -308,9 +300,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
         val title = str(SettingsR.string.settings_account_security)
         text(title).scrollAndClick()
         authorizeWorkspace()
-        onIdle {
-            app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST"))
-        }
+        onIdle { app.preferencesResponse.completeExceptionally(httpError(400, "BAD_REQUEST")) }
         val failure = str(UiR.string.chat_list_first_load_failed)
         waitExists(hasText(failure))
         assertDisplayed(title, failure)
@@ -340,9 +330,7 @@ internal class ColdStartEntryRootTest : PendingWorkspaceStartupFixture() {
     @Test
     @Config(application = UnscopedSettingsColdStartApplication::class)
     fun unavailableSettingsSubpagesShowTheSharedFailureAndReturnToSettings() {
-        val session = onIdle {
-            compose.activity.sessionModel()
-        }
+        val session = onIdle { compose.activity.sessionModel() }
         failAccessCheck()
         compose.waitUntil(10_000) {
             val state = session.uiState.value

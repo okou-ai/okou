@@ -688,19 +688,64 @@ else:
             root = Path(temporary)
             (root / "test-result-exit-code.txt").write_text("0")
             command = [sys.executable, str(SCRIPTS / "check-native-results.py"), str(root), "2"]
-            cases = '<testcase classname="Native" name="one"/><testcase classname="Native" name="two"/>'
+            cases = (
+                '<testcase classname="Native" name="one" time="1.2"/>'
+                '<testcase classname="Native" name="two" time="2.3"/>'
+            )
             report = root / "TEST-pixel2Api35.xml"
             report.write_text(f'<testsuites tests="2">{cases}</testsuites>')
-            result = subprocess.run(command, capture_output=True)
+            result = subprocess.run(command, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("total 3.50s", result.stdout)
             for content in (f'<testsuites>{cases.replace("two", "one")}</testsuites>',
-                            '<testsuites><testcase classname="Native" name="one"/></testsuites>',
+                            '<testsuites><testcase classname="Native" name="one" time="1.0"/></testsuites>',
+                            '<testsuites><testcase classname="Native" name="one"/><testcase classname="Native" name="two" time="1.0"/></testsuites>',
+                            '<testsuites><testcase classname="Native" name="one" time="-1"/><testcase classname="Native" name="two" time="1.0"/></testsuites>',
+                            '<testsuites><testcase classname="Native" name="one" time="nan"/><testcase classname="Native" name="two" time="1.0"/></testsuites>',
                             f'<testsuites skipped="1">{cases}</testsuites>',
                             f'<testsuites>{cases}<failure>crashed</failure></testsuites>',
                             f'<!DOCTYPE testsuites [<!ENTITY x "expanded">]><testsuites>{cases}</testsuites>',
                             f'<!DOCTYPE testsuites SYSTEM "file:///etc/passwd"><testsuites>{cases}</testsuites>'):
                 report.write_text(content)
                 self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+
+    def test_native_gate_warns_above_target_and_rejects_cases_over_duration_limit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "test-result-exit-code.txt").write_text("0")
+            report = root / "TEST-pixel2Api35.xml"
+            command = [sys.executable, str(SCRIPTS / "check-native-results.py"), str(root), "2"]
+            report.write_text(
+                '<testsuite>'
+                '<testcase classname="ai.okou.android.SlowTest" name="warm" time="24.5"/>'
+                '<testcase classname="ai.okou.android.FastTest" name="fast" time="3.25"/>'
+                '</testsuite>'
+            )
+            result = subprocess.run(command, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("::warning::Native case ai.okou.android.SlowTest.warm took 24.50s", result.stdout)
+
+            report.write_text(
+                '<testsuite>'
+                '<testcase classname="ai.okou.android.SlowTest" name="tooSlow" time="30.01"/>'
+                '<testcase classname="ai.okou.android.FastTest" name="fast" time="3.25"/>'
+                '</testsuite>'
+            )
+            failed = subprocess.run(command, capture_output=True, text=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("30.0s limit", failed.stderr)
+            self.assertIn("tooSlow=30.01s", failed.stderr)
+
+            relaxed = [
+                sys.executable,
+                str(SCRIPTS / "check-native-results.py"),
+                "--max-case-seconds",
+                "35",
+                str(root),
+                "2",
+            ]
+            allowed = subprocess.run(relaxed, capture_output=True, text=True)
+            self.assertEqual(allowed.returncode, 0, allowed.stderr)
 
     def test_native_gate_requires_all_shards_with_distinct_passing_cases(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -711,7 +756,7 @@ else:
                 directory.mkdir()
                 (directory / "test-result-exit-code.txt").write_text("0")
                 (directory / "TEST-pixel2Api35.xml").write_text(
-                    f'<testsuite><testcase classname="Native" name="case{index}"/></testsuite>'
+                    f'<testsuite><testcase classname="Native" name="case{index}" time="1.0"/></testsuite>'
                 )
             result = subprocess.run(command, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)

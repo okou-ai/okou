@@ -2,10 +2,9 @@ package ai.okou.android
 
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.time.Clock
+import kotlin.time.*
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
@@ -110,44 +109,41 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                             emailReads.incrementAndGet()
                             val address =
                                 if (emailDelivery == "no-email") "null" else "\"$emailAddress\""
-                            jsonResponse(
-                                """{"subscribed":$emailSubscribed,"email":$address,"deliveryStatus":"$emailDelivery"}""",
-                            )
+                            """{"subscribed":$emailSubscribed,"email":$address,"deliveryStatus":"$emailDelivery"}"""
+                                .toJsonResponse()
                         }
                         "PUT" -> {
                             val subscribed =
                                 request.jsonBody().getValue("subscribed").jsonPrimitive.boolean
                             emailWrites += subscribed
-                            if (emailWriteStatus == 200 || applySubscriptionBeforeError) {
+                            if (emailWriteStatus == 200 || applySubscriptionBeforeError)
                                 emailSubscribed = subscribed
-                            }
                             if (emailWriteStatus != 200) failed(emailWriteStatus)
-                            else jsonResponse("""{"subscribed":$subscribed}""")
+                            else """{"subscribed":$subscribed}""".toJsonResponse()
                         }
                         else -> error("Unexpected email subscription method: ${request.method}")
                     }
                 }
                 path == "/api/me/3rd-party-subscriptions" -> {
                     accountReads.incrementAndGet()
-                    jsonResponse("""{"subscriptions":${accounts()}}""")
+                    """{"subscriptions":${accounts()}}""".toJsonResponse()
                 }
                 path == "/api/feature-switches/enabled" -> {
                     featureSwitchReads.incrementAndGet()
-                    jsonResponse(Json.encodeToString(mapOf("enabled" to enabledFeatureSwitches)))
+                    Json.encodeToString(mapOf("enabled" to enabledFeatureSwitches)).toJsonResponse()
                 }
                 path == "/api/feature-switches/lab" -> {
                     labReads.incrementAndGet()
                     if (labReadStatus != 200) failed(labReadStatus)
                     else
-                        jsonResponse(
-                            Json.encodeToString(
+                        Json.encodeToString(
                                 FixtureLabSwitches(
                                     labItems.map {
                                         it.copy(enabled = it.key in enabledFeatureSwitches)
                                     },
                                 ),
-                            ),
-                        )
+                            )
+                            .toJsonResponse()
                 }
                 path == "/api/feature-switches" && request.method == "POST" -> {
                     val patch =
@@ -155,16 +151,14 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                             it.value.jsonPrimitive.boolean
                         }
                     featureWrites += patch
-                    if (featureWriteStatus == 200 || applyFeatureSwitchBeforeError) {
+                    if (featureWriteStatus == 200 || applyFeatureSwitchBeforeError)
                         enabledFeatureSwitches =
                             (enabledFeatureSwitches.toSet() + patch.filterValues { it }.keys -
                                     patch.filterValues { !it }.keys)
                                 .toList()
-                    }
                     if (featureWriteStatus != 200) failed(featureWriteStatus)
                     else
-                        jsonResponse(
-                            Json.encodeToString(
+                        Json.encodeToString(
                                 mapOf(
                                     "switches" to patch,
                                     "effectiveSwitches" to
@@ -172,15 +166,15 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                                             it.key to (it.key in enabledFeatureSwitches)
                                         },
                                 ),
-                            ),
-                        )
+                            )
+                            .toJsonResponse()
                 }
                 path == "/api/feature-switches" && request.method == "DELETE" -> {
                     featureResets.incrementAndGet()
                     if (featureWriteStatus == 200 || applyFeatureSwitchBeforeError)
                         enabledFeatureSwitches = listOf("remoteDevices")
                     if (featureWriteStatus != 200) failed(featureWriteStatus)
-                    else jsonResponse("""{"deleted":true}""")
+                    else """{"deleted":true}""".toJsonResponse()
                 }
                 path.endsWith("/activate") && request.method == "POST" -> {
                     val id = request.requestUrl!!.pathSegments[3]
@@ -190,7 +184,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                         if (id in googleAiAccounts) activeGoogleAiAccount = id
                         else activeAccount = id
                     }
-                    if (activationStatus == 200) jsonResponse(account(id).toString())
+                    if (activationStatus == 200) account(id).toString().toJsonResponse()
                     else failed(activationStatus)
                 }
                 path.endsWith("/subscription-reset") && request.method == "POST" -> {
@@ -216,20 +210,20 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                         resetRemainingShortByAccount[id] = 100
                         resetRemainingWeekByAccount[id] = 100
                     }
-                    if (resetStatus == 200) jsonResponse("""{"outcome":"$outcome"}""")
+                    if (resetStatus == 200) """{"outcome":"$outcome"}""".toJsonResponse()
                     else failed(resetStatus)
                 }
                 path == "/api/billing/usage-pack-credits" -> {
                     usagePackReads.incrementAndGet()
                     if (usagePackStatus != 200) failed(usagePackStatus)
-                    else jsonResponse(defaultUsagePackJson())
+                    else defaultUsagePackJson().toJsonResponse()
                 }
                 path == "/api/org/members" -> {
                     orgMembersReads.incrementAndGet()
                     if (orgMembersStatus != 200) failed(orgMembersStatus)
                     else {
                         val payload = orgMembersResponse?.invoke() ?: defaultOrgMembersJson()
-                        jsonResponse(payload)
+                        payload.toJsonResponse()
                     }
                 }
                 path == "/api/usage/record" -> {
@@ -244,7 +238,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                         val payload =
                             creditUsageRecordResponse?.invoke(range, tz, page, pageSize)
                                 ?: defaultCreditUsageRecordJson(page, pageSize)
-                        jsonResponse(payload)
+                        payload.toJsonResponse()
                     }
                 }
                 path == "/api/usage/members" -> {
@@ -252,35 +246,33 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     val tz = request.requestUrl?.queryParameter("tz").orEmpty()
                     creditUsageMembersReads += range to tz
                     if (creditUsageMembersStatus != 200) failed(creditUsageMembersStatus)
-                    else jsonResponse(defaultCreditUsageMembersJson())
+                    else defaultCreditUsageMembersJson().toJsonResponse()
                 }
                 path == "/api/usage/subscription-tokens" -> {
                     val range = request.requestUrl?.queryParameter("range").orEmpty()
                     val tz = request.requestUrl?.queryParameter("tz").orEmpty()
                     modelUsageReads += range to tz
                     if (modelUsageStatus != 200) failed(modelUsageStatus)
-                    else jsonResponse(defaultModelUsageJson(range, tz))
+                    else defaultModelUsageJson(range, tz).toJsonResponse()
                 }
                 path == "/api/billing/status" -> {
                     billingReads.incrementAndGet()
                     if (billingStatus != 200) failed(billingStatus)
                     else {
                         val previous = parseJsonObject(RecoveryApiFixture.billing)
-                        val breakdown =
-                            Json.parseToJsonElement(
-                                """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]""",
+                        val jsonText =
+                            """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]"""
+                        val breakdown = Json.parseToJsonElement(jsonText)
+                        JsonObject(
+                                previous +
+                                    mapOf(
+                                        "tier" to JsonPrimitive("team"),
+                                        "credits" to JsonPrimitive(2400),
+                                        "creditBreakdown" to breakdown,
+                                    ),
                             )
-                        jsonResponse(
-                            JsonObject(
-                                    previous +
-                                        mapOf(
-                                            "tier" to JsonPrimitive("team"),
-                                            "credits" to JsonPrimitive(2400),
-                                            "creditBreakdown" to breakdown,
-                                        ),
-                                )
-                                .toString(),
-                        )
+                            .toString()
+                            .toJsonResponse()
                     }
                 }
                 else -> null
@@ -294,9 +286,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 listOf(primaryAccount, alternateAccount).sortedBy { it != activeAccount } +
                     claudeAccount +
                     googleAiAccounts.takeIf { googleAiLinked }.orEmpty())
-            .joinToString(",", "[", "]") {
-                account(it).toString()
-            }
+            .joinToString(",", "[", "]") { account(it).toString() }
 
     private fun account(id: String): JsonObject {
         val claude = id == claudeAccount
@@ -386,9 +376,8 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     private fun defaultModelUsageJson(range: String, tz: String): String {
         val granularity = if (range in setOf("7d", "billingPeriod")) "day" else "hour"
         val escapedTz = JsonPrimitive(tz).toString()
-        if (range == "billingPeriod" && modelUsageEmptyBillingPeriod) {
+        if (range == "billingPeriod" && modelUsageEmptyBillingPeriod)
             return """{"period":null,"granularity":"$granularity","timezone":$escapedTz,"totals":{"totalTokens":0.0,"inputTokens":0.0,"outputTokens":0.0,"cacheReadTokens":0.0,"cacheWriteTokens":0.0,"requests":0.0},"models":[],"buckets":[]}"""
-        }
         val labels =
             if (granularity == "day") listOf("Dec 11", "Dec 12", "Dec 13")
             else listOf("09:00", "10:00", "11:00")

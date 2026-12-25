@@ -108,6 +108,8 @@ include(":feature:browser")
 
 include(":feature:chat-list")
 
+include(":feature:composer")
+
 include(":feature:connectors")
 
 include(":feature:mail")

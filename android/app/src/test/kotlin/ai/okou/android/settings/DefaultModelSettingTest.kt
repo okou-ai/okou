@@ -5,6 +5,7 @@ import ai.okou.android.api.*
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.settings.DefaultModelPreference as Preference
 import ai.okou.android.state.SettingsDestination
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
@@ -80,8 +81,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 gptModel = "gpt-6.2-sol",
                 gptLabel = "GPT 6.2 Sol",
                 configureFixture = { gptFastMultiplier = null },
-                seedRecord =
-                    DefaultModelRecord(DefaultModelPreference("gpt-6.2-sol", null, emptyMap())),
+                seedRecord = DefaultModelRecord(Preference("gpt-6.2-sol", null, emptyMap())),
             ) {
                 awaitLoaded()
                 text("Default model").performClick()
@@ -153,12 +153,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 configureFixture = { onlyAuto = true },
                 seedRecord =
                     DefaultModelRecord(
-                        confirmed =
-                            DefaultModelPreference(
-                                "gpt-test",
-                                ModelServiceTier.PRIORITY,
-                                emptyMap(),
-                            ),
+                        confirmed = Preference("gpt-test", ModelServiceTier.PRIORITY, emptyMap()),
                         confirmedLabel = "GPT 5.6 Sol",
                     ),
                 content = { model, snackbar ->
@@ -441,15 +436,9 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                 }
             }
         }
-        if (fontScale != null) {
-            withTestFontScale(
-                fontScale,
-                recreate = { compose.activityRule.scenario.recreate() },
-                block = ::run,
-            )
-        } else {
-            run()
-        }
+        if (fontScale != null)
+            withTestFontScale(fontScale, { compose.activityRule.scenario.recreate() }, ::run)
+        else run()
     }
 
     private inner class SettingFixture(
@@ -491,8 +480,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
         ChatListApiFixture().use { api ->
             withFixtureScope(SupervisorJob() + Dispatchers.Main.immediate) { scope ->
                 val fixture =
-                    DefaultModelApiFixture(api, gptModel = gptModel, gptLabel = gptLabel)
-                        .apply(configureFixture)
+                    DefaultModelApiFixture(api, gptModel, gptLabel).apply(configureFixture)
                 val file = temporary.newFolder().resolve("default-model.preferences_pb")
                 val store = DefaultModelStore(PreferenceDataStoreFactory.create { file }, scope)
                 if (seedRecord != null) store.save(api.identity, seedRecord)
@@ -505,12 +493,11 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
                         { true },
                         onFailure = onFailure,
                     )
-                if (startOverview) {
+                if (startOverview)
                     compose.runOnUiThread {
                         model.foreground(true)
                         model.showSettings(SettingsDestination.Overview)
                     }
-                }
                 val snackbar = SnackbarHostState()
                 compose.setOkouContent { content(model, snackbar) }
                 SettingFixture(fixture, model).block()
@@ -574,9 +561,7 @@ internal class DefaultModelSettingTest : ComposeRuleFixture {
             effort.assertTextContains("Medium")
             chooseValue("chat-model-effort", "High")
             effort.assertTextContains("High")
-            onIdle {
-                assertEquals(listOf(model.id to ModelEffort.HIGH), changes.toList())
-            }
+            onIdle { assertEquals(listOf(model.id to ModelEffort.HIGH), changes.toList()) }
             compose.runOnIdle { selectedId.value = other.id }
             effort.assertTextContains("High")
             chooseValue("chat-model-effort", "Extra high")

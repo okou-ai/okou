@@ -14,6 +14,7 @@ import ai.okou.android.designsystem.foundations.OkouIconSize
 import ai.okou.android.designsystem.foundations.OkouSpace
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.chatlist.R as ChatListR
+import ai.okou.android.feature.composer.R as ComposerR
 import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.feature.settings.R as SettingsR
 import androidx.annotation.DrawableRes
@@ -112,8 +113,8 @@ private fun NativeIconComparison() {
             GlyphAt(UiR.drawable.okou_ic_chevron_right, MaterialIconSize)
             GlyphAt(UiR.drawable.okou_ic_chevron_right, OkouIconSize.accessory)
             Text("Stop", style = MaterialTheme.typography.labelMedium)
-            GlyphAt(AppR.drawable.ic_stop, MaterialIconSize)
-            GlyphAt(AppR.drawable.ic_stop, OkouIconSize.inline)
+            GlyphAt(ComposerR.drawable.okou_ic_stop, MaterialIconSize)
+            GlyphAt(ComposerR.drawable.okou_ic_stop, OkouIconSize.inline)
         }
         MenuComparison()
         Row(
@@ -245,14 +246,14 @@ private val LucideIcons: List<Pair<String, Int>> =
         "arrow-right-to-line" to UiR.drawable.okou_ic_arrow_right_to_line,
         "arrow-up" to UiR.drawable.okou_ic_arrow_upward,
         "arrow-up-right" to UiR.drawable.okou_ic_open_in_new,
-        "audio-lines" to AppR.drawable.ic_speech_to_text,
+        "audio-lines" to UiR.drawable.okou_ic_speech_to_text,
         "ban" to UiR.drawable.okou_ic_block,
         "bell" to UiR.drawable.okou_ic_notifications,
         "bell-off" to UiR.drawable.okou_ic_bell_off,
         "bot" to UiR.drawable.okou_ic_smart_toy,
         "brain" to UiR.drawable.okou_ic_memory,
         "calendar" to UiR.drawable.okou_ic_event,
-        "camera" to AppR.drawable.ic_photo_camera,
+        "camera" to UiR.drawable.okou_ic_photo_camera,
         "chart-column" to UiR.drawable.okou_ic_bar_chart,
         "chart-no-axes-combined" to UiR.drawable.okou_ic_monitoring,
         "check" to UiR.drawable.okou_ic_check,
@@ -319,7 +320,7 @@ private val LucideIcons: List<Pair<String, Int>> =
         "message-square" to UiR.drawable.okou_ic_chat_bubble,
         "message-square-dot" to ChatListR.drawable.okou_ic_mark_chat_unread,
         "messages-square" to UiR.drawable.okou_ic_messages_square,
-        "mic" to AppR.drawable.ic_mic,
+        "mic" to UiR.drawable.okou_ic_mic,
         "minimize-2" to UiR.drawable.okou_ic_fullscreen_exit,
         "monitor" to UiR.drawable.okou_ic_computer,
         "newspaper" to SettingsR.drawable.okou_ic_newspaper,
@@ -333,7 +334,7 @@ private val LucideIcons: List<Pair<String, Int>> =
         "plug" to UiR.drawable.okou_ic_plug,
         "plus" to UiR.drawable.okou_ic_add,
         "presentation" to UiR.drawable.okou_ic_slideshow,
-        "puzzle" to AppR.drawable.ic_extension,
+        "puzzle" to UiR.drawable.okou_ic_extension,
         "refresh-cw" to UiR.drawable.okou_ic_update,
         "search" to UiR.drawable.okou_ic_search,
         "settings" to UiR.drawable.okou_ic_settings,

@@ -191,12 +191,10 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun directorySkeletonAndConnectedRowsUseNativeListGeometry() {
         val discovery = CountDownLatch(1)
-        compose.withConnectorHub(
-            configure = {
-                it.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
-                it.discoveryGate = discovery
-            },
-        ) { _, _ ->
+        compose.withConnectorHub({
+            it.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            it.discoveryGate = discovery
+        }) { _, _ ->
             releaseLatches(discovery) {
                 compose.waitTag(skeletonTag)
                 val skeleton = compose.onAllNodesWithTag(skeletonTag)[0]
@@ -493,14 +491,12 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
 
     @Test
     fun firstAccountReadFailureStaysInTheSectionUntilRecovery() =
-        compose.withConnectorHub(
-            configure = {
-                it.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-                it.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
-                it.accountRetryAfterSeconds = 0
-                it.failAccountReads = true
-            },
-        ) { fixture, model ->
+        compose.withConnectorHub({
+            it.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
+            it.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
+            it.accountRetryAfterSeconds = 0
+            it.failAccountReads = true
+        }) { fixture, model ->
             waitAndClick("Google Calendar")
             val failure = "Couldn’t load"
             compose.waitText(failure)
@@ -773,9 +769,7 @@ internal class ConnectorSheetLayoutTest : ActivityComposeFixture() {
             animateSize = true,
             fullScreenInShortWindow = true,
             actions = {
-                Box(Modifier.fillMaxWidth().testTag("sheet-actions")) {
-                    ConnectorCloseAction({})
-                }
+                Box(Modifier.fillMaxWidth().testTag("sheet-actions")) { ConnectorCloseAction({}) }
             },
         ) {
             repeat(22) { index -> Text("Permission ${index + 1}", Modifier.height(48.dp)) }

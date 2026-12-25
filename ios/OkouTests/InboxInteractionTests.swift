@@ -40,6 +40,40 @@ final class InboxInteractionTests: XCTestCase {
     XCTAssertFalse(try app.graph.get(app.sidebar.hasUnreadThreads))
   }
 
+  func testReadingAnotherChatDuringRefreshKeepsTheRunningChatUntilItFinishes() async throws {
+    let fixture = SearchUnreadFixture()
+    let app = fixture.workspace()
+    defer { app.close() }
+    await app.list.refresh()
+    let running = SearchUnreadFixture.id(1)
+    let opened = SearchUnreadFixture.id(2)
+    let refreshing = HTTPResponseGate()
+    let releaseIndicators = HTTPResponseGate()
+    let reading = HTTPResponseGate()
+    let releaseRead = HTTPResponseGate()
+    fixture.state.value.withLock {
+      $0.indicatorsStarted = { refreshing.open() }
+      $0.indicatorsGate = releaseIndicators
+      $0.readStarted = { reading.open() }
+      $0.readGate = releaseRead
+    }
+
+    async let refresh: Void = app.list.refreshIndicators()
+    await refreshing.wait()
+    async let receipt = app.commands.markRead(threadID: opened)
+    await reading.wait()
+    releaseIndicators.open()
+    await refresh
+    XCTAssertEqual(app.list.threads.first { $0.id == running }?.indicator, .active)
+
+    releaseRead.open()
+    app.list.markRead(opened, through: try await receipt)
+    XCTAssertNil(app.list.threads.first { $0.id == opened }?.indicator)
+    fixture.state.value.withLock { $0.firstChatActive = false }
+    await app.list.refreshIndicators()
+    XCTAssertEqual(app.list.threads.first { $0.id == running }?.indicator, .unread)
+  }
+
   func testAManualUnreadReceiptUpdatesTheActualRowAndFilterTogether() async throws {
     let fixture = SearchUnreadFixture()
     let app = fixture.workspace()

@@ -364,6 +364,23 @@
         }
       }
     },
+    "Black screen": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "黑屏"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "黑畫面"
+          }
+        }
+      }
+    },
     "Block access": {
       "extractionState": "manual",
       "localizations": {
@@ -428,6 +445,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "切換畫質並重新連線"
+          }
+        }
+      }
+    },
+    "Changing quality keeps the connection open and returns to view only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换画质不会断开连接，切换后将回到仅查看模式。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切換畫質不會中斷連線，切換後將回到僅檢視模式。"
           }
         }
       }
@@ -547,6 +581,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "返回選擇時長"
+          }
+        }
+      }
+    },
+    "Choose a screen to turn on privacy.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择一种样式即可开启隐私屏幕。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇一種樣式即可開啟隱私螢幕。"
           }
         }
       }
@@ -1189,6 +1240,23 @@
         }
       }
     },
+    "Couldn’t change Privacy screen on the remote Mac.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法更改远程 Mac 的隐私屏幕。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法更改遠端 Mac 的隱私螢幕。"
+          }
+        }
+      }
+    },
     "Couldn’t check the connection. Try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -1287,6 +1355,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法載入資源用量。"
+          }
+        }
+      }
+    },
+    "Couldn’t lock the remote Mac. Privacy screen is still on.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法锁定远程 Mac。隐私屏幕仍处于开启状态。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法鎖定遠端 Mac。隱私螢幕仍處於開啟狀態。"
           }
         }
       }
@@ -1682,6 +1767,23 @@
         }
       }
     },
+    "In the cloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "云端漫游"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "雲端漫遊"
+          }
+        }
+      }
+    },
     "Inserts this computer into your message": {
       "extractionState": "manual",
       "localizations": {
@@ -1937,6 +2039,23 @@
         }
       }
     },
+    "macOS dialogs may appear over the cover. The local keyboard and mouse still work.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 对话框可能显示在遮罩上方。本机键盘和鼠标仍可使用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 對話框可能顯示在遮罩上方。本機鍵盤和滑鼠仍可使用。"
+          }
+        }
+      }
+    },
     "Manage computer": {
       "extractionState": "manual",
       "localizations": {
@@ -2124,6 +2243,40 @@
         }
       }
     },
+    "No peeking": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请勿偷看"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請勿偷看"
+          }
+        }
+      }
+    },
+    "Off": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉"
+          }
+        }
+      }
+    },
     "Offline": {
       "extractionState": "manual",
       "localizations": {
@@ -2208,6 +2361,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 Linux 上開啟 Okou 網頁版，在「連線裝置」中複製 Linux 安裝命令並執行。"
+          }
+        }
+      }
+    },
+    "On the clock": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在搬砖"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工作中"
           }
         }
       }
@@ -2361,6 +2531,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "主螢幕"
+          }
+        }
+      }
+    },
+    "Privacy screen": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私屏幕"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱私螢幕"
+          }
+        }
+      }
+    },
+    "Privacy screen on": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私屏幕已开启"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱私螢幕已開啟"
           }
         }
       }
@@ -3051,6 +3255,23 @@
         }
       }
     },
+    "The remote Mac was locked locally. Privacy screen is off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程 Mac 已在本机锁屏。隐私屏幕已关闭。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遠端 Mac 已在本機鎖定。隱私螢幕已關閉。"
+          }
+        }
+      }
+    },
     "The session expired.": {
       "extractionState": "manual",
       "localizations": {
@@ -3373,6 +3594,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在等待顯示器連線…"
+          }
+        }
+      }
+    },
+    "Waiting for the remote Mac…": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待远程 Mac 确认…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在等待遠端 Mac 確認…"
           }
         }
       }

@@ -15,7 +15,7 @@ case "${EVENT_NAME:?EVENT_NAME is required}" in
   push)
     # Main builds produce commit-addressed artifacts for release promotion.
     printf 'ios-only=false\nturbo-ts-checks-needed=true\ncodeql-needed=true\n'
-    printf 'workflow-script-tests-needed=true\ndesktop-needed=true\n'
+    printf 'desktop-needed=true\n'
     exit 0
     ;;
   *)

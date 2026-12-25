@@ -19,7 +19,6 @@ import {
 import { i18n } from "../../i18n/index.ts";
 import { accept } from "../../lib/accept.ts";
 import { ApiError } from "../../lib/api-error.ts";
-import { isNetworkRequestError } from "../../lib/network-error.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
 import {
   createBrowserSignals,
@@ -28,13 +27,7 @@ import {
 } from "../browser/browser.ts";
 import { setAblyPayloadLoop$ } from "../realtime.ts";
 import { logger } from "../log.ts";
-import {
-  createDemandReader,
-  onRef,
-  setLoop,
-  throwIfAbort,
-  withCleanup,
-} from "../utils.ts";
+import { createDemandReader, onRef, setLoop } from "../utils.ts";
 import {
   createImageLoadSignals,
   type ImageLoadSignals,
@@ -47,10 +40,6 @@ import { authenticatedSessionKey$ } from "../auth.ts";
 // ten-minute idle lease without making the lease itself stackable.
 const LEASE_HEARTBEAT_INTERVAL_MS = 60_000;
 const L = logger("BrowserHeartbeat");
-const AUTHORIZATION_OPTIONS = {
-  expectedErrors: { 403: ["BROWSER_AUTHORIZATION_REQUIRED"] },
-  showExpectedErrorToast: false,
-} as const;
 
 interface BrowserAuthorizationRequired {
   readonly status: "unauthorized";
@@ -78,25 +67,17 @@ export function isBrowserUnauthorized(
   );
 }
 
-function isBrowserAuthorizationError(error: unknown): error is ApiError {
-  return (
-    error instanceof ApiError &&
-    error.status === 403 &&
-    error.code === "BROWSER_AUTHORIZATION_REQUIRED"
-  );
-}
-
-async function browserAuthorizationResult<T>(
-  request: Promise<T>,
-): Promise<T | BrowserAuthorizationRequired> {
-  const [result] = await Promise.allSettled([request]);
-  if (result.status === "fulfilled") {
-    return result.value;
+function browserAuthorizationRequired(response: {
+  readonly status: 403;
+  readonly body: {
+    readonly error: { readonly code: string; readonly message: string };
+  };
+}): BrowserAuthorizationRequired {
+  const { code, message } = response.body.error;
+  if (code !== "BROWSER_AUTHORIZATION_REQUIRED") {
+    throw new ApiError(message, code, response.status);
   }
-  if (isBrowserAuthorizationError(result.reason)) {
-    return UNAUTHORIZED;
-  }
-  throw result.reason;
+  return UNAUTHORIZED;
 }
 
 interface BrowserAcquisitionRequest {
@@ -219,20 +200,18 @@ async function fetchBrowserAcquisition(
   { createClient, threadId, nativeViewer }: BrowserRead,
   signal: AbortSignal,
 ): Promise<BrowserAcquisitionResult> {
-  const response = await browserAuthorizationResult(
-    accept(
-      createClient(browserContract).get({
-        params: { threadId },
-        fetchOptions: { signal },
-        ...(nativeViewer ? { query: { viewer: "native" as const } } : {}),
-      }),
-      [200, 404],
-      signal,
-      AUTHORIZATION_OPTIONS,
-    ),
+  const response = await accept(
+    createClient(browserContract).get({
+      params: { threadId },
+      fetchOptions: { signal },
+      ...(nativeViewer ? { query: { viewer: "native" as const } } : {}),
+    }),
+    [200, 403, 404],
+    signal,
   );
-  if (isBrowserUnauthorized(response)) {
-    return response;
+  signal.throwIfAborted();
+  if (response.status === 403) {
+    return browserAuthorizationRequired(response);
   }
   return response.status === 200 ? response.body : null;
 }
@@ -242,34 +221,17 @@ async function requestBrowserSessionLease(
   threadId: string,
   signal: AbortSignal,
 ) {
-  const [lease] = await Promise.allSettled([
-    accept(
-      createClient(browserContract).leaseByThread({
-        params: { threadId },
-        body: {},
-        fetchOptions: { signal },
-      }),
-      [200, 404, 409, 500, 502, 503, 504],
-      signal,
-      AUTHORIZATION_OPTIONS,
-    ),
-  ]);
+  const lease = await accept(
+    createClient(browserContract).leaseByThread({
+      params: { threadId },
+      body: {},
+      fetchOptions: { signal },
+    }),
+    [200, 403, 404, 409, 500, 502, 503, 504],
+    signal,
+  );
   signal.throwIfAborted();
-  if (lease.status === "fulfilled") {
-    return lease.value;
-  }
-  const error: unknown = lease.reason;
-  throwIfAbort(error);
-  if (isBrowserAuthorizationError(error)) {
-    return UNAUTHORIZED;
-  }
-  if (!isNetworkRequestError(error)) {
-    throw error;
-  }
-  // No response confirms this idempotent renewal; its owner decides when to
-  // renew again. An unknown failure fails this round, which the heartbeat
-  // loop reports before renewing again; cancellation stops the work.
-  return null;
+  return lease.status === 403 ? browserAuthorizationRequired(lease) : lease;
 }
 
 function sameBrowserWindow(
@@ -311,41 +273,41 @@ function createStartBrowserSignals(
       set(lifetime.retireOpen$);
     };
     signal.addEventListener("abort", retirePendingOpen, { once: true });
-    const [started] = await Promise.allSettled([
-      browserAuthorizationResult(
-        accept(
-          get(apiClient$)(browserContract).open({
-            params: { threadId: descriptor.threadId },
-            ...(lifetime.scope.mode === "viewer"
-              ? { query: { viewer: "native" as const } }
-              : {}),
-            body: {
-              ...(initialDisplay ? { initialDisplay } : {}),
-              ...(operationId ? { operationId } : {}),
-            },
-            fetchOptions: { signal },
-          }),
-          [200],
-          signal,
-          AUTHORIZATION_OPTIONS,
-        ),
-      ),
-    ]);
+    // Invalidate an unconfirmed opening on release: its own realtime echo
+    // may already have been suppressed by the pending operation id.
+    using _opening = {
+      [Symbol.dispose]() {
+        signal.removeEventListener("abort", retirePendingOpen);
+        retirePendingOpen();
+        if (!signal.aborted && get(lifetime$) === lifetime) {
+          set(reload$);
+        }
+      },
+    };
+    const started = await accept(
+      get(apiClient$)(browserContract).open({
+        params: { threadId: descriptor.threadId },
+        ...(lifetime.scope.mode === "viewer"
+          ? { query: { viewer: "native" as const } }
+          : {}),
+        body: {
+          ...(initialDisplay ? { initialDisplay } : {}),
+          ...(operationId ? { operationId } : {}),
+        },
+        fetchOptions: { signal },
+      }),
+      [200, 403],
+      signal,
+    );
     signal.throwIfAborted();
-    signal.removeEventListener("abort", retirePendingOpen);
-    set(lifetime.retireOpen$);
-    if (started.status === "rejected") {
-      if (get(lifetime$) === lifetime) {
-        set(reload$);
-      }
-      throw started.reason;
-    }
     if (get(lifetime$) !== lifetime) {
       return;
     }
     set(
       replaceAcquisition$,
-      isBrowserUnauthorized(started.value) ? UNAUTHORIZED : started.value.body,
+      started.status === 403
+        ? browserAuthorizationRequired(started)
+        : started.body,
       operationId,
     );
   });
@@ -357,25 +319,23 @@ function createCloseBrowserSignals({
   reload$,
 }: BrowserMutationSignalContext): Pick<BrowserSessionSignals, "close$"> {
   const close$ = command(async ({ get, set }, signal: AbortSignal) => {
-    // eslint-disable-next-line ccstate/no-with-cleanup -- Legacy 20261022: existing withCleanup only; do not add new usages.
-    await withCleanup(
-      browserAuthorizationResult(
-        accept(
-          get(apiClient$)(browserContract).close({
-            params: { threadId: descriptor.threadId },
-            body: {},
-            fetchOptions: { signal },
-          }),
-          [200],
-          signal,
-          AUTHORIZATION_OPTIONS,
-        ),
-      ),
-      () => {
+    const closed = await accept(
+      get(apiClient$)(browserContract).close({
+        params: { threadId: descriptor.threadId },
+        body: {},
+        fetchOptions: { signal },
+      }),
+      [200, 403],
+      signal,
+    ).finally(() => {
+      if (!signal.aborted) {
         set(reload$);
-      },
-    );
+      }
+    });
     signal.throwIfAborted();
+    if (closed.status === 403) {
+      browserAuthorizationRequired(closed);
+    }
   });
   return { close$ };
 }
@@ -514,10 +474,7 @@ function createBrowserSessionKeepAliveSignals(
           if (get(lifetime$) !== lifetime) {
             return false;
           }
-          if (
-            !response ||
-            (!isBrowserUnauthorized(response) && response.status >= 500)
-          ) {
+          if (!isBrowserUnauthorized(response) && response.status >= 500) {
             // An outage keeps the mounted viewer and renews at the normal
             // interval. It must not replay input or invalidate the viewer.
             if (!reportedFailure) {
@@ -526,7 +483,7 @@ function createBrowserSessionKeepAliveSignals(
                 "Browser heartbeat failed; scheduled renewal will continue",
                 {
                   threadId: descriptor.threadId,
-                  status: response?.status ?? "network",
+                  status: response.status,
                 },
               );
               reportedFailure = true;
@@ -841,12 +798,14 @@ export function browserSessionReclaimHint(
 export const endSidebarSession$ = command(
   async (
     { set },
-    closeSidebar$: Command<void, []>,
+    closeSidebar$: Command<void, [AbortSignal]>,
     browser: BrowserSessionSignals,
+    pageSignal: AbortSignal,
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    set(closeSidebar$);
+    pageSignal.throwIfAborted();
+    set(closeSidebar$, pageSignal);
     await set(browser.close$, signal);
   },
 );

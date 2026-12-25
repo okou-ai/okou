@@ -1,11 +1,9 @@
 package ai.okou.android
 
-import android.graphics.Color
-import android.graphics.Paint
+import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.graphics.pdf.PdfDocument
-import android.view.View
-import android.view.ViewGroup
+import android.view.*
 import androidx.pdf.view.PdfView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
@@ -45,7 +43,7 @@ class NativePdfPreviewTest {
                             put("size", pdfBytes.size)
                             put("url", "/artifacts/$pdfRef")
                         }
-                        jsonResponse(body.toString())
+                        body.toString().toJsonResponse()
                     }
                     "/api/artifact-references/$pdfRef" -> {
                         val sig = pdfGrants.incrementAndGet()
@@ -53,9 +51,8 @@ class NativePdfPreviewTest {
                             chatFixture.server
                                 .url("/artifact-bytes/release-guide.pdf?X-Amz-Signature=$sig")
                                 .toString()
-                        jsonResponse(
-                            """{"artifactId":"${artifacts.checklist.id}","url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"release-guide.pdf","contentType":"application/pdf","downloadAllowed":true,"target":{"kind":"file","id":"${artifacts.checklist.id}"}}""",
-                        )
+                        """{"artifactId":"${artifacts.checklist.id}","url":"$url","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$url","filename":"release-guide.pdf","contentType":"application/pdf","downloadAllowed":true,"target":{"kind":"file","id":"${artifacts.checklist.id}"}}"""
+                            .toJsonResponse()
                     }
                     "/artifact-bytes/release-guide.pdf" -> {
                         pdfByteReads.incrementAndGet()
@@ -83,9 +80,8 @@ class NativePdfPreviewTest {
                 val ready =
                     device.waitFor(timeoutMs = 15_000) {
                         activeScenario.onActivity { activity ->
-                            val pdfView = findPdfView(activity.window.decorView)
                             latest.set(
-                                pdfView?.let { view ->
+                                findPdfView(activity.window.decorView)?.let { view ->
                                     val bg =
                                         view.fastScrollPageIndicatorBackgroundDrawable
                                             as? GradientDrawable
@@ -128,11 +124,8 @@ class NativePdfPreviewTest {
                 assertTrue(thumbThemeResolved)
             }
 
-            val firstOpen =
-                awaitPdfView(
-                    "Real SandboxedPdfLoader opens PDF in isolated process and mounts PdfView",
-                    expectedPages = 2,
-                )
+            val message = "Real SandboxedPdfLoader opens PDF in isolated process and mounts PdfView"
+            val firstOpen = awaitPdfView(message, expectedPages = 2)
             firstOpen.assertConfigured()
             assertEquals(1, pdfByteReads.get())
             assertNotNull(
@@ -167,10 +160,8 @@ class NativePdfPreviewTest {
     private fun findPdfView(view: View): PdfView? {
         if (view is PdfView) return view
         if (view is ViewGroup) {
-            for (index in 0 until view.childCount) {
-                findPdfView(view.getChildAt(index))?.let {
-                    return it
-                }
+            for (index in 0 until view.childCount) findPdfView(view.getChildAt(index))?.let {
+                return it
             }
         }
         return null

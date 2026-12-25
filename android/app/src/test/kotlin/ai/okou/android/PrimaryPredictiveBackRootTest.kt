@@ -29,9 +29,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
         compose.runOnIdle {
             val window = testPopupWindows().single()
-            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-                assertTrue(window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
-            }
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) assertTrue(
+                window.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)),
+            )
         }
         assertEquals(bounds, conversation.bounds())
         popup.assertDoesNotExist()
@@ -171,16 +171,14 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val matchBounds = conversation.bounds()
         back.drag()
         val draggedMatch = conversation.bounds()
-        assertTrue(
-            "Expected Find match conversation to slide right from $matchBounds, saw $draggedMatch",
-            draggedMatch.left > matchBounds.left + 5.dp,
-        )
+        val message =
+            "Expected Find match conversation to slide right from $matchBounds, saw $draggedMatch"
+        assertTrue(message, draggedMatch.left > matchBounds.left + 5.dp)
         assertEquals(matchBounds.width.value, draggedMatch.width.value, 0.5f)
         val revealedFind = unmergedTag("conversation_find").bounds()
-        assertTrue(
-            "Expected Find results underlay to parallax left of $matchBounds, saw $revealedFind",
-            revealedFind.left < matchBounds.left,
-        )
+        val reason =
+            "Expected Find results underlay to parallax left of $matchBounds, saw $revealedFind"
+        assertTrue(reason, revealedFind.left < matchBounds.left)
         back.cancel()
         assertEquals(matchBounds, conversation.bounds())
         unmergedTag("conversation_find").assertDoesNotExist()
@@ -194,10 +192,9 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         assertTrue(diagnostic, dragged.left > before.left + 5.dp)
         assertEquals(before.width.value, dragged.width.value, 0.5f)
         val revealedUnderlay = unmergedTag("conversation").bounds()
-        assertTrue(
-            "Expected conversation underlay to parallax left of $before, saw $revealedUnderlay",
-            revealedUnderlay.left < before.left,
-        )
+        val failureMessage =
+            "Expected conversation underlay to parallax left of $before, saw $revealedUnderlay"
+        assertTrue(failureMessage, revealedUnderlay.left < before.left)
         conversation.assertDoesNotExist()
         back.cancel()
         query.assertTextContains("checklist")
@@ -280,14 +277,10 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     fun resourcesDocumentToLinkedChatPreviewsReadOnlyResourcesAndCommits() {
         val sourceReads = CopyOnWriteArrayList<String>()
-        val fixture =
-            installArtifactToPeerFixture(
-                recordPath = { path ->
-                    if (path == "/artifact-bytes/summary" || path.startsWith("/api/artifacts")) {
-                        sourceReads.add(path)
-                    }
-                },
-            )
+        val fixture = installArtifactToPeerFixture { path ->
+            if (path == "/artifact-bytes/summary" || path.startsWith("/api/artifacts"))
+                sourceReads.add(path)
+        }
         app.fixture.beforeHistoryResponse = { request ->
             val path = checkNotNull(request.requestUrl).encodedPath
             if (path.startsWith("/api/chat-threads/$CHAT_PERSONAL")) sourceReads.add(path)
@@ -367,10 +360,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     @Test
     fun revokedSourceThreadFailsClosedWithoutPreviewingHiddenUnderlay() {
         val readbackGate = LatchGate()
-        val events =
-            app.fixture.rowEventTail {
-                readbackGate.hold(10)
-            }
+        val events = app.fixture.rowEventTail { readbackGate.hold(10) }
         val respond = app.fixture.commandResponse
         app.fixture.commandResponse = { request ->
             if (
@@ -384,9 +374,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         openLinkedPeerChat()
         val conversation = tag("conversation")
         releaseLatches(readbackGate.release) {
-            onIdle {
-                assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete))
-            }
+            onIdle { assertTrue(ready.chats.performRowAction(CHAT_PERSONAL, ChatRowAction.Delete)) }
             // The row is hidden optimistically. Commit Back during the confirmation read.
             waitMainIdle("Delete readback started", 10_000) { readbackGate.started.count == 0L }
 
@@ -555,9 +543,8 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         val fallback = app.fixture.events
         app.fixture.events = { request ->
             if (request.requestUrl?.queryParameter("sinceSeqId") == null) {
-                jsonResponse(
-                    """{"events":[${chatEventWire(title = sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, extra = ",\"projectId\":\"$CHAT_PROJECT\"", title = "Project chat")}],"hasMore":false}""",
-                )
+                """{"events":[${chatEventWire(title = sourceTitle)},${chatEventWire(id = "77777777-7777-4777-8777-777777777777", seq = 23, thread = CHAT_IN_PROJECT, extra = ",\"projectId\":\"$CHAT_PROJECT\"", title = "Project chat")}],"hasMore":false}"""
+                    .toJsonResponse()
             } else fallback(request)
         }
     }

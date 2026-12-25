@@ -242,38 +242,140 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(received.values, [#"{"type":"ready"}"#, "second"])
   }
 
+  private func chromeRegistration() throws -> ChromeRegistration {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+    return try XCTUnwrap(ChromeRegistration(
+      extensionID: "hhgdkphkgelbkkpkmhipademihjdgfcd", development: true,
+      helper: URL(fileURLWithPath: "/bin/sh"), support: root))
+  }
+
   func testChromeRequiresPermissionsAndAnAcknowledgedBundledHost() async throws {
-    let recorder = NodeLaunchRecorder()
-    let manager = makeManager(recorder)
+    let resumed = expectation(description: "Chrome reopens after the stop acknowledgement")
+    let recorder = NodeLaunchRecorder { message, node in
+      if message["type"].string == "chrome", message["extension"].string != nil,
+        node.messages.contains(where: { $0["type"].string == "chrome" && $0["extension"] == .null })
+      {
+        resumed.fulfill()
+      }
+    }
+    let manager = NodeProcessManager(launcher: recorder.launch)
     _ = await manager.start()
     let node = try XCTUnwrap(recorder.processes.first)
-    let id = String(repeating: "a", count: 32)
-    await manager.configureChrome(id)
+    let registration = try chromeRegistration()
+    let id = registration.extensionID
+    let profile = UUID().uuidString
+    let connected = expectation(description: "Profile connected")
+    let renamed = expectation(description: "Same profile renamed and idle")
+    let cleared = expectation(description: "Permission loss cleared the profile")
+    let restored = expectation(description: "Profile restored after duplicate stop events")
+    let detached = expectation(description: "Host replacement cleared the restored profile")
+    let closed = expectation(description: "The previous host's stream ended")
+    let stream = await manager.configureChrome(registration)
+    let updates = try XCTUnwrap(stream)
+    let observation = Task {
+      let sequence: [(String?, Int?, XCTestExpectation)] = [
+        ("Work", 1, connected), ("Personal", 0, renamed), (nil, nil, cleared),
+        ("Restored", 0, restored), (nil, nil, detached),
+      ]
+      var expected = sequence.makeIterator()
+      for await update in updates {
+        guard let (name, active, event) = expected.next() else {
+          XCTFail("Unexpected Chrome update after host replacement")
+          break
+        }
+        XCTAssertNil(update.notice)
+        XCTAssertEqual(update.profiles.map(\.id), name == nil ? [] : [profile])
+        XCTAssertEqual(update.profiles.first?.name, name)
+        XCTAssertEqual(update.profiles.first?.active, active)
+        event.fulfill()
+      }
+      XCTAssertNil(expected.next())
+      closed.fulfill()
+    }
+    defer { observation.cancel() }
     XCTAssertFalse(node.messageTypes.contains("chrome"))
-    await manager.updatePermissions(.object([
+    let permissions = JSONValue.object([
       "screenRecording": .bool(true), "accessibility": .bool(true),
-    ]))
+    ])
+    await manager.updatePermissions(permissions)
     await manager.setHostId(UUID().uuidString)
-    await manager.configureChrome(id)
     XCTAssertEqual(node.messages.last?["extension"].string, id)
     let pending = await manager.supportedCapabilities()
     XCTAssertFalse(pending.contains("node.chrome.v2"))
-    let profile = UUID().uuidString
     node.output(
       #"{"type":"chromeProfiles","extension":"\#(id)","profiles":[{"profileId":"\#(profile)","name":"Work","active":1,"version":"0.1.0","compatible":true}]}"#
     )
-    await waitUntil { await manager.chromeProfiles.count == 1 }
+    await fulfillment(of: [connected], timeout: 2)
     let ready = await manager.supportedCapabilities()
     XCTAssertTrue(ready.contains("node.chrome.v2"))
     await manager.manageChrome(profile: profile, name: nil)
     XCTAssertEqual(node.messages.last?["profile"].string, profile)
+    node.output(
+      #"{"type":"chromeProfiles","extension":"\#(id)","profiles":[{"profileId":"\#(profile)","name":"Personal","active":0,"version":"0.1.0","compatible":true}]}"#
+    )
+    await fulfillment(of: [renamed], timeout: 2)
+    XCTAssertEqual(node.messageTypes.filter { $0 == "chrome" }.count, 1)
     await manager.updatePermissions(.object([
       "screenRecording": .bool(false), "accessibility": .bool(true),
     ]))
+    await fulfillment(of: [cleared], timeout: 2)
     let after = await manager.supportedCapabilities()
     XCTAssertFalse(after.contains("node.chrome.v2"))
-    let profiles = await manager.chromeProfiles
-    XCTAssertTrue(profiles.isEmpty)
+    await manager.updatePermissions(permissions)
+    // A delayed stop acknowledgement must not be treated as a failed startup.
+    XCTAssertEqual(node.messages.last?["type"].string, "configure")
+    node.output(#"{"type":"chromeProfiles","extension":null,"profiles":[]}"#)
+    await fulfillment(of: [resumed], timeout: 2)
+    XCTAssertEqual(node.messages.last?["extension"].string, id)
+    // The disconnected port can publish another empty snapshot after the listener stopped.
+    node.output(#"{"type":"chromeProfiles","extension":null,"profiles":[]}"#)
+    node.output(
+      #"{"type":"chromeProfiles","extension":"\#(id)","profiles":[{"profileId":"\#(profile)","name":"Restored","active":0,"version":"0.1.0","compatible":true}]}"#
+    )
+    await fulfillment(of: [restored], timeout: 2)
+    XCTAssertEqual(node.messageTypes.filter { $0 == "chrome" }.count, 3)
+    await manager.setHostId(UUID().uuidString)
+    await fulfillment(of: [detached, closed], timeout: 2, enforceOrder: true)
+    await manager.stop()
+  }
+
+  func testChromeRecoversFromListenerFailureAndStopsOnNodeExit() async throws {
+    let registration = try chromeRegistration()
+    let id = registration.extensionID
+    let recorder = NodeLaunchRecorder { message, node in
+      guard message["type"].string == "chrome", message["extension"].string == id else { return }
+      if node.messageTypes.filter({ $0 == "chrome" }).count == 1 {
+        node.output(#"{"type":"chromeProfiles","extension":null,"profiles":[]}"#)
+      } else {
+        node.output(#"{"type":"chromeProfiles","extension":"\#(id)","profiles":[]}"#)
+      }
+    }
+    let manager = makeManager(recorder)
+    _ = await manager.start()
+    await manager.updatePermissions(.object([
+      "screenRecording": .bool(true), "accessibility": .bool(true),
+    ]))
+    await manager.setHostId(UUID().uuidString)
+    let stream = await manager.configureChrome(registration)
+    let updates = try XCTUnwrap(stream)
+    let recovered = expectation(description: "Listening again with no connected profiles")
+    let closed = expectation(description: "Node exit ended the session")
+    let observation = Task {
+      for await status in updates where status.notice == nil {
+        XCTAssertTrue(status.profiles.isEmpty)
+        recovered.fulfill()
+      }
+      closed.fulfill()
+    }
+    defer { observation.cancel() }
+    await fulfillment(of: [recovered], timeout: 2)
+    let capabilities = await manager.supportedCapabilities()
+    XCTAssertTrue(capabilities.contains("node.chrome.v2"))
+    try XCTUnwrap(recorder.processes.first).crash()
+    await fulfillment(of: [closed], timeout: 2)
+    let afterExit = await manager.supportedCapabilities()
+    XCTAssertFalse(afterExit.contains("node.chrome.v2"))
     await manager.stop()
   }
 

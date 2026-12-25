@@ -68,9 +68,7 @@ internal class ComputerToolsUiTest {
         var selected: CaptureLimit? = null
         compose.setOkouContent {
             val supported = listOf(CaptureLimit.Auto, CaptureLimit.FullHd, CaptureLimit.Qhd)
-            ResolutionSheet(CaptureLimit.FullHd, supported, {}) {
-                selected = it
-            }
+            ResolutionSheet(CaptureLimit.FullHd, supported, {}) { selected = it }
         }
         compose.onNodeWithText("1080p").assertIsSelected()
         compose.onNodeWithText("4K").assertDoesNotExist()
@@ -159,12 +157,11 @@ internal class ComputerToolsUiTest {
         val wire = WireFixture()
         phone.send(wire)
         val label = name.encodeToByteArray()
-        assertArrayEquals(
+        val expected =
             byteArrayOf(5, 0, 0, 0, (content.size + 1 + label.size).toByte(), label.size.toByte()) +
                 label +
-                content,
-            wire.sent,
-        )
+                content
+        assertArrayEquals(expected, wire.sent)
     }
 
     @Test

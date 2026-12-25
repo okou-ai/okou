@@ -68,4 +68,8 @@
     <string name="inline_video_loading">正在加载视频</string>
     <string name="inline_video_unavailable">视频不可用</string>
     <string name="artifact_find">查找</string>
+    <string name="chat_attachment_too_large">文件超过 512 MiB</string>
+    <string name="chat_attachment_type_image">图片</string>
+    <string name="chat_attachment_type_text">文本</string>
+    <string name="chat_attachments">附件</string>
 </resources>

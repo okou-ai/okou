@@ -1,17 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
+import ai.okou.android.TestChatComposerService as TestComposer
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.chat.RemoteDeviceDirectorySnapshot as DirectorySnapshot
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.remotedevices.RemoteDeviceDuration
-import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.remotedevices.*
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.*
-import java.net.ConnectException
-import java.net.URLEncoder
+import java.net.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
@@ -30,7 +30,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
 
     @Test
     fun batchCardWaitsForLoadOpensThroughSharedOverlayHostAndDismissesOnChatSwitch() {
-        val directoryGate = CompletableDeferred<RemoteDeviceDirectorySnapshot>()
+        val directoryGate = CompletableDeferred<DirectorySnapshot>()
         val request = batchRequest()
         lateinit var cards: ConversationActionCards
         try {
@@ -43,16 +43,14 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             compose.onAllNodes(hasClickAction()).assertCountEquals(0)
             compose.runOnIdle {
                 cards.onConversationChanged(threadId)
-                directoryGate.complete(RemoteDeviceDirectorySnapshot(listOf(batchHost())))
+                directoryGate.complete(DirectorySnapshot(listOf(batchHost())))
             }
             openCard()
             tag("remote_device_batch_sheet").assertIsDisplayed()
             listOf("Build Mac", "Run commands", "Build project", "Access duration", "Allow")
                 .forEach { sheetText(it).assertIsDisplayed() }
             // Single-overlay mutual exclusion prevents opening a second review overlay.
-            onIdle {
-                assertFalse(cards.showOverlay(ConversationCardOverlay.RemoteBatch(request)))
-            }
+            onIdle { assertFalse(cards.showOverlay(ConversationCardOverlay.RemoteBatch(request))) }
             // Selecting a duration and dismissing overlays on chat switch closes the sheet and
             // resets choice.
             sheetText("1 hour").performClick()
@@ -78,7 +76,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         var devices = listOf(batchHost())
         setHostedContent(
-            service = remoteDeviceService(directory = { RemoteDeviceDirectorySnapshot(devices) }),
+            service = remoteDeviceService(directory = { DirectorySnapshot(devices) }),
             changes = changes,
         ) {
             ActionCardMarkdown(
@@ -114,16 +112,13 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
                 val request = batchRequest(followup = "Continue")
                 val service =
                     remoteDeviceService(
-                        directory = {
-                            RemoteDeviceDirectorySnapshot(listOf(batchHost(execAction)))
-                        },
-                        approveService = { _, _, _, duration ->
-                            recordedDurations += duration
-                            approveGate.await()
-                            execAction = RemoteDevicePolicyAction.ALLOW
-                        },
-                    )
-                val composer = TestChatComposerService {
+                        directory = { DirectorySnapshot(listOf(batchHost(execAction))) },
+                    ) { _, _, _, duration ->
+                        recordedDurations += duration
+                        approveGate.await()
+                        execAction = RemoteDevicePolicyAction.ALLOW
+                    }
+                val composer = TestComposer {
                     if (failFirstSend) {
                         failFirstSend = false
                         firstSendGate.await()
@@ -171,14 +166,12 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         var status = RemoteDeviceHostLiveState.Online
         val request = batchRequest(followup = "Continue")
         val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
-        setHostedContent(
-            service =
-                testRemoteDeviceService(
-                    directory = { RemoteDeviceDirectorySnapshot(listOf(host)) },
-                    presence = { status },
-                ),
-            changes = changes,
-        ) {
+        val remoteDeviceService =
+            testRemoteDeviceService(
+                directory = { DirectorySnapshot(listOf(host)) },
+                presence = { status },
+            )
+        setHostedContent(service = remoteDeviceService, changes = changes) {
             RemoteDeviceConversationCard(request)
         }
         openCard()
@@ -203,9 +196,9 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         val host = batchHost().copy(ownedDesktopHostIds = listOf("host"))
         val request =
             RemoteDeviceRequest(
-                threadId = threadId,
-                deviceId = deviceId,
-                actionId = actionId,
+                threadId,
+                deviceId,
+                actionId,
                 reason = "Run the build",
                 callbackPrompt = null,
                 service = RemoteDeviceService.EXEC,
@@ -213,7 +206,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         setHostedContent(
             service =
                 testRemoteDeviceService(
-                    directory = { RemoteDeviceDirectorySnapshot(listOf(host)) },
+                    directory = { DirectorySnapshot(listOf(host)) },
                     presence = { status },
                 ),
             changes = changes,
@@ -255,16 +248,12 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
                 remoteDeviceService(
                     directory = {
                         if (failDirectory) throw ApiFailure.IncompatibleResponse()
-                        RemoteDeviceDirectorySnapshot(listOf(batchHost(execAction)))
+                        DirectorySnapshot(listOf(batchHost(execAction)))
                     },
                     approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
                 )
-            val composer = TestChatComposerService {
-                throw ApiFailure.Network(ConnectException("Offline"))
-            }
-            setHostedContent(service = service, composer = composer, changes = changes) {
-                RemoteDeviceConversationCard(request)
-            }
+            val composer = TestComposer { throw ApiFailure.Network(ConnectException("Offline")) }
+            setHostedContent(service, composer, changes) { RemoteDeviceConversationCard(request) }
             compose.waitUntilAtLeastOneExists(openableCard, 5_000)
             node(openableCard).assertIsDisplayed().focusAndClick()
             tag("remote_device_batch_sheet").assertIsDisplayed()
@@ -297,10 +286,10 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             val request = batchRequest(followup = null)
             val service =
                 remoteDeviceService(
-                    directory = { RemoteDeviceDirectorySnapshot(listOf(batchHost(execAction))) },
+                    directory = { DirectorySnapshot(listOf(batchHost(execAction))) },
                     approveService = { _, _, _, _ -> execAction = RemoteDevicePolicyAction.ALLOW },
                 )
-            setHostedContent(service = service) { RemoteDeviceConversationCard(request) }
+            setHostedContent(service) { RemoteDeviceConversationCard(request) }
             compose.waitUntilAtLeastOneExists(openableCard, 5_000)
             node(openableCard).assertIsDisplayed().focusAndClick()
             tag("remote_device_batch_sheet").assertIsDisplayed()
@@ -322,26 +311,24 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     }
 
     private fun onCard(text: String) =
-        compose.onNode(
-            hasTestTag("remote_device_approval_card") and hasText(text, substring = true),
-        )
+        node(hasTestTag("remote_device_approval_card") and hasText(text, substring = true))
 
-    private fun onClose() = compose.onNode(hasContentDescription("Close") and inSheet)
+    private fun onClose() = node(hasContentDescription("Close") and inSheet)
 
     private fun sheetText(label: String) = node(hasText(label) and inSheet)
 
     private fun batchRequest(followup: String? = null): RemoteDeviceRequest {
         val item =
             RemoteBatchItem(
-                deviceId = deviceId,
+                deviceId,
                 service = RemoteDeviceService.CONTROL,
                 reason = "Build project",
                 operations = listOf(RemoteDeviceService.EXEC),
             )
         return RemoteDeviceRequest(
-            threadId = threadId,
-            deviceId = deviceId,
-            actionId = actionId,
+            threadId,
+            deviceId,
+            actionId,
             reason = item.reason,
             callbackPrompt = followup,
             service = item.service,
@@ -360,7 +347,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         )
 
     private fun remoteDeviceService(
-        directory: suspend () -> RemoteDeviceDirectorySnapshot,
+        directory: suspend () -> DirectorySnapshot,
         approveService:
             suspend (String, RemoteDeviceAccessTarget, String, RemoteDeviceDuration) -> Unit =
             { _, _, _, _ ->
@@ -368,7 +355,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             },
     ): RemoteDeviceActionService =
         testRemoteDeviceService(
-            directory = directory,
+            directory,
             approveService = { deviceId, target, threadId, duration, _ ->
                 approveService(deviceId, target, threadId, duration)
             },
@@ -376,7 +363,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
 
     private fun setHostedContent(
         service: RemoteDeviceActionService,
-        composer: ChatComposerService = TestChatComposerService(),
+        composer: ChatComposerService = TestComposer(),
         changes: Flow<Unit> = emptyFlow(),
         density: Density? = null,
         width: Dp? = null,
@@ -384,9 +371,9 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         content: @Composable () -> Unit,
     ) =
         compose.setRemoteDeviceCardContent(
-            service = service,
-            composer = composer,
-            changes = changes,
+            service,
+            composer,
+            changes,
             density = density,
             width = width,
             includeOverlayHost = true,

@@ -8,9 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.lifecycle.*
 import androidx.room.Room
-import androidx.sqlite.SQLiteConnection
-import androidx.sqlite.SQLiteDriver
-import androidx.sqlite.SQLiteStatement
+import androidx.sqlite.*
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -132,9 +130,8 @@ internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, Com
                 },
             ) {
                 val remote = RecoveryApi(api)
-                if (defaultEvents) {
+                if (defaultEvents)
                     remote.set(RecoveryApi.input(), RecoveryApi.failure(reason = failureReason))
-                }
                 setup(remote)
                 wrapApi(api)
                 val activeLease = cacheStore.open(api.identity) { true }.also { lease = it }

@@ -136,7 +136,11 @@ it("blocks both halves of Enter on older extensions without disabling other keys
   );
 });
 
-function exchange(method: string, frames: unknown[]) {
+function exchange(
+  method: string,
+  frames: unknown[],
+  params?: Record<string, unknown>,
+) {
   const requests: unknown[] = [];
   return withDriver(
     (request) => {
@@ -144,7 +148,9 @@ function exchange(method: string, frames: unknown[]) {
       return Promise.resolve(frames.shift());
     },
     async (client, receive) => {
-      client.send(JSON.stringify({ id: 2, method, sessionId: "okou-page" }));
+      client.send(
+        JSON.stringify({ id: 2, method, params, sessionId: "okou-page" }),
+      );
       const message = await receive();
       expect(message.id).toBe(2);
       return { ...message, requests };
@@ -237,6 +243,28 @@ it("requests a fresh snapshot when Chrome is still navigating", async () => {
   const result = await snapshot({ error: "NAVIGATION_PENDING" });
   expect(result.error).toMatchObject({
     message: expect.stringContaining("fresh snapshot"),
+  });
+});
+
+it("reports an unconfirmed click without sending it a second time", async () => {
+  const method = "Input.dispatchMouseEvent";
+  const params = {
+    type: "mouseReleased",
+    button: "left",
+    clickCount: 1,
+    x: 80,
+    y: 40,
+  };
+  const result = await exchange(
+    method,
+    [{ error: "CLICK_UNCONFIRMED" }],
+    params,
+  );
+  expect(result.requests).toEqual([{ method, params }]);
+  expect(result.error).toMatchObject({
+    message: expect.stringContaining(
+      "Inspect the page and do not replay the click",
+    ),
   });
 });
 

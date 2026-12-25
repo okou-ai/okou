@@ -9,13 +9,16 @@ final class MessageArtifactPreviewRead: Identifiable {
   struct Content: Sendable {
     let artifact: ChatArtifact
     let images: [ChatArtifact]
-    var file: ChatAttachmentFile?
+    var previewFile: ChatAttachmentFile?
+    var previewError: Error?
     var contentURL: URL?
     var htmlExpiresAt: Date?
     var text: ArtifactTextContent?
     var zipArchive: ArtifactZipArchive?
     var zipLimit: ArtifactZipLimit?
     var downloadAllowed = true
+
+    var shareableFile: ChatAttachmentFile? { downloadAllowed ? previewFile : nil }
 
     func image(_ direction: Int) -> ChatArtifact? {
       guard let index = images.firstIndex(where: { $0.id == artifact.id }),
@@ -130,7 +133,7 @@ final class MessageArtifactPreviewRead: Identifiable {
     try Task.checkCancellation()
     if !loadsMetadata, let uploadedFile {
       return Content(
-        artifact: artifact, images: knownImages, file: uploadedFile,
+        artifact: artifact, images: knownImages, previewFile: uploadedFile,
         contentURL: artifact.kind == .video ? uploadedFile.url : nil)
     }
     let prepared = loadsMetadata ? try await reads.prepareMetadata(artifact) : artifact
@@ -184,46 +187,55 @@ final class MessageArtifactPreviewRead: Identifiable {
     if resolved.artifact.kind == .html {
       return Content(
         artifact: resolved.artifact, images: group, contentURL: resolved.contentURL,
-        htmlExpiresAt: resolved.expiresAt)
+        htmlExpiresAt: resolved.expiresAt, downloadAllowed: resolved.downloadAllowed)
     }
     if resolved.artifact.kind == .video {
       let file = service.cachedVideo(resolved)
       return Content(
-        artifact: resolved.artifact, images: group, file: file,
+        artifact: resolved.artifact, images: group, previewFile: file,
         contentURL: file?.url ?? resolved.contentURL, downloadAllowed: resolved.downloadAllowed)
     }
-    let kind = resolved.artifact.kind
-    if kind == .zip {
-      return try await loadArchive(resolved, images: group)
-    }
-    let isText = [.markdown, .text, .json, .csv].contains(kind)
-    let (downloaded, file) = try await service.download(
-      resolved, maximumSize: isText ? 2 * 1024 * 1024 : ChatAttachment.maximumSize)
-    let text = isText ? try await ArtifactTextReader.shared.read(file, kind: kind) : nil
-    try Task.checkCancellation()
-    return Content(artifact: downloaded, images: group, file: file, text: text)
+    return try await loadFile(resolved, images: group)
   }
 
-  private func loadArchive(_ resolved: ChatArtifactResolution, images: [ChatArtifact]) async throws
+  private func loadFile(_ resolved: ChatArtifactResolution, images: [ChatArtifact]) async throws
     -> Content
   {
-    let limit = ArtifactZipReader.maximumBytes
+    let kind = resolved.artifact.kind
+    let isText = [.markdown, .text, .json, .csv].contains(kind)
+    let limit: Int
+    if kind == .zip {
+      limit = ArtifactZipReader.maximumBytes
+      if let size = resolved.artifact.size, size > limit {
+        return Content(
+          artifact: resolved.artifact, images: images, zipLimit: .archiveTooLarge,
+          downloadAllowed: resolved.downloadAllowed)
+      }
+    } else {
+      limit = isText ? 2 * 1024 * 1024 : ChatAttachment.maximumSize
+    }
+    let (access, file) = try await service.previewFile(resolved, maximumSize: limit)
     var content = Content(
-      artifact: resolved.artifact, images: images, downloadAllowed: resolved.downloadAllowed)
+      artifact: access.artifact, images: images, previewFile: file,
+      downloadAllowed: access.downloadAllowed)
     do {
-      if let size = resolved.artifact.size, size > limit { throw ArtifactZipLimit.archiveTooLarge }
-      let (access, file) = try await service.previewArchive(resolved, maximumSize: limit)
-      content = Content(
-        artifact: access.artifact, images: images, downloadAllowed: access.downloadAllowed)
-      var archive = try await ArtifactZipReader.shared.readArchive(at: file.url)
-      archive.previewFile = file
-      content.zipArchive = archive
-      if access.downloadAllowed { content.file = file }
+      guard let file else { throw URLError(.dataLengthExceedsMaximum) }
+      if kind == .zip {
+        var archive = try await ArtifactZipReader.shared.readArchive(at: file.url)
+        archive.previewFile = file
+        content.zipArchive = archive
+      } else if isText {
+        content.text = try await ArtifactTextReader.shared.read(file, kind: kind)
+      }
     } catch let reason as ArtifactZipLimit {
       content.zipLimit = reason
-    } catch let error as URLError where error.code == .dataLengthExceedsMaximum {
+    } catch let error as URLError where kind == .zip && error.code == .dataLengthExceedsMaximum {
       content.zipLimit = .archiveTooLarge
+    } catch {
+      // An unreadable preview can still have an authorized original.
+      content.previewError = error
     }
+    try Task.checkCancellation()
     return content
   }
 

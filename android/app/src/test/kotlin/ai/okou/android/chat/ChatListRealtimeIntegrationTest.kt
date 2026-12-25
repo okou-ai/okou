@@ -76,16 +76,14 @@ internal class ChatListRealtimeIntegrationTest : ChatListWorkspaceTestFixture() 
     fun lostReadResponseRollsBackAndLaterAcceptsAnAuthoritativeWatermark() {
         var confirmedAt: String? = null
         var writes = 0
-        foregroundModelTest(
-            setup = {
-                statusRead = { unreadIndicators() }
-                readWrite = { _, _ ->
-                    writes++
-                    throw lostResponse()
-                }
-                detailRead = { ThreadDetail(confirmedAt) }
-            },
-        ) { _, realtime, model ->
+        foregroundModelTest({
+            statusRead = { unreadIndicators() }
+            readWrite = { _, _ ->
+                writes++
+                throw lostResponse()
+            }
+            detailRead = { ThreadDetail(confirmedAt) }
+        }) { _, realtime, model ->
             model.selectFilter(Filter.Unread)
             runRowAction(model, Action.MarkRead, settle = true)
             val pending = model.state
@@ -109,18 +107,16 @@ internal class ChatListRealtimeIntegrationTest : ChatListWorkspaceTestFixture() 
         val readResponse = gate()
         val statusResponse = deferred<Indicators>()
         var reads = 0
-        foregroundModelTest(
-            setup = {
-                listRead = {
-                    reads++
-                    page(events)
-                }
-                muteWrite = { threadId, muted, eventId ->
-                    events.add(mutedEvent(18, muted, eventId, threadId))
-                    writeResponse.await()
-                }
-            },
-        ) { source, realtime, model ->
+        foregroundModelTest({
+            listRead = {
+                reads++
+                page(events)
+            }
+            muteWrite = { threadId, muted, eventId ->
+                events.add(mutedEvent(18, muted, eventId, threadId))
+                writeResponse.await()
+            }
+        }) { source, realtime, model ->
             val initialReads = reads
             source.statusRead = { statusResponse.await() }
             model.refreshIndicators()
@@ -269,22 +265,20 @@ internal class ChatListRealtimeIntegrationTest : ChatListWorkspaceTestFixture() 
         var listReads = 0
         var projectReads = 0
         var indicatorReads = 0
-        foregroundModelTest(
-            setup = {
-                listRead = {
-                    listReads++
-                    page(events)
-                }
-                statusRead = {
-                    indicatorReads++
-                    EmptyIndicators
-                }
-                projectEventsRead = {
-                    projectReads++
-                    EmptyProjectEvents
-                }
-            },
-        ) { source, realtime, model ->
+        foregroundModelTest({
+            listRead = {
+                listReads++
+                page(events)
+            }
+            statusRead = {
+                indicatorReads++
+                EmptyIndicators
+            }
+            projectEventsRead = {
+                projectReads++
+                EmptyProjectEvents
+            }
+        }) { source, realtime, model ->
             val initialList = listReads
             val initialProjects = projectReads
             val initialIndicators = indicatorReads

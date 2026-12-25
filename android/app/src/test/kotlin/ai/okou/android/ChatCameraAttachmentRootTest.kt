@@ -3,14 +3,14 @@ package ai.okou.android
 import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.composer.R as ComposerR
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Bundle
-import android.os.Looper
+import android.os.*
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.*
 import java.io.ByteArrayOutputStream
@@ -69,7 +70,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
                 }
                 else -> emptyList()
             }
-        if (extra.isNotEmpty()) {
+        if (extra.isNotEmpty())
             runAllCleanups(
                 buildList {
                     add { runBlocking { checkNotNull(current.journalStore).close() } }
@@ -77,12 +78,10 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
                     add { cameraCapturesRoot(current.cacheDir).deleteRecursively() }
                 },
             )
-        }
     }
 
     private fun setCameraHardware(available: Boolean) {
-        val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
-        shadowOf(context.packageManager)
+        shadowOf(ApplicationProvider.getApplicationContext<TestOkouApplication>().packageManager)
             .setSystemFeature(PackageManager.FEATURE_CAMERA_ANY, available)
     }
 
@@ -126,7 +125,8 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         afterDisplayed: (String) -> Unit = {},
     ) {
         withCheckedActivities(targetApp) {
-            val unavailable = targetApp.getString(R.string.chat_attachment_camera_unavailable)
+            val unavailable =
+                targetApp.getString(ComposerR.string.chat_attachment_camera_unavailable)
             tag("chat-options-camera").performClick()
             waitMainIdle { hasAny(hasText(unavailable)) && captureDirCount(targetApp) == 0 }
             text(unavailable).assertIsDisplayed()
@@ -165,10 +165,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     private fun ActivityScenario<MainActivity>.completeNextCamera(
         resultCode: Int,
         expectedAction: String? = null,
-    ) = onActivity { activity ->
-        val started = activity.nextStarted(expectedAction)
-        activity.dispatchResult(started.requestCode, resultCode)
-    }
+    ) = onActivity { it.dispatchResult(it.nextStarted(expectedAction).requestCode, resultCode) }
 
     private fun ActivityScenario<MainActivity>.captureNextPhoto(
         expectedAction: String? = null,
@@ -298,9 +295,10 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
         }
     }
 
-    @Suppress("DEPRECATION")
     private fun outputUriOf(intent: Intent): Uri =
-        checkNotNull(intent.getParcelableExtra(MediaStore.EXTRA_OUTPUT))
+        checkNotNull(
+            IntentCompat.getParcelableExtra(intent, MediaStore.EXTRA_OUTPUT, Uri::class.java),
+        )
 
     private fun captureDirCount(context: TestOkouApplication = app): Int =
         cameraCapturesRoot(context.cacheDir).listFiles()?.size ?: 0
@@ -326,7 +324,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             val photos = tag("chat-options-photos").displayedBounds()
             val camera = tag("chat-options-camera").displayedBounds()
             val files = tag("chat-options-files").displayedBounds()
-            text(app.getString(R.string.chat_attachment_camera)).assertIsDisplayed()
+            text(app.getString(ComposerR.string.chat_attachment_camera)).assertIsDisplayed()
             // iOS: the camera tile leads the strip, then the photo and file rows.
             assertTrue("Expected the camera above photos", camera.bottom <= photos.top)
             assertTrue("Expected photos above files", photos.bottom <= files.top)
@@ -517,10 +515,9 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             val expected = scopeHash(listOf("org:admin", "org:admin", "known"))
             assertEquals(expected, ready.identity.authorizationScope)
             val filename = uploadedNames.single()
-            assertEquals(
-                filename,
-                ready.composer.uiState.value.attachments(ComposerTarget()).single().filename,
-            )
+            val actual =
+                ready.composer.uiState.value.attachments(ComposerTarget()).single().filename
+            assertEquals(filename, actual)
             openNewChat()
             desc(filename).assertIsDisplayed()
             assertEquals(0, captureDirCount())
@@ -627,7 +624,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
             withNewChatScenario {
                 tag("chat-options-button").performClick()
                 tag("chat-options-camera").assertDisplayedAndEnabled().assertHeightIsAtLeast(48.dp)
-                text(app.getString(R.string.chat_attachment_camera)).assertIsDisplayed()
+                text(app.getString(ComposerR.string.chat_attachment_camera)).assertIsDisplayed()
             }
         }
 
@@ -685,11 +682,7 @@ internal class ChatCameraAttachmentRootTest : EmptyComposeFixture() {
     fun lockedComposerDisablesChatOptionsAndBlocksCameraLaunch() {
         val submissionGate = LatchGate()
         withForYouScenario(
-            beforeLaunch = { forYouApp ->
-                forYouApp.feed.composer.beforeSendReturn = {
-                    submissionGate.hold()
-                }
-            },
+            beforeLaunch = { it.feed.composer.beforeSendReturn = { submissionGate.hold() } },
         ) { forYouApp, scenario ->
             releaseLatches(submissionGate.release) {
                 tag("chat-options-button").assertEnabledAndClick()
@@ -726,10 +719,9 @@ internal fun ComposerRootApplication.enableAttachmentFixture(
                     "/artifacts/${attachment.key.replace("-", "")}$suffix",
                 )
             },
-            save = { _, text, attachments ->
-                fixture.drafts["/api/chat-drafts/composer"] = plainDraftDocument(text, attachments)
-            },
-        )
+        ) { _, text, attachments ->
+            fixture.drafts["/api/chat-drafts/composer"] = plainDraftDocument(text, attachments)
+        }
     composerService =
         object : ChatComposerService by delegate {
             override val attachmentService: ChatAttachmentService = uploads

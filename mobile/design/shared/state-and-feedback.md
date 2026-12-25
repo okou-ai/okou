@@ -74,10 +74,12 @@ the operation remains valid, the failure is recoverable, and replay is safe:
   proven-unexecuted-write failures. Terminal errors or budget exhaustion settle
   the attempt.
 - **Ongoing foreground backoff:** `3, 3, 6, 12, 24, 48s`, then `48s`
-  repeating—used on both platforms for recoverable realtime/sync recovery,
-  chat-list/history sync, safe message resends, and pre-workspace discovery.
-  Pauses in background and ends on success, access loss, scope closure, or
-  process exit.
+  repeating—used on both platforms for recoverable realtime connection and
+  channel failure recovery, and on Android for chat-list/history sync, safe
+  message resends, and pre-workspace discovery (on iOS, list/history sync uses
+  bounded `1s`/`3s` read recovery and failed pending message sends offer manual
+  retry). Pauses in background and ends on success, access loss, scope closure,
+  or process exit.
 - **Server delay:** Honor a valid `Retry-After` header for the next eligible
   automatic retry while preserving the backoff step and attempt budget.
 - **Auth invalidation:** Cancel affected pending attempts and timers, routing
@@ -102,7 +104,10 @@ are explicitly limited to:
 9. [Conversation cold-load and sync-failure recovery](../features/conversation.md#reading-and-live-history),
 10. [Artifact, media, and result-card cover previews](../features/artifacts.md#preview-framing-and-containers)
     (see also [Result cards](../features/conversation-cards.md#result-cards)),
-11. [Workflow import result-read retries](../features/workflows.md#catalog-and-detail).
+11. [Workflow import result-read retries](../features/workflows.md#catalog-and-detail),
+12. [One-run Gmail attachment unavailable reads](../features/conversation-cards.md#one-run-gmail-attachments)
+    (reusing `Check status` for both unavailable reads and unconfirmed writes),
+13. [Composer Chrome profile reads](../features/composer.md#at-sign-mention-suggestions).
 
 This restriction does not apply to **interactive external sessions and explicit
 user-initiated restarts** that intentionally do not reconnect or poll in the
@@ -111,25 +116,36 @@ sessions](../features/remote-sessions.md#recovery-and-back),
 [System usage](../features/computers.md#new-chat-and-system-usage)),
 [authenticated in-app
 WebView](layout-and-navigation.md#authenticated-first-party-in-app-webview)
-page reloads, expired provider sign-in restarts ([Model
-accounts](../features/models.md#subscriptions-and-limits)),
-and explicit setup checks ([Connect a
-computer](../features/computers.md#connect-a-computer)).
+page reloads, launch-time session initialization retries without a session
+([Workspace](../features/workspace.md#restore-or-select-a-workspace)), expired
+provider sign-in restarts ([Model
+accounts](../features/models.md#subscriptions-and-limits)), and explicit setup
+checks ([Connect a computer](../features/computers.md#connect-a-computer)).
 
 Forms reuse `Save` whenever edits are submittable. A bounded manual **status
-check** (`Check status` / `Check original reset`) is allowed only where a
-feature reconciles an irreversible, credit-consuming, or server-in-progress
-write while keeping new submissions locked: [Mail draft
-review](../features/mail-review.md), server-reported
-`Applying` [Cloud Browser input
+check** (`Check status` / `Check original reset`) is used where a feature
+reconciles an irreversible, credit-consuming, unconfirmed, or
+server-in-progress write: [Mail draft review](../features/mail-review.md),
+server-reported `Applying` [Cloud Browser input
 requests](../features/conversation-cards.md#cloud-browser-input-requests),
-and Codex usage resets ([failed-reply
+Codex usage resets ([failed-reply
 recovery](../features/conversation.md#failed-replies-and-recovery)
 or [inline reset
-cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)).
+cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)),
+[Gmail workflow triggers](../features/conversation-cards.md#gmail-workflow-triggers),
+[one-run Gmail attachments](../features/conversation-cards.md#one-run-gmail-attachments)
+(reusing `Check status` for both unconfirmed writes and unavailable reads on
+Android and iOS),
+unconfirmed [Stop](../features/composer.md#queue-and-stop) (keeping `Stop
+again` available alongside `Check status`), non-replayable iOS
+[first-send confirmation](../features/composer.md#first-send-confirmation), and
+unconfirmed iOS [MCP form elicitation
+submissions](../features/conversation-cards.md#mcp-form-elicitation-requests)
+(keeping new submissions locked everywhere except unconfirmed Stop).
 [For You custom
 directions](../features/for-you.md#directions-and-send-outcomes)
-use shared ongoing backoff while unresolved and restore editing + `Send` with
+use shared ongoing backoff while unresolved on Android (iOS runs a single
+deduplicated attempt without ongoing backoff) and restore editing + `Send` with
 an actionless feedback bar on definitive failure.
 
 ### Platform differences (Automatic retries)
@@ -142,7 +158,13 @@ an actionless feedback bar on definitive failure.
   honor `Retry-After` via `max(delay, Retry-After)` up to `60s` (abandoning the
   foreground attempt if `Retry-After` exceeds `60s`). Failed read surfaces
   currently offer a quiet `Try again` or `Retry` action on empty/error screens,
-  inline load-error rows, and sync-failure feedback.
+  inline load-error rows, and sync-failure feedback, and `Check status` on
+  unavailable or unconfirmed
+  [Cloud Browser session](../features/conversation-cards.md#cloud-browser-session-preview),
+  [MCP elicitation](../features/conversation-cards.md#mcp-form-elicitation-requests),
+  [one-run Gmail attachment](../features/conversation-cards.md#one-run-gmail-attachments),
+  and [Codex usage reset](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)
+  cards.
 
 ## Content reads
 
@@ -167,7 +189,7 @@ centers `Loading image…`, `Loading video…`, `Loading PDF…`, or
 `260dp` width if needed). Announce the active label politely once at `250ms` on
 entry or pager settle. Adjacent pager placeholders stay static and silent. On
 iOS, media viewers instead show a quiet inline spinner with `Loading result…`
-(images, PDFs, and files) or `Loading page…` (hosted web previews), or a
+(images, audio, PDFs, and files) or `Loading page…` (hosted web previews), or a
 centered spinner over the video and adjacent image-pager stages.
 
 ### Refresh priority
@@ -196,10 +218,11 @@ centered spinner over the video and adjacent image-pager stages.
   `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `44dp`
   tool tile placeholders (`27%` corners, `12dp` gap) and `24dp` detail title
   bars.
-- **Shimmer (shared):** Every skeleton block on screen shimmers as one: a soft
-  band of the page's `Background` (`40%` width, `60%` lift), slanted `12°`,
-  crosses all blocks together every `1.6s`, aligned so separate blocks share
-  one band. With reduced motion nothing travels: on Android blocks stay static
+- **Shimmer (shared):** A soft band of the page's `Background` (`40%` width,
+  `60%` lift), slanted `12°`, sweeps across skeleton blocks every `1.6s` (on
+  Android, separate blocks read one shared clock in window coordinates so they
+  share one band; on iOS, each skeleton group runs a `1.6s` masked linear
+  sweep). With reduced motion nothing travels: on Android blocks stay static
   with no shimmer band or opacity pulse (on iOS they breathe between `100%` and
   `70%` opacity over `2s`).
 - **Platform differences (Loading and progress):**
@@ -208,9 +231,8 @@ centered spinner over the video and adjacent image-pager stages.
     (`4dp` height, `2dp` corners, `Primary` ink active / `SecondaryContainer`
     track, `>= 3:1` contrast) at the top content edge without consuming layout
     height or touches (below app bar or filter strip; below panel title in
-    Mail), fading in over `150ms` decelerating and out over `150ms`
-    accelerating (static at reduced motion) with a read-specific accessibility
-    label.
+    Mail), fading in and out over `150ms` (`press`, static at reduced motion)
+    with a read-specific accessibility label.
   - **iOS:** Chat first-load skeletons reveal after `100ms`; list, sheet, and
     card inline reads use a quiet muted spinner + label row, and in-flow
     status/problem lines use a hairline status banner card (never red, never
@@ -219,9 +241,10 @@ centered spinner over the video and adjacent image-pager stages.
 
 ### Empty and failure presentation
 
-Center full-page empty and terminal-load-failure states horizontally inside the
-content region (on Android, `16dp` vertical padding with remaining vertical
-space split `2:3` above/below; start-aligned inside panels). Workspace search
+Center empty and terminal-load-failure states horizontally and vertically inside
+their available content or panel bounds (with `16dp` vertical padding on Android
+read-failure and empty views, and `24`-unit padding on the shared empty-state
+layout). Workspace search
 empty states without a catalog header use `24`-unit bottom list padding
 measured below the shared category strip so equivalent empty states stay
 aligned across category switches.
@@ -286,7 +309,7 @@ safe-reconciliation exceptions:
 | [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                               | Original OAuth or device-code attempt and confirmed account receipt.                                                               |
 | [Cloud Browser input requests](../features/conversation-cards.md#cloud-browser-input-requests)                                                                                                                                                   | Keep `Check status` while server-reported `Applying` continues.                                                                    |
 | [Mail draft send and delete](../features/mail-review.md)                                                                                                                                                                                         | Reconcile with `Check status` while Send/Delete remain locked; confirm Outlook deletes via post-delete readback.                   |
-| [For You custom directions](../features/for-you.md#directions-and-send-outcomes)                                                                                                                                                                 | Reconcile original destination/message under ongoing backoff while locked; resend only while identifiers still prevent duplicates. |
+| [For You custom directions](../features/for-you.md#directions-and-send-outcomes)                                                                                                                                                                 | Reconcile original destination/message while locked (under ongoing backoff on Android; single deduplicated attempt on iOS); resend only while identifiers still prevent duplicates. |
 
 Ordinary [conversation action
 cards](../features/conversation-cards.md#conversation-action-cards)
@@ -348,9 +371,9 @@ silent.
   - Finished-action feedback expires after `6s` idle while visible, pausing
     during touch interaction, VoiceOver, or backgrounding and restarting after
     presentation handoff or foregrounding.
-  - Direct Archive or Unarchive Undo follows an automatic return from an open
-    chat to the list (reopening the chat with its draft if undone immediately)
-    and announces reversal with one plain `"Undone"` confirmation.
+  - Archiving an open chat returns automatically to the list (with immediate
+    Undo reopening the chat and its draft); both Archive and Unarchive Undo
+    announce reversal with one plain `"Undone"` confirmation.
 
 ## Error copy and formatting
 

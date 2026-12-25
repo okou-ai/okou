@@ -46,8 +46,13 @@ async fn run_discovery_failure(
     .with_cli_exit_code(1)
     .with_failure_detail_source(FailureDetailSource::CodexJsonl);
     diagnostic.failure_reason = reason;
-    overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
-    overrides.push_read_file_result(Ok(Some(error.as_bytes().to_vec())));
+    let report = guest_contracts::failure_report::GuestFailureReport::new(
+        context.run_id.to_string(),
+        Some(error),
+        Some(diagnostic),
+    )
+    .unwrap();
+    overrides.push_read_file_result(Ok(Some(report.encode().unwrap())));
     let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
 
     let outcome = run_with_network_snapshot(&factory, &context, &config, snapshot).await;
@@ -190,8 +195,13 @@ async fn codex_deferred_completion_handoff_patches_reclassified_reason_and_prese
         }
         .encode(&context.run_id.to_string(), &context.sandbox_token)
         .unwrap();
-        overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
-        overrides.push_read_file_result(Ok(Some(b"workspace routing discovery failed".to_vec())));
+        let report = guest_contracts::failure_report::GuestFailureReport::new(
+            context.run_id.to_string(),
+            Some("workspace routing discovery failed"),
+            Some(diagnostic),
+        )
+        .unwrap();
+        overrides.push_read_file_result(Ok(Some(report.encode().unwrap())));
         overrides.push_read_file_result(Ok(Some(staged)));
         let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
 

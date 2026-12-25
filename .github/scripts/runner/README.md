@@ -70,10 +70,9 @@ also needs `COMPILED_RUNNER_PATH` and `FRESH_METADATA_PATH`. Invalid build
 inputs fail the command. Per-object transfer failures are logged and allow
 compilation to proceed. See [Guest binary reuse](../../../docs/runner/runner-multi-architecture.md#guest-binary-reuse).
 
-Run the retained affected suites in `../tests/` through their shell entry points.
-The shard manifest registers those suites; native/image execution remains in the
-PR pipeline. Follow the [GitHub scripts standard](../../../docs/github-scripts.md)
-when changing callers, copied tools, hashed inputs, selectors or command contracts.
+Native and image execution remain in the PR pipeline. Follow the
+[GitHub scripts standard](../../../docs/github-scripts.md) when changing callers,
+copied tools, hashed inputs, selectors or command contracts.
 
 `run-native-test.py <local-executable> <user@host> </tmp/path> <command> [args...]`
 owns the local lifetime of the rootfs process, host CPU fairness and Guest RPC
@@ -108,7 +107,7 @@ termination time. Cancellation interrupts an in-flight directory removal.
 The final request then gets two seconds to remove the executable and any
 unconfirmed upload directory, plus termination time. Unconfirmed cleanup
 warns without replacing the original exit status. A disconnected host may
-still finish a request later. Run the local staging suite with Bash, jq and yq v4.
+still finish a request later.
 
 ## Runner host architecture probe
 

@@ -7,8 +7,7 @@ import ai.okou.android.chat.isAutoDefaultModel
 import ai.okou.android.errorResponse
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.inTag
-import ai.okou.android.preferences.DebugRunDuration
-import ai.okou.android.preferences.MemberPreferencesUpdate
+import ai.okou.android.preferences.*
 import ai.okou.android.pressSystemBack
 import ai.okou.android.state.SettingsDestination
 import android.content.Intent
@@ -203,7 +202,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
                     requestGate.hold(10)
                     null
                 }
-                "/api/me/3rd-party-subscriptions" -> jsonResponse("""{"subscriptions":[]}""")
+                "/api/me/3rd-party-subscriptions" -> """{"subscriptions":[]}""".toJsonResponse()
                 else -> null
             }
         }
@@ -256,16 +255,15 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
                 "/api/v2/models" ->
                     if (failNextCatalog.getAndSet(false)) {
                         errorResponse("BAD_REQUEST", "Unavailable", 400)
-                    } else jsonResponse(if (linked.get()) claude else auto)
+                    } else (if (linked.get()) claude else auto).toJsonResponse()
                 "/api/me/3rd-party-subscriptions" ->
-                    jsonResponse("""{"subscriptions":[${if (linked.get()) item else ""}]}""")
+                    """{"subscriptions":[${if (linked.get()) item else ""}]}""".toJsonResponse()
                 route -> {
                     val token = if (rejected.get()) "new-attempt" else "original"
-                    jsonResponse(
-                        """{"sessionToken":"$token","type":"claude-code","status":"pending","scope":"personal","browserUrl":"${authUrl(token)}","expiresIn":300}""",
-                    )
+                    """{"sessionToken":"$token","type":"claude-code","status":"pending","scope":"personal","browserUrl":"${authUrl(token)}","expiresIn":300}"""
+                        .toJsonResponse()
                 }
-                "$route/cancel" -> jsonResponse("""{"status":"cancelled"}""")
+                "$route/cancel" -> """{"status":"cancelled"}""".toJsonResponse()
                 "$route/complete" -> {
                     val body = request.body.readUtf8()
                     if (!rejected.getAndSet(true)) {
@@ -274,7 +272,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
                     } else {
                         check(body.contains("new-attempt") && body.contains("pasted-code"))
                         linked.set(true)
-                        jsonResponse("""{"status":"complete","provider":$item,"created":true}""")
+                        """{"status":"complete","provider":$item,"created":true}""".toJsonResponse()
                     }
                 }
                 "/api/me/model-provider-accounts/$id" -> {
@@ -312,8 +310,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         waitIdle("Connected subscription updates the workspace model") {
             models.state.value.selectedModel == "claude-test"
         }
-        val more = hasContentDescription("More actions for Claude, claude@example.com")
-        node(more).scrollAndClick()
+        node(hasContentDescription("More actions for Claude, claude@example.com")).scrollAndClick()
         awaitClick("Disconnect")
         awaitShown("Disconnect Claude account?")
         assertTrue(linked.get())
@@ -365,7 +362,7 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         val catalog = modelCatalog("recovery-replacement", "Replacement model", "codex")
         interceptCommands { request ->
             when (request.requestUrl?.encodedPath) {
-                "/api/v2/models" -> jsonResponse(catalog)
+                "/api/v2/models" -> catalog.toJsonResponse()
                 "/api/chat-threads/$CHAT_PERSONAL/model-selection" -> {
                     savingGate.hold(10)
                     MockResponse().setResponseCode(204)
@@ -489,25 +486,26 @@ internal class SettingsFeedbackRootTest : SettingsFeedbackRootFixture() {
         fun withNeon(wire: String) =
             wire.replace(""""selectedModel":null""", """"selectedModel":"gemini-4-neon"""")
         val selectedPersonal = withNeon(chatEventWire())
-        val modelSelectedEvent =
-            withNeon(
-                chatEventWire(
-                    id = "88888888-8888-4888-8888-888888888888",
-                    seq = 24,
-                    kind = "model_selection_updated",
-                ),
+        val event =
+            chatEventWire(
+                id = "88888888-8888-4888-8888-888888888888",
+                seq = 24,
+                kind = "model_selection_updated",
             )
+        val modelSelectedEvent = withNeon(event)
         app.transport.events = { request ->
             val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLong()
             when {
-                since == null -> jsonResponse("""{"events":[$selectedPersonal],"hasMore":false}""")
-                since < 24L -> jsonResponse("""{"events":[$modelSelectedEvent],"hasMore":false}""")
-                else -> jsonResponse("""{"events":[],"hasMore":false}""")
+                since == null ->
+                    """{"events":[$selectedPersonal],"hasMore":false}""".toJsonResponse()
+                since < 24L ->
+                    """{"events":[$modelSelectedEvent],"hasMore":false}""".toJsonResponse()
+                else -> """{"events":[],"hasMore":false}""".toJsonResponse()
             }
         }
         val neonCatalog = modelCatalog("gemini-4-neon", "Gemini 4 Neon", "antigravity")
         interceptCommands { request ->
-            if (request.requestUrl?.encodedPath == "/api/v2/models") jsonResponse(neonCatalog)
+            if (request.requestUrl?.encodedPath == "/api/v2/models") neonCatalog.toJsonResponse()
             else null
         }
         app.transport.setChatHistory(RecoveryApi.input(), RecoveryApi.failure("usage_limit"))

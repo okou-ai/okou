@@ -17,9 +17,11 @@ export async function openMessageFile(
   {
     host = "localhost",
     relatedFiles = [],
+    featureSwitches,
   }: {
     host?: string;
     relatedFiles?: readonly ChatThreadArtifactFile[];
+    featureSwitches?: Parameters<typeof setupPage>[0]["featureSwitches"];
   } = {},
 ) {
   mockAttachmentChat(context, {
@@ -43,6 +45,7 @@ export async function openMessageFile(
   await setupPage({
     context,
     host,
+    featureSwitches,
     path: chatPath,
   });
   click(await findNamedLink("Inspect attachment"));

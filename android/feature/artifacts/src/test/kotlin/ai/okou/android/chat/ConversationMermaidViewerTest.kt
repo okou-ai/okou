@@ -4,8 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactPreviewFixture
 import android.app.Activity
 import android.content.Intent
-import android.graphics.BitmapFactory
-import android.graphics.Color
+import android.graphics.*
 import android.net.Uri
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
@@ -78,23 +77,19 @@ internal class ConversationMermaidViewerTest : ArtifactPreviewFixture() {
             )
         assertEquals(Intent.ACTION_SEND, send.action)
         assertEquals("image/png", send.type)
-        assertEquals(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        val actual =
             send.flags and
-                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
-        )
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        assertEquals(Intent.FLAG_GRANT_READ_URI_PERMISSION, actual)
         val uri =
             checkNotNull(
                 IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java),
             )
         assertEquals(authority, uri.authority)
         assertEquals(uri, send.clipData?.getItemAt(0)?.uri)
-        val png =
-            checkNotNull(
-                activity.contentResolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it)
-                },
-            )
+        val pngOrNull =
+            activity.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+        val png = checkNotNull(pngOrNull)
         assertTrue(png.sameAs(checkNotNull(visit.image)))
     }
 

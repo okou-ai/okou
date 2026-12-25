@@ -10,9 +10,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.*
 import java.util.concurrent.ConcurrentHashMap
-import java.util.zip.GZIPOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import java.util.zip.*
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
@@ -108,9 +106,7 @@ internal fun buildDeclaredBombTarGzBytes(): ByteArray =
 
 internal fun TemporaryFolder.createSqliteFile(name: String, vararg statements: String): File {
     val file = File(newFolder(), name)
-    BundledSQLiteDriver().open(file.path).use { connection ->
-        for (sql in statements) connection.execSQL(sql)
-    }
+    BundledSQLiteDriver().open(file.path).use { for (sql in statements) it.execSQL(sql) }
     return file
 }
 
@@ -144,19 +140,18 @@ internal class ArtifactFileRoutes(private val api: ChatListApiFixture) {
         val detailJson =
             """{"id":"$id","title":"$filename","kind":"file","createdAt":"$date","updatedAt":"$date","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"$fileId","filename":"$filename","contentType":"$contentType","size":$size,"url":"$fileUrl","previewImageUrl":null}}"""
         routes["/api/artifacts/catalog/$id"] = {
-            if (deny()) MockResponse().setResponseCode(403) else jsonResponse(detailJson)
+            if (deny()) MockResponse().setResponseCode(403) else detailJson.toJsonResponse()
         }
         if (ref != null) {
             val dl = api.server.url(path)
             val refJson =
                 """{"artifactId":"$id","url":"$dl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$dl","downloadAllowed":$downloadAllowed,"filename":"$filename","contentType":"$refContentType","target":{"kind":"file","id":"$fileId"}}"""
-            routes["/api/artifact-references/$ref"] = { jsonResponse(refJson) }
+            routes["/api/artifact-references/$ref"] = { refJson.toJsonResponse() }
             if (downloadPath != null) {
                 val downloadUrl = api.server.url(downloadPath)
                 routes["/api/artifact-references/$ref/download"] = {
-                    jsonResponse(
-                        """{"kind":"file","filename":"$filename","contentType":"$refContentType","url":"$downloadUrl"}""",
-                    )
+                    """{"kind":"file","filename":"$filename","contentType":"$refContentType","url":"$downloadUrl"}"""
+                        .toJsonResponse()
                 }
                 routes[downloadPath] = downloadBody ?: { bytesResponse(bytes) }
             }
@@ -168,9 +163,7 @@ internal class ArtifactFileRoutes(private val api: ChatListApiFixture) {
 
     fun installOn(target: ChatListApiFixture = api) {
         val previous = target.commandResponse
-        target.commandResponse = { request ->
-            resolve(request.requestUrl?.encodedPath) ?: previous(request)
-        }
+        target.commandResponse = { resolve(it.requestUrl?.encodedPath) ?: previous(it) }
     }
 }
 
@@ -189,15 +182,13 @@ internal fun withArtifactCatalog(
             ChatListApiFixture().use { api ->
                 configure(api)
                 val owners = ViewModelStore()
-                val model =
-                    owners.own(
-                        "catalog",
-                        ArtifactCatalogModel(
-                            api.service.artifacts,
-                            unavailableThreads = unavailableThreads,
-                            sessionFailure = onSessionFailure,
-                        ),
+                val artifactCatalogModel =
+                    ArtifactCatalogModel(
+                        api.service.artifacts,
+                        unavailableThreads = unavailableThreads,
+                        sessionFailure = onSessionFailure,
                     )
+                val model = owners.own("catalog", artifactCatalogModel)
                 val jobs = owners.viewModelScopeJobs()
                 try {
                     if (activate) {
@@ -239,9 +230,9 @@ internal fun withArtifactCatalogFixture(
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal fun withArtifactFileCatalog(
+    setup: ArtifactFileRoutes.() -> Unit,
     unavailableThreads: Flow<Set<String>> = emptyFlow(),
     query: ArtifactQuery? = null,
-    setup: ArtifactFileRoutes.() -> Unit,
     seedCache: suspend (ArtifactService) -> Unit = {},
     block: suspend TestScope.(ArtifactCatalogModel) -> Unit,
 ) =
@@ -249,8 +240,7 @@ internal fun withArtifactFileCatalog(
         unavailableThreads = unavailableThreads,
         query = query,
         configure = { api, _ -> ArtifactFileRoutes(api).apply(setup).installOn(api) },
-        block = { api, _, model ->
-            seedCache(api.service.artifacts)
-            block(model)
-        },
-    )
+    ) { api, _, model ->
+        seedCache(api.service.artifacts)
+        block(model)
+    }

@@ -60,9 +60,7 @@ internal abstract class InlineImageRootTestFixture : ArtifactCatalogRootTestFixt
     protected fun awaitThumbnail(source: String) =
         compose
             .waitUntil(8_000) { currentThumbnail(source) != null }
-            .let {
-                checkNotNull(currentThumbnail(source))
-            }
+            .let { checkNotNull(currentThumbnail(source)) }
 
     protected fun awaitThumbnailReplaced(source: String, previous: Any?) =
         compose.waitUntil(8_000) { currentThumbnail(source)?.let { it !== previous } == true }
@@ -172,12 +170,11 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         desc("Copy reply").assertDisplayedAndClick()
         val clipboard = compose.activity.clipboardManager()
         compose.waitUntil(5_000) { clipboard.primaryClip != null }
-        assertEquals(
+        val expected =
             "Rollout checks\n\n• Build complete\n• Tests passed\n" +
                 "${fixture.readyAlt} [${BuildConfig.WEB_ORIGIN.trimEnd('/')}$ready]\n\n" +
-                "Evidence\tNote\nLinked chart [$outer]\t${fixture.deniedAlt}",
-            clipboard.primaryClip?.getItemAt(0)?.text?.toString(),
-        )
+                "Evidence\tNote\nLinked chart [$outer]\t${fixture.deniedAlt}"
+        assertEquals(expected, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals(references, fixture.references.toList())
         assertTrue(fixture.originals.isEmpty())
         assertMissing("Reply copied")
@@ -535,19 +532,15 @@ internal class ConversationInlineImageRootTest : InlineImageRootTestFixture() {
         val table = buildString {
             appendLine("| A | B | C | D | E |")
             appendLine("| --- | --- | --- | --- | --- |")
-            for (row in names.chunked(5)) {
-                appendLine(
-                    row.joinToString(" | ", "| ", " |") { name ->
-                        "![Table cell $name](${app.fixture.server.url("/inline-thumbnail/$name")})"
-                    },
-                )
-            }
+            for (row in names.chunked(5)) appendLine(
+                row.joinToString(" | ", "| ", " |") { name ->
+                    "![Table cell $name](${app.fixture.server.url("/inline-thumbnail/$name")})"
+                },
+            )
         }
         val fixture = installInlineImage { table }
         val loaded = loadedImage("Table cell ", substring = true)
-        compose.waitUntil(10_000) {
-            nodeCount(loaded) == names.size
-        }
+        compose.waitUntil(10_000) { nodeCount(loaded) == names.size }
         assertEquals(names.sorted(), fixture.thumbnails.sorted())
     }
 
@@ -657,11 +650,9 @@ internal class ConversationInlineCoverRootTest : InlineImageRootTestFixture() {
     fun deniedCoverTransferLeavesTheSeparatelyAuthorizedOriginalAvailable() {
         val cover = "unavailable-cover.png"
         val (fixture, _) =
-            installCover(
-                { earlierReference },
-                { "/inline-thumbnail/$cover" },
-                configure = { deniedExternalFilename = cover },
-            )
+            installCover({ earlierReference }, { "/inline-thumbnail/$cover" }) {
+                deniedExternalFilename = cover
+            }
         openFallbackViewer("Comparison") {
             assertEquals(listOf(cover), fixture.thumbnails.toList())
             assertTrue(fixture.originals.isEmpty())

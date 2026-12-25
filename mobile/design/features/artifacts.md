@@ -210,8 +210,9 @@ failures.
     content.
 - **iOS:**
   - **Modal sheet presentation:** Every artifact preview opens in a native modal
-    navigation sheet with an inline filename title and trailing `x` close button
-    rather than a bottom-rise full-screen page or `840dp` two-pane split.
+    navigation sheet with an inline filename title and trailing `x` close button.
+    Use the system page size for documents and attachments so iPad previews
+    can use the wider reading area.
   - **Direct toolbar actions (no overflow menu):** Places contextual icon
     buttons directly before the trailing `x`: `copy` (accessible label
     `Copy content`) for ready text documents, `share` (`Share or save to Files`
@@ -219,9 +220,8 @@ failures.
     share or save`, spinning with `Downloading file` while fetching) when a
     shareable file is not yet cached locally, and `chevron-left` /
     `chevron-right` (`Previous image` / `Next image`) for multi-image galleries.
-    Preview-only ZIP archives and preview-only videos hide the download/share
-    button when download is disallowed (preview-only images, PDFs, and
-    documents are currently rejected on download rather than opened on iOS).
+    Preview-only results open in the same viewers with no original download
+    or file sharing action. Readable text keeps `Copy content`.
     `Details` and `View source conversation` are not currently shipped on iOS.
   - **Hosted websites & covers:** Hosted websites render live inside an embedded
     ephemeral web viewer (see
@@ -235,9 +235,10 @@ failures.
     currently differs from Android: iOS displays `Loading result…` (and
     `Loading page…` over hosted web views), `Unable to open result` with an
     outline `Retry` button (plus `Open in browser` for hosted sites),
-    `Preview unavailable` (`Share this file or save it to Files to open it in
-    another app.`) when Quick Look cannot open a file, and `You do not have
-    permission to view this result.` on access refusal.
+    `Preview unavailable` when Quick Look cannot open a file (with `Share this
+    file or save it to Files to open it in another app.` only when export is
+    allowed), and `You do not have permission to view this result.` on access
+    refusal.
 
 ## Continuous browsing
 
@@ -440,8 +441,8 @@ conversation's [composer draft](composer.md#quoted-passages).
   - Verify inline filename title, direct toolbar icons (`Copy content`,
     `Share or save to Files` / `Download file to share or save` /
     `Share website link`, `chevron-left`/`chevron-right` for image galleries,
-    trailing `x`), and preview-only ZIP archives and videos hiding
-    download/share when disallowed.
+    trailing `x`), and preview-only files hiding download/share while
+    keeping permitted reading and copy actions.
   - Verify embedded ephemeral web viewer for hosted websites, off-screen
     website cover snapshots on chat cards, `File details unavailable`
     disclosure, image-only pager with `2 / 5` count on uploaded attachments

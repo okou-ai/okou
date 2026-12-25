@@ -3,7 +3,7 @@ package ai.okou.android
 import ai.okou.android.chat.*
 import ai.okou.android.designsystem.components.statusandfeedback.OkouLoadingMark
 import ai.okou.android.designsystem.components.statusandfeedback.OkouRunningSpinner
-import ai.okou.android.state.DirectoryOpeningRow
+import ai.okou.android.state.DirectoryOpeningRow as OpeningRow
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -111,9 +111,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     fun keepsKeyboardFocusMovedWhileTheDirectoryIsLoading() = compose.withKeyboardInput {
         var loaded by mutableStateOf(false)
         val returnFocus = pendingReturn()
-        compose.setContent {
-            Directory(loaded, returnFocus, hasRow = loaded)
-        }
+        compose.setContent { Directory(loaded, returnFocus, hasRow = loaded) }
 
         compose.onRoot().press(Key.Tab)
         tag("fallback").assertIsFocused().press(Key.Tab)
@@ -285,9 +283,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                 )
             val missingHitId = "00000000-0000-4000-8000-000000000099"
             var visit by
-                mutableStateOf(
-                    awaitingFindVisit("Launch marker", missingHitId, DirectoryOpeningRow(1, 0)),
-                )
+                mutableStateOf(awaitingFindVisit("Launch marker", missingHitId, OpeningRow(1, 0)))
             var showingFind by mutableStateOf(true)
             var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
             compose.setOkouContent {
@@ -305,8 +301,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             }
             compose.runOnIdle {
                 visit =
-                    awaitingFindVisit("Unmatched keyword", missingHitId, DirectoryOpeningRow(1, 0))
-                        .apply { hydrateSnapshot(transcript, rows, false, null) }
+                    awaitingFindVisit("Unmatched keyword", missingHitId, OpeningRow(1, 0)).apply {
+                        hydrateSnapshot(transcript, rows, false, null)
+                    }
                 showingFind = true
             }
             waitIdle(5_000) { visit.results?.isEmpty() == true }
@@ -319,9 +316,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
         val workflowFocus = pendingReturn()
         val connectorFocus = pendingReturn()
         val computersFocus = pendingReturn()
-        var workflowOpening: DirectoryOpeningRow? = DirectoryOpeningRow(3, 12)
-        var connectorOpening: DirectoryOpeningRow? = DirectoryOpeningRow(4, 24)
-        var computersOpening: DirectoryOpeningRow? = DirectoryOpeningRow(5, 36)
+        var workflowOpening: OpeningRow? = OpeningRow(3, 12)
+        var connectorOpening: OpeningRow? = OpeningRow(4, 24)
+        var computersOpening: OpeningRow? = OpeningRow(5, 36)
         lateinit var workflowPos: LazyListState
         lateinit var connectorPos: LazyListState
         lateinit var computersPos: LazyListState
@@ -349,9 +346,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
             assertEquals("row", workflowFocus.pending?.rowKey)
             assertEquals("row", connectorFocus.pending?.rowKey)
             assertEquals("row", computersFocus.pending?.rowKey)
-            assertEquals(DirectoryOpeningRow(3, 12), workflowOpening)
-            assertEquals(DirectoryOpeningRow(4, 24), connectorOpening)
-            assertEquals(DirectoryOpeningRow(5, 36), computersOpening)
+            assertEquals(OpeningRow(3, 12), workflowOpening)
+            assertEquals(OpeningRow(4, 24), connectorOpening)
+            assertEquals(OpeningRow(5, 36), computersOpening)
         }
 
         // Changing the search keyword cancels all three return focuses, clears opening rows,
@@ -396,13 +393,12 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                         Text("List content")
                     }
                 },
-                detail = { modifier ->
-                    expandHost = LocalWideDetailExpandHost.current
-                    Box(modifier.testTag("detail_pane").clickable { detailClicks++ }) {
-                        Text("Detail content")
-                    }
-                },
-            )
+            ) { modifier ->
+                expandHost = LocalWideDetailExpandHost.current
+                Box(modifier.testTag("detail_pane").clickable { detailClicks++ }) {
+                    Text("Detail content")
+                }
+            }
         }
 
         val host = checkNotNull(expandHost)
@@ -581,13 +577,12 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                         Text("List $count")
                     }
                 },
-                detail = { modifier ->
-                    var count by remember { mutableIntStateOf(0) }
-                    Box(modifier.testTag("detail_counter").clickable { count++ }) {
-                        Text("Detail $count")
-                    }
-                },
-            )
+            ) { modifier ->
+                var count by remember { mutableIntStateOf(0) }
+                Box(modifier.testTag("detail_counter").clickable { count++ }) {
+                    Text("Detail $count")
+                }
+            }
         }
 
         assertDisplayed("List 0")
@@ -636,13 +631,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
                     if (expanded) {
                         WorkspacePaneBack(WorkspacePane.Start) { expanded = false }
                     } else null,
-                expandedCodeContent = { modifier ->
-                    Box(modifier.background(Color.Blue).testTag("expanded_code"))
-                },
+                expandedCodeContent = { Box(it.background(Color.Blue).testTag("expanded_code")) },
                 list = { modifier -> Box(modifier.background(Color.Red).testTag("list_pane")) },
-                detail = { modifier ->
-                    Box(modifier.background(Color.Green).testTag("detail_pane"))
-                },
+                detail = { Box(it.background(Color.Green).testTag("detail_pane")) },
             )
         }
 
@@ -655,10 +646,9 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
 
         val frame = compose.onRoot().pixels()
         val revealed = frame[(frame.width * 0.02f).toInt(), frame.height / 2]
-        assertTrue(
-            "Expected live two-pane list underlay (red) to appear during drag, saw $revealed",
-            revealed.red > 0.75f && revealed.blue < 0.1f,
-        )
+        val message =
+            "Expected live two-pane list underlay (red) to appear during drag, saw $revealed"
+        assertTrue(message, revealed.red > 0.75f && revealed.blue < 0.1f)
 
         updateAndSettle { back.backCompleted() }
         tag("expanded_code").assertDoesNotExist()
@@ -673,7 +663,7 @@ internal class DirectoryReturnFocusTest : ActivityComposeFixture() {
     private fun awaitingFindVisit(
         query: String,
         focusedResult: String,
-        openingRow: DirectoryOpeningRow? = null,
+        openingRow: OpeningRow? = null,
     ) =
         ConversationFindVisit(
                 transcript = null,
@@ -713,7 +703,7 @@ private fun Directory(
             }
             Button(onClick = {}, modifier = Modifier.testTag("other")) { Text("Other action") }
             LazyColumn(state = position) {
-                if (hasRow) {
+                if (hasRow)
                     item(key = "row") {
                         Button(
                             onClick = {},
@@ -723,7 +713,6 @@ private fun Directory(
                             Text("Row")
                         }
                     }
-                }
             }
         }
     }

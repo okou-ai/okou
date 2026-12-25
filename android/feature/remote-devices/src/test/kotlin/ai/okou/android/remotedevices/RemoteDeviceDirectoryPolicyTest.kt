@@ -63,15 +63,14 @@ internal class RemoteDeviceDirectoryPolicyTest {
             assertEquals(listOf(host), approvals.getValue(owned).ownedDesktopHostIds)
             assertTrue(approvals.getValue(shared).ownedDesktopHostIds.isEmpty())
 
-            assertEquals(
+            val expectedValue =
                 listOf(
                     ServicePolicy(EXEC, ALLOW, execExpiry),
                     ServicePolicy(FS, ASK),
                     ServicePolicy(FORWARD, DENY),
                     ServicePolicy(DESKTOP, ALLOW),
-                ),
-                devices.getValue(owned).services,
-            )
+                )
+            assertEquals(expectedValue, devices.getValue(owned).services)
             val expected = RemoteDeviceResourcePolicy(ALLOW, resourceExpiry)
             assertEquals(expected, devices.getValue(owned).resourcePolicy)
             assertEquals(listOf(ServicePolicy(FS, ALLOW)), devices.getValue(shared).services)

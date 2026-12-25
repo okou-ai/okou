@@ -3,15 +3,13 @@ package ai.okou.android.state
 import ai.okou.android.*
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.chat.*
+import ai.okou.android.chat.WorkspaceSearchResults as Results
 import android.os.Bundle
-import android.view.inputmethod.EditorInfo
-import android.view.inputmethod.InputConnection
+import android.view.inputmethod.*
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -20,7 +18,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.platform.app.InstrumentationRegistry
@@ -84,7 +81,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 search = search,
                 ime = ime,
                 remote =
-                    WorkspaceSearchResults(
+                    Results(
                         keyword = "Release",
                         messages = SearchRead.Ready(emptyList()),
                         artifacts = SearchRead.Ready(hits),
@@ -110,7 +107,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
     fun searchDistinguishesWorkspacePreparationFromEmptyMessageResults() {
         val search = ChatSearchState("Release", type = WorkspaceSearchType.Messages)
         var preparation by mutableStateOf<SearchRead<Nothing>?>(SearchRead.Loading)
-        var remote by mutableStateOf<WorkspaceSearchResults?>(null)
+        var remote by mutableStateOf<Results?>(null)
         compose.setContent {
             TestSearchScreen(
                 state = ChatListUiState(),
@@ -126,9 +123,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         text("Searching messages…").assertIsDisplayed()
         idle { preparation = SearchRead.Failed }
         assertDisplayedWithout(unavailable, noMatches)
-        idle {
-            remote = WorkspaceSearchResults("Release", messages = SearchRead.Ready(emptyList()))
-        }
+        idle { remote = Results("Release", messages = SearchRead.Ready(emptyList())) }
         unavailable.assertDoesNotExist()
         noMatches.assertIsDisplayed()
     }
@@ -138,21 +133,14 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
     fun searchKeepsItsScrollOffsetAcrossMovingHeadingsAndPrepends() {
         val search = ChatSearchState("Release")
         val artifacts =
-            List(4) { index ->
-                SearchArtifactHit("file-$index", "Release file $index", ArtifactKind.File)
-            }
+            List(4) { SearchArtifactHit("file-$it", "Release file $it", ArtifactKind.File) }
         var artifactRead by mutableStateOf(SearchRead.Ready(artifacts.take(3)))
         var chats by mutableStateOf(emptyList<ConfirmedChat>())
         compose.setContent {
             TestSearchScreen(
                 state = readyChats(chats),
                 search = search,
-                remote =
-                    WorkspaceSearchResults(
-                        keyword = "Release",
-                        messages = SearchRead.Ready(emptyList()),
-                        artifacts = artifactRead,
-                    ),
+                remote = Results("Release", SearchRead.Ready(emptyList()), artifactRead),
                 openArtifact = true,
             )
         }
@@ -195,10 +183,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                     resolved.await()
                 },
                 remote =
-                    WorkspaceSearchResults(
-                        "Release",
-                        messages = SearchRead.Ready(listOf(message, otherMessage)),
-                    ),
+                    Results("Release", messages = SearchRead.Ready(listOf(message, otherMessage))),
             )
         }
         val row = text(knownChat.title!!)
@@ -239,11 +224,8 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                 state = list,
                 search = search,
                 ime = ime,
-                resolveMessageChats = { ids ->
-                    if (firstRead.isCompleted) ids else firstRead.await()
-                },
-                remote =
-                    WorkspaceSearchResults("Release", messages = SearchRead.Ready(listOf(hit))),
+                resolveMessageChats = { if (firstRead.isCompleted) it else firstRead.await() },
+                remote = Results("Release", messages = SearchRead.Ready(listOf(hit))),
             )
         }
         val progress = node(searchProgress)
@@ -274,7 +256,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val readClock = TestTimeSource()
         val startedAt = readClock.markNow()
         val remote =
-            WorkspaceSearchResults(
+            Results(
                 keyword = "Release",
                 messages = SearchRead.Retrying,
                 messagesReadStartedAt = startedAt,
@@ -310,14 +292,13 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         val message = SearchMessageHit(chat.id, 1, "Release reply", listOf(0..6))
         val workflow = SearchWorkflowHit("workflow", "release", "Release workflow", null, true)
         val messages = SearchRead.Ready(listOf(message))
-        val loaded = WorkspaceSearchResults(keyword = "Release", messages = messages)
+        val loaded = Results(keyword = "Release", messages = messages)
         var remote by mutableStateOf(loaded)
         var detailsOpen by mutableStateOf(false)
         restoration.setContent {
             val search = rememberChatSearchHost().visit
-            if (detailsOpen) {
-                OkouTheme(false) { Text("Workflow detail") }
-            } else {
+            if (detailsOpen) OkouTheme(false) { Text("Workflow detail") }
+            else
                 TestSearchScreen(
                     state = readyChats(listOf(chat)),
                     search = search,
@@ -325,7 +306,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
                     workflowResults = SearchRead.Ready(listOf(workflow)),
                     onOpenWorkflow = { detailsOpen = true },
                 )
-            }
         }
         val query = tag("chat_search_query")
         val result = text(workflow.title)
@@ -389,9 +369,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
             field.assert(hasText(query))
             assertEquals(originalTop, target.fetchSemanticsNode().boundsInRoot.top)
             if (replacementTitle != null) {
-                val restoredIndex = onIdle {
-                    currentSearch.position.firstVisibleItemIndex
-                }
+                val restoredIndex = onIdle { currentSearch.position.firstVisibleItemIndex }
                 idle {
                     dropTarget = true
                     currentSearch.position.requestScrollToItem(restoredIndex, 12)
@@ -415,7 +393,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         search: ChatSearchState,
         state: ChatListUiState = readyChats(),
         ime: TestImeController? = null,
-        remote: WorkspaceSearchResults? = null,
+        remote: Results? = null,
         workspacePreparation: SearchRead<Nothing>? = null,
         workflowResults: SearchRead<SearchWorkflowHit>? = null,
         resolveMessageChats: suspend (Set<String>) -> Set<String> = { it },
@@ -446,8 +424,7 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
     }
 
     private fun searchResult(id: String, title: String): ConfirmedChat {
-        val date = "2026-11-13T00:00:00Z"
-        return testConfirmedChat(id, title, sortAt = date, muted = null)
+        return testConfirmedChat(id, title, sortAt = "2026-11-13T00:00:00Z", muted = null)
     }
 
     private fun idle(block: () -> Unit) = compose.runOnIdle(block)
@@ -470,30 +447,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
     private val searchProgress =
         hasText("Searching messages…") and
             SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
-
-    @Test
-    fun restoredSelectionWaitsForTheJournalBody() {
-        val restoration = StateRestorationTester(compose)
-        var text by mutableStateOf<String?>("Journal-owned draft")
-        restoration.setContent {
-            DisposableEffect(Unit) { onDispose { text = null } }
-            val editing = rememberJournalEditor(text, "thread")
-            OkouTheme(false) {
-                OutlinedTextField(
-                    state = editing.state,
-                    enabled = text != null,
-                    modifier = Modifier.testTag("journal_editor"),
-                )
-            }
-        }
-        val field = tag("journal_editor")
-        field.performTextInputSelection(TextRange(7))
-        restoration.emulateSavedInstanceStateRestore()
-        field.assertIsNotEnabled()
-        idle { text = "Journal-owned draft" }
-        field.assertTextContains("Journal-owned draft")
-        assertEquals(TextRange(7), field.selectionRange())
-    }
 
     @Test
     fun recentConversationScrollRestoresAndOldPresentationIsEvicted() {
@@ -550,26 +503,22 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         var displayedPages by mutableStateOf(0 until 600)
         var showPreview by mutableStateOf(true)
         compose.setContent {
-            if (showPreview) {
+            if (showPreview)
                 history.Content { holder ->
-                    for (page in displayedPages) {
-                        key(page) {
-                            holder.SaveableStateProvider(page) {
-                                rememberScrollState()
-                                var restoreBrowserFocus by rememberSavedBoolean()
-                                if (page == 0) {
-                                    Button(onClick = { restoreBrowserFocus = true }) {
-                                        Text(
-                                            if (restoreBrowserFocus) "Restore browser focus"
-                                            else "Open browser",
-                                        )
-                                    }
+                    for (page in displayedPages) key(page) {
+                        holder.SaveableStateProvider(page) {
+                            rememberScrollState()
+                            var restoreBrowserFocus by rememberSavedBoolean()
+                            if (page == 0)
+                                Button(onClick = { restoreBrowserFocus = true }) {
+                                    Text(
+                                        if (restoreBrowserFocus) "Restore browser focus"
+                                        else "Open browser",
+                                    )
                                 }
-                            }
                         }
                     }
                 }
-            }
         }
         text("Open browser").performClick()
         idle { displayedPages = 599..599 }
@@ -580,89 +529,6 @@ internal class SavedUiStateTest : ActivityComposeFixture() {
         }
         assertDisplayed("Restore browser focus")
         idle { verifySavedState(compose.activity) }
-    }
-
-    @Test
-    fun aPendingComposingRegionDoesNotReplaceTheInsertedSuggestion() {
-        pendingImeUpdate { it.setComposingRegion(10, 15) }
-    }
-
-    @Test
-    fun aPendingSelectionDoesNotReplaceTheInsertedSuggestion() {
-        pendingImeUpdate { it.setSelection(10, 15) }
-    }
-
-    @Test
-    fun nativeEditsAndDeletionBeforeACompositionRemainObservable() {
-        val original = "Keep this draft"
-        val editor = JournalEditor(TextFieldState(original))
-        editor.recordCommittedText(original)
-        editor.state.edit { append("a") }
-        assertEquals(original + "a", editor.text)
-        editor.recordCommittedText(editor.text)
-        editor.state.edit { replace(original.length, length, "") }
-        assertEquals(original, editor.text)
-        editor.recordCommittedText(editor.text)
-        editor.select(TextRange(10, 15))
-        editor.adoptExternal(original, TextRange(original.length))
-        assertEquals(original, editor.text)
-        assertEquals(TextRange(10, 15), editor.selection)
-    }
-
-    private fun pendingImeUpdate(update: (InputConnection) -> Boolean) {
-        val original = "Keep this draft"
-        val expected = "$original\nReview the release."
-        var journal by mutableStateOf(original)
-        val ime = TestImeController()
-        compose.setContent {
-            val editor = rememberJournalEditor(journal, "thread")
-            LaunchedEffect(editor.state) {
-                snapshotFlow { editor.text }
-                    .collect { current ->
-                        if (current != journal) {
-                            editor.recordCommittedText(current)
-                            journal = current
-                        }
-                    }
-            }
-            OkouTheme(false) {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    Column {
-                        BasicTextField(state = editor.state, modifier = Modifier.testTag("draft"))
-                        Button(
-                            onClick = {
-                                val inserted =
-                                    ComposerInlineContent(editor.text)
-                                        .insertConversationFollowup("Review the release.")
-                                editor.replace(inserted.content.text, inserted.selection)
-                                journal = inserted.content.text
-                            },
-                        ) {
-                            Text("Use suggestion")
-                        }
-                    }
-                }
-            }
-        }
-        val draft = tag("draft")
-        draft.performClick()
-        draft.assertTextEquals(original).assertIsFocused()
-        val insert =
-            checkNotNull(
-                text("Use suggestion").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
-            )
-        idle {
-            val input = checkNotNull(ime.connection)
-            assertTrue(input.beginBatchEdit())
-            try {
-                assertTrue(update(input))
-                assertTrue(insert())
-            } finally {
-                input.endBatchEdit()
-            }
-        }
-        draft.assertTextEquals(expected).assertIsFocused()
-        idle { assertEquals(expected, journal) }
     }
 }
 

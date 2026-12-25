@@ -22,7 +22,7 @@ class ConversationModelChangesTest {
                 input(7, "five", "gpt-model", "priority"),
                 input(8, "six", "gpt-model"),
             )
-        assertEquals(
+        val expected =
             listOf(
                 null,
                 null,
@@ -32,9 +32,8 @@ class ConversationModelChangesTest {
                 HistoryModelChangeKind.Speed,
                 HistoryModelChangeKind.Speed,
                 HistoryModelChangeKind.FastMode,
-            ),
-            history.messages.map { it.modelChange?.kind },
-        )
+            )
+        assertEquals(expected, history.messages.map { it.modelChange?.kind })
         assertEquals("gpt-model", history.messages[4].modelChange?.selection?.selectedModel)
         assertTrue(checkNotNull(history.messages[4].modelChange).selection.fast)
         assertFalse(checkNotNull(history.messages.last().modelChange).selection.fast)
@@ -51,7 +50,7 @@ class ConversationModelChangesTest {
                 input(4, "rejected", "rejected", type = "input.rejected"),
                 input(5, "four", "next", "priority", type = "input.automation"),
             )
-        assertEquals(
+        val expected =
             listOf(
                 null,
                 null,
@@ -61,9 +60,8 @@ class ConversationModelChangesTest {
                     HistoryModelChangeKind.FastMode,
                     HistoryModelSelection("next", ChatArchiveChatThreadsItemServiceTier.PRIORITY),
                 ),
-            ),
-            history.messages.map { it.modelChange },
-        )
+            )
+        assertEquals(expected, history.messages.map { it.modelChange })
         assertNull(history.messages[3].runModel)
         assertEquals(listOf("Input 5"), history.messages.last().blocks.map { it.text })
     }
@@ -101,16 +99,15 @@ class ConversationModelChangesTest {
                 """{"type":"project","projectId":"$CHAT_PERSONAL","nameSnapshot":"Project"}""",
             )
         val message = projectEvents(event).messages.single()
-        assertEquals(
+        val expectedValue =
             listOf(
                 HistoryBlockKind.Text,
                 HistoryBlockKind.Reference,
                 HistoryBlockKind.Reference,
                 HistoryBlockKind.Reference,
                 HistoryBlockKind.Reference,
-            ),
-            message.blocks.map { it.kind },
-        )
+            )
+        assertEquals(expectedValue, message.blocks.map { it.kind })
         assertEquals("Review ", message.blocks.first().text)
         val expected = listOf(title, "Prior chat", "Template", "Project")
         assertEquals(expected, message.blocks.drop(1).map { it.title })
@@ -196,10 +193,8 @@ class ConversationModelChangesTest {
         assertEquals(HistoryBlockKind.Unsupported, noteBlock.kind)
         assertEquals(Json.parseToJsonElement(artifact).toString(), noteBlock.text)
         val restored = HistoryEvent.decode(event.archiveJson())
-        assertEquals(
-            Json.parseToJsonElement("""{"version":1,"parts":[$future,$feedback]}"""),
-            restored.userMessage,
-        )
+        val expected = Json.parseToJsonElement("""{"version":1,"parts":[$future,$feedback]}""")
+        assertEquals(expected, restored.userMessage)
         assertEquals(event.archiveJson(), restored.archiveJson())
     }
 
@@ -224,12 +219,8 @@ class ConversationModelChangesTest {
                     """{"userMessage":{"version":1,"parts":[{"type":"text","text":"rejected content"}]},"error":"Not admitted"}""",
                 revoke = "input",
             )
-        val stopped =
-            testHistoryEvent(
-                seq = 17,
-                type = "run.cancelled",
-                payload = """{"error":"Stopped by user"}""",
-            )
+        val jsonText = """{"error":"Stopped by user"}"""
+        val stopped = testHistoryEvent(seq = 17, type = "run.cancelled", payload = jsonText)
         val result = projectEvents(input, rejected, stopped)
         assertEquals(listOf("rejected", HISTORY_LAST_EVENT), result.messages.map { it.id })
         assertTrue(result.messages.first().rejected)
@@ -240,20 +231,11 @@ class ConversationModelChangesTest {
         val raw = projectEvents(input)
         assertEquals(HistoryBlockKind.Unsupported, raw.messages.single().blocks.last().kind)
         assertTrue(raw.messages.single().blocks.last().text.contains("future"))
-        val terminal =
-            testHistoryEvent(
-                seq = 17,
-                type = "run.completed",
-                payload = """{"content":"Final answer"}""",
-            )
-        val budget =
-            testHistoryEvent(
-                "budget",
-                7,
-                type = "input.budget",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"More budget"}]}}""",
-            )
+        val source = """{"content":"Final answer"}"""
+        val terminal = testHistoryEvent(seq = 17, type = "run.completed", payload = source)
+        val body =
+            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"More budget"}]}}"""
+        val budget = testHistoryEvent("budget", 7, type = "input.budget", payload = body)
         val content = projectEvents(budget, terminal)
         assertEquals(listOf("Final answer"), content.messages.flatMap { it.blocks }.map { it.text })
         val usage =
@@ -290,10 +272,9 @@ class ConversationModelChangesTest {
                 "[![Protected target]($external)]($protected)\n\n" +
                 "[![Temporary target]($external)]($temporary)\n\n" +
                 "[![]($protected)](https://example.com/notes)"
-        assertEquals(
-            "evidence.png [$external]\n\nevidence.png\n\nProtected target\n\nTemporary target\n\n$label",
-            conversationMarkdownForCopy(source, label, granted),
-        )
+        val expected =
+            "evidence.png [$external]\n\nevidence.png\n\nProtected target\n\nTemporary target\n\n$label"
+        assertEquals(expected, conversationMarkdownForCopy(source, label, granted))
         assertEquals(
             "Protected target [${BuildConfig.WEB_ORIGIN.trimEnd('/')}$protected]",
             conversationMarkdownForCopy(

@@ -103,11 +103,10 @@ internal class WorkspaceMenuMotionTest {
                         closes++
                         open = false
                     },
-                    back = {
-                        backs++
-                        open = false
-                    },
-                )
+                ) {
+                    backs++
+                    open = false
+                }
             }
 
             compose.onNodeWithText("First visit").assertIsDisplayed()
@@ -139,13 +138,12 @@ internal class WorkspaceMenuMotionTest {
             assertEquals(1, clicks)
             compose.runOnIdle {
                 val window = popupWindows().single()
-                for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
-                    assertTrue(
-                        window.dispatchKeyEvent(
-                            AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK),
-                        ),
-                    )
-                }
+                for (action in
+                    listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) assertTrue(
+                    window.dispatchKeyEvent(
+                        AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK),
+                    ),
+                )
             }
             assertEquals(1, backs)
             assertEquals(0, closes)
@@ -261,18 +259,17 @@ internal class WorkspaceMenuMotionTest {
     private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) =
         compose.setOkouContent {
             val wrapped: @Composable () -> Unit = { Box(Modifier.padding(24.dp)) { content() } }
-            if (keyboard) {
+            if (keyboard)
                 CompositionLocalProvider(
                     LocalPlatformAnimationScale provides scale,
                     LocalInputModeManager provides keyboardMode,
                     content = wrapped,
                 )
-            } else {
+            else
                 CompositionLocalProvider(
                     LocalPlatformAnimationScale provides scale,
                     content = wrapped,
                 )
-            }
         }
 
     private fun advanceAndSettle(millis: Long = 400) {

@@ -136,6 +136,8 @@
     <string name="computer_viewer_exit_fullscreen">退出全屏</string>
     <string name="computer_viewer_fit">还原</string>
     <string name="computer_viewer_keyboard">键盘</string>
+    <string name="computer_viewer_paste_too_long">无法发送文本，请分批粘贴较短内容。</string>
+    <string name="computer_viewer_paste_busy">正在处理先前输入，无法发送文本，请重试。</string>
     <string name="computer_viewer_touchpad">触控板</string>
     <string name="computer_viewer_touchpad_help">滑动移动指针，轻点单击，长按右键。</string>
     <string name="computer_viewer_mac_touchpad_help">长按拖移，双指轻点以右键单击，三指左右轻扫切换桌面。</string>

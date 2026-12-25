@@ -39,9 +39,7 @@ private fun jp(value: String) = JsonPrimitive(value)
 
 private fun withDefaultModel(
     block: suspend TestScope.(ChatListApiFixture, DefaultModelApiFixture) -> Unit,
-) = runChatApiTest { api ->
-    block(api, DefaultModelApiFixture(api))
-}
+) = runChatApiTest { api -> block(api, DefaultModelApiFixture(api)) }
 
 private fun TemporaryFolder.modelStore(scope: CoroutineScope) =
     DefaultModelStore(
@@ -66,8 +64,8 @@ private fun ChatListApiFixture.failWrites(
     val isPut = req.method == "PUT" && req.requestUrl?.encodedPath == PREF_PATH
     if (after) {
         val res = prev(req)
-        if (isPut && whenWrite()) jsonResponse("{}").setResponseCode(status) else res
-    } else if (isPut && whenWrite()) jsonResponse("{}").setResponseCode(status) else prev(req)
+        if (isPut && whenWrite()) "{}".toJsonResponse(status) else res
+    } else if (isPut && whenWrite()) "{}".toJsonResponse(status) else prev(req)
 }
 
 private fun DefaultModelApiFixture.setModelEffort(model: String, effort: String) {
@@ -355,12 +353,12 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
                 reopened.load(api.identity.copy(workspaceId = "other")).confirmed.selectedModel,
             )
             assertNull(reopened.load(api.identity.copy(userId = "other")).confirmed.selectedModel)
-            assertNull(
+            val actual =
                 reopened
                     .load(api.identity.copy(authorizationScope = "other-scope"))
                     .confirmed
-                    .selectedModel,
-            )
+                    .selectedModel
+            assertNull(actual)
             val m = model(api, reopened, identity = api.identity.copy(sessionId = "renewed"))
             val restored = m.await { it.record != null }
             assertEquals(GPT, restored.selectedModel)
@@ -418,7 +416,7 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         val reads = AtomicInteger()
         api.onCommand { req, prev ->
             if (req.requestUrl?.encodedPath == MODELS_PATH && reads.incrementAndGet() == 1)
-                jsonResponse("{}").setResponseCode(503)
+                "{}".toJsonResponse(503)
             else prev(req)
         }
         val m = model(api) { assertEquals(503, (it as ApiFailure.Http).status) }
@@ -649,10 +647,9 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
             m.showSettings(Dest.ModelAccounts)
             fixture.gptUltraAvailable = true
             m.showSettings(Dest.Overview)
-            assertTrue(
-                Effort.ULTRA in
-                    checkNotNull(m.await { it.effort == Effort.ULTRA }.selected).efforts,
-            )
+            val hasUltra =
+                Effort.ULTRA in checkNotNull(m.await { it.effort == Effort.ULTRA }.selected).efforts
+            assertTrue(hasUltra)
             assertTrue(fixture.writes.isEmpty())
         }
 
@@ -661,23 +658,21 @@ internal class DefaultModelSettingsTest : DefaultModelSettingsTestFixture() {
         ChatListApiFixture().use { api ->
             api.onCommand { req, prev ->
                 if (req.requestUrl?.encodedPath == MODELS_PATH) {
-                    jsonResponse(
-                        """{"preference":{"selectedModel":"auto","serviceTier":null,"modelSettings":{},"selectedImageModel":null,"updatedAt":null},"models":[{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},{"id":"okou-pro","name":"Okou Pro","shortName":"Okou Pro","provider":"built-in"},{"id":"gpt-5","name":"GPT 5","shortName":"GPT 5","provider":"codex"},{"id":"claude-sonnet","name":"Claude Sonnet","shortName":"Claude Sonnet","provider":"claude"},{"id":"gemini-3","name":"Gemini 3","shortName":"Gemini 3","provider":"antigravity"}]}""",
-                    )
+                    """{"preference":{"selectedModel":"auto","serviceTier":null,"modelSettings":{},"selectedImageModel":null,"updatedAt":null},"models":[{"id":"auto","name":"Okou","shortName":"Okou","provider":"built-in"},{"id":"okou-pro","name":"Okou Pro","shortName":"Okou Pro","provider":"built-in"},{"id":"gpt-5","name":"GPT 5","shortName":"GPT 5","provider":"codex"},{"id":"claude-sonnet","name":"Claude Sonnet","shortName":"Claude Sonnet","provider":"claude"},{"id":"gemini-3","name":"Gemini 3","shortName":"Gemini 3","provider":"antigravity"}]}"""
+                        .toJsonResponse()
                 } else prev(req)
             }
             val m = model(api)
             m.openOverview()
             val choices = checkNotNull(m.await { it.options != null }.options).choices
-            assertEquals(
+            val expected =
                 mapOf(
                     "okou-pro" to Provider.BUILT_IN,
                     "gpt-5" to Provider.CODEX,
                     "claude-sonnet" to Provider.CLAUDE,
                     "gemini-3" to Provider.ANTIGRAVITY,
-                ),
-                choices.associate { it.id to it.provider },
-            )
+                )
+            assertEquals(expected, choices.associate { it.id to it.provider })
         }
     }
 }
@@ -691,10 +686,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         val restoreGate = SuspendGate()
         val delayed =
             object : DataStore<Preferences> by prefs {
-                override val data =
-                    prefs.data.onEach {
-                        restoreGate.hold()
-                    }
+                override val data = prefs.data.onEach { restoreGate.hold() }
             }
         var reads = 0
         val service =
@@ -949,9 +941,7 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         assertEquals(CLAUDE, m.awaitSettled().selectedModel)
         requestGate.release.complete(Unit)
         val refreshed = m.await {
-            it.options?.choices?.any { choice ->
-                choice.id == GPT && choice.fastMultiplier == null
-            } == true
+            it.options?.choices?.any { it.id == GPT && it.fastMultiplier == null } == true
         }
         assertEquals(CLAUDE, refreshed.selectedModel)
         assertEquals(CLAUDE, store.load(api.identity).confirmed.selectedModel)

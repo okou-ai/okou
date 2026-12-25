@@ -6,6 +6,7 @@ import {
 import { mailDraftChangedEvent } from "@okouai/api-contracts/validators/realtime";
 import { screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { HttpResponse } from "msw";
 
 import {
   click,
@@ -816,6 +817,95 @@ test("A failed draft and an uncertain sending draft stay isolated while sibling 
   expect(new Set(mailbox.sends).size).toBe(4);
 });
 
+test.each(["missing", "duplicate"])(
+  "A %s receipt locks only the email with an uncertain outcome",
+  async (receipt) => {
+    const ids = [batchMailId(1), batchMailId(2)];
+    installBatchMailApi(
+      context,
+      ids.map((id, index) => {
+        return [id, batchGmailDraft(index + 1)] as const;
+      }),
+    );
+    context.mocks.api(mailContract.sendDrafts, ({ body, respond }) => {
+      return respond(200, {
+        results: [
+          { mailDraftId: body.mailDraftIds[0]!, outcome: "failed" },
+          ...(receipt === "duplicate"
+            ? [
+                {
+                  mailDraftId: body.mailDraftIds[1]!,
+                  outcome: "queued" as const,
+                },
+                {
+                  mailDraftId: body.mailDraftIds[1]!,
+                  outcome: "failed" as const,
+                },
+              ]
+            : []),
+        ],
+      });
+    });
+    installCapabilityChat({
+      events: completedConversation(
+        batchMailUrl(context, ids, "Unknown delivery"),
+      ),
+    });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      ...batchMailPageFixture(),
+    });
+    await readyChat();
+    const panel = await openBatch();
+    click(await findBatchSendButton(panel, "Send 2 emails"));
+    const dialog = await sendConfirmation(2);
+    click(await findMailButton("Send", dialog));
+    await findBatchStatus(panel, ids[0]!, "Failed");
+    await findBatchStatus(panel, ids[1]!, "Outcome unknown");
+    expectSelectionBlocked(batchRow(panel, ids[1]!), "Proposal 2");
+    expect(
+      within(batchRow(panel, ids[0]!)).getByRole("checkbox"),
+    ).toBeChecked();
+  },
+);
+
+test("A lost batch response releases confirmation but keeps every dispatched email locked", async () => {
+  const ids = [batchMailId(1), batchMailId(2)];
+  installBatchMailApi(
+    context,
+    ids.map((id, index) => {
+      return [id, batchGmailDraft(index + 1)] as const;
+    }),
+  );
+  // Transport loss has no typed HTTP response to return.
+  context.mocks.http.post("*/api/mail/drafts/send", () => {
+    return HttpResponse.error();
+  });
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl(context, ids, "Unknown delivery"),
+    ),
+  });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...batchMailPageFixture(),
+  });
+  await readyChat();
+  const panel = await openBatch();
+  click(await findBatchSendButton(panel, "Send 2 emails"));
+  const dialog = await sendConfirmation(2);
+  click(await findMailButton("Send", dialog));
+  for (const [index, id] of ids.entries()) {
+    await findBatchStatus(panel, id, "Outcome unknown");
+    expectSelectionBlocked(batchRow(panel, id), "Proposal " + (index + 1));
+  }
+  expect(dialog).not.toBeInTheDocument();
+});
+
 test("A partial send keeps an uncertain sending outcome unknown across close, reopen, and a read that still reports draft", async () => {
   const first = batchMailId(1);
   const uncertain = batchMailId(2);
@@ -1186,13 +1276,10 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   await expect(
     within(firstReview).findByText("Review Proposal 1"),
   ).resolves.toBeInTheDocument();
-  const scope = within(firstReview).getByLabelText("Permission scope");
-  click(scope);
-  click(await screen.findByText("Always allow for this recipient"));
-  expect(scope).toHaveTextContent("Always allow for this recipient");
-  const allow = await findMailButton("Allow and continue", firstReview);
-  click(allow);
-  click(allow);
+  click(await findMailButton("More options", firstReview));
+  const recipient = await screen.findByText("Always allow for this recipient");
+  click(recipient);
+  click(recipient);
   const recipientReview = await screen.findByRole("dialog", {
     name: "Review permissions",
   });
@@ -1202,10 +1289,7 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   expect(
     within(panel).getByRole("progressbar", { hidden: true }),
   ).toHaveAttribute("aria-valuenow", "0");
-  expect(
-    within(recipientReview).getByLabelText("Permission scope"),
-  ).toHaveTextContent("Just once");
-  click(await findMailButton("Allow and continue", recipientReview));
+  click(await findMailButton("Allow once", recipientReview));
   const secondReview = await screen.findByRole("dialog", {
     name: "Review permissions",
   });

@@ -2,7 +2,6 @@ import { command, computed, state } from "ccstate";
 import { createArtifactDiagramPreviewSignals } from "../artifact-diagram-preview.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { detach, Reason, resetSignal } from "../utils.ts";
-import { pageSignal$ } from "../page-signal.ts";
 import { refreshWorkspaceLayout$ } from "../chat-page/workspace-layout.ts";
 import {
   createCatalogArtifactPreviewSignals,
@@ -39,19 +38,22 @@ export function createArtifactCatalogSidebarSignals() {
     readOwner$,
   );
 
-  const close$ = command(({ get, set }) => {
-    set(resetOpenSignal$);
+  const close$ = command(({ set }, signal: AbortSignal) => {
+    // Reopening replaces a pending dismissal before its paint can commit.
+    const dismissal = set(resetOpenSignal$, signal);
     set(session$, null);
     set(detailRequest$, null);
     set(internalFullscreen$, false);
 
     set(imageCanvas.reset$);
     set(diagram.dispose$);
-    detach(
-      set(refreshWorkspaceLayout$, get(pageSignal$)),
-      Reason.DomCallback,
-      "catalog sidebar dismissal",
-    );
+    if (!dismissal.aborted) {
+      detach(
+        set(refreshWorkspaceLayout$, dismissal),
+        Reason.DomCallback,
+        "catalog sidebar dismissal",
+      );
+    }
   });
 
   return {
@@ -117,16 +119,13 @@ export function createArtifactCatalogSidebarSignals() {
     fullscreen$: computed((get) => {
       return get(internalFullscreen$);
     }),
-    toggleFullscreen$: command(({ get, set }) => {
+    toggleFullscreen$: command(async ({ set }, signal: AbortSignal) => {
+      signal.throwIfAborted();
       set(imageCanvas.reset$);
       set(internalFullscreen$, (fullscreen) => {
         return !fullscreen;
       });
-      detach(
-        set(refreshWorkspaceLayout$, get(pageSignal$)),
-        Reason.DomCallback,
-        "catalog sidebar fullscreen",
-      );
+      await set(refreshWorkspaceLayout$, signal);
     }),
     detail$: catalog.selectedArtifactDetail$,
     imageCanvas,

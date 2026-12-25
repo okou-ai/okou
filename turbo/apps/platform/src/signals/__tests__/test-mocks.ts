@@ -646,8 +646,8 @@ export function createTestMocks(getSignal: () => AbortSignal) {
       cookie: (cookie: string): void => {
         vi.spyOn(document, "cookie", "get").mockReturnValue(cookie);
       },
-      clipboardWriteText: (): ClipboardWriteMock => {
-        return mockClipboardWriteText();
+      clipboardWriteText: (error?: Error): ClipboardWriteMock => {
+        return mockClipboardWriteText(error);
       },
       clipboardWrite: (): ClipboardRichWriteMock => {
         return mockClipboardWrite();
@@ -1224,9 +1224,12 @@ function mockServiceWorker(signal: AbortSignal): BrowserServiceWorkerMock {
   };
 }
 
-function mockClipboardWriteText(): ClipboardWriteMock {
+function mockClipboardWriteText(error?: Error): ClipboardWriteMock {
   const writes: string[] = [];
   vi.spyOn(navigator.clipboard, "writeText").mockImplementation((text) => {
+    if (error) {
+      return Promise.reject(error);
+    }
     writes.push(text);
     return Promise.resolve();
   });
