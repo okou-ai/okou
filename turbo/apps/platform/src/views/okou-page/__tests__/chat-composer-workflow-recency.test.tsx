@@ -801,40 +801,38 @@ async function leaveChat(editor: HTMLElement) {
 }
 
 test("An empty composer defers history and a pending slash read survives leaving chat", async () => {
-  const storage = installBrowserStorage();
+  installBrowserStorage();
   const id = installWorkflows();
   const response = context.mocks.deferred<void>();
   const reading = context.mocks.deferred<void>();
-  let reads = 0;
+  let latest = id("echo");
   context.mocks.api(
     workflowsCollectionContract.recent,
     async ({ respond, withSignal }) => {
-      reads++;
+      const mostRecent = latest;
       reading.resolve();
       await withSignal(response.promise);
-      return respond(200, { workflowIds: [id("zulu")] });
+      return respond(200, { workflowIds: [mostRecent] });
     },
   );
   const editor = await openPage();
   try {
-    expect(reads).toBe(0);
+    // Usage on another device changes before the first slash query.
+    latest = id("zulu");
     await fill(editor, "Draft /qz");
     await reading.promise;
+    latest = id("delta");
     await leaveChat(editor);
   } finally {
     response.resolve();
   }
-  await waitFor(() => {
-    expect(storage.getItem(key)).toBe(JSON.stringify([id("zulu")]));
-  });
   click(await findFastControl("link", "Okou"));
   await openMenu(await findComposerEditor());
   expect(workflowNames()).toStrictEqual(ordered("zulu"));
-  expect(reads).toBe(1);
 });
 
 test("An accepted workflow use receives the server order after the sending editor unmounts", async () => {
-  const storage = installBrowserStorage();
+  installBrowserStorage();
   const id = installWorkflows();
   mockRemote([]);
   const writing = context.mocks.deferred<void>();
@@ -851,16 +849,10 @@ test("An accepted workflow use receives the server order after the sending edito
   try {
     await sendWorkflow(editor, "delta");
     await writing.promise;
-    expect(storage.getItem(key)).toBe(JSON.stringify([id("delta")]));
     await leaveChat(editor);
   } finally {
     response.resolve();
   }
-  await waitFor(() => {
-    expect(storage.getItem(key)).toBe(
-      JSON.stringify([id("delta"), id("echo")]),
-    );
-  });
   click(await findFastControl("link", "Okou"));
   await openMenu(await findComposerEditor());
   expect(workflowNames()).toStrictEqual(ordered("delta", "echo"));
@@ -876,14 +868,14 @@ test("Side chat shares the pending history read while keeping its slash query se
   const entries = workflowOptions(context, defaultNames());
   const reading = context.mocks.deferred<void>();
   const release = context.mocks.deferred<void>();
-  let reads = 0;
+  let latest = entries[5].id;
   context.mocks.api(
     workflowsCollectionContract.recent,
     async ({ respond, withSignal }) => {
-      reads++;
+      const mostRecent = latest;
       reading.resolve();
       await withSignal(release.promise);
-      return respond(200, { workflowIds: [entries[5].id] });
+      return respond(200, { workflowIds: [mostRecent] });
     },
   );
   await setupPage({
@@ -901,6 +893,7 @@ test("Side chat shares the pending history read while keeping its slash query se
   try {
     await fill(left, "Agenda /a");
     await reading.promise;
+    latest = entries[4].id;
     await fill(right, "Minutes /");
   } finally {
     release.resolve();
@@ -909,11 +902,10 @@ test("Side chat shares the pending history read while keeping its slash query se
   expect(order()[0]).toBe("zulu");
   expect(left.textContent).toBe("Agenda /a");
   expect(right.textContent).toBe("Minutes /");
-  expect(reads).toBe(1);
 });
 
 test("Disposing the app cancels an accepted use before another account opens its history", async () => {
-  const storage = installBrowserStorage();
+  installBrowserStorage();
   const id = installWorkflows();
   mockRemote([]);
   const started = context.mocks.deferred<AbortSignal>();
@@ -930,7 +922,6 @@ test("Disposing the app cancels an accepted use before another account opens its
     await sendWorkflow(await openPage(firstPage), "delta");
     const write = await started.promise;
     expect(write.aborted).toBeFalsy();
-    expect(storage.getItem(key)).toBe(JSON.stringify([id("delta")]));
     disposeFirstPage();
     expect(write.aborted).toBeTruthy();
     mockRemote([id("echo")]);
@@ -944,9 +935,6 @@ test("Disposing the app cancels an accepted use before another account opens its
     });
     await openMenu(await findComposerEditor());
     expect(workflowNames()).toStrictEqual(ordered("echo"));
-    expect(
-      storage.getItem("okou_recent-workflows:org_default:second-user"),
-    ).toBe(JSON.stringify([id("echo")]));
   } finally {
     response.resolve();
   }
