@@ -179,7 +179,10 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
 
     @Test
     fun composerOptionsTriggerUsesCurrentInputModeWhenEditorWasUnfocused() =
-        compose.withKeyboardInput {
+        withTouchMode(true) {
+            // Keep platform touch mode on so clearing focus does not auto-focus message_input
+            // while LocalInputModeManager exercises all four open/return mode combinations.
+            compose.activityRule.scenario.recreate()
             withDraftComposer(compose.activity, temporary.root) { model ->
                 var mode by mutableStateOf(InputMode.Keyboard)
                 lateinit var focus: FocusManager
@@ -195,12 +198,14 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
                 }
 
                 val trigger = tag("chat-options-button")
+                val editor = tag("message_input")
                 waitExists(hasTestTag("chat-options-button") and isEnabled())
                 for ((openMode, returnMode) in modeCombinations) {
                     compose.runOnIdle {
-                        focus.clearFocus(force = true)
                         mode = openMode
+                        focus.clearFocus(force = true)
                     }
+                    editor.assertIsNotFocused()
                     if (openMode == InputMode.Keyboard) {
                         trigger.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
                     } else {
@@ -211,6 +216,7 @@ internal class ComposerOptionsReturnFocusTest : ActivityFileFixture() {
                     dismissByDragHandle()
                     waitGone(hasTestTag("connector-sheet"))
                     compose.waitForIdle()
+                    editor.assertIsNotFocused()
                     if (returnMode == InputMode.Keyboard) {
                         trigger.assertIsFocused()
                     } else {
