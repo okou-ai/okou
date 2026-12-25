@@ -142,6 +142,8 @@
     <string name="computer_viewer_exit_fullscreen">Sair da tela cheia</string>
     <string name="computer_viewer_fit">Ajustar</string>
     <string name="computer_viewer_keyboard">Teclado</string>
+    <string name="computer_viewer_paste_too_long">Não foi possível enviar o texto. Cole um trecho mais curto.</string>
+    <string name="computer_viewer_paste_busy">Não foi possível enviar o texto enquanto entradas anteriores ainda estão sendo enviadas. Tente novamente.</string>
     <string name="computer_viewer_touchpad">Trackpad</string>
     <string name="computer_viewer_touchpad_help">Deslize para mover, toque para clicar e mantenha pressionado para o botão direito.</string>
     <string name="computer_viewer_mac_touchpad_help">Mantenha pressionado para arrastar. Toque com dois dedos para clicar com o botão direito. Deslize três dedos para alternar mesas.</string>

@@ -142,6 +142,8 @@
     <string name="computer_viewer_exit_fullscreen">Quitter le plein écran</string>
     <string name="computer_viewer_fit">Ajuster</string>
     <string name="computer_viewer_keyboard">Clavier</string>
+    <string name="computer_viewer_paste_too_long">Impossible d’envoyer le texte. Collez un extrait plus court.</string>
+    <string name="computer_viewer_paste_busy">Impossible d’envoyer le texte pendant le traitement des entrées précédentes. Réessayez.</string>
     <string name="computer_viewer_touchpad">Trackpad</string>
     <string name="computer_viewer_touchpad_help">Glissez pour déplacer, touchez pour cliquer, appuyez longuement pour un clic droit.</string>
     <string name="computer_viewer_mac_touchpad_help">Appui long pour faire glisser. Touchez à deux doigts pour le clic droit. Balayez à trois doigts pour changer de bureau.</string>

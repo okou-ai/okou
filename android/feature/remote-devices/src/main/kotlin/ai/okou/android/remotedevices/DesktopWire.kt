@@ -1,8 +1,11 @@
 package ai.okou.android.remotedevices
 
 import java.nio.ByteBuffer
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal const val Avc = 1
@@ -110,6 +113,19 @@ internal suspend fun ComputerStream.readDesktopPacket(
     }
 }
 
+internal sealed interface DesktopTextResult {
+    data object Accepted : DesktopTextResult
+
+    enum class Rejected : DesktopTextResult {
+        TooLong,
+        QueueBusy,
+    }
+}
+
+private const val MaxQueuedPackets = 128
+private const val TextBatchCodePoints = 256
+private const val MaxQueuedTextCodePoints = MaxQueuedPackets * TextBatchCodePoints
+
 /**
  * Transitions (clicks, keystrokes) are complete units. Video acknowledgements bypass input gating.
  */
@@ -124,10 +140,36 @@ private constructor(
         pixelScroll: Boolean,
     ) : this(display, pixelScroll, Outgoing())
 
-    // The writer and all per-display input handlers share the motion slot.
+    // The writer and all per-display input handlers share the motion slot and bounded queue.
     private class Outgoing {
-        val packets = Channel<Packet>(128)
+        val packets = ArrayDeque<Packet>()
         var lastMotion: Packet? = null
+        var queuedCodePoints = 0
+        var failure: SessionException? = null
+        var available: CompletableDeferred<Unit>? = null
+        var space: CompletableDeferred<Unit>? = null
+        val textRejections =
+            MutableSharedFlow<DesktopTextResult.Rejected>(
+                extraBufferCapacity = 1,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+            )
+
+        fun signalAvailable() {
+            available?.complete(Unit)
+            available = null
+        }
+
+        fun signalSpace() {
+            space?.complete(Unit)
+            space = null
+        }
+
+        fun fail(cause: SessionException) {
+            if (failure != null) return
+            failure = cause
+            signalAvailable()
+            signalSpace()
+        }
     }
 
     private enum class Drag {
@@ -140,6 +182,9 @@ private constructor(
         val control: Any?,
         val source: DesktopInput? = null,
         val drag: Drag? = null,
+        val text: String? = null,
+        var textOffset: Int = 0,
+        var remainingCodePoints: Int = 0,
     ) {
         // Only adjacent unsent moves or pixel scrolls can share a packet. Keep
         // the latest position, and split scrolls if either sum exceeds i16.
@@ -167,6 +212,7 @@ private constructor(
     // A new control period must never authorize input queued by its predecessor.
     private val mutableControl = MutableStateFlow<Any?>(Any())
     val control = mutableControl.asStateFlow()
+    val textRejections = outgoing.textRejections.asSharedFlow()
     private var x = display.width / 2
     private var y = display.height / 2
     private var lastPointer: Packet? = null
@@ -188,13 +234,11 @@ private constructor(
         DesktopInput(spec, pixelScroll, outgoing).also { it.setControl(controlling) }
 
     fun selectDisplay(id: Int) {
-        val packet = Packet(ByteBuffer.allocate(5).put(4).putInt(id).array(), null)
-        if (!offer(packet)) outgoing.packets.close(SessionException(ViewerFailure.Disconnected))
+        enqueueOrDisconnect(Packet(ByteBuffer.allocate(5).put(4).putInt(id).array(), null))
     }
 
     suspend fun ready(epoch: Int) {
-        val packet = Packet(ByteBuffer.allocate(5).put(6).putInt(epoch).array(), null)
-        if (!offer(packet)) outgoing.packets.send(packet)
+        send(Packet(ByteBuffer.allocate(5).put(6).putInt(epoch).array(), null))
     }
 
     @Synchronized
@@ -210,8 +254,9 @@ private constructor(
         mutableControl.value = if (enabled) control.value ?: Any() else null
     }
 
-    private fun offer(packet: Packet, motion: Boolean = false): Boolean =
+    private fun enqueueOrDisconnect(packet: Packet, motion: Boolean = false) {
         synchronized(outgoing) {
+            if (outgoing.failure != null) return
             val last = outgoing.lastMotion
             if (
                 motion &&
@@ -220,32 +265,128 @@ private constructor(
                     last.drag == packet.drag &&
                     last.mergeMotion(packet.bytes)
             ) {
-                return true
+                return
+            }
+            if (outgoing.packets.size >= MaxQueuedPackets) {
+                outgoing.fail(SessionException(ViewerFailure.Disconnected))
+                return
             }
             outgoing.lastMotion = if (motion) packet else null
-            outgoing.packets.trySend(packet).isSuccess
+            outgoing.packets.addLast(packet)
+            outgoing.signalAvailable()
         }
+    }
 
     private fun submit(data: ByteArray, motion: Boolean = false, drag: Drag? = null) {
         val owner = control.value ?: return
-        if (!offer(Packet(data, owner, this, drag), motion)) {
-            outgoing.packets.close(SessionException(ViewerFailure.Disconnected))
+        enqueueOrDisconnect(Packet(data, owner, this, drag), motion)
+    }
+
+    private suspend fun send(packet: Packet) {
+        while (true) {
+            val waiter =
+                synchronized(outgoing) {
+                    outgoing.failure?.let { throw it }
+                    if (outgoing.packets.size < MaxQueuedPackets) {
+                        outgoing.lastMotion = null
+                        outgoing.packets.addLast(packet)
+                        outgoing.signalAvailable()
+                        return
+                    }
+                    outgoing.space ?: CompletableDeferred<Unit>().also { outgoing.space = it }
+                }
+            waiter.await()
         }
     }
 
     suspend fun acknowledge() {
-        val ack = Packet(byteArrayOf(0), null)
-        if (!offer(ack)) outgoing.packets.send(ack)
+        send(Packet(byteArrayOf(0), null))
     }
 
     suspend fun writeNext(stream: ComputerStream) {
-        val packet = outgoing.packets.receive()
-        // Freeze the bytes before handing them to the suspending writer.
-        synchronized(outgoing) {
-            if (outgoing.lastMotion === packet) outgoing.lastMotion = null
+        while (true) {
+            var waiter: CompletableDeferred<Unit>? = null
+            val packet =
+                synchronized(outgoing) {
+                    val head = outgoing.packets.firstOrNull()
+                    when {
+                        head == null -> {
+                            outgoing.failure?.let { throw it }
+                            waiter =
+                                outgoing.available
+                                    ?: CompletableDeferred<Unit>().also { outgoing.available = it }
+                            null
+                        }
+                        head.text == null -> {
+                            outgoing.packets.removeFirst()
+                            if (outgoing.lastMotion === head) outgoing.lastMotion = null
+                            outgoing.signalSpace()
+                            head
+                        }
+                        else -> head
+                    }
+                }
+            if (packet == null) {
+                checkNotNull(waiter).await()
+                continue
+            }
+            val source = packet.source
+            val text = packet.text
+            if (text == null) {
+                if (source == null || source.accept(packet)) stream.write(packet.bytes)
+                return
+            }
+            if (source != null && !source.accept(packet)) {
+                synchronized(outgoing) {
+                    if (outgoing.packets.firstOrNull() === packet) {
+                        outgoing.packets.removeFirst()
+                        outgoing.queuedCodePoints -= packet.remainingCodePoints
+                        packet.remainingCodePoints = 0
+                        outgoing.signalSpace()
+                    }
+                }
+                return
+            }
+            val count = minOf(packet.remainingCodePoints, TextBatchCodePoints)
+            val batch = ByteBuffer.allocate(12 * count)
+            var offset = packet.textOffset
+            var encoded = 0
+            var consumedCodePoints = 0
+            while (encoded < count && offset < text.length) {
+                val code = text.codePointAt(offset)
+                batch.stroke(
+                    when (code) {
+                        8 -> 0xff08
+                        9 -> 0xff09
+                        10,
+                        13 -> 0xff0d
+                        27 -> 0xff1b
+                        in 0..255 -> code
+                        else -> code + 0x01000000
+                    },
+                )
+                offset += Character.charCount(code)
+                consumedCodePoints++
+                if (code == 13 && offset < text.length && text[offset] == '\n') {
+                    offset++
+                    consumedCodePoints++
+                }
+                encoded++
+            }
+            synchronized(outgoing) {
+                val consumed =
+                    if (offset >= text.length) packet.remainingCodePoints else consumedCodePoints
+                outgoing.queuedCodePoints -= consumed
+                packet.remainingCodePoints -= consumed
+                packet.textOffset = offset
+                if (offset >= text.length && outgoing.packets.firstOrNull() === packet) {
+                    outgoing.packets.removeFirst()
+                    outgoing.signalSpace()
+                }
+            }
+            stream.write(batch.array().copyOf(batch.position()))
+            return
         }
-        val source = packet.source
-        if (source == null || source.accept(packet)) stream.write(packet.bytes)
     }
 
     // Serialize the writer's decision with revocation, without holding the lock during I/O.
@@ -257,7 +398,7 @@ private constructor(
             if (last.drag != Drag.Hold || last.control !== packet.control) return false
             last.bytes.copyInto(packet.bytes, destinationOffset = 2, startIndex = 2)
         } else if (packet.control !== control.value) return false
-        if (packet.bytes[0].toInt() == 3) lastPointer = packet
+        if (packet.text == null && packet.bytes[0].toInt() == 3) lastPointer = packet
         return true
     }
 
@@ -349,30 +490,39 @@ private constructor(
         submit(keys.array())
     }
 
-    fun text(text: String) {
-        if (text.isEmpty()) return
-        // Batch IME commits so a normal paste does not exhaust the bounded input queue.
-        val batch = ByteBuffer.allocate(12 * minOf(text.length, 256))
-        var start = 0
-        while (start < text.length) {
-            val code = text.codePointAt(start)
-            batch.stroke(
-                when (code) {
-                    8 -> 0xff08
-                    9 -> 0xff09
-                    10,
-                    13 -> 0xff0d
-                    27 -> 0xff1b
-                    in 0..255 -> code
-                    else -> code + 0x01000000
-                },
-            )
-            start += Character.charCount(code)
-            if (code == 13 && start < text.length && text[start] == '\n') start++
-            if (!batch.hasRemaining() || start == text.length) {
-                submit(batch.array().copyOf(batch.position()))
-                batch.clear()
+    fun text(text: String): DesktopTextResult {
+        if (text.isEmpty()) return DesktopTextResult.Accepted
+        val owner = control.value ?: return DesktopTextResult.Accepted
+        val codePoints = text.codePointCount(0, text.length)
+        val result =
+            if (codePoints > MaxQueuedTextCodePoints) {
+                DesktopTextResult.Rejected.TooLong
+            } else {
+                synchronized(outgoing) {
+                    if (
+                        outgoing.failure != null ||
+                            outgoing.packets.size >= MaxQueuedPackets ||
+                            outgoing.queuedCodePoints + codePoints > MaxQueuedTextCodePoints
+                    ) {
+                        DesktopTextResult.Rejected.QueueBusy
+                    } else {
+                        outgoing.lastMotion = null
+                        outgoing.queuedCodePoints += codePoints
+                        outgoing.packets.addLast(
+                            Packet(
+                                bytes = ByteArray(0),
+                                control = owner,
+                                source = this,
+                                text = text,
+                                remainingCodePoints = codePoints,
+                            ),
+                        )
+                        outgoing.signalAvailable()
+                        DesktopTextResult.Accepted
+                    }
+                }
             }
-        }
+        if (result is DesktopTextResult.Rejected) outgoing.textRejections.tryEmit(result)
+        return result
     }
 }
