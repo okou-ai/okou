@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.workflows.WorkflowAccessOrganizationRole
 import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
+import ai.okou.android.rememberSingleChoiceSharingDraft
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
@@ -19,7 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,18 +139,24 @@ internal fun WorkflowOwnerActions(
         )
     }
     if (sharing) {
-        var draft by remember(detail.id) { mutableStateOf<Audience?>(null) }
-        val selected = draft ?: current
-        val canChange = enabled && current != null
-        LaunchedEffect(current) {
-            if (draft == current) draft = null
-        }
+        val shareDraft =
+            rememberSingleChoiceSharingDraft(
+                key = detail.id,
+                privateChoice = Audience.Private,
+                confirmed = current,
+            )
+        val canChange = enabled && !state.writing && current != null
+        val shareForm = shareDraft.form(confirmed = current, canSubmit = canChange)
         WorkflowChangeDialog(
             state,
             stringResource(R.string.workflow_sharing),
             { sharing = false },
-            { selected?.let { model.share(detail.id, it.request()) } },
-            enabled = canChange && selected != current,
+            {
+                if (shareForm.canSave) {
+                    shareForm.selected?.let { model.share(detail.id, it.request()) }
+                }
+            },
+            enabled = shareForm.canSave,
             destructive = false,
         ) {
             Text(name)
@@ -158,17 +164,16 @@ internal fun WorkflowOwnerActions(
                 for (option in Audience.entries) {
                     OkouFieldRadio(
                         label = stringResource(option.label),
-                        selected = selected == option,
+                        selected = shareForm.selected == option,
                         enabled = canChange,
                     ) {
-                        draft = option.takeUnless { it == current }
+                        shareDraft.select(option, current)
                     }
                 }
             }
             Text(
                 stringResource(
-                    if (selected == Audience.Private && current != Audience.Private)
-                        R.string.workflow_unshare_note
+                    if (shareForm.revoking) R.string.workflow_unshare_note
                     else R.string.workflow_sharing_note,
                 ),
             )

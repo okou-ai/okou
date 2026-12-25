@@ -66,6 +66,25 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     fun shareSheetShowsRevokeWarningRetriesFailureUpdatesAccessAndRestoresFocus() =
         compose.withKeyboardInput {
             compose.withConnectorHub(configure = ::seedOwnerPairFixture) { fixture, model ->
+                val target = Target.Custom(MGMT_OWNER_HTTP_ID)
+                fun deliverAccessMode(wireMode: String, expected: CustomConnectorAccessMode) {
+                    fixture.updateCustomConnector(MGMT_OWNER_HTTP_ID) {
+                        it.copy(accessMode = wireMode)
+                    }
+                    compose.runOnIdle {
+                        model.invalidateRealtime(
+                            setOf(target),
+                            accountAccessChanged = false,
+                            resync = false,
+                        )
+                    }
+                    waitIdle {
+                        val state = model.uiState.value
+                        state.detail.data?.customDefinition?.access?.mode == expected &&
+                            state.userCustomByTarget?.get(target)?.access?.mode == expected
+                    }
+                }
+
                 openCustomRow(MGMT_OWNER_HTTP_ID)
                 compose.waitText("Workspace · Can view")
                 openMoreMenu()
@@ -78,29 +97,73 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 val description =
                     "Share the connector settings. Everyone connects their own account."
                 node(hasText(description) and onSheet).assertIsDisplayed()
+                val onlyMe = node(hasText("Only me") and onSheet)
+                val canView = node(hasText("Workspace · Can view") and onSheet)
+                val canEdit = node(hasText("Workspace · Can edit") and onSheet)
                 val saveButton = node(hasText("Save") and hasClickAction() and onSheet)
+                canView.assertIsSelected()
                 saveButton.assertIsNotEnabled()
                 assertMissing(node(hasText(revokeNotice) and onSheet))
-                // Realtime updates before user selection sync radio state without enabling Save.
-                fixture.updateCustomConnector(MGMT_OWNER_HTTP_ID) { it.copy(accessMode = "editor") }
-                compose.runOnIdle {
-                    val targets = setOf(Target.Custom(MGMT_OWNER_HTTP_ID))
-                    model.invalidateRealtime(targets, accountAccessChanged = false, resync = false)
-                }
-                waitAny(hasText("Workspace · Can edit") and isSelected() and onSheet)
-                saveButton.assertIsNotEnabled()
-                assertMissing(node(hasText(revokeNotice) and onSheet))
-                // Switching from shared to Only me displays the revoke notice and enables Save.
-                node(hasText("Only me") and onSheet).performClick()
+
+                // Sequence 1: select Only me, return to Can view, then follow remote Can edit.
+                onlyMe.performClick()
+                onlyMe.assertIsSelected()
                 node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
                 saveButton.assertIsEnabled()
+                canView.performClick()
+                canView.assertIsSelected()
+                assertMissing(node(hasText(revokeNotice) and onSheet))
+                saveButton.assertIsNotEnabled()
+                deliverAccessMode("editor", CustomConnectorAccessMode.Editor)
+                canEdit.assertIsSelected()
+                canView.assertIsNotSelected()
+                assertMissing(node(hasText(revokeNotice) and onSheet))
+                saveButton.assertIsNotEnabled()
+                assertTrue(fixture.customShareWrites.isEmpty())
+
+                // Sequence 2: select Only me, receive Only me, then receive Can edit.
+                deliverAccessMode("viewer", CustomConnectorAccessMode.Viewer)
+                canView.assertIsSelected()
+                saveButton.assertIsNotEnabled()
+                onlyMe.performClick()
+                onlyMe.assertIsSelected()
+                node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
+                saveButton.assertIsEnabled()
+                deliverAccessMode("private", CustomConnectorAccessMode.Private)
+                onlyMe.assertIsSelected()
+                assertMissing(node(hasText(revokeNotice) and onSheet))
+                saveButton.assertIsNotEnabled()
+                deliverAccessMode("editor", CustomConnectorAccessMode.Editor)
+                canEdit.assertIsSelected()
+                onlyMe.assertIsNotSelected()
+                assertMissing(node(hasText(revokeNotice) and onSheet))
+                saveButton.assertIsNotEnabled()
+                assertTrue(fixture.customShareWrites.isEmpty())
+
+                // Sequence 3: from Can view, select Only me, receive Can edit directly, keep edit.
+                deliverAccessMode("viewer", CustomConnectorAccessMode.Viewer)
+                canView.assertIsSelected()
+                onlyMe.performClick()
+                onlyMe.assertIsSelected()
+                node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
+                saveButton.assertIsEnabled()
+                deliverAccessMode("editor", CustomConnectorAccessMode.Editor)
+                onlyMe.assertIsSelected()
+                canEdit.assertIsNotSelected()
+                node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
+                saveButton.assertIsEnabled()
+                assertTrue(fixture.customShareWrites.isEmpty())
+
                 // Transient failure shows inline error and keeps draft selection for retry.
                 fixture.customShareStatus = 503
                 val restingSave = saveButton.bounds()
                 saveButton.performClick()
                 waitAny(hasText("Couldn’t save access. Try again.") and onSheet)
+                onlyMe.assertIsSelected()
+                node(hasText(revokeNotice) and onSheet).assertIsDisplayed()
                 saveButton.assertIsEnabled()
                 assertEquals(restingSave, saveButton.bounds())
+
                 // Retrying succeeds, closes sheet, updates access label, and restores More focus.
                 fixture.customShareStatus = null
                 saveButton.performClick()
