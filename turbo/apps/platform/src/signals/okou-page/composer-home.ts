@@ -86,16 +86,8 @@ function createCapabilityLayoutSignals() {
     const paintSignal = set(resetPaint$, signal, root.signal);
     // Unmount and supersession release the initiating action normally; only
     // that action's own cancellation must reject its continuation.
-    const [paint] = await Promise.allSettled([
-      waitForBrowserPaint(paintSignal),
-    ]);
+    await waitForBrowserPaint(signal);
     signal.throwIfAborted();
-    if (paint.status === "rejected") {
-      if (!paintSignal.aborted) {
-        throw paint.reason;
-      }
-      return;
-    }
     if (get(root$) === root && !paintSignal.aborted) {
       await set(restoreChatLayoutScroll$, signal);
     }

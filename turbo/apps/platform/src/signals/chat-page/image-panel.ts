@@ -5,7 +5,7 @@ import { command, computed, state } from "ccstate";
 import { selectArtifactPreviewSessions$ } from "../artifact-preview-sessions.ts";
 import { createAttachmentPreviewSignals } from "../attachment-resource-url.ts";
 import { queryChatEventDatabase$ } from "../chat-database/signals.ts";
-import { resetSignal } from "../utils.ts";
+import { resetSignal, throwIfAbort } from "../utils.ts";
 import { createZoomableImageCanvasSignals } from "../zoomable-image-canvas.ts";
 import { createMessageArtifactDetails } from "./chat-artifact-preview.ts";
 import { isPreviewableChatUrl } from "./parse-body-blocks.ts";
@@ -50,17 +50,13 @@ const readGalleryCandidates$ = command(
       return cached;
     }
     // A link may point past the local cursor even when the anchor is cached.
-    const [synced] = await Promise.allSettled([
-      set(
-        queryChatEventDatabase$,
-        { ...range, consistency: "catch-up" },
-        signal,
-      ),
-    ]);
+    const rowsAfterSync = await set(
+      queryChatEventDatabase$,
+      { ...range, consistency: "catch-up" },
+      signal,
+    );
     signal.throwIfAborted();
-    return synced.status === "fulfilled"
-      ? galleryCandidates(synced.value, groupId, mediaGalleryEnabled)
-      : null;
+    return galleryCandidates(rowsAfterSync, groupId, mediaGalleryEnabled);
   },
 );
 
@@ -68,29 +64,21 @@ const readGallery$ = command(
   async ({ get, set }, location: ImageLocation, signal: AbortSignal) => {
     const gallery = await set(readGalleryCandidates$, location, signal);
     signal.throwIfAborted();
-    if (!gallery) {
-      return [];
-    }
     const { candidates, shareAvailable } = gallery;
     const { threadId } = location;
     const details = createMessageArtifactDetails(threadId, "snapshot");
     set(details.restartRequests$, signal);
-    const entries = await Promise.all(
+    const entries = await Promise.allSettled(
       [...candidates].map(async ([id, item]) => {
         const artifactReads = set(details.register$, item.url);
         let { filename, contentType } = item;
         if (item.kind === "file") {
-          const [result] = await Promise.allSettled([
-            get(artifactReads.detail$),
-          ]);
+          const detail = await get(artifactReads.detail$);
           signal.throwIfAborted();
-          if (
-            result.status !== "fulfilled" ||
-            result.value?.preview.kind !== "image"
-          ) {
+          if (detail?.preview.kind !== "image") {
             return null;
           }
-          ({ filename, contentType } = result.value);
+          ({ filename, contentType } = detail);
         }
         const ref = {
           ...createAttachmentPreviewSignals(item.url, { contentType }),
@@ -105,14 +93,27 @@ const readGallery$ = command(
       }),
     );
     signal.throwIfAborted();
-    return entries.filter((item) => {
-      return item !== null;
+    // Unavailable siblings must not block an independently resolved image.
+    const ids = [...candidates.keys()];
+    return entries.flatMap((entry, index) => {
+      if (entry.status === "rejected") {
+        throwIfAbort(entry.reason);
+        if (ids[index] === location.imageId) {
+          throw entry.reason;
+        }
+        return [];
+      }
+      return entry.value ? [entry.value] : [];
     });
   },
 );
 
 type Gallery = Awaited<ReturnType<typeof readGallery$.write>>;
 const snapshot$ = state<Gallery | null>(null);
+const request$ = state<Promise<Gallery> | null>(null);
+export const imageGalleryRequest$ = computed((get) => {
+  return get(request$);
+});
 export const imagePanel$ = computed((get) => {
   const location = get(imageLocation$);
   if (!location) {
@@ -125,7 +126,6 @@ export const imagePanel$ = computed((get) => {
     }) ?? -1;
   return {
     threadId: location.threadId,
-    loading: !images,
     current: images?.[index]?.ref,
     previous: images?.[index - 1]?.id,
     next: index < 0 ? undefined : images?.[index + 1]?.id,
@@ -177,13 +177,16 @@ export const setupImagePanel$ = command(
     signal.addEventListener(
       "abort",
       () => {
+        set(request$, null);
         set(snapshot$, null);
         set(selection$, null);
         set(fullscreen$, false);
       },
       { once: true },
     );
-    const gallery = await set(readGallery$, location, signal);
+    const request = set(readGallery$, location, signal);
+    set(request$, request);
+    const gallery = await request;
     signal.throwIfAborted();
     set(snapshot$, gallery);
     set(selectGalleryImage$, signal);

@@ -1,9 +1,8 @@
 import { createDeferredPromise } from "../signals/utils.ts";
 import { markReadFailure, type ResourceRead } from "./network-error.ts";
-import {
-  StorageUploadError,
-  type StorageUploadContext,
-  type StorageUploadObservation,
+import type {
+  StorageUploadContext,
+  StorageUploadObservation,
 } from "./storage-upload-error.ts";
 import { monotonicNow } from "./time.ts";
 
@@ -153,10 +152,10 @@ export async function uploadResource(
   };
   const failed = (event: Event) => {
     if (!completion.settled()) {
-      completion.reject(
-        new StorageUploadError(
-          observe(event.type === "timeout" ? "timeout" : "error"),
-        ),
+      // Like an HTTP status, a terminal transport event is a measured
+      // outcome for the PUT retry policy. Aborts remain rejections.
+      completion.resolve(
+        observe(event.type === "timeout" ? "timeout" : "error"),
       );
     }
   };
@@ -177,21 +176,21 @@ export async function uploadResource(
     request.send(body);
     return await completion.promise;
   };
-  const [result] = await Promise.allSettled([send()]);
-  request.removeEventListener("load", loaded);
-  request.removeEventListener("error", failed);
-  request.removeEventListener("timeout", failed);
-  request.removeEventListener("abort", aborted);
-  request.upload.removeEventListener("progress", progress);
-  request.upload.removeEventListener("load", uploaded);
-  signal.removeEventListener("abort", cancel);
-  if (result.status === "rejected") {
+  const result = await send().finally(() => {
+    request.removeEventListener("load", loaded);
+    request.removeEventListener("error", failed);
+    request.removeEventListener("timeout", failed);
+    request.removeEventListener("abort", aborted);
+    request.upload.removeEventListener("progress", progress);
+    request.upload.removeEventListener("load", uploaded);
+    signal.removeEventListener("abort", cancel);
     if (!completion.settled()) {
-      completion.reject(result.reason);
+      // A synchronous send error precedes all XHR events. Release the unused
+      // observer while the original exception propagates to the caller.
+      aborted();
+      request.abort();
     }
-    request.abort();
-    throw result.reason;
-  }
+  });
   signal.throwIfAborted();
-  return result.value;
+  return result;
 }

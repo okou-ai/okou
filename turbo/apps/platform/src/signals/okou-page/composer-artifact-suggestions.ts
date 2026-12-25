@@ -25,6 +25,13 @@ interface ArtifactSuggestionSelection {
   readonly account: string | null;
 }
 
+// The directory is shared across composers. Evict only a failed request on
+// the next distinct user attempt, never while a reader still needs its result.
+const failedDirectories$ = computed((get) => {
+  get(authenticatedSessionKey$);
+  return new WeakSet<Promise<CandidateResult>>();
+});
+
 function createArtifactQueryChange(
   selection$: State<ArtifactSuggestionSelection | null>,
   scopeProjectId$: Computed<string | null>,
@@ -87,26 +94,24 @@ function createArtifactQueryChange(
       const querySignal = set(resetQuery$, signal);
       const selection = { entry, keyword, account };
       set(selection$, selection);
-      const [outcome] = await Promise.allSettled([
-        get(entry.candidates$),
-      ] as const);
+      const failed = get(failedDirectories$);
+      if (retained.reused && failed.has(get(entry.candidates$))) {
+        set(entry.invalidate$);
+      }
+      const request = get(entry.candidates$);
+      let result: CandidateResult | null = null;
+      using _directory = {
+        [Symbol.dispose]() {
+          if (!result) {
+            failed.add(request);
+          }
+        },
+      };
+      result = await request;
       signal.throwIfAborted();
       querySignal.throwIfAborted();
       if (get(selection$) !== selection) {
         return;
-      }
-      let result: CandidateResult;
-      if (outcome.status === "fulfilled") {
-        result = outcome.value;
-      } else {
-        // A new user attempt can retry a rejected directory without reloading successful ones.
-        if (!retained.reused) {
-          throw outcome.reason;
-        }
-        set(entry.invalidate$);
-        result = await get(entry.candidates$);
-        signal.throwIfAborted();
-        querySignal.throwIfAborted();
       }
       if (result.status === "scope_changed") {
         await set(catchUpChatThreadEventSource$, querySignal);

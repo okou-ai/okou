@@ -21,6 +21,7 @@ export async function sendChatEvent(
     [201],
     signal,
   );
+  signal.throwIfAborted();
   if (
     direction &&
     "userMessage" in body &&

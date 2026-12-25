@@ -6,7 +6,7 @@ import { now } from "../../lib/time.ts";
 import { authenticatedSessionKey$ } from "../auth.ts";
 import { featureSwitches$ } from "../external/feature-switch.ts";
 import { sessionStorageSignals } from "../external/session-storage.ts";
-import { jsonParseOr } from "../utils.ts";
+import { jsonParseOr, throwIfAbort } from "../utils.ts";
 import type { MailSelectionChange } from "./thread-mail.ts";
 
 // This tab remembers a selection, never an authorization. Every restored row
@@ -116,10 +116,23 @@ export function gmailBatchSelection(batchId: string) {
       } else if (owner !== get(reviewOwner$)) {
         return;
       }
-      // Storage can be disabled or full. A failed checkpoint cannot change
-      // the disposition of a provider write or interrupt a live review.
-      await Promise.allSettled([set(apply$, owner, change, signal)]);
+      // Browsers may deny tab storage or exhaust its quota. This checkpoint
+      // restores a selection only. It cannot gate a live approval or denial.
+      const checkpoint = (
+        await Promise.allSettled([set(apply$, owner, change, signal)])
+      )[0];
       signal.throwIfAborted();
+      if (checkpoint.status === "rejected") {
+        const error: unknown = checkpoint.reason;
+        throwIfAbort(error);
+        if (
+          !(error instanceof DOMException) ||
+          (error.name !== "SecurityError" &&
+            error.name !== "QuotaExceededError")
+        ) {
+          throw error;
+        }
+      }
     },
   );
 
