@@ -14,6 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -81,18 +82,26 @@ class ConnectorPermissionBatchRetryTest {
 
     private class TrackingTransportDispatcher(private val delegate: CoroutineDispatcher) :
         CoroutineDispatcher() {
+        private val dispatchLock = ReentrantLock()
         private val completions = MutableStateFlow(0)
         val completed: Int
             get() = completions.value
 
         override fun dispatch(context: CoroutineContext, block: Runnable) {
             delegate.dispatch(context) {
+                dispatchLock.lock()
                 try {
                     block.run()
                 } finally {
+                    dispatchLock.unlock()
                     completions.update { it + 1 }
                 }
             }
+        }
+
+        fun awaitDispatchIdle() {
+            dispatchLock.lock()
+            dispatchLock.unlock()
         }
 
         suspend fun awaitCompletions(atLeast: Int) {
@@ -108,7 +117,10 @@ class ConnectorPermissionBatchRetryTest {
         fun grants(slug: String): Int = grants[slug] ?: 0
     }
 
-    private class BatchPermissionServer(private val clock: Clock) : Dispatcher() {
+    private class BatchPermissionServer(
+        private val clock: Clock,
+        private val beforeRespond: () -> Unit = {},
+    ) : Dispatcher() {
         private val catalogCounts = ConcurrentHashMap<String, AtomicInteger>()
         private val grantCounts = ConcurrentHashMap<String, AtomicInteger>()
         private val grants = ConcurrentHashMap<String, ConcurrentHashMap<String, StoredGrant>>()
@@ -142,6 +154,12 @@ class ConnectorPermissionBatchRetryTest {
         }
 
         override fun dispatch(request: RecordedRequest): MockResponse {
+            val response = handleRequest(request)
+            beforeRespond()
+            return response
+        }
+
+        private fun handleRequest(request: RecordedRequest): MockResponse {
             val url = checkNotNull(request.requestUrl)
             val parts = url.pathSegments
             if (
@@ -259,9 +277,9 @@ class ConnectorPermissionBatchRetryTest {
     ) =
         runTest(timeout = 10.seconds) {
             val clock = TestClock(start) { testScheduler.currentTime }
-            val api = BatchPermissionServer(clock)
             val transportDispatcher =
                 TrackingTransportDispatcher(StandardTestDispatcher(testScheduler))
+            val api = BatchPermissionServer(clock, transportDispatcher::awaitDispatchIdle)
             val continuation = ConnectorTestContinuation()
             val invalidations =
                 MutableSharedFlow<ConnectorPermissionInvalidation>(extraBufferCapacity = 4)
