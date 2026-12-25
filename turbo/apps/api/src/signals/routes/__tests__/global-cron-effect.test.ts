@@ -4909,7 +4909,7 @@ describe("browser window reconciliation", () => {
     mockNow(START);
   });
   it(
-    "invalidates only the expired chat when reconciliation keeps a sibling window alive",
+    "bounds live probe concurrency and sweep budget, isolates due invalidation from shared socket failures, and recovers on subsequent sweeps",
     { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const cronApp = await setupApp({
@@ -4918,64 +4918,36 @@ describe("browser window reconciliation", () => {
         isolatePg: true,
       });
       const cron = cronApp(cronBrowserReconcileContract);
-      const { owned, start, provider } = await fixtures.fixture();
-      const first = await start();
-      const sibling = await start();
-      const instanceId = activeInstance(await fixtures.open(first));
-      expect(activeInstance(await fixtures.open(sibling))).toBe(instanceId);
 
-      mockNow(START + 9 * MINUTE);
-      expect(activeInstance(await fixtures.renew(sibling))).toBe(instanceId);
-      mockNow(START + 11 * MINUTE);
-      const invalidationsBeforeClose: ReturnType<typeof invalidations>[] = [];
-      provider.native.beforeCloseWindowReply = () => {
-        invalidationsBeforeClose.push(invalidations());
-      };
-      const result = await accept(
-        cron.reconcile({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
-
-      expect(result.body).toMatchObject({ stopped: 0, errors: 0 });
-      expect(invalidationsBeforeClose).toStrictEqual([
-        [invalidation(owned.runnerGroup, first.runId, instanceId)],
-      ]);
-      expect(invalidations()).toStrictEqual([
-        invalidation(owned.runnerGroup, first.runId, instanceId),
-      ]);
-      expect((await fixtures.view(first)).status).toBe("suspended");
-      expect(activeInstance(await fixtures.view(sibling))).toBe(instanceId);
-    },
-  );
-
-  it(
-    "probes live instances with bounded concurrency, enforces the live sweep budget, and checks deferred instances next",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const cronApp = await setupApp({
-        context,
-        routes: cronBrowserReconcileRoutes,
-        isolatePg: true,
-      });
-      const cron = cronApp(cronBrowserReconcileContract);
       const firstOwner = await fixtures.fixture(fixtures.profileProvider());
-      const firstChat = await firstOwner.start();
+      const expiredChat = await firstOwner.start();
+      const keptChat = await firstOwner.start();
       mockNow(START);
-      const firstInstance = activeInstance(await fixtures.open(firstChat));
+      const firstInstance = activeInstance(await fixtures.open(expiredChat));
+      expect(activeInstance(await fixtures.open(keptChat))).toBe(firstInstance);
 
       const secondOwner = await fixtures.fixture(fixtures.profileProvider());
-      const secondChat = await secondOwner.start();
+      const liveChatA = await secondOwner.start();
+      const liveChatB = await secondOwner.start();
       mockNow(START + 1);
-      const secondInstance = activeInstance(await fixtures.open(secondChat));
+      const openedLiveA = await fixtures.open(liveChatA);
+      const secondInstance = activeInstance(openedLiveA);
+      const openedLiveB = await fixtures.open(liveChatB);
+      expect(activeInstance(openedLiveB)).toBe(secondInstance);
+      if (openedLiveA.status !== "active" || openedLiveB.status !== "active") {
+        throw new Error("Expected active Browser windows");
+      }
+      const liveWindowB = openedLiveB.window.primaryWindowId;
 
       const thirdOwner = await fixtures.fixture(fixtures.profileProvider());
       const thirdChat = await thirdOwner.start();
       mockNow(START + 2);
       const thirdInstance = activeInstance(await fixtures.open(thirdChat));
 
-      async function viewAs(owner: typeof firstOwner, chat: typeof firstChat) {
+      async function viewAs(
+        owner: typeof firstOwner,
+        chat: typeof expiredChat,
+      ) {
         createRouteMocks(context).clerk.session(
           owner.featureActor.userId,
           owner.featureActor.orgId,
@@ -4983,24 +4955,45 @@ describe("browser window reconciliation", () => {
         return await fixtures.view(chat);
       }
 
+      async function renewAs(
+        owner: typeof firstOwner,
+        chat: typeof expiredChat,
+      ) {
+        createRouteMocks(context).clerk.session(
+          owner.featureActor.userId,
+          owner.featureActor.orgId,
+        );
+        return await fixtures.renew(chat);
+      }
+
       const secondSessionId = [...secondOwner.provider.sessionIds][0];
       if (!secondSessionId) {
         throw new Error("Expected second Browser provider session");
       }
 
+      // Sweep 1: 2 concurrent live probes, 15s budget defers thirdInstance,
+      // and a shared 15s timeout on firstInstance preserves both of its windows.
       const firstWithheld = createDeferredPromise<void>(context.signal);
       const secondStarted = createDeferredPromise<void>(context.signal);
       const releaseSecond = createDeferredPromise<void>(context.signal);
       const secondClosed = createDeferredPromise<void>(context.signal);
       let latestDeadline: AbortController | undefined;
       let firstWindowDeadline: AbortController | undefined;
+      let firstWithheldCount = 0;
       firstOwner.provider.native.windowReply = "withhold";
       firstOwner.provider.native.onWithheldReply = () => {
         firstWindowDeadline = latestDeadline;
-        firstWithheld.resolve();
+        firstWithheldCount += 1;
+        if (firstWithheldCount === 2) {
+          firstWithheld.resolve();
+        }
       };
+      let secondStartedOnce = false;
       secondOwner.provider.native.beforeNativeWindowReply = async () => {
-        secondStarted.resolve();
+        if (!secondStartedOnce) {
+          secondStartedOnce = true;
+          secondStarted.resolve();
+        }
         await releaseSecond.promise;
       };
       secondOwner.provider.native.onSocketClose = () => {
@@ -5051,25 +5044,32 @@ describe("browser window reconciliation", () => {
       );
 
       expect(firstSweep.body).toMatchObject({
-        checked: 2,
+        checked: 4,
         stopped: 0,
-        errors: 1,
+        errors: 2,
       });
       expect(
         thirdOwner.provider.native.commands.filter((command) => {
           return command.method === "Browser.getWindowBounds";
         }),
       ).toHaveLength(0);
-      expect(activeInstance(await viewAs(firstOwner, firstChat))).toBe(
+      expect(activeInstance(await viewAs(firstOwner, expiredChat))).toBe(
         firstInstance,
       );
-      expect(activeInstance(await viewAs(secondOwner, secondChat))).toBe(
+      expect(activeInstance(await viewAs(firstOwner, keptChat))).toBe(
+        firstInstance,
+      );
+      expect(activeInstance(await viewAs(secondOwner, liveChatA))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await viewAs(secondOwner, liveChatB))).toBe(
         secondInstance,
       );
       expect(activeInstance(await viewAs(thirdOwner, thirdChat))).toBe(
         thirdInstance,
       );
 
+      // Sweep 2: deferred thirdInstance is checked and timed-out firstInstance recovers.
       firstOwner.provider.native.windowReply = "reply";
       firstOwner.provider.native.onWithheldReply = undefined;
       secondOwner.provider.native.beforeNativeWindowReply = undefined;
@@ -5083,7 +5083,7 @@ describe("browser window reconciliation", () => {
         [200],
       );
       expect(secondSweep.body).toMatchObject({
-        checked: 3,
+        checked: 5,
         stopped: 0,
         errors: 0,
       });
@@ -5092,68 +5092,28 @@ describe("browser window reconciliation", () => {
           return command.method === "Browser.getWindowBounds";
         }),
       ).toHaveLength(1);
-      expect(activeInstance(await viewAs(firstOwner, firstChat))).toBe(
+
+      // Sweep 3: due retirement invalidates only the expired chat before closing
+      // its native window, isolated from a partial abnormal socket close (1011)
+      // on secondInstance's shared CDP health connection.
+      mockNow(START + 9 * MINUTE);
+      expect(activeInstance(await renewAs(firstOwner, keptChat))).toBe(
         firstInstance,
       );
-      expect(activeInstance(await viewAs(secondOwner, secondChat))).toBe(
+      expect(activeInstance(await renewAs(secondOwner, liveChatA))).toBe(
         secondInstance,
       );
-      expect(activeInstance(await viewAs(thirdOwner, thirdChat))).toBe(
+      expect(activeInstance(await renewAs(secondOwner, liveChatB))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await renewAs(thirdOwner, thirdChat))).toBe(
         thirdInstance,
       );
-    },
-  );
 
-  it(
-    "isolates due retirement from shared live-window timeout and abnormal socket close, and recovers on the next sweep",
-    { timeout: TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
-      const cronApp = await setupApp({
-        context,
-        routes: cronBrowserReconcileRoutes,
-        isolatePg: true,
-      });
-      const cron = cronApp(cronBrowserReconcileContract);
-
-      const dueOwner = await fixtures.fixture(fixtures.profileProvider());
-      const expiredChat = await dueOwner.start();
-      const keptChat = await dueOwner.start();
-      mockNow(START);
-      const dueInstance = activeInstance(await fixtures.open(expiredChat));
-      expect(activeInstance(await fixtures.open(keptChat))).toBe(dueInstance);
-
-      mockNow(START + 9 * MINUTE);
-      createRouteMocks(context).clerk.session(
-        dueOwner.featureActor.userId,
-        dueOwner.featureActor.orgId,
-      );
-      expect(activeInstance(await fixtures.renew(keptChat))).toBe(dueInstance);
-
-      const liveOwner = await fixtures.fixture(fixtures.profileProvider());
-      const liveChatA = await liveOwner.start();
-      const liveChatB = await liveOwner.start();
-      mockNow(START + 9 * MINUTE + 1);
-      const openedLiveA = await fixtures.open(liveChatA);
-      const liveInstance = activeInstance(openedLiveA);
-      const openedLiveB = await fixtures.open(liveChatB);
-      expect(activeInstance(openedLiveB)).toBe(liveInstance);
-      if (openedLiveA.status !== "active" || openedLiveB.status !== "active") {
-        throw new Error("Expected active Browser windows");
-      }
-      const liveWindowB = openedLiveB.window.primaryWindowId;
-
-      async function viewAs(owner: typeof dueOwner, chat: typeof expiredChat) {
-        createRouteMocks(context).clerk.session(
-          owner.featureActor.userId,
-          owner.featureActor.orgId,
-        );
-        return await fixtures.view(chat);
-      }
-
-      const liveSessionId = [...liveOwner.provider.sessionIds][0];
-      if (!liveSessionId) {
-        throw new Error("Expected live Browser provider session");
-      }
+      const invalidationsBeforeClose: ReturnType<typeof invalidations>[] = [];
+      firstOwner.provider.native.beforeCloseWindowReply = () => {
+        invalidationsBeforeClose.push(invalidations());
+      };
 
       let liveSocket: Pick<WebSocket, "close"> | undefined;
       const liveSocketClosed = new AbortController();
@@ -5162,20 +5122,22 @@ describe("browser window reconciliation", () => {
       const holdLiveB = createDeferredPromise<void>(
         AbortSignal.any([context.signal, liveSocketClosed.signal]),
       );
-      liveOwner.provider.native.onSocketConnection = (socket) => {
+      secondOwner.provider.native.onSocketConnection = (socket) => {
         liveSocket = socket;
       };
-      liveOwner.provider.native.beforeNativeWindowReply = async (windowId) => {
+      secondOwner.provider.native.beforeNativeWindowReply = async (
+        windowId,
+      ) => {
         if (windowId === liveWindowB) {
           liveBWaiting.resolve();
           await holdLiveB.promise;
         }
       };
-      liveOwner.provider.native.afterWindowBoundsReply = () => {
-        liveOwner.provider.native.afterWindowBoundsReply = undefined;
+      secondOwner.provider.native.afterWindowBoundsReply = () => {
+        secondOwner.provider.native.afterWindowBoundsReply = undefined;
         liveAReplied.resolve();
       };
-      liveOwner.provider.native.onSocketClose = () => {
+      secondOwner.provider.native.onSocketClose = () => {
         if (!liveSocketClosed.signal.aborted) {
           liveSocketClosed.abort(
             new DOMException("Live CDP socket closed", "AbortError"),
@@ -5197,105 +5159,47 @@ describe("browser window reconciliation", () => {
       })();
 
       expect(partialCloseSweep.body).toMatchObject({
-        checked: 4,
+        checked: 5,
         stopped: 0,
         errors: 1,
       });
-      expect((await viewAs(dueOwner, expiredChat)).status).toBe("suspended");
-      expect(activeInstance(await viewAs(dueOwner, keptChat))).toBe(
-        dueInstance,
+      expect(invalidationsBeforeClose).toStrictEqual([
+        [
+          invalidation(
+            firstOwner.owned.runnerGroup,
+            expiredChat.runId,
+            firstInstance,
+          ),
+        ],
+      ]);
+      expect(invalidations()).toStrictEqual([
+        invalidation(
+          firstOwner.owned.runnerGroup,
+          expiredChat.runId,
+          firstInstance,
+        ),
+      ]);
+      expect((await viewAs(firstOwner, expiredChat)).status).toBe("suspended");
+      expect(activeInstance(await viewAs(firstOwner, keptChat))).toBe(
+        firstInstance,
       );
-      expect(activeInstance(await viewAs(liveOwner, liveChatA))).toBe(
-        liveInstance,
+      expect(activeInstance(await viewAs(secondOwner, liveChatA))).toBe(
+        secondInstance,
       );
-      expect(activeInstance(await viewAs(liveOwner, liveChatB))).toBe(
-        liveInstance,
+      expect(activeInstance(await viewAs(secondOwner, liveChatB))).toBe(
+        secondInstance,
       );
-
-      const priorDueBoundsCount = dueOwner.provider.native.commands.filter(
-        (command) => {
-          return command.method === "Browser.getWindowBounds";
-        },
-      ).length;
-      const dueLiveClosed = createDeferredPromise<void>(context.signal);
-      dueOwner.provider.native.onSocketClose = () => {
-        const currentCount = dueOwner.provider.native.commands.filter(
-          (command) => {
-            return command.method === "Browser.getWindowBounds";
-          },
-        ).length;
-        if (currentCount > priorDueBoundsCount) {
-          dueLiveClosed.resolve();
-        }
-      };
-      let latestTimeoutDeadline: AbortController | undefined;
-      let liveWindowDeadline: AbortController | undefined;
-      let withheldCount = 0;
-      const bothLiveWithheld = createDeferredPromise<void>(context.signal);
-      liveOwner.provider.native.onSocketConnection = undefined;
-      liveOwner.provider.native.beforeNativeWindowReply = undefined;
-      liveOwner.provider.native.afterWindowBoundsReply = undefined;
-      liveOwner.provider.native.onSocketClose = undefined;
-      liveOwner.provider.native.windowReply = "withhold";
-      liveOwner.provider.native.onWithheldReply = () => {
-        liveWindowDeadline = latestTimeoutDeadline;
-        withheldCount += 1;
-        if (withheldCount === 2) {
-          bothLiveWithheld.resolve();
-        }
-      };
-      server.use(
-        http.get(`${PROVIDER_URL}/browsers/${liveSessionId}`, async () => {
-          await dueLiveClosed.promise;
-        }),
+      expect(activeInstance(await viewAs(thirdOwner, thirdChat))).toBe(
+        thirdInstance,
       );
 
-      const timeoutSweep = await withNowScopeForTest(
-        async () => {
-          const pending = accept(
-            cron.reconcile({
-              headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-            }),
-            [200],
-          );
-          await joinAll([dueLiveClosed.promise, bothLiveWithheld.promise]);
-          if (!liveWindowDeadline) {
-            throw new Error("Expected live Browser window deadline");
-          }
-          liveWindowDeadline.abort(
-            new DOMException("Provider timed out", "TimeoutError"),
-          );
-          return await pending;
-        },
-        {
-          value: START + 12 * MINUTE,
-          startDeadline(milliseconds) {
-            expect(milliseconds).toBe(15_000);
-            const controller = new AbortController();
-            latestTimeoutDeadline = controller;
-            return controller.signal;
-          },
-        },
-      );
-      expect(timeoutSweep.body).toMatchObject({
-        checked: 3,
-        stopped: 0,
-        errors: 2,
-      });
-      expect(activeInstance(await viewAs(dueOwner, keptChat))).toBe(
-        dueInstance,
-      );
-      expect(activeInstance(await viewAs(liveOwner, liveChatA))).toBe(
-        liveInstance,
-      );
-      expect(activeInstance(await viewAs(liveOwner, liveChatB))).toBe(
-        liveInstance,
-      );
-
-      dueOwner.provider.native.onSocketClose = undefined;
-      liveOwner.provider.native.windowReply = "reply";
-      liveOwner.provider.native.onWithheldReply = undefined;
-      mockNow(START + 13 * MINUTE);
+      // Sweep 4: secondInstance recovers cleanly on the next sweep.
+      firstOwner.provider.native.beforeCloseWindowReply = undefined;
+      secondOwner.provider.native.onSocketConnection = undefined;
+      secondOwner.provider.native.beforeNativeWindowReply = undefined;
+      secondOwner.provider.native.afterWindowBoundsReply = undefined;
+      secondOwner.provider.native.onSocketClose = undefined;
+      mockNow(START + 12 * MINUTE);
 
       const recoverySweep = await accept(
         cron.reconcile({
@@ -5304,18 +5208,21 @@ describe("browser window reconciliation", () => {
         [200],
       );
       expect(recoverySweep.body).toMatchObject({
-        checked: 3,
+        checked: 4,
         stopped: 0,
         errors: 0,
       });
-      expect(activeInstance(await viewAs(dueOwner, keptChat))).toBe(
-        dueInstance,
+      expect(activeInstance(await viewAs(firstOwner, keptChat))).toBe(
+        firstInstance,
       );
-      expect(activeInstance(await viewAs(liveOwner, liveChatA))).toBe(
-        liveInstance,
+      expect(activeInstance(await viewAs(secondOwner, liveChatA))).toBe(
+        secondInstance,
       );
-      expect(activeInstance(await viewAs(liveOwner, liveChatB))).toBe(
-        liveInstance,
+      expect(activeInstance(await viewAs(secondOwner, liveChatB))).toBe(
+        secondInstance,
+      );
+      expect(activeInstance(await viewAs(thirdOwner, thirdChat))).toBe(
+        thirdInstance,
       );
     },
   );
