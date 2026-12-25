@@ -155,13 +155,15 @@ class ChatResourcesWorkflowInvalidationTest {
                     model.observeCatalog(chatA).collect { observedA.add(it) }
                 }
             try {
-                api.onPath("/api/workflows") { "[]".toJsonResponse() }
+                val chatBRead = CompletableDeferred<Unit>()
+                api.onPath("/api/workflows") {
+                    chatBRead.complete(Unit)
+                    "[]".toJsonResponse()
+                }
                 model.query(chatB, debounce = false)
-                val emptyB =
-                    model.observeCatalog(chatB).first {
-                        !it.workflows.checking &&
-                            it.workflows.confirmedIds == setOf(WORKFLOW_LAUNCH)
-                    }
+                chatBRead.await()
+                val emptyB = model.observeCatalog(chatB).first { !it.workflows.checking }
+                assertEquals(setOf(WORKFLOW_LAUNCH), emptyB.workflows.confirmedIds)
                 assertEquals(emptyList<WorkflowResource>(), emptyB.workflows.confirmed?.items)
                 assertEquals(
                     emptyList<WorkflowResource>(),
@@ -205,16 +207,17 @@ class ChatResourcesWorkflowInvalidationTest {
                 )
                 assertEquals(3, recreatedAttempts.get())
 
-                api.onPath("/api/workflows") { workflowsJson(WORKFLOW_LAUNCH to "Launch") }
+                val restoredRead = CompletableDeferred<Unit>()
+                api.onPath("/api/workflows") {
+                    restoredRead.complete(Unit)
+                    workflowsJson(WORKFLOW_LAUNCH to "Launch")
+                }
                 recreated.setActive(false)
                 recreated.setActive(true, chatA)
-                val restored =
-                    recreated.observeCatalog(chatA).first {
-                        !it.workflows.checking &&
-                            it.workflows.refreshFailure == null &&
-                            it.workflows.confirmed?.items?.isNotEmpty() == true
-                    }
+                restoredRead.await()
+                val restored = recreated.observeCatalog(chatA).first { !it.workflows.checking }
                 assertNull(restored.workflows.refreshFailure)
+                assertEquals(setOf(WORKFLOW_LAUNCH), restored.workflows.confirmedIds)
                 assertEquals(
                     listOf(WorkflowResource(WORKFLOW_LAUNCH, "Launch")),
                     restored.workflows.confirmed?.items,
@@ -246,15 +249,15 @@ class ChatResourcesWorkflowInvalidationTest {
                     model.observeCatalog(chatA).collect { observedA.add(it) }
                 }
             try {
+                val chatBRead = CompletableDeferred<Unit>()
                 api.onPath("/api/workflows") {
+                    chatBRead.complete(Unit)
                     workflowsJson(WORKFLOW_DEPLOY to "Deploy v2", WORKFLOW_EXTRA to "Extra")
                 }
                 model.query(chatB, debounce = false)
-                val confirmedB =
-                    model.observeCatalog(chatB).first {
-                        !it.workflows.checking &&
-                            it.workflows.confirmedIds == setOf(WORKFLOW_DEPLOY)
-                    }
+                chatBRead.await()
+                val confirmedB = model.observeCatalog(chatB).first { !it.workflows.checking }
+                assertEquals(setOf(WORKFLOW_DEPLOY), confirmedB.workflows.confirmedIds)
                 assertEquals(
                     listOf(WorkflowResource(WORKFLOW_DEPLOY, "Deploy v2")),
                     confirmedB.workflows.confirmed?.items,

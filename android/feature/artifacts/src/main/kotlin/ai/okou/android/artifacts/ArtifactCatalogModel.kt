@@ -358,8 +358,9 @@ class ArtifactCatalogModel(
         copy(items = items.filter { it.id in ids })
 
     private fun workflowStateFor(threadId: String?, peek: Boolean): WorkflowResourcesState {
-        val references =
-            threadId?.let { if (peek) workflowReferences.peekKey(it) else workflowReferences[it] }
+        val references = threadId?.let {
+            if (peek) workflowReferences.peekKey(it) else workflowReferences[it]
+        }
         if (references == null || references.ids.isEmpty()) return WorkflowResourcesState()
         if (workspaceWorkflowsDenied) return WorkflowResourcesState(denied = true)
         val confirmed =
@@ -957,14 +958,13 @@ class ArtifactCatalogModel(
                     workspaceWorkflows = null
                     workspaceWorkflowsConfirmedOrder = -1L
                     workspaceWorkflowsDenied = true
-                    val writeJob =
-                        cache?.let { lease ->
-                            storeCatalog(allowUnauthorized = true) {
-                                if (writeRevision == workflowRevision) {
-                                    lease.saveWorkflowResources(null)
-                                }
+                    val writeJob = cache?.let { lease ->
+                        storeCatalog(allowUnauthorized = true) {
+                            if (writeRevision == workflowRevision) {
+                                lease.saveWorkflowResources(null)
                             }
                         }
+                    }
                     if (!cleared && writeJob != null) {
                         activeCatalogState =
                             activeCatalogState.copy(
@@ -1004,14 +1004,13 @@ class ArtifactCatalogModel(
         workspaceWorkflows = confirmed
         workspaceWorkflowsConfirmedOrder = requestStartedOrder
         workspaceWorkflowsDenied = false
-        val writeJob =
-            cache?.let { lease ->
-                storeCatalog {
-                    if (writeRevision == workflowRevision) {
-                        lease.saveWorkflowResources(confirmed)
-                    }
+        val writeJob = cache?.let { lease ->
+            storeCatalog {
+                if (writeRevision == workflowRevision) {
+                    lease.saveWorkflowResources(confirmed)
                 }
             }
+        }
         val filtered = confirmed.forThread(ids)
         if (writeJob != null) {
             activeCatalogState =
@@ -1315,18 +1314,17 @@ class ArtifactCatalogModel(
     private fun storeCatalog(allowUnauthorized: Boolean = false, write: suspend () -> Unit): Job? {
         if (!allowUnauthorized && !isAuthorized()) return null
         val previous = catalogWrite
-        val job =
-            viewModelScope.launch {
-                previous?.join()
-                if (!allowUnauthorized && !isAuthorized()) return@launch
-                try {
-                    write()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    Log.w("ArtifactCatalog", "Could not update the confirmed chat artifact catalog")
-                }
+        val job = viewModelScope.launch {
+            previous?.join()
+            if (!allowUnauthorized && !isAuthorized()) return@launch
+            try {
+                write()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Log.w("ArtifactCatalog", "Could not update the confirmed chat artifact catalog")
             }
+        }
         catalogWrite = job
         return job
     }
