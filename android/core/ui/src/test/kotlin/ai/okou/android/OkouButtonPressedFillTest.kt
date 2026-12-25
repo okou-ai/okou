@@ -6,7 +6,6 @@ import ai.okou.android.designsystem.components.actions.OkouFloatingSurface
 import ai.okou.android.designsystem.components.content.LocalChatCardActions
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.designsystem.foundations.OkouColors
-import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,11 +31,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -117,40 +114,44 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
         var textCompositions = 0
         compose.setOkouContent {
             okou = LocalOkouColors.current
-            Column(Modifier.background(okou.tokens.background)) {
-                OkouActionSurface(
-                    onClick = {},
-                    modifier = Modifier.testTag("primary_action"),
-                    treatment = OkouActionTreatment.Primary,
-                ) {
-                    SideEffect { primaryCompositions++ }
-                    Text("Save")
-                }
-                OkouActionSurface(
-                    onClick = {},
-                    modifier = Modifier.testTag("outline_action"),
-                    treatment = OkouActionTreatment.Outline,
-                ) {
-                    SideEffect { outlineCompositions++ }
-                    Text("Edit")
-                }
-                CompositionLocalProvider(LocalChatCardActions provides true) {
+            // Suppress platform press ripple, whose fade runs on wall-clock time in Robolectric,
+            // so pixel samples verify exact pressed-fill transitions under the test clock.
+            CompositionLocalProvider(LocalRippleConfiguration provides null) {
+                Column(Modifier.background(okou.tokens.background)) {
                     OkouActionSurface(
                         onClick = {},
-                        modifier = Modifier.testTag("card_action"),
+                        modifier = Modifier.testTag("primary_action"),
                         treatment = OkouActionTreatment.Primary,
                     ) {
-                        SideEffect { cardCompositions++ }
-                        Text("Allow")
+                        SideEffect { primaryCompositions++ }
+                        Text("Save")
                     }
-                }
-                OkouActionSurface(
-                    onClick = {},
-                    modifier = Modifier.testTag("text_action"),
-                    treatment = OkouActionTreatment.Text,
-                ) {
-                    SideEffect { textCompositions++ }
-                    Text("Cancel")
+                    OkouActionSurface(
+                        onClick = {},
+                        modifier = Modifier.testTag("outline_action"),
+                        treatment = OkouActionTreatment.Outline,
+                    ) {
+                        SideEffect { outlineCompositions++ }
+                        Text("Edit")
+                    }
+                    CompositionLocalProvider(LocalChatCardActions provides true) {
+                        OkouActionSurface(
+                            onClick = {},
+                            modifier = Modifier.testTag("card_action"),
+                            treatment = OkouActionTreatment.Primary,
+                        ) {
+                            SideEffect { cardCompositions++ }
+                            Text("Allow")
+                        }
+                    }
+                    OkouActionSurface(
+                        onClick = {},
+                        modifier = Modifier.testTag("text_action"),
+                        treatment = OkouActionTreatment.Text,
+                    ) {
+                        SideEffect { textCompositions++ }
+                        Text("Cancel")
+                    }
                 }
             }
         }
@@ -179,7 +180,6 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
             val (restColor, pressedColor) = colors
             assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
             val button = compose.onNodeWithTag(tag)
-            var afterReleaseStart = 0
             compose.withManualClock {
                 val beforePress = readCount()
                 button.performTouchInput { down(center) }
@@ -199,7 +199,7 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
 
                 button.performTouchInput { up() }
                 compose.drawFrame()
-                afterReleaseStart = readCount()
+                val afterReleaseStart = readCount()
                 assertTrue(tag, afterReleaseStart <= afterPressStart + 1)
 
                 repeat(10) { compose.drawFrame() }
@@ -207,13 +207,8 @@ class OkouButtonPressedFillTest : CoreUiActivityFixture() {
                 compose.mainClock.advanceTimeBy(1_000)
                 compose.waitForIdle()
                 assertEquals(tag, afterReleaseStart, readCount())
+                assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
             }
-            // Material's Android RippleDrawable fades out on the main Looper/SystemClock rather
-            // than Compose's virtual mainClock, so settle both clocks before sampling rest fill.
-            compose.runOnIdle { shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS) }
-            compose.waitForIdle()
-            assertEquals(tag, afterReleaseStart, readCount())
-            assertEquals(tag, restColor.toArgb(), sampleFill(tag, 5.dp).toArgb())
         }
 
         compose.withManualClock {
