@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.214.9](https://github.com/okou-ai/okou/compare/android-v0.214.8...android-v0.214.9) (2026-12-25)
+
+
+### Bug Fixes
+
+* **android:** send one return keystroke for a crlf line break ([#59615](https://github.com/okou-ai/okou/issues/59615)) ([9555683](https://github.com/okou-ai/okou/commit/95556836ccf5bbebcd2c91d3100166bef861f3ff))
+* **chat:** simplify gmail approval cards across clients ([#59544](https://github.com/okou-ai/okou/issues/59544)) ([fb8ae1e](https://github.com/okou-ai/okou/commit/fb8ae1e5ec5bcf6d80fccebdd19ee20649d616b0))
+
+
+### Refactoring
+
+* **android:** derive open credit usage breakdowns from current snapshot ([#59623](https://github.com/okou-ai/okou/issues/59623)) ([b814c31](https://github.com/okou-ai/okou/commit/b814c3174503664b8b8b18b25df69ccad8f67fb7))
+* **android:** preserve computer directory invalidations across device writes ([#59621](https://github.com/okou-ai/okou/issues/59621)) ([d1fef71](https://github.com/okou-ai/okou/commit/d1fef71d5bfb3a8ef61bce3b7aa5c8a3504f04c6))
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.214.8](https://github.com/okou-ai/okou/compare/android-v0.214.7...android-v0.214.8) (2026-12-25)
 
 

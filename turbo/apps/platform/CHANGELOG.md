@@ -14,6 +14,20 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1360.1](https://github.com/okou-ai/okou/compare/app-v0.1360.0...app-v0.1360.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **chat:** simplify gmail approval cards across clients ([#59544](https://github.com/okou-ai/okou/issues/59544)) ([fb8ae1e](https://github.com/okou-ai/okou/commit/fb8ae1e5ec5bcf6d80fccebdd19ee20649d616b0))
+
+
+### Refactoring
+
+* **app:** pass explicit lifetimes to workspace and chat actions ([#59642](https://github.com/okou-ai/okou/issues/59642)) ([cec3317](https://github.com/okou-ai/okou/commit/cec331763addba8c2e5b51bbaff8ecd2d5f76a73))
+* **app:** propagate chat and composer failures to their owners ([#59639](https://github.com/okou-ai/okou/issues/59639)) ([9938812](https://github.com/okou-ai/okou/commit/993881254db6635a631defe89655279695d8d1dc))
+* **app:** store reply ratings locally and report feedback changes to posthog ([#59645](https://github.com/okou-ai/okou/issues/59645)) ([3d42b47](https://github.com/okou-ai/okou/commit/3d42b47a55386a8db11c93921c3fab36250a6dc3))
+
 ## [0.1360.0](https://github.com/okou-ai/okou/compare/app-v0.1359.7...app-v0.1360.0) (2026-12-25)
 
 

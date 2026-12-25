@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/okou-ai/okou/compare/runner-network-v0.16.0...runner-network-v0.16.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **runner:** log expected network-log capacity truncation at info ([#59633](https://github.com/okou-ai/okou/issues/59633)) ([05d60b9](https://github.com/okou-ai/okou/commit/05d60b9e63ed90720f99a3f3ac0856eab863c512))
+
 ## [0.16.0](https://github.com/okou-ai/okou/compare/runner-network-v0.15.17...runner-network-v0.16.0) (2026-12-24)
 
 
