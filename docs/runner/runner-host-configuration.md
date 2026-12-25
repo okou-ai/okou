@@ -372,7 +372,7 @@ Workload files in `/dev/shm` are temporary for one Run. Use Home for files
 needed by a later Run. After verifying workload containment and completing
 required cleanup, `guest-agent prepare-for-reuse` sweeps the Guest tmpfs before
 parking or direct handoff. Terminal `prepare-for-cache` skips the sweep.
-The sweep reserves two names at the mount root. `.okou-current-session` remains
+The sweep reserves three names at the mount root. `.okou-current-session` remains
 available for [Session recovery](session-archive-format.md#7-pressure-eviction).
 The existing [completion flow](home-history-restore-telemetry.md#terminal-publication)
 removes the consumed `.okou-home-completion` and `.okou-run-failure` records

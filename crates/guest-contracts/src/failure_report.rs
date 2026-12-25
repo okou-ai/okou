@@ -117,18 +117,32 @@ impl GuestFailureReport {
 
         while low < high {
             let mid = low + (high - low).div_ceil(2);
-            let boundary = full_message.floor_char_boundary(mid);
-            if boundary <= low {
-                break;
-            }
+            let floor = full_message.floor_char_boundary(mid);
+            let (boundary, stepped_up) = if floor > low {
+                (floor, false)
+            } else {
+                let ceil = full_message.ceil_char_boundary(mid);
+                if ceil > high {
+                    break;
+                }
+                (ceil, true)
+            };
             report.error_message = normalize_error_message(Some(&full_message[..boundary]));
             let candidate = serde_json::to_vec(&report)?;
             if candidate.len() <= MAX_FAILURE_REPORT_BYTES {
                 best_bytes = candidate;
                 low = boundary;
+            } else if stepped_up {
+                break;
             } else {
                 high = boundary - 1;
             }
+        }
+
+        if low == 0 && report.diagnostic.is_none() {
+            return Err(io::Error::other(
+                "guest failure report exceeds the maximum size limit",
+            ));
         }
 
         Ok(best_bytes)
@@ -250,5 +264,35 @@ mod tests {
         assert!(!truncated.is_empty());
         assert!(truncated.len() < huge.len());
         assert!(huge.starts_with(&truncated));
+    }
+
+    #[test]
+    fn encode_retains_leading_multibyte_char_under_tight_budget_and_rejects_unencodable_error_only()
+    {
+        // Leave room for a single 4-byte character plus JSON framing.
+        let one_char_overhead = serde_json::to_vec(&GuestFailureReport {
+            run_id: String::new(),
+            error_message: Some("😀".to_string()),
+            diagnostic: None,
+        })
+        .unwrap()
+        .len();
+        let tight_run_id = "r".repeat(MAX_FAILURE_REPORT_BYTES - one_char_overhead);
+        let report = GuestFailureReport::new(
+            tight_run_id.clone(),
+            Some(&format!("😀{}", "x".repeat(32))),
+            None,
+        )
+        .unwrap();
+        let encoded = report.encode().unwrap();
+        assert!(encoded.len() <= MAX_FAILURE_REPORT_BYTES);
+        let decoded = GuestFailureReport::decode(&encoded, &tight_run_id).unwrap();
+        assert_eq!(decoded.error_message.as_deref(), Some("😀"));
+
+        // When even a 1-byte message cannot fit and no diagnostic exists, encode
+        // must error rather than emit an undecodable empty payload.
+        let no_room_run_id = "r".repeat(MAX_FAILURE_REPORT_BYTES - one_char_overhead + 4);
+        let unencodable = GuestFailureReport::new(no_room_run_id, Some("overflow"), None).unwrap();
+        assert!(unencodable.encode().is_err());
     }
 }

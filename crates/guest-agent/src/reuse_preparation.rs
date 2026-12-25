@@ -400,6 +400,7 @@ fn cleanup_shm(path: &Path, budget: Duration) -> io::Result<ShmCleanupReport> {
     let reserved = [
         OsString::from(crate::session_recovery::OBSERVATION),
         OsString::from(guest_contracts::deferred_completion::RESULT_FILE),
+        OsString::from(guest_contracts::failure_report::FAILURE_REPORT_FILE),
     ];
     let outcome = dir.remove_children_except_while(&reserved, dir.identity()?, &[], &mut || {
         if Instant::now() >= deadline {
