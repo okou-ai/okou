@@ -35,15 +35,28 @@ internal fun ComposerEntry.mentionDestination(target: ComposerTarget) =
 internal data class MentionProject(val id: String, val anchor: String, val members: Set<String>)
 
 internal data class ComposerMentionCatalog(
-    val projects: List<ComposerMentionTarget.Project> = emptyList(),
-    val chats: List<ComposerMentionTarget.Chat> = emptyList(),
+    val local: ComposerMentionLocalCatalog = ListComposerMentionLocalCatalog(),
     val project: MentionProject? = null,
+) {
+    constructor(
+        projects: List<ComposerMentionTarget.Project>,
+        chats: List<ComposerMentionTarget.Chat>,
+        project: MentionProject? = null,
+    ) : this(ListComposerMentionLocalCatalog(projects, chats), project)
+}
+
+internal class ComposerMentionCatalogObservation(
+    val initial: ComposerMentionCatalog,
+    val updates: Flow<ComposerMentionCatalog>,
+    val currentProject: () -> MentionProject?,
 )
 
 internal interface ComposerMentionDirectory {
-    fun catalog(destination: MentionDestination): Flow<ComposerMentionCatalog>
+    fun observe(destination: MentionDestination): ComposerMentionCatalogObservation
 
-    fun currentCatalog(destination: MentionDestination): ComposerMentionCatalog
+    fun containsProject(target: ComposerMentionTarget.Project): Boolean
+
+    fun containsChat(target: ComposerMentionTarget.Chat): Boolean
 }
 
 internal data class ComposerArtifactMention(
@@ -139,15 +152,11 @@ internal fun currentComposerMentionSource(
         val model = editor.model
         val target = editor.target
         val inputs = checkNotNull(model.mentionSource)
-        val catalogFlow =
-            remember(inputs.directory, destination) { inputs.directory.catalog(destination) }
-        val initialCatalog =
-            remember(inputs.directory, destination) { inputs.directory.currentCatalog(destination) }
-        val catalog by catalogFlow.collectAsStateWithLifecycle(initialValue = initialCatalog)
-        val local =
-            remember(catalog.projects, catalog.chats) {
-                ComposerMentionSource(catalog.projects, catalog.chats)
-            }
+        val observation =
+            remember(inputs.directory, destination) { inputs.directory.observe(destination) }
+        val catalog by
+            observation.updates.collectAsStateWithLifecycle(initialValue = observation.initial)
+        val local = remember(catalog.local) { ComposerMentionSource(catalog.local) }
         val project = catalog.project
         val deviceRefresh = remember { mutableIntStateOf(0) }
         val artifactRefresh = remember { mutableIntStateOf(0) }
@@ -208,13 +217,11 @@ internal fun currentComposerMentionSource(
                     is ComposerMentionTarget.Artifact ->
                         artifactRefresh.intValue == artifactVersion &&
                             project != null &&
-                            inputs.directory.currentCatalog(destination).project == project &&
+                            observation.currentProject() == project &&
                             results?.value?.getOrNull() == page &&
                             item in source.artifacts
-                    is ComposerMentionTarget.Project ->
-                        item in inputs.directory.currentCatalog(destination).projects
-                    is ComposerMentionTarget.Chat ->
-                        item in inputs.directory.currentCatalog(destination).chats
+                    is ComposerMentionTarget.Project -> inputs.directory.containsProject(item)
+                    is ComposerMentionTarget.Chat -> inputs.directory.containsChat(item)
                     else -> false
                 }
         }

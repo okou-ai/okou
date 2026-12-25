@@ -52,9 +52,30 @@ internal fun activeMentionToken(
     return MentionToken(TextRange(at, end), text.subSequence(start, caret).toString())
 }
 
-internal data class ComposerMentionSource(
+internal interface ComposerMentionLocalCatalog {
+    val isEmpty: Boolean
+
+    fun rankProjects(needle: String, limit: Int): List<MentionCandidate>
+
+    fun rankChats(needle: String, limit: Int): List<MentionCandidate>
+}
+
+internal data class ListComposerMentionLocalCatalog(
     val projects: List<ComposerMentionTarget.Project> = emptyList(),
     val chats: List<ComposerMentionTarget.Chat> = emptyList(),
+) : ComposerMentionLocalCatalog {
+    override val isEmpty: Boolean
+        get() = projects.isEmpty() && chats.isEmpty()
+
+    override fun rankProjects(needle: String, limit: Int): List<MentionCandidate> =
+        projects.rankMentions(needle, limit)
+
+    override fun rankChats(needle: String, limit: Int): List<MentionCandidate> =
+        chats.rankMentions(needle, limit)
+}
+
+internal data class ComposerMentionSource(
+    val local: ComposerMentionLocalCatalog = ListComposerMentionLocalCatalog(),
     val workspace: WorkspaceMentions = WorkspaceMentions(),
     val computers: List<ComposerMentionTarget.Computer> = emptyList(),
     val artifacts: List<ComposerMentionTarget.Artifact> = emptyList(),
@@ -62,15 +83,34 @@ internal data class ComposerMentionSource(
     val loading: Boolean = false,
     val unavailable: Boolean = false,
 ) {
+    constructor(
+        projects: List<ComposerMentionTarget.Project>,
+        chats: List<ComposerMentionTarget.Chat>,
+        workspace: WorkspaceMentions = WorkspaceMentions(),
+        computers: List<ComposerMentionTarget.Computer> = emptyList(),
+        artifacts: List<ComposerMentionTarget.Artifact> = emptyList(),
+        sourceChats: Map<String, String?> = emptyMap(),
+        loading: Boolean = false,
+        unavailable: Boolean = false,
+    ) : this(
+        local = ListComposerMentionLocalCatalog(projects, chats),
+        workspace = workspace,
+        computers = computers,
+        artifacts = artifacts,
+        sourceChats = sourceChats,
+        loading = loading,
+        unavailable = unavailable,
+    )
+
     val isEmpty: Boolean
-        get() = projects.isEmpty() && chats.isEmpty() && computers.isEmpty() && artifacts.isEmpty()
+        get() = local.isEmpty && computers.isEmpty() && artifacts.isEmpty()
 
     fun candidates(query: String): List<MentionCandidate> {
         val needle = query.lowercase()
-        val projectMatches = projects.rankMentions(needle, MAX_MENTION_SUGGESTIONS)
+        val projectMatches = local.rankProjects(needle, MAX_MENTION_SUGGESTIONS)
         val chatLimit =
             MAX_MENTION_SUGGESTIONS - minOf(projectMatches.size, RESERVED_MENTIONS_PER_TYPE)
-        val chatMatches = chats.rankMentions(needle, chatLimit)
+        val chatMatches = local.rankChats(needle, chatLimit)
         val projectLimit =
             MAX_MENTION_SUGGESTIONS - minOf(chatMatches.size, RESERVED_MENTIONS_PER_TYPE)
         val computerMatches = computers.rankMentions(needle, RESERVED_MENTIONS_PER_TYPE)
@@ -94,24 +134,55 @@ private fun <T : ComposerMentionTarget.Suggestion> List<T>.rankMentions(
     needle: String,
     limit: Int,
     sourceChat: (T) -> String? = { null },
+): List<MentionCandidate> =
+    rankMentionItems(
+        needle = needle,
+        limit = limit,
+        titleOf = { it.title },
+        buildTarget = { item, _ -> item },
+        sourceChat = sourceChat,
+    )
+
+internal inline fun <R, T : ComposerMentionTarget.Suggestion> List<R>.rankMentionItems(
+    needle: String,
+    limit: Int,
+    titleOf: (R) -> String?,
+    buildTarget: (R, String) -> T?,
+    sourceChat: (T) -> String? = { null },
 ): List<MentionCandidate> {
-    val prefix = mutableListOf<MentionCandidate>()
-    val inner = mutableListOf<MentionCandidate>()
-    for (target in this) {
-        val title = target.title.lowercase()
-        val position = title.indexOf(needle)
-        if (position < 0 || position > 0 && inner.size == limit) continue
-        val match =
-            if (needle.isNotEmpty() && title.length == target.title.length)
-                position until position + needle.length
-            else null
+    if (limit <= 0) return emptyList()
+    val prefix = ArrayList<MentionCandidate>(limit)
+    var inner: ArrayList<MentionCandidate>? = null
+    for (item in this) {
+        val rawTitle = titleOf(item) ?: continue
+        val position: Int
+        val match: IntRange?
+        if (needle.isEmpty()) {
+            position = 0
+            match = null
+        } else {
+            val title = rawTitle.lowercase()
+            position = title.indexOf(needle)
+            if (position < 0 || position > 0 && (inner?.size ?: 0) >= limit - prefix.size) {
+                continue
+            }
+            match =
+                if (title.length == rawTitle.length) position until position + needle.length
+                else null
+        }
+        val target = buildTarget(item, rawTitle) ?: continue
         val candidate = MentionCandidate(target, position, match, sourceChat(target))
         if (position == 0) {
             prefix += candidate
             if (prefix.size == limit) break
-        } else inner += candidate
+        } else {
+            val matches = inner ?: ArrayList<MentionCandidate>(limit).also { inner = it }
+            matches += candidate
+        }
     }
-    return prefix + inner.take(limit - prefix.size)
+    val secondary = inner
+    return if (secondary == null || prefix.size == limit) prefix
+    else prefix + secondary.take(limit - prefix.size)
 }
 
 /** Keep the IME's exact ranges until the editor publishes its next value. */

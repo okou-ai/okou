@@ -281,6 +281,9 @@ class CoalescedWriteTest {
                 "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF",
                 "11111111-1111-4111-8111-11111111111",
                 "11111111-1111-4111-8111-1111111111110",
+                "11111111-1111-4111-8111-111111111111\n",
+                "111111111-111-4111-8111-111111111111",
+                "11111111-1111-4111-8111-11111111111g",
             )
         for (id in invalid) assertFalse(id.toString(), isStrictUuid(id))
     }

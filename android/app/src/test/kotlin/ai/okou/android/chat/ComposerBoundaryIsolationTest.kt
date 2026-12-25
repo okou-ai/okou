@@ -624,15 +624,22 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                     )
                 }
 
-                override fun catalog(
+                override fun observe(
                     destination: MentionDestination,
-                ): Flow<ComposerMentionCatalog> {
+                ): ComposerMentionCatalogObservation {
                     catalogCalls++
-                    return catalogs.map { build(it, destination) }
+                    val initial = build(catalogs.value, destination)
+                    return ComposerMentionCatalogObservation(
+                        initial = initial,
+                        updates = catalogs.drop(1).map { build(it, destination) },
+                        currentProject = { build(catalogs.value, destination).project },
+                    )
                 }
 
-                override fun currentCatalog(destination: MentionDestination) =
-                    build(catalogs.value, destination)
+                override fun containsProject(target: ComposerMentionTarget.Project) =
+                    target == projectA || target == projectB
+
+                override fun containsChat(target: ComposerMentionTarget.Chat) = false
             }
         val mentions =
             ComposerMentions(
@@ -692,17 +699,28 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
         var artifactReads = 0
         val directory =
             object : ComposerMentionDirectory {
+                private val project = ComposerMentionTarget.Project(CHAT_PROJECT, "Research")
+                private val chat = ComposerMentionTarget.Chat(CHAT_PERSONAL, "Personal chat")
+                private val activeProject =
+                    MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT))
                 private val snapshot =
                     ComposerMentionCatalog(
-                        projects = listOf(ComposerMentionTarget.Project(CHAT_PROJECT, "Research")),
-                        chats = listOf(ComposerMentionTarget.Chat(CHAT_PERSONAL, "Personal chat")),
-                        project =
-                            MentionProject(CHAT_PROJECT, CHAT_IN_PROJECT, setOf(CHAT_IN_PROJECT)),
+                        projects = listOf(project),
+                        chats = listOf(chat),
+                        project = activeProject,
                     )
 
-                override fun catalog(destination: MentionDestination) = MutableStateFlow(snapshot)
+                override fun observe(destination: MentionDestination) =
+                    ComposerMentionCatalogObservation(
+                        initial = snapshot,
+                        updates = emptyFlow(),
+                        currentProject = { activeProject },
+                    )
 
-                override fun currentCatalog(destination: MentionDestination) = snapshot
+                override fun containsProject(target: ComposerMentionTarget.Project) =
+                    target == project
+
+                override fun containsChat(target: ComposerMentionTarget.Chat) = target == chat
             }
         val invalidations = MutableSharedFlow<ComposerMentionInvalidation>(extraBufferCapacity = 2)
         val mentions =
@@ -743,6 +761,197 @@ internal class ComposerMentionBoundaryUiTest : ActivityFileFixture() {
                 assertTrue(sent)
             }
             assertEquals(readsBeforeRetirement, artifactReads)
+        }
+    }
+
+    @Test
+    fun inlineMentionPickerReusesInitialSnapshotDeliversPreCollectionChangesAndRevalidatesRevocation() {
+        val betaId = "a1b2c3d4-0000-4000-8000-000000000002"
+        val gammaId = "a1b2c3d4-0000-4000-8000-000000000003"
+        val project = ConfirmedProject(CHAT_PROJECT, "Research", CHAT_DATE, CHAT_DATE)
+        val alphaChat = testConfirmedChat(CHAT_PERSONAL, title = "Alpha chat")
+        val betaChat = testConfirmedChat(betaId, title = "Beta chat")
+        val gammaChat = testConfirmedChat(gammaId, title = "Gamma chat")
+        val listState =
+            MutableStateFlow(
+                ChatListUiState(
+                    projectList = ProjectListUiState(rows = listOf(project)),
+                    confirmedThreads = listOf(alphaChat, betaChat),
+                ),
+            )
+        val rawDirectory = listState.composerMentionDirectory()
+        val pauseUpdates = MutableStateFlow<CompletableDeferred<Unit>?>(null)
+        var injectedBeforeCollection = false
+        val directory =
+            object : ComposerMentionDirectory by rawDirectory {
+                override fun observe(
+                    destination: MentionDestination,
+                ): ComposerMentionCatalogObservation {
+                    val base = rawDirectory.observe(destination)
+                    if (!injectedBeforeCollection) {
+                        injectedBeforeCollection = true
+                        // Mutate after initial read and before collection starts.
+                        listState.value =
+                            listState.value.withUpdates(
+                                confirmedThreads = listOf(alphaChat, betaChat, gammaChat),
+                            )
+                    }
+                    return ComposerMentionCatalogObservation(
+                        initial = base.initial,
+                        updates = base.updates.onEach { pauseUpdates.value?.await() },
+                        currentProject = base.currentProject,
+                    )
+                }
+            }
+        val mentions =
+            ComposerMentions(
+                directory = directory,
+                loadComputers = null,
+                loadArtifacts = null,
+                invalidations = emptyFlow(),
+                authorized = { true },
+                sessionFailure = { throw it },
+            )
+        val target = ComposerTarget()
+        val gate = CompletableDeferred<Unit>()
+        try {
+            withDraftComposer(compose.activity, temporary.root, mentionSource = mentions) { model ->
+                compose.runOnUiThread { model.open(target) }
+                compose.setOkouContent {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        ChatComposerField(model, target)
+                    }
+                }
+                waitMainIdle { model.uiState.value.journal != null }
+                assertEquals(0, listState.subscriptionCount.value)
+
+                val input = tag("message_input")
+                input.performClick().performTextInput("@")
+                waitDesc("Alpha chat, chat")
+                // Change published between initial read and flow collection reaches the picker.
+                waitDesc("Gamma chat, chat")
+                assertEquals(1, listState.subscriptionCount.value)
+
+                // Pause UI update delivery, then hide Alpha chat before tapping it.
+                pauseUpdates.value = gate
+                listState.value =
+                    listState.value.withUpdates(
+                        confirmedThreads =
+                            listOf(alphaChat.copy(hidden = true), betaChat, gammaChat),
+                    )
+                desc("Alpha chat, chat").performClick()
+                compose.waitForIdle()
+                assertTrue(model.uiState.value.mentions(target).isEmpty())
+
+                gate.complete(Unit)
+                pauseUpdates.value = null
+                waitMainIdle {
+                    compose
+                        .onAllNodesWithContentDescription("Alpha chat, chat")
+                        .fetchSemanticsNodes()
+                        .isEmpty()
+                }
+                desc("Beta chat, chat").performClick()
+                waitMainIdle {
+                    model.uiState.value.mentions(target).singleOrNull()?.target ==
+                        ComposerMentionTarget.Chat(betaId, "Beta chat")
+                }
+                waitMainIdle { listState.subscriptionCount.value == 0 }
+            }
+        } finally {
+            gate.complete(Unit)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w600dp-h180dp")
+    fun compactMentionSheetDeliversPreCollectionChangesAndRejectsRevokedSelection() {
+        val betaId = "a1b2c3d4-0000-4000-8000-000000000012"
+        val gammaId = "a1b2c3d4-0000-4000-8000-000000000013"
+        val alphaChat = testConfirmedChat(CHAT_PERSONAL, title = "Alpha chat")
+        val betaChat = testConfirmedChat(betaId, title = "Beta chat")
+        val gammaChat = testConfirmedChat(gammaId, title = "Gamma chat")
+        val listState =
+            MutableStateFlow(ChatListUiState(confirmedThreads = listOf(alphaChat, betaChat)))
+        val rawDirectory = listState.composerMentionDirectory()
+        val pauseUpdates = MutableStateFlow<CompletableDeferred<Unit>?>(null)
+        var injectedBeforeCollection = false
+        val directory =
+            object : ComposerMentionDirectory by rawDirectory {
+                override fun observe(
+                    destination: MentionDestination,
+                ): ComposerMentionCatalogObservation {
+                    val base = rawDirectory.observe(destination)
+                    if (!injectedBeforeCollection) {
+                        injectedBeforeCollection = true
+                        listState.value =
+                            listState.value.withUpdates(
+                                confirmedThreads = listOf(alphaChat, betaChat, gammaChat),
+                            )
+                    }
+                    return ComposerMentionCatalogObservation(
+                        initial = base.initial,
+                        updates = base.updates.onEach { pauseUpdates.value?.await() },
+                        currentProject = base.currentProject,
+                    )
+                }
+            }
+        val mentions =
+            ComposerMentions(
+                directory = directory,
+                loadComputers = null,
+                loadArtifacts = null,
+                invalidations = emptyFlow(),
+                authorized = { true },
+                sessionFailure = { throw it },
+            )
+        val target = ComposerTarget()
+        val gate = CompletableDeferred<Unit>()
+        try {
+            withDraftComposer(compose.activity, temporary.root, mentionSource = mentions) { model ->
+                compose.runOnUiThread { model.open(target) }
+                compose.setOkouContent {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                        ChatComposerField(model, target)
+                    }
+                }
+                waitMainIdle { model.uiState.value.journal != null }
+                assertEquals(0, listState.subscriptionCount.value)
+
+                val input = tag("message_input")
+                input.performClick().performTextInput("@")
+                waitExists(hasTestTag("composer-mention-search"))
+                waitDesc("Alpha chat, chat")
+                waitDesc("Gamma chat, chat")
+                assertEquals(1, listState.subscriptionCount.value)
+
+                pauseUpdates.value = gate
+                listState.value =
+                    listState.value.withUpdates(
+                        confirmedThreads =
+                            listOf(alphaChat.copy(hidden = true), betaChat, gammaChat),
+                    )
+                desc("Alpha chat, chat").performClick()
+                compose.waitForIdle()
+                assertTrue(model.uiState.value.mentions(target).isEmpty())
+
+                gate.complete(Unit)
+                pauseUpdates.value = null
+                waitMainIdle {
+                    compose
+                        .onAllNodesWithContentDescription("Alpha chat, chat")
+                        .fetchSemanticsNodes()
+                        .isEmpty()
+                }
+                desc("Gamma chat, chat").performClick()
+                waitMainIdle {
+                    model.uiState.value.mentions(target).singleOrNull()?.target ==
+                        ComposerMentionTarget.Chat(gammaId, "Gamma chat")
+                }
+                waitMainIdle { listState.subscriptionCount.value == 0 }
+            }
+        } finally {
+            gate.complete(Unit)
         }
     }
 }

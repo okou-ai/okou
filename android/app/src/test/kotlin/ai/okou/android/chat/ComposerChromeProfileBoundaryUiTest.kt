@@ -49,11 +49,16 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
     private fun isolatedMentions(chromeProfiles: ComposerChromeProfiles): ComposerMentions {
         val emptyDirectory =
             object : ComposerMentionDirectory {
-                override fun catalog(destination: MentionDestination) =
-                    MutableStateFlow(ComposerMentionCatalog())
+                override fun observe(destination: MentionDestination) =
+                    ComposerMentionCatalogObservation(
+                        initial = ComposerMentionCatalog(),
+                        updates = emptyFlow(),
+                        currentProject = { null },
+                    )
 
-                override fun currentCatalog(destination: MentionDestination) =
-                    ComposerMentionCatalog()
+                override fun containsProject(target: ComposerMentionTarget.Project) = false
+
+                override fun containsChat(target: ComposerMentionTarget.Chat) = false
             }
         return ComposerMentions(
             directory = emptyDirectory,
