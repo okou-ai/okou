@@ -1,6 +1,7 @@
 import ChatData
 import ChatDataTestSupport
 import ChatDomain
+import Observation
 import SwiftUI
 import Synchronization
 import UniformTypeIdentifiers
@@ -269,8 +270,20 @@ final class NativeEntryTests: XCTestCase {
     view.insertText("/bu")
     await fulfillment(of: [request.sent], timeout: 3)
     view.insertText("n")
+    XCTAssertEqual(chat.draft, "/bun")
+    let suggestions = chat.composer.editor.workflows
+    let rowsChanged = expectation(description: "Workflow suggestions changed after typing /bun")
+    // Observe before releasing the response. The table registers its rows before UIKit finishes
+    // layout, and the main run loop may stay busy long after Tab can use those rows.
+    let pending = withObservationTracking {
+      suggestions.matches
+    } onChange: {
+      rowsChanged.fulfill()
+    }
+    XCTAssertTrue(pending.isEmpty)
     request.release()
-    try await eventually { chat.composer.editor.workflows.matches.map(\.name) == ["bundle"] }
+    await fulfillment(of: [rowsChanged], timeout: 3)
+    XCTAssertEqual(suggestions.matches.map(\.name), ["bundle"])
     try sendKey("\t", to: view)
     XCTAssertEqual(chat.draft, "/bundle ")
   }
