@@ -4,6 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.RecoveryApiFixture as RecoveryApi
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import com.sun.management.ThreadMXBean
 import java.lang.management.ManagementFactory
 import java.util.concurrent.TimeUnit
@@ -51,6 +52,9 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
         runStep { foreground.value = false }
         foreground.value = true
     }
+
+    private fun AssistantRecoveryModel.scopeJob(): Job =
+        checkNotNull(viewModelScope.coroutineContext[Job])
 
     @Test
     fun returningToConversationRefreshesUsageLimitAccountInPlaceWithoutClearingDisplayedData() {
@@ -124,22 +128,24 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             // A transient 503 during in-place refresh exhausts three reads and preserves the
             // previously displayed data.
             val transientReads = AtomicInteger()
-            val exhausted = CompletableDeferred<Unit>()
             val deniedReads = AtomicInteger()
             f.api.interceptCommand { request ->
                 val path = request.requestUrl?.encodedPath.orEmpty()
                 if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
                     when (f.remote.readStatus) {
-                        503 -> if (transientReads.incrementAndGet() == 3) exhausted.complete(Unit)
+                        503 -> transientReads.incrementAndGet()
                         403 -> deniedReads.incrementAndGet()
                     }
                 }
                 null
             }
+            runStep { foreground.value = false }
+            val scopeJob = f.recovery.scopeJob()
+            val baselineJobs = scopeJob.children.toSet()
             f.remote.readStatus = 503
-            cycleForeground(foreground)
-            exhausted.await()
-            advanceUntilIdle()
+            runStep { foreground.value = true }
+            val transientJob = (scopeJob.children.toSet() - baselineJobs).single()
+            transientJob.join()
             assertEquals(3, transientReads.get())
             assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
             assertEquals(email, f.recovery.uiState.value.data?.account?.accountEmail)
@@ -694,16 +700,20 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
                 val collector = backgroundScope.launch {
                     f.recovery.uiState.collect { observed += it }
                 }
+                val scopeJob = f.recovery.scopeJob()
                 runCurrent()
+                val baselineJobs = scopeJob.children.toSet()
 
                 revisitConversation(f.recovery)
                 entered.await()
+                val staleReadJob = (scopeJob.children.toSet() - baselineJobs).single()
 
                 f.remote.model = "replacement"
                 val thread = checkNotNull(f.history.uiState.value.thread)
                 f.history.open(thread.copy(selectedModel = "replacement"))
                 release.countDown()
                 delivered.await()
+                staleReadJob.join()
                 val replaced =
                     f.recovery.uiState.first {
                         it.phase == ChatReadPhase.Ready && it.selection?.model == "replacement"
