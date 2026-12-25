@@ -827,6 +827,120 @@ class StatusChatsWidgetSnapshotTest {
         withStore(file) { afterClear -> assertNull(afterClear.read()) }
     }
 
+    @Test
+    fun coldClearRetriesAfterIoFailureAndPublisherRewritesAfterUnauthorizedRead() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val confirmed = confirmedThread()
+        val privateSnapshot =
+            widgetSnapshot(
+                unreadCount = 1,
+                chats = listOf(widgetRow("t-private", "private-A", 1_000L, ChatState.Unread)),
+            )
+
+        // Failed clear inside readCurrent stays pending and retries on next read/render once I/O
+        // recovers, without extra writes afterward.
+        val retryFile = temp.newFolder().resolve("cold-clear-retry.preferences_pb")
+        withStore(retryFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withFaultStore(retryFile) { faultStore, snapshotStore ->
+            val signedOut = TestAuthentication(AuthenticationState(initialized = true))
+            val subject =
+                publisher(snapshotStore, ioDispatcher = dispatcher, authentication = signedOut)
+            faultStore.failWrites = true
+            assertNull(subject.readCurrent())
+            assertEquals(1, faultStore.updateCalls)
+
+            faultStore.failWrites = false
+            var rendered: StatusChatsWidgetSnapshot? = privateSnapshot
+            subject.renderCurrent { rendered = it }
+            assertNull(rendered)
+            assertEquals(2, faultStore.updateCalls)
+
+            assertNull(subject.readCurrent())
+            assertEquals(2, faultStore.updateCalls)
+        }
+        withStore(retryFile) { afterRetry -> assertNull(afterRetry.read()) }
+
+        // Failed cold clear is also retried by clearIfMismatch and onRunPushReceived after I/O
+        // recovers.
+        val mismatchFile = temp.newFolder().resolve("cold-clear-mismatch.preferences_pb")
+        withStore(mismatchFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withFaultStore(mismatchFile) { faultStore, snapshotStore ->
+            val orgBAuth = TestAuthentication(testAuthenticationState(workspace = "org-b"))
+            val subject =
+                publisher(snapshotStore, ioDispatcher = dispatcher, authentication = orgBAuth)
+            faultStore.failWrites = true
+            assertNull(subject.readCurrent())
+            assertEquals(1, faultStore.updateCalls)
+
+            faultStore.failWrites = false
+            assertTrue(subject.clearIfMismatch(identity.copy(workspaceId = "org-b")))
+            assertEquals(2, faultStore.updateCalls)
+        }
+        withStore(mismatchFile) { afterMismatch -> assertNull(afterMismatch.read()) }
+
+        val pushRetryFile = temp.newFolder().resolve("cold-clear-push-retry.preferences_pb")
+        withStore(pushRetryFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withFaultStore(pushRetryFile) { faultStore, snapshotStore ->
+            val signedOut = TestAuthentication(AuthenticationState(initialized = true))
+            val subject =
+                publisher(snapshotStore, ioDispatcher = dispatcher, authentication = signedOut)
+            faultStore.failWrites = true
+            assertFalse(subject.clear())
+            assertEquals(1, faultStore.updateCalls)
+
+            faultStore.failWrites = false
+            assertFalse(subject.onRunPushReceived(payload()))
+            assertEquals(2, faultStore.updateCalls)
+        }
+        withStore(pushRetryFile) { afterPush -> assertNull(afterPush.read()) }
+
+        // A newer authorized publish supersedes a pending clear and stays readable afterward.
+        val writeWinsFile = temp.newFolder().resolve("pending-clear-write-wins.preferences_pb")
+        withStore(writeWinsFile) { writer -> assertTrue(writer.write(privateSnapshot)) }
+        withFaultStore(writeWinsFile) { faultStore, snapshotStore ->
+            val auth = TestAuthentication(testAuthenticationState(workspace = "org-b"))
+            val subject = publisher(snapshotStore, ioDispatcher = dispatcher, authentication = auth)
+            faultStore.failWrites = true
+            assertFalse(subject.clear())
+
+            faultStore.failWrites = false
+            val orgBIdentity = identity.copy(workspaceId = "org-b")
+            subject.publish(orgBIdentity, confirmed)
+            assertEquals("org-b", subject.readCurrent()?.workspaceId)
+        }
+        withStore(writeWinsFile) { check -> assertEquals("org-b", check.read()?.workspaceId) }
+
+        // Unauthorized readCurrent clearing the store must not leave publish skipping an identical
+        // subsequent publish once authorized again.
+        val republishFile = temp.newFolder().resolve("unauthorized-republish.preferences_pb")
+        withStore(republishFile) { snapshotStore ->
+            val refreshes = mutableListOf<StatusChatsWidgetSnapshot?>()
+            val auth = TestAuthentication(testAuthenticationState())
+            val subject =
+                publisher(
+                    snapshotStore,
+                    onChanged = { refreshes += it },
+                    ioDispatcher = dispatcher,
+                    authentication = auth,
+                )
+            subject.publish(identity, confirmed)
+            assertEquals(1, refreshes.size)
+
+            auth.state.value = AuthenticationState(initialized = true)
+            assertNull(subject.readCurrent())
+            assertEquals(2, refreshes.size)
+            assertNull(refreshes.last())
+
+            auth.state.value = testAuthenticationState()
+            subject.publish(identity, confirmed)
+            assertEquals(3, refreshes.size)
+            assertEquals(listOf("t1"), snapshotStore.read()?.chats?.map { it.threadId })
+        }
+        withStore(republishFile) { reopened ->
+            assertEquals(listOf("t1"), reopened.read()?.chats?.map { it.threadId })
+        }
+    }
+
     private suspend fun TestScope.withStore(
         file: File,
         block: suspend (DataStoreWidgetSnapshotStore) -> Unit,

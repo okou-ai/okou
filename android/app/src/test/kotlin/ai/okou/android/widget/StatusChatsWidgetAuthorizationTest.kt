@@ -371,4 +371,53 @@ class StatusChatsWidgetAuthorizationTest {
         shadowManager.getViewFor(widgetId).assertSignedOutPlaceholder()
         assertNull(store.read())
     }
+
+    @Test
+    @Config(sdk = [28])
+    fun coldStartLegacyFactoryRetriesFailedDiskClearWhenStorageRecovers() = runBlocking {
+        val manager = AppWidgetManager.getInstance(app)
+        val shadowManager = shadowOf(manager)
+        val widgetId =
+            shadowManager.createWidget(
+                StatusChatsWidgetProvider::class.java,
+                R.layout.widget_status_chats_list,
+            )
+        val file = temp.newFolder().resolve("legacy-clear-retry.preferences_pb")
+        persistWithFailedClear(file, privateSnapshot())
+        auth.state.value = AuthenticationState(initialized = true)
+
+        val job = SupervisorJob()
+        val scope = CoroutineScope(Dispatchers.IO + job)
+        try {
+            val raw =
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                    scope = scope,
+                    produceFile = { file },
+                )
+            val faultStore = FaultInjectingDataStore(raw)
+            val coldStore = DataStoreWidgetSnapshotStore(faultStore)
+            app.widgetSnapshotPublisherOverride = publisher(coldStore)
+
+            faultStore.failWrites = true
+            val factory = StatusChatsRemoteViewsFactory(app)
+            factory.onCreate()
+            factory.onDataSetChanged()
+            assertEquals(0, factory.count)
+            assertEquals(1, faultStore.updateCalls)
+            shadowManager.getViewFor(widgetId).assertSignedOutPlaceholder()
+
+            faultStore.failWrites = false
+            factory.onDataSetChanged()
+            assertEquals(0, factory.count)
+            assertEquals(2, faultStore.updateCalls)
+            factory.onDataSetChanged()
+            assertEquals(2, faultStore.updateCalls)
+            factory.onDestroy()
+        } finally {
+            app.widgetSnapshotPublisherOverride = null
+            withContext(NonCancellable) { job.cancelAndJoin() }
+        }
+        withColdStore(file) { verified -> assertNull(verified.read()) }
+    }
 }
