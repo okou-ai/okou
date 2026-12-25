@@ -242,6 +242,7 @@ class AppUpdates(
     private val initialized = CompletableDeferred<Unit>()
     // A live rejection can update state immediately, but saves must wait for restoreRecord.
     private val persistence = Mutex(locked = true)
+    private var persistedRecord: UpdateRecord? = null
     private var checkedAt = 0L
     private var nextVisibleCheck: TimeMark? = null
     private var serverRetryAfter: TimeMark? = null
@@ -318,6 +319,7 @@ class AppUpdates(
                     )
                     .withRequirement(saved.blocked, saved.minimum)
             }
+            persistedRecord = saved
         } finally {
             persistence.unlock()
         }
@@ -554,20 +556,6 @@ class AppUpdates(
         }
     }
 
-    private fun discardTransfer() {
-        ++transferTicket
-        transferJob?.cancel()
-        transferJob = null
-        mutable.update { it.copy(transfer = UpdateTransfer.Idle, problem = null) }
-        scope.launch {
-            try {
-                persist()
-            } catch (error: Exception) {
-                reportStorageFailure(error)
-            }
-        }
-    }
-
     suspend fun installationFile(release: UpdateRelease): File? {
         val snapshot = mutable.value
         val selected = snapshot.transfer as? UpdateTransfer.Ready ?: return null
@@ -605,21 +593,33 @@ class AppUpdates(
     private fun retireUnsuitableTransfer() {
         val snapshot = mutable.value
         val selected = snapshot.selectedRelease ?: return
-        if (!snapshot.isEligible(selected)) discardTransfer()
+        if (snapshot.isEligible(selected)) return
+        ++transferTicket
+        transferJob?.cancel()
+        transferJob = null
+        mutable.update { it.copy(transfer = UpdateTransfer.Idle, problem = null) }
     }
 
-    private suspend fun persist() = persistence.withLock {
+    private fun currentRecord(): UpdateRecord {
         val value = mutable.value
-        store.save(
-            UpdateRecord(
-                installedVersion = version,
-                info = value.info,
-                blocked = value.required,
-                minimum = value.minimum,
-                checkedAt = checkedAt,
-                target = value.selectedRelease,
-            ),
+        return UpdateRecord(
+            installedVersion = version,
+            info = value.info,
+            blocked = value.required,
+            minimum = value.minimum,
+            checkedAt = checkedAt,
+            target = value.selectedRelease,
         )
+    }
+
+    private suspend fun persist() {
+        persistence.withLock {
+            val record = currentRecord()
+            if (record != persistedRecord) {
+                store.save(record)
+                persistedRecord = record
+            }
+        }
     }
 
     private fun reportStorageFailure(error: Exception) {
