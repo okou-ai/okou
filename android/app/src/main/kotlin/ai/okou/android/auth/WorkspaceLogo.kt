@@ -2,6 +2,7 @@ package ai.okou.android.auth
 
 import ai.okou.android.OkouMonogramAvatar
 import ai.okou.android.R
+import ai.okou.android.designsystem.components.identity.okouAvatarInitial
 import ai.okou.android.designsystem.components.identity.okouWorkspaceLogoShape
 import ai.okou.android.designsystem.foundations.LocalOkouColors
 import ai.okou.android.rememberDestinationActivated
@@ -130,19 +131,13 @@ internal fun UploadedIdentityImage(
 }
 
 private val generatedWorkspaceName = Regex("workspace-[0-9a-f]{8}", RegexOption.IGNORE_CASE)
-private val grapheme = Regex("\\X")
 private val letterOrNumber = Regex("[\\p{L}\\p{N}]")
 private val wideScript = Regex("[\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Hangul}]")
 
 internal fun workspaceInitial(name: String): String? {
     val trimmed = name.trim()
     if (generatedWorkspaceName.matches(trimmed)) return null
-    val initial =
-        grapheme.findAll(trimmed).firstOrNull { letterOrNumber.containsMatchIn(it.value) }?.value
-            ?: return null
-    val uppercase = initial.uppercase()
-    // Keep the first grapheme whole, including initials such as ß that expand in uppercase.
-    return if (grapheme.matches(uppercase)) uppercase else initial
+    return okouAvatarInitial(trimmed) { letterOrNumber.containsMatchIn(it) }
 }
 
 private data class WorkspaceColorway(@DrawableRes val texture: Int, val letter: Color)

@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.OkouCategoricalPalette
+import ai.okou.android.designsystem.components.identity.okouAvatarInitial
 import androidx.compose.ui.graphics.Color
 import kotlin.time.Instant
 
@@ -153,12 +154,8 @@ fun formatMemberSecondaryEmail(displayName: String, email: String): String? {
     }
 }
 
-fun memberMonogramInitial(displayName: String, email: String): String {
-    val source = displayName.trim().ifEmpty { email.trim() }
-    if (source.isEmpty()) return "?"
-    val codePoint = source.codePointAt(0)
-    return String(Character.toChars(Character.toUpperCase(codePoint)))
-}
+fun memberMonogramInitial(displayName: String, email: String): String =
+    okouAvatarInitial(displayName) ?: okouAvatarInitial(email) ?: "?"
 
 fun mergeMemberCreditBalances(
     members: List<WorkspaceMemberProfile>,

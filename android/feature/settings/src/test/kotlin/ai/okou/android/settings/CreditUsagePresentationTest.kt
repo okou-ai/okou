@@ -94,6 +94,20 @@ class CreditUsagePresentationTest {
     }
 
     @Test
+    fun memberMonogramInitialPreservesGraphemesAndFallsBackToEmailOrQuestionMark() {
+        assertEquals("𠮷", memberMonogramInitial("𠮷田", "ada@okou.ai"))
+        assertEquals("𐐀", memberMonogramInitial("𐐨 Studio", "ada@okou.ai"))
+        assertEquals("E\u0301", memberMonogramInitial("e\u0301lan", "ada@okou.ai"))
+        assertEquals("ß", memberMonogramInitial("ßeta", "ada@okou.ai"))
+        assertEquals("A", memberMonogramInitial("  ada ", "zoe@okou.ai"))
+        assertEquals("E\u0301", memberMonogramInitial("   ", "  e\u0301lan@okou.ai "))
+        assertEquals("𠮷", memberMonogramInitial("", "  𠮷@okou.ai "))
+        assertEquals("ß", memberMonogramInitial("   ", "ßeta@okou.ai"))
+        assertEquals("?", memberMonogramInitial("   ", "   "))
+        assertEquals("?", memberMonogramInitial("", ""))
+    }
+
+    @Test
     fun buildCreditUsageDisplaySegmentsMovesDataSearchFromOtherToConnectorOnce() {
         fun provider(id: String, credits: Double, kind: String, displayName: String? = null) =
             CreditUsageProviderBreakdown(

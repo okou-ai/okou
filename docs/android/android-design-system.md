@@ -359,13 +359,13 @@ and error-copy contracts, see
 
 #### Identity
 
-| Android (`designsystem/components/identity/`)                 | Source | iOS counterpart          | Engineering role                                                                             |
-| ------------------------------------------------------------- | ------ | ------------------------ | -------------------------------------------------------------------------------------------- |
-| Idle animated reply avatar (`app`)                            | `Okou` | `OkouAvatar`             | 28–32 dp animated vector while visible (iOS 21-mood rig not ported)                          |
-| `okouWorkspaceLogoShape`; `WorkspaceLogo` (`app`)             | `Okou` | `OkouWorkspaceLogo`      | Rounded square (25 % corner radius); uploaded art or workspace texture + initial             |
-| `OkouProfileAvatar`, `okouAccountInitial`                     | `Okou` | `OkouProfileAvatar`      | Circular photo with `0.5dp` hairline, or borderless `brandText` initial on `brandSubtle` (Web/iOS fallback uses `muted` / `mutedForeground`) |
-| `WorkspaceHeaderLabel` (`app`)                                | `Okou` | `OkouWorkspaceGlassLogo` | Round 28 dp workspace logo concentric in 48 dp flat `floatingControl` circle                 |
-| `OkouLogoTile`                                                | `Okou` | `OkouLogoTile`           | 44 / 64 dp `fieldFill` partner tile (27 % corners)                                           |
+| Android (`designsystem/components/identity/`)                  | Source | iOS counterpart          | Engineering role                                                                             |
+| -------------------------------------------------------------- | ------ | ------------------------ | -------------------------------------------------------------------------------------------- |
+| Idle animated reply avatar (`app`)                             | `Okou` | `OkouAvatar`             | 28–32 dp animated vector while visible (iOS 21-mood rig not ported)                          |
+| `okouWorkspaceLogoShape`; `WorkspaceLogo` (`app`)              | `Okou` | `OkouWorkspaceLogo`      | Rounded square (25 % corner radius); uploaded art or workspace texture + initial             |
+| `OkouProfileAvatar`, `okouAccountInitial`, `okouAvatarInitial` | `Okou` | `OkouProfileAvatar`      | Circular photo with `0.5dp` hairline, or borderless `brandText` initial on `brandSubtle` (Web/iOS fallback uses `muted` / `mutedForeground`) |
+| `WorkspaceHeaderLabel` (`app`)                                 | `Okou` | `OkouWorkspaceGlassLogo` | Round 28 dp workspace logo concentric in 48 dp flat `floatingControl` circle                 |
+| `OkouLogoTile`                                                 | `Okou` | `OkouLogoTile`           | 44 / 64 dp `fieldFill` partner tile (27 % corners)                                           |
 
 #### Feature and catalog
 
