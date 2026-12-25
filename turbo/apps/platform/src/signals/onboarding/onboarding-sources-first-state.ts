@@ -9,7 +9,6 @@ import {
   type StartingPromptOutput,
 } from "./onboarding-output-format.ts";
 import { ROUTES, type RoutePath } from "../route-paths.ts";
-import { rootSignal$ } from "../root-signal.ts";
 import { detach, Reason, resetSignal } from "../utils.ts";
 import {
   createServerOnboardingDraftSync,
@@ -131,17 +130,17 @@ export const restoreSourcesFirstDraft$ = command(
   async (
     { get, set },
     identity: SourcesFirstDraftIdentity,
-    needsOnboarding: boolean,
     signal: AbortSignal,
+    rootSignal: AbortSignal,
   ): Promise<SourcesFirstStep | null> => {
     const active = get(internalDraftIdentity$);
     if (active?.orgId === identity.orgId && active.userId === identity.userId) {
       return null;
     }
-    const remote = needsOnboarding
-      ? await set(loadServerOnboardingDraft$, identity, signal)
-      : null;
+    const remote = await set(loadServerOnboardingDraft$, identity, signal);
     signal.throwIfAborted();
+    // Loading belongs to this page. Once installed, the writer follows the
+    // member across steps until completion, an identity change or app disposal.
     if (!remote) {
       set(draftServerLifetime$);
     }
@@ -150,7 +149,7 @@ export const restoreSourcesFirstDraft$ = command(
       remote
         ? createServerOnboardingDraftSync(
             remote,
-            set(draftServerLifetime$, get(rootSignal$)),
+            set(draftServerLifetime$, rootSignal),
           )
         : null,
     );
