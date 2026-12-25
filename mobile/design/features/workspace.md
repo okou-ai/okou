@@ -85,7 +85,7 @@ localized default workspace (`My Workspace`) when creation is permitted
 
 | Condition                          | Screen and behavior (Android full lifecycle; see iOS notes below)                                                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App launch                         | Use platform splash/launch screen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show `Try again`. Route to sign-in when authentication is required. While restoring, Android renders the centered `56dp` textured loading mark (TalkBack `Restoring your session…`), while iOS renders the wordmark entry screen with `Restoring your session…`. |
+| App launch                         | Use platform splash/launch screen for brief startup. Restore the signed-in account and renew the session in the background. If initialization fails without a session, show primary `Try again`. Route to sign-in when authentication is required. While restoring, Android renders the centered `56dp` textured loading mark (TalkBack `Restoring your session…`), while iOS renders the wordmark entry screen with `Restoring your session…`. |
 | Active workspace restored          | Apply local appearance and resume the last destination with scoped persisted data while verifying access and syncing in the background.                                                                                                                                                                                                                                                                                            |
 | Signed in, no active workspace     | Show `Preparing workspace…` (Android) or `Loading workspaces…` (iOS) and read memberships, pending invitations, and workspace creation eligibility. Always show the picker if pending invitations exist; otherwise auto-select a sole membership, or auto-create and activate the localized default workspace (`My Workspace`) when creation is permitted (converging cleanly if another device creates it concurrently). Otherwise show the picker or empty-access screen. |
 | Pick, join, or create              | Show pending invitations (`Join <name>`) above accessible workspaces, with `Create workspace` (Android, when permitted) and `Sign out` below. Tapping an invitation joins and activates it; tapping a workspace opens it; tapping `Create workspace` creates and activates one. Block duplicate submission while the session settles; on failure return to the picker, place the error below actions, and restore focus to the attempted row. |
@@ -108,8 +108,9 @@ titles: `Join` already tells them apart.
 
 - **Android:**
   - Entry actions stack full width, `12dp` apart, below the rows: the filled
-    amber button only for the page's one commit (`Create workspace` on the
-    empty-access screen) and neutral tonal buttons for the rest
+    amber button only for the page's primary commit (`Create workspace` on the
+    empty-access screen, initialization-failure `Try again`, or the required
+    update's commit) and neutral tonal buttons for the rest
     (`Check workspaces`, `Check access`, `Create workspace` beside existing
     workspaces, `Sign out`, `Sign in again`).
   - Under the actions, both progress (`Checking workspaces…`) and workspace-entry

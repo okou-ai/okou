@@ -603,9 +603,12 @@ same text stays unbound; reference-only messages are sendable.
     [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
     with checkboxes (identifying same-name profiles by ID, keeping saved
     choices checked and marking unavailable ones removable; Apply updates only
-    that occurrence; Back discards; never applies to a changed draft). Saved
-    profile names appear after the computer name separated by middle dots as
-    one selection/deletion unit.
+    that occurrence; Back discards; never applies to a changed draft). When no
+    profiles are available or the read fails, shows `Check Computer Control and
+    connect a Chrome profile in Okou Desktop.` with manual `Try again` retry;
+    when the draft changed underneath, shows non-retryable `The draft changed.
+    Reopen Add to chat.`. Saved profile names appear after the computer name
+    separated by middle dots as one selection/deletion unit.
   - **Popup & ranking:** Shares the flat `FloatingControl` popup (titled
     `Mention an item` for a Project, falling back to full-screen picker when
     tight; `20dp` symbol, localized type, up to two lines of `bodyLarge` title,
