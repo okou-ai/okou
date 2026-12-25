@@ -302,8 +302,9 @@ class ChatResourcesSectionRefreshTest {
                     catalog.value.relatedChats.confirmed?.rows()?.map { it.title },
                 )
                 release.countDown()
-                val denied =
-                    catalog.first { it.relatedChats.failure == RelatedChatReadFailure.AccessLost }
+                val denied = catalog.first {
+                    it.relatedChats.failure == RelatedChatReadFailure.AccessLost
+                }
                 assertNull(relatedSaved.receive())
                 runCurrent()
                 assertNull(denied.relatedChats.confirmed)
