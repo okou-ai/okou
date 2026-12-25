@@ -724,7 +724,7 @@ class ChatResourcesRefreshTest {
             }
             api.onPath("/artifact-bytes/site-cover") {
                 requestedSiteCovers.incrementAndGet()
-                httpStatusResponse(500)
+                MockResponse().setResponseCode(500)
             }
             model.setActive(true, showCatalog = false)
             val site = model.observePreview(siteId)

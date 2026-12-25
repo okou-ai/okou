@@ -91,7 +91,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 target = WorkspaceTarget.Chat("thread"),
                 settings = SettingsDestination.CreditBalance,
                 search = SearchRoute.OpenBeforeLink,
-                artifacts = ArtifactsDestination("source", "result", PreviewMode.Presentation),
+                artifacts = ArtifactsDestination("source", "result", PreviewMode.HostedWeb),
                 chatResourcesId = "resources",
                 chatArtifactLink = "https://example.com/" + "x".repeat(520),
                 chatArtifactFocusKey = "artifact:result",
@@ -395,7 +395,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 presentation.selectedId = "slides-1"
                 presentation.catalogOpening = ArtifactCatalogOpening(demoQuery)
                 pptx.selectedId = "pptx-1"
-                pptx.catalogOpening = demoOpening(PreviewMode.Presentation)
+                pptx.catalogOpening = demoOpening(PreviewMode.HostedWeb)
             }
             restore { pages ->
                 val (video, avatar, presentation, pptx) = pages
@@ -406,7 +406,7 @@ internal class SavedUiPayloadTest : ActivityComposeFixture() {
                 assertEquals(DirectoryOpeningRow(5, 24), video.openingRow)
                 assertEquals(imageOpening.copy(mode = PreviewMode.Video), video.catalogOpening)
                 assertEquals(demoOpening(PreviewMode.Video), avatar.catalogOpening)
-                assertEquals(demoOpening(PreviewMode.Presentation), presentation.catalogOpening)
+                assertEquals(demoOpening(PreviewMode.HostedWeb), presentation.catalogOpening)
                 assertEquals(demoOpening(PreviewMode.Standard), pptx.catalogOpening)
             }
         }
