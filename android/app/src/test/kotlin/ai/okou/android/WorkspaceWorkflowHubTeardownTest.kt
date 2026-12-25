@@ -2,7 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryRequest
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasText
@@ -78,8 +80,12 @@ internal class WorkspaceWorkflowHubTeardownTest : WorkflowRootTestFixture() {
             tag("workspace_search_entry").performClick()
             tag("search_type_Workflows").scrollAndClick()
             waitForTag("workflow_row_$WORKFLOW_RELEASE")
+            tag("workflow_detail_title").assertDoesNotExist()
+            text("Select a workflow to see its details").assertIsDisplayed()
+            tag("workflow_row_$WORKFLOW_RELEASE").assertIsNotSelected()
             tag("workflow_row_$WORKFLOW_RELEASE").performClick()
             waitForTag("workflow_detail_title")
+            tag("workflow_row_$WORKFLOW_RELEASE").assertIsSelected()
 
             // System Back exits the workflow editor instead of jumping Search to All.
             text("Edit instructions").performClick()
@@ -94,6 +100,9 @@ internal class WorkspaceWorkflowHubTeardownTest : WorkflowRootTestFixture() {
             tag("workspace_search_entry").performClick()
             tag("search_type_Workflows").scrollAndClick()
             waitForTag("workflow_row_$WORKFLOW_RELEASE")
+            tag("workflow_detail_title").assertDoesNotExist()
+            text("Select a workflow to see its details").assertIsDisplayed()
+            tag("workflow_row_$WORKFLOW_RELEASE").assertIsNotSelected()
 
             RuntimeEnvironment.setQualifiers("en-rUS-w412dp-h840dp")
             compose.activityRule.scenario.recreate()

@@ -634,7 +634,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         val route = state.workflowRoute
-        val id = route.id
+        val id = route.id.takeIf { route.mode == WorkflowsMode.Directory }
         if (id != null && !state.handoffPending) {
             if (state.activeHubSearch.type == WorkspaceSearchType.Workflows) {
                 chrome.workflowReturnFocus.returningFrom(
