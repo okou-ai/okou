@@ -456,8 +456,8 @@ cancelled, stale/page-changed, uncertain, expired, and unavailable states.
   OTP, username/email, number, checkbox toggle, single/multi select, radio,
   range, and color text inputs with `Cancel` and `Fill & return` plus `Open on
   Web`. File-upload fields are not filled natively on iOS: the sheet displays
-  `"File inputs can be completed by opening this request on Web."` and disables
-  submission when a request includes a file field.
+  `"File inputs can be completed by opening this request on Web."` and replaces
+  `Cancel` and `Fill & return` with `Done` when a request includes a file field.
 
 ## MCP form elicitation requests
 

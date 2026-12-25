@@ -167,7 +167,7 @@ centers `Loading image…`, `Loading video…`, `Loading PDF…`, or
 `260dp` width if needed). Announce the active label politely once at `250ms` on
 entry or pager settle. Adjacent pager placeholders stay static and silent. On
 iOS, media viewers instead show a quiet inline spinner with `Loading result…`
-(images, PDFs, and files) or `Loading page…` (hosted web previews), or a
+(images, audio, PDFs, and files) or `Loading page…` (hosted web previews), or a
 centered spinner over the video and adjacent image-pager stages.
 
 ### Refresh priority
