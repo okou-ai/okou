@@ -655,13 +655,14 @@ async function withBrowserUseCdpSocket<T>(
   signal: AbortSignal,
   operation: (socket: BrowserUseCdpSocket, signal: AbortSignal) => Promise<T>,
   observeTimeout?: BrowserUseCdpTimeoutObserver,
+  connectSignal: AbortSignal = signal,
 ): Promise<T> {
   const websocketUrl = await observeBrowserUseCdpPhase(
     "discovery",
-    signal,
+    connectSignal,
     observeTimeout,
     async () => {
-      return await browserUseCdpWebSocketUrl(cdpUrl, signal);
+      return await browserUseCdpWebSocketUrl(cdpUrl, connectSignal);
     },
   );
   const socket = new WebSocket(websocketUrl);
@@ -725,10 +726,10 @@ async function withBrowserUseCdpSocket<T>(
     (async () => {
       await observeBrowserUseCdpPhase(
         "connection",
-        signal,
+        connectSignal,
         observeTimeout,
         async () => {
-          return await waitForBrowserUseCdpSocket(context, signal);
+          return await waitForBrowserUseCdpSocket(context, connectSignal);
         },
       );
       return await operation(
@@ -818,7 +819,98 @@ async function nativeBrowserWindow(
   return window;
 }
 
+async function withBrowserUseSessionSocket<T>(
+  cdpUrl: string,
+  signal: AbortSignal,
+  operation: (
+    socket: BrowserUseCdpSocket,
+    connectionSignal: AbortSignal,
+  ) => Promise<T>,
+): Promise<T> {
+  const connectTimeout = deadlineAfter(BROWSER_USE_CDP_REQUEST_TIMEOUT_MS);
+  let connected = false;
+  const result = await settleIncludingAbort(
+    withBrowserUseCdpSocket(
+      cdpUrl,
+      signal,
+      async (socket, connectionSignal) => {
+        connected = true;
+        return await operation(socket, connectionSignal);
+      },
+      undefined,
+      AbortSignal.any([signal, connectTimeout]),
+    ),
+  );
+  signal.throwIfAborted();
+  if (!connected && connectTimeout.aborted) {
+    throw new BrowserUseProviderError(
+      503,
+      "BROWSER_USE_TIMEOUT",
+      "Managed browser check timed out",
+    );
+  }
+  if (!result.ok) {
+    throw result.error;
+  }
+  return result.value;
+}
+
 /** The bridge owns only sessions on this bounded operation's existing socket. */
+async function withBrowserUseBridgeOnSocket<T>(
+  socket: BrowserUseCdpSocket,
+  runtimeId: string,
+  deadline: AbortSignal,
+  connectionSignal: AbortSignal,
+  operation: (client: OkouBrowserClient) => Promise<T>,
+): Promise<T> {
+  let client: OkouBrowserClient | undefined;
+  const result = await settleIncludingAbort(async () => {
+    client = await OkouBrowserClient.connect({
+      runtimeId,
+      signal: connectionSignal,
+      transport: {
+        request: async (method, params, sessionId) => {
+          return await socket.send(method, params, deadline, {
+            sessionId,
+            maxResponseBytes: MAX_BROWSER_USE_RESPONSE_BYTES,
+          });
+        },
+        onEvent: (listener: (event: CdpEvent) => void) => {
+          const received = (event: MessageEvent) => {
+            if (
+              typeof event.data !== "string" ||
+              event.data.length > MAX_BROWSER_USE_RESPONSE_BYTES
+            ) {
+              return;
+            }
+            const parsed = browserUseCdpEventSchema.safeParse(
+              safeJsonParse(event.data),
+            );
+            if (parsed.success) {
+              listener(parsed.data);
+            }
+          };
+          socket.socket.addEventListener("message", received);
+          return () => {
+            socket.socket.removeEventListener("message", received);
+          };
+        },
+      },
+    });
+    return await operation(client);
+  });
+  const released = await settleIncludingAbort(async () => {
+    await client?.close();
+  });
+  if (!result.ok) {
+    throw result.error;
+  }
+  if (!released.ok) {
+    throw released.error;
+  }
+  return result.value;
+}
+
 async function withBrowserUseBridge<T>(
   connection: BrowserUseNativeConnection,
   signal: AbortSignal,
@@ -828,52 +920,13 @@ async function withBrowserUseBridge<T>(
     connection.cdpUrl,
     signal,
     async (socket, deadline, connectionSignal) => {
-      let client: OkouBrowserClient | undefined;
-      const result = await settleIncludingAbort(async () => {
-        client = await OkouBrowserClient.connect({
-          runtimeId: connection.extension.runtimeId,
-          signal: connectionSignal,
-          transport: {
-            request: async (method, params, sessionId) => {
-              return await socket.send(method, params, deadline, {
-                sessionId,
-                maxResponseBytes: MAX_BROWSER_USE_RESPONSE_BYTES,
-              });
-            },
-            onEvent: (listener: (event: CdpEvent) => void) => {
-              const received = (event: MessageEvent) => {
-                if (
-                  typeof event.data !== "string" ||
-                  event.data.length > MAX_BROWSER_USE_RESPONSE_BYTES
-                ) {
-                  return;
-                }
-                const parsed = browserUseCdpEventSchema.safeParse(
-                  safeJsonParse(event.data),
-                );
-                if (parsed.success) {
-                  listener(parsed.data);
-                }
-              };
-              socket.socket.addEventListener("message", received);
-              return () => {
-                socket.socket.removeEventListener("message", received);
-              };
-            },
-          },
-        });
-        return await operation(client);
-      });
-      const released = await settleIncludingAbort(async () => {
-        await client?.close();
-      });
-      if (!result.ok) {
-        throw result.error;
-      }
-      if (!released.ok) {
-        throw released.error;
-      }
-      return result.value;
+      return await withBrowserUseBridgeOnSocket(
+        socket,
+        connection.extension.runtimeId,
+        deadline,
+        connectionSignal,
+        operation,
+      );
     },
   );
 }
@@ -947,160 +1000,328 @@ async function browserUseInputWindowMatches(
   );
 }
 
-/** Only a newly created, unpublished owner instance may adopt its blank page. */
-export async function initialBrowserUseWindow(
-  cdpUrl: string,
-  signal: AbortSignal,
+async function adoptInitialWindowOnSocket(
+  socket: BrowserUseCdpSocket,
+  deadline: AbortSignal,
 ): Promise<BrowserUseWindowCandidate> {
-  return await withBrowserUseDeadlineSocket(
-    cdpUrl,
-    signal,
-    async (socket, deadline) => {
-      const pages = (await browserWindowTargets(socket, deadline)).filter(
-        (target) => {
-          return target.type === "page";
-        },
-      );
-      const page = pages[0];
-      if (pages.length !== 1 || !page || page.url !== "about:blank") {
-        throw new BrowserUseProviderError(
-          502,
-          "BROWSER_USE_INVALID_INITIAL_WINDOW",
-          "The new Browser instance did not provide an empty initial window",
-        );
-      }
-      const primaryWindowId = await nativeWindowForTarget(
-        socket,
-        page.targetId,
-        deadline,
-      );
-      if (primaryWindowId === null) {
-        throw new Error("The initial Browser window disappeared");
-      }
-      return { targetId: page.targetId, primaryWindowId };
+  const pages = (await browserWindowTargets(socket, deadline)).filter(
+    (target) => {
+      return target.type === "page";
     },
   );
+  const page = pages[0];
+  if (pages.length !== 1 || !page || page.url !== "about:blank") {
+    throw new BrowserUseProviderError(
+      502,
+      "BROWSER_USE_INVALID_INITIAL_WINDOW",
+      "The new Browser instance did not provide an empty initial window",
+    );
+  }
+  const primaryWindowId = await nativeWindowForTarget(
+    socket,
+    page.targetId,
+    deadline,
+  );
+  if (primaryWindowId === null) {
+    throw new Error("The initial Browser window disappeared");
+  }
+  return { targetId: page.targetId, primaryWindowId };
 }
 
-/** Creation is never retried: an unknown response may already have a window. */
-export async function createBrowserUseWindow(
-  cdpUrl: string,
+async function createWindowOnSocket(
+  socket: BrowserUseCdpSocket,
   initialDisplay: BrowserDisplaySize | undefined,
-  signal: AbortSignal,
+  deadline: AbortSignal,
 ): Promise<BrowserUseWindowCandidate> {
-  // The admission owner must receive a known candidate before it can honor
-  // caller cancellation and finish exact candidate cleanup.
-  return await withProviderError(
-    signal,
+  const target = await socket.call(
+    object({ targetId: string().min(1) }),
+    "Target.createTarget",
+    // Creation bounds are outer DIP. Calibrate exact contents after creation.
     {
-      code: "BROWSER_USE_WINDOW_CREATION_UNCERTAIN",
-      message: "Managed Browser window creation could not be confirmed",
-      preserveProviderError: true,
-      abortOnSuccess: false,
+      url: "about:blank",
+      newWindow: true,
+      ...(initialDisplay ? browserDisplayContents(initialDisplay, 1) : {}),
     },
-    () => {
-      return withBrowserUseDeadlineSocket(
-        cdpUrl,
-        signal,
-        async (socket, deadline) => {
-          const target = await socket.call(
-            object({ targetId: string().min(1) }),
-            "Target.createTarget",
-            // Creation bounds are outer DIP. Calibrate exact contents after creation.
-            {
-              url: "about:blank",
-              newWindow: true,
-              ...(initialDisplay
-                ? browserDisplayContents(initialDisplay, 1)
-                : {}),
-            },
-            deadline,
-          );
-          const primaryWindowId = await nativeWindowForTarget(
-            socket,
-            target.targetId,
-            deadline,
-          );
-          if (primaryWindowId === null) {
-            throw new Error(
-              "The created Browser window is no longer available",
-            );
-          }
-          return { targetId: target.targetId, primaryWindowId };
-        },
-      );
-    },
+    deadline,
   );
+  const primaryWindowId = await nativeWindowForTarget(
+    socket,
+    target.targetId,
+    deadline,
+  );
+  if (primaryWindowId === null) {
+    throw new Error("The created Browser window is no longer available");
+  }
+  return { targetId: target.targetId, primaryWindowId };
 }
 
-/** Prepare native geometry; DPR emulation belongs to the sustained viewer session. */
-export async function prepareBrowserUseWindowDisplay(
-  cdpUrl: string,
+async function prepareWindowDisplayOnSocket(
+  socket: BrowserUseCdpSocket,
   window: BrowserUseWindowCandidate,
   display: BrowserDisplaySize,
+  deadline: AbortSignal,
+): Promise<void> {
+  const assertTargetInWindow = async () => {
+    if (
+      (await nativeWindowForTarget(socket, window.targetId, deadline)) !==
+      window.primaryWindowId
+    ) {
+      throw new Error("The Browser preparation target left its window");
+    }
+  };
+  await assertTargetInWindow();
+  // Closing this bounded socket releases its page session. A temporary
+  // metrics override would reset at that point, so only observe native scale.
+  const { sessionId } = await socket.call(
+    browserUseCdpAttachedTargetSchema,
+    "Target.attachToTarget",
+    { targetId: window.targetId, flatten: true },
+    deadline,
+  );
+  const layout = await socket.call(
+    object({
+      visualViewport: object({ clientWidth: number().positive() }),
+      cssVisualViewport: object({
+        clientWidth: number().positive(),
+        zoom: number().positive().optional(),
+      }),
+    }),
+    "Page.getLayoutMetrics",
+    {},
+    deadline,
+    { sessionId },
+  );
+  const nativeDpr =
+    layout.visualViewport.clientWidth /
+    layout.cssVisualViewport.clientWidth /
+    (layout.cssVisualViewport.zoom ?? 1);
+  await assertTargetInWindow();
+  await socket.send(
+    "Browser.setContentsSize",
+    {
+      windowId: window.primaryWindowId,
+      ...browserDisplayContents(display, nativeDpr),
+    },
+    deadline,
+  );
+}
+
+async function resizeWindowOnSocket(
+  socket: BrowserUseCdpSocket,
+  primaryWindowId: number,
+  width: number,
+  height: number,
+  deadline: AbortSignal,
+): Promise<void> {
+  await socket.send(
+    "Browser.setContentsSize",
+    { windowId: primaryWindowId, width, height },
+    deadline,
+  );
+}
+
+async function restoreTabUrlsOnSocket(
+  socket: BrowserUseCdpSocket,
+  connectionSignal: AbortSignal,
+  args: {
+    readonly runtimeId: string;
+    readonly window: BrowserUseWindowCandidate;
+    readonly restorable: readonly string[];
+  },
   signal: AbortSignal,
 ): Promise<void> {
+  const { runtimeId, window, restorable } = args;
   await withProviderError(
     signal,
     {
-      code: "BROWSER_USE_WINDOW_DISPLAY_ERROR",
-      message: "Managed Browser provider could not prepare the window display",
+      code: "BROWSER_USE_SHARED_OPERATION_FAILED",
+      message: "Managed Browser operation could not be confirmed",
+      preserveProviderError: true,
     },
-    () => {
-      return withBrowserUseDeadlineSocket(
-        cdpUrl,
-        signal,
-        async (socket, deadline) => {
-          const assertTargetInWindow = async () => {
-            if (
-              (await nativeWindowForTarget(
-                socket,
-                window.targetId,
-                deadline,
-              )) !== window.primaryWindowId
-            ) {
-              throw new Error("The Browser preparation target left its window");
+    async () => {
+      await withBrowserUseCdpDeadline(signal, async (deadline) => {
+        const stepSignal = AbortSignal.any([deadline, connectionSignal]);
+        await withBrowserUseBridgeOnSocket(
+          socket,
+          runtimeId,
+          stepSignal,
+          stepSignal,
+          async (client) => {
+            if (!(await nativeBrowserWindow(client, window.primaryWindowId))) {
+              throw new Error("The Browser restore window is unavailable");
             }
-          };
-          await assertTargetInWindow();
-          // Closing this bounded socket releases its page session. A temporary
-          // metrics override would reset at that point, so only observe native scale.
-          const { sessionId } = await socket.call(
-            browserUseCdpAttachedTargetSchema,
-            "Target.attachToTarget",
-            { targetId: window.targetId, flatten: true },
-            deadline,
-          );
-          const layout = await socket.call(
-            object({
-              visualViewport: object({ clientWidth: number().positive() }),
-              cssVisualViewport: object({
-                clientWidth: number().positive(),
-                zoom: number().positive().optional(),
-              }),
-            }),
-            "Page.getLayoutMetrics",
-            {},
-            deadline,
-            { sessionId },
-          );
-          const nativeDpr =
-            layout.visualViewport.clientWidth /
-            layout.cssVisualViewport.clientWidth /
-            (layout.cssVisualViewport.zoom ?? 1);
-          await assertTargetInWindow();
-          await socket.send(
-            "Browser.setContentsSize",
-            {
-              windowId: window.primaryWindowId,
-              ...browserDisplayContents(display, nativeDpr),
-            },
-            deadline,
-          );
-        },
-      );
+            for (const url of restorable) {
+              const created = await client.call("createTab", {
+                windowId: window.primaryWindowId,
+                url,
+                active: false,
+              });
+              const tab = browserUseNativeTabSchema.parse(created.value);
+              if (tab.windowId !== window.primaryWindowId) {
+                throw new Error(
+                  "The Browser could not confirm restored tab placement",
+                );
+              }
+            }
+          },
+        );
+      });
     },
   );
+  // The restored URLs are ready; blank-seed cleanup cannot undo that result.
+  await bestEffort(
+    withBrowserUseCdpDeadline(signal, async (deadline) => {
+      const stepSignal = AbortSignal.any([deadline, connectionSignal]);
+      if (
+        (await nativeWindowForTarget(socket, window.targetId, stepSignal)) ===
+        window.primaryWindowId
+      ) {
+        await socket.send(
+          "Target.closeTarget",
+          { targetId: window.targetId },
+          stepSignal,
+        );
+      }
+    }),
+    signal,
+  );
+}
+
+export type PreparedBrowserUseWindow =
+  | { readonly kind: "ok"; readonly candidate: BrowserUseWindowCandidate }
+  | {
+      readonly kind: "error";
+      readonly candidate?: BrowserUseWindowCandidate;
+      readonly error: unknown;
+    };
+
+/**
+ * Create or adopt and prepare a native window over one CDP WebSocket.
+ * Creation is never retried; on failure, any known candidate is returned so
+ * callers can clean up on healthy instances (e.g. caller cancellation).
+ */
+export async function prepareManagedBrowserUseWindow(
+  args: BrowserUseNativeConnection & {
+    readonly initial: boolean;
+    readonly initialDisplay?: BrowserDisplaySize;
+    readonly tabUrls: readonly string[];
+  },
+  signal: AbortSignal,
+): Promise<PreparedBrowserUseWindow> {
+  const restorable = restorableBrowserUseTabUrls(args.tabUrls);
+  let candidate: BrowserUseWindowCandidate | undefined;
+  let connected = false;
+  const result = await settleIncludingAbort(
+    withBrowserUseSessionSocket(
+      args.cdpUrl,
+      signal,
+      async (socket, connectionSignal) => {
+        connected = true;
+        const created = args.initial
+          ? await withBrowserUseCdpDeadline(signal, (deadline) => {
+              return adoptInitialWindowOnSocket(
+                socket,
+                AbortSignal.any([deadline, connectionSignal]),
+              );
+            })
+          : await withProviderError(
+              signal,
+              {
+                code: "BROWSER_USE_WINDOW_CREATION_UNCERTAIN",
+                message:
+                  "Managed Browser window creation could not be confirmed",
+                preserveProviderError: true,
+                abortOnSuccess: false,
+              },
+              () => {
+                return withBrowserUseCdpDeadline(signal, (deadline) => {
+                  return createWindowOnSocket(
+                    socket,
+                    args.initialDisplay,
+                    AbortSignal.any([deadline, connectionSignal]),
+                  );
+                });
+              },
+            );
+        candidate = created;
+        signal.throwIfAborted();
+        if (args.initialDisplay) {
+          const display = args.initialDisplay;
+          await withProviderError(
+            signal,
+            {
+              code: "BROWSER_USE_WINDOW_DISPLAY_ERROR",
+              message:
+                "Managed Browser provider could not prepare the window display",
+            },
+            () => {
+              return withBrowserUseCdpDeadline(signal, (deadline) => {
+                return prepareWindowDisplayOnSocket(
+                  socket,
+                  created,
+                  display,
+                  AbortSignal.any([deadline, connectionSignal]),
+                );
+              });
+            },
+          );
+        } else {
+          await withProviderError(
+            signal,
+            {
+              code: "BROWSER_USE_RESIZE_ERROR",
+              message: "Managed browser provider could not resize the browser",
+            },
+            () => {
+              return withBrowserUseCdpDeadline(signal, (deadline) => {
+                return resizeWindowOnSocket(
+                  socket,
+                  created.primaryWindowId,
+                  BROWSER_SCREEN_WIDTH,
+                  BROWSER_INITIAL_SCREEN_HEIGHT,
+                  AbortSignal.any([deadline, connectionSignal]),
+                );
+              });
+            },
+          );
+        }
+        signal.throwIfAborted();
+        if (restorable.length > 0) {
+          await restoreTabUrlsOnSocket(
+            socket,
+            connectionSignal,
+            {
+              runtimeId: args.extension.runtimeId,
+              window: created,
+              restorable,
+            },
+            signal,
+          );
+          signal.throwIfAborted();
+        }
+        return created;
+      },
+    ),
+  );
+  if (result.ok) {
+    return { kind: "ok", candidate: result.value };
+  }
+  const error =
+    !signal.aborted &&
+    !connected &&
+    !args.initial &&
+    !(result.error instanceof BrowserUseProviderError)
+      ? new BrowserUseProviderError(
+          502,
+          "BROWSER_USE_WINDOW_CREATION_UNCERTAIN",
+          "Managed Browser window creation could not be confirmed",
+        )
+      : result.error;
+  return {
+    kind: "error",
+    ...(candidate ? { candidate } : {}),
+    error,
+  };
 }
 
 export async function browserUseWindowExists(
@@ -3292,66 +3513,6 @@ export async function applyBrowserUseUserAction(
   return operation.value;
 }
 
-export async function restoreBrowserUseWindowTabUrls(
-  connection: BrowserUseNativeConnection,
-  window: BrowserUseWindowCandidate,
-  urls: readonly string[],
-  signal: AbortSignal,
-): Promise<void> {
-  const restorable = restorableBrowserUseTabUrls(urls);
-  if (restorable.length === 0) {
-    return;
-  }
-  await withProviderError(
-    signal,
-    {
-      code: "BROWSER_USE_SHARED_OPERATION_FAILED",
-      message: "Managed Browser operation could not be confirmed",
-      preserveProviderError: true,
-    },
-    async () => {
-      await withBrowserUseBridge(connection, signal, async (client) => {
-        if (!(await nativeBrowserWindow(client, window.primaryWindowId))) {
-          throw new Error("The Browser restore window is unavailable");
-        }
-        for (const url of restorable) {
-          const created = await client.call("createTab", {
-            windowId: window.primaryWindowId,
-            url,
-            active: false,
-          });
-          const tab = browserUseNativeTabSchema.parse(created.value);
-          if (tab.windowId !== window.primaryWindowId) {
-            throw new Error(
-              "The Browser could not confirm restored tab placement",
-            );
-          }
-        }
-      });
-    },
-  );
-  // The restored URLs are ready; blank-seed cleanup cannot undo that result.
-  await bestEffort(
-    withBrowserUseDeadlineSocket(
-      connection.cdpUrl,
-      signal,
-      async (socket, deadline) => {
-        if (
-          (await nativeWindowForTarget(socket, window.targetId, deadline)) ===
-          window.primaryWindowId
-        ) {
-          await socket.send(
-            "Target.closeTarget",
-            { targetId: window.targetId },
-            deadline,
-          );
-        }
-      },
-    ),
-    signal,
-  );
-}
-
 /** Residual native windows are reclaimed when the physical Browser stops. */
 export async function tryCloseBrowserUseWindow(
   connection: BrowserUseNativeConnection,
@@ -3382,9 +3543,11 @@ export async function resizeBrowserUseSession(
     async () => {
       const cdpSignal = browserUseCdpSignal(signal);
       await withBrowserUseCdpSocket(cdpUrl, cdpSignal, async (socket) => {
-        await socket.send(
-          "Browser.setContentsSize",
-          { windowId: primaryWindowId, width, height },
+        await resizeWindowOnSocket(
+          socket,
+          primaryWindowId,
+          width,
+          height,
           cdpSignal,
         );
       });
