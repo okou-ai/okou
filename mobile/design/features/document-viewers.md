@@ -91,7 +91,8 @@ text preview so hosted/static sites retain their own viewer boundary.
     the file can be exported.
   - **Hard size ceiling:** Enforces a `2 MiB` hard cap for in-app text reading
     instead of prefix truncation. Oversized preview-only files show
-    `"Preview unavailable"` with the system size error. Exportable files show
+    `"Preview unavailable"` with `"This file is too large to preview."`.
+    Exportable files show
     `"This result is too large to read in the app. Download it to share or save to Files."`
     while keeping download/share available in the toolbar.
   - **JSON & plain text presentation:** Pretty-prints valid JSON with sorted

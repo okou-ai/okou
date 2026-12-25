@@ -190,7 +190,8 @@ private struct ArtifactPreviewContent: View {
       error.code == .dataLengthExceedsMaximum, value.data?.downloadAllowed == false
     {
       OkouEmptyState(
-        "Preview unavailable", icon: artifact.symbol, description: Text(error.localizedDescription))
+        "Preview unavailable", icon: artifact.symbol,
+        description: Text("This file is too large to preview."))
     } else if let error = value.error ?? value.data?.previewError {
       OkouEmptyState(
         "Unable to open result", icon: "file-warning",
