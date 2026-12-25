@@ -209,9 +209,25 @@ class RemoteDeviceDirectoryModel(
     private var invalidationVersionAtReadStart = 0L
     private var foreground = true
     private var selectedRoute: String? = null
+    // A selected phone stays local if registration replaces its server ID or cleanup removes it.
+    private var phoneRoute by mutableStateOf<String?>(null)
+    internal var missingPhoneId by mutableStateOf<String?>(null)
+        private set
+
+    // Only a complete, current read can contradict the saved link. Keep that result across
+    // later invalidations and failed refreshes, without clearing the installation on disk.
+    private fun reconcilePhoneLink() {
+        val directory = mutableState.value
+        if (directory.directoryConfirmedAt == null) return
+        missingPhoneId = phone?.state?.value?.hostId?.takeIf { directory.deviceById(it) == null }
+    }
+
+    internal fun isPhoneRoute(id: String?): Boolean =
+        id == ThisPhoneId || (id != null && id == phoneRoute)
+
     private val selectedDeviceId: String?
         get() =
-            if (selectedRoute == ThisPhoneId) phone?.state?.value?.hostId ?: ThisPhoneId
+            if (isPhoneRoute(selectedRoute)) phone?.state?.value?.hostId ?: ThisPhoneId
             else selectedRoute
 
     private val directoryRead =
@@ -312,15 +328,17 @@ class RemoteDeviceDirectoryModel(
                 var previous = AndroidNodeHostState()
                 phone.state.collect { current ->
                     val id = current.hostId
-                    if (
-                        id != previous.hostId &&
-                            id != null &&
-                            (current.status != AndroidNodeHostStatus.Idle ||
-                                previous.status != AndroidNodeHostStatus.Idle) &&
-                            authorized()
-                    ) {
-                        onExternalChange()
-                        onDirectoryMutated()
+                    if (id != null && id == selectedRoute) phoneRoute = id
+                    if (id != previous.hostId && id != null && authorized()) {
+                        if (
+                            current.status == AndroidNodeHostStatus.Idle &&
+                                previous.status == AndroidNodeHostStatus.Idle
+                        ) {
+                            reconcilePhoneLink()
+                        } else {
+                            onExternalChange()
+                            onDirectoryMutated()
+                        }
                     }
                     previous = current
                 }
@@ -510,6 +528,7 @@ class RemoteDeviceDirectoryModel(
         val changed = selectedRoute != deviceId
         selectedRoute = deviceId
         if (changed) {
+            phoneRoute = deviceId?.takeIf { it == phone?.state?.value?.hostId }
             editor = null
             mutableState.update { state ->
                 if (state.detailFeedback.isEmpty()) state
@@ -944,6 +963,7 @@ class RemoteDeviceDirectoryModel(
 
     private fun onDirectoryLoaded(devices: List<RemoteDeviceItem>) {
         applyConfirmedDevices(devices)
+        reconcilePhoneLink()
         if (!canLoad()) return
         if (catalogOpen) {
             refreshOwnedHostPresences(devices)

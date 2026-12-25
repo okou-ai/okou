@@ -963,14 +963,14 @@ class AndroidNodeHostControllerTest {
         assertEquals(listOf("host-clear-fail"), clearFailApi.deleteCalls)
         assertEquals(AndroidNodeHostStatus.Error, clearFailController.state.value.status)
         assertEquals(
-            HostError.LocalCleanup("host-clear-fail"),
+            HostError.LocalCleanup,
             clearFailController.state.value.error,
         )
         assertNull(clearFailController.state.value.hostId)
         settleAfter { clearFailController.unlink() }
         assertEquals(listOf("host-clear-fail"), clearFailApi.deleteCalls)
         assertEquals(
-            HostError.LocalCleanup("host-clear-fail"),
+            HostError.LocalCleanup,
             clearFailController.state.value.error,
         )
         clearFailController.close()

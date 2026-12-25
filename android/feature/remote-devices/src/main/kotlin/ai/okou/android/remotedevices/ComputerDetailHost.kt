@@ -163,14 +163,12 @@ fun ComputerDetailHost(
                 state,
             )
         val host = model?.phone
-        val local = host?.displayState()
+        val local = host?.displayState(model.missingPhoneId)
         val localId = local?.hostId
         val linked = displayedState.deviceById(localId)
         val phone = host?.takeIf {
             it.available &&
-                (selectedId == ThisPhoneId ||
-                    selectedId == localId ||
-                    selectedId == local?.removedHostId) &&
+                (model.isPhoneRoute(selectedId) || selectedId == localId) &&
                 (linked == null || linked.isThisPhone(localId))
         }
         val device =
@@ -179,7 +177,8 @@ fun ComputerDetailHost(
         val localState = local.takeIf { phone != null }
         // The cached directory may arrive before the installation link. Keep revocation available.
         val identityReady = device?.isAndroidHost != true || host == null || host.prepared
-        val canManagePhone = phone == null || localId != null || phone.notice == PhoneNotice.Corrupt
+        val canManagePhone =
+            phone == null || phone.hasSavedLink || phone.notice == PhoneNotice.Corrupt
         // A phone's cards stand 16 dp from the screen's edges, as every grouped page's do.
         val inset = if (wide) workspaceDetailHorizontalInset(true) else OkouSpace.lg
         val topPadding = workspaceDetailTopPadding(wide)

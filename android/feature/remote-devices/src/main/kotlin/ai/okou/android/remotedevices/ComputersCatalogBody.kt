@@ -282,7 +282,8 @@ fun ComputersCatalogBody(
     val showConnect =
         query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
     val phone = model?.phone
-    val localState = phone?.displayState()
+    val phoneSelected = model?.isPhoneRoute(selectedId) == true
+    val localState = phone?.displayState(model.missingPhoneId)
     val localId = localState?.hostId
     val showPhone =
         phone != null &&
@@ -429,9 +430,7 @@ fun ComputersCatalogBody(
                             sessions = null,
                             now = now,
                             dates = dates,
-                            selected =
-                                selectedId == ThisPhoneId ||
-                                    (selectedId != null && selectedId == localState?.removedHostId),
+                            selected = phoneSelected,
                             rowModifier = focusableRowModifier(key) { true },
                             onOpen = { onSelectDevice(entry) },
                             modifier =
@@ -553,8 +552,7 @@ fun ComputersCatalogBody(
                                     dates = dates,
                                     selected =
                                         selectedId == device.id ||
-                                            (selectedId == ThisPhoneId &&
-                                                device.isThisPhone(localId)),
+                                            (phoneSelected && device.isThisPhone(localId)),
                                     localState = localState?.takeIf { device.isThisPhone(localId) },
                                     rowModifier = rowModifier(device),
                                     onOpen = { onSelectDevice(device) },

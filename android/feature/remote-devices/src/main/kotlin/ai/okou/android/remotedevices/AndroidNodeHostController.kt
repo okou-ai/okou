@@ -56,7 +56,7 @@ sealed interface AndroidNodeHostError {
 
     data object Network : AndroidNodeHostError
 
-    data class LocalCleanup(val removedHostId: String?) : AndroidNodeHostError
+    data object LocalCleanup : AndroidNodeHostError
 
     data object Unavailable : AndroidNodeHostError
 }
@@ -66,11 +66,7 @@ data class AndroidNodeHostState(
     val hostId: String? = null,
     val activeSessions: Int = 0,
     val error: AndroidNodeHostError? = null,
-) {
-    // Keep the open detail route during cleanup without treating a removed host as linked.
-    internal val removedHostId: String?
-        get() = (error as? AndroidNodeHostError.LocalCleanup)?.removedHostId
-}
+)
 
 data class EmbeddedHostIdentityResult(
     val handle: Long,
@@ -358,7 +354,7 @@ class AndroidNodeHostController(
                     generation
                 }
             if (cleanup != null) {
-                clearLink(retired, cleanup.removedHostId)
+                clearLink(retired)
                 return
             }
             val job = detachSessionJobLocked()
@@ -427,7 +423,7 @@ class AndroidNodeHostController(
                     }
                 }
                 if (!isCurrent(retired)) return
-                clearLink(retired, hostId)
+                clearLink(retired)
             } finally {
                 // Cancellation can resume here after clearLink has already published its result.
                 if (mutableState.value.status == AndroidNodeHostStatus.Stopping) {
@@ -445,7 +441,7 @@ class AndroidNodeHostController(
         }
     }
 
-    private suspend fun clearLink(retired: Long, removedHostId: String?) {
+    private suspend fun clearLink(retired: Long) {
         withContext(NonCancellable + dispatcher) {
             lastKnownHostId = null
             val next =
@@ -455,7 +451,7 @@ class AndroidNodeHostController(
                 } catch (_: IOException) {
                     AndroidNodeHostState(
                         status = AndroidNodeHostStatus.Error,
-                        error = AndroidNodeHostError.LocalCleanup(removedHostId),
+                        error = AndroidNodeHostError.LocalCleanup,
                     )
                 }
             publishStateIfCurrent(retired, next)

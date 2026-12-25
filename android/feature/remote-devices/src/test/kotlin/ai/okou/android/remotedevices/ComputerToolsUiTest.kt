@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.*
+import ai.okou.android.api.httpError
 import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceServicePolicy
@@ -193,6 +194,88 @@ internal class ComputerToolsUiTest {
                 assertEquals(listOf("host-1"), api.deleteCalls)
                 assertTrue(service.deleteCalls.isEmpty())
                 assertEquals(ThisPhoneId, deleted)
+            }
+        } finally {
+            compose.runOnUiThread {
+                phone.close()
+                model.viewModelScope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun remoteRemovalRequiresANewSlotAndKeepsTheOpenPhoneControlsAfterRegistration() {
+        val api = AndroidNodeHostControllerTest.FakeHostApi()
+        val engine = AndroidNodeHostControllerTest.FakeHostEngine()
+        val store = FileAndroidHostIdentityStore({ compose.activity.cacheDir }, "relink")
+        val oldId = "removed-phone"
+        val installation = store.getOrCreateInstallationId().installationId
+        store.updateHostId(installation, oldId)
+        val phone = testPhone(api, engine, store)
+        val service = RemoteDeviceDirectoryFixture.FakeService()
+        service.listDevicesHandler = { throw httpError(400, message = "Read failed") }
+        val model =
+            RemoteDeviceDirectoryModel(
+                service,
+                { true },
+                phone = phone,
+                onSessionFailure = { throw it },
+            )
+        val announcements = PaneReadAnnouncements()
+        try {
+            compose.runOnUiThread {
+                model.select(oldId)
+                model.setOpen(true, catalogOpen = false)
+            }
+            compose.setOkouContent {
+                ComputerDetailHost(
+                    model,
+                    model.uiState.collectAsState().value,
+                    oldId,
+                    "owner",
+                    false,
+                    announcements,
+                    {},
+                    {},
+                )
+            }
+            val slot = compose.onNodeWithText("This device still uses 1 slot.", substring = true)
+            slot.assertExists()
+            compose.runOnIdle {
+                assertEquals(
+                    RemoteDeviceReadFailure.Transient,
+                    model.uiState.value.directoryFailure,
+                )
+                service.listDevicesHandler = { emptyList() }
+                model.onExternalChange()
+            }
+            slot.assertDoesNotExist()
+            compose.runOnIdle {
+                service.listDevicesHandler = { throw httpError(400, message = "Read failed") }
+                model.onExternalChange()
+            }
+            slot.assertDoesNotExist()
+            compose.onNodeWithText("Go online").performClick()
+            compose.onNodeWithText("Bring this phone online").assertExists()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.runOnIdle {
+                assertTrue(api.registerCalls.isEmpty())
+                assertEquals(oldId, store.read()?.hostId)
+                service.listDevicesHandler = { listOf(phoneRow("host-1")) }
+                model.startPhone(null)
+            }
+            compose.runOnIdle { runBlocking { engine.sendEvent(EmbeddedHostEvent.Ready) } }
+            compose.onNodeWithText("Go offline").performClick()
+            slot.assertExists()
+            compose.onNodeWithTag("computer-manage").performClick()
+            compose.onNodeWithText("Rename phone").performClick()
+            compose.onNodeWithTag("computer-rename-input").assertExists()
+            compose.runOnIdle {
+                assertEquals(listOf(installation), api.registerCalls)
+                assertEquals("host-1", store.read()?.hostId)
+                assertEquals("host-1", model.editor?.deviceId)
+                model.select("other")
+                assertFalse(model.isPhoneRoute(oldId))
             }
         } finally {
             compose.runOnUiThread {

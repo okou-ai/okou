@@ -59,10 +59,17 @@ internal fun RemoteDeviceItem.isThisPhone(localId: String?) =
     id == localId && canManage && isAndroidHost
 
 @Composable
-internal fun ThisPhone.displayState(): AndroidNodeHostState {
+internal fun ThisPhone.displayState(missingId: String?): AndroidNodeHostState {
     val current by state.collectAsStateWithLifecycle()
-    return if (promoting) AndroidNodeHostState(AndroidNodeHostStatus.Starting, current.hostId)
-    else current
+    if (promoting) return AndroidNodeHostState(AndroidNodeHostStatus.Starting, current.hostId)
+    if (
+        current.hostId != null &&
+            current.hostId == missingId &&
+            (deadline == null || current.status == AndroidNodeHostStatus.Paused) &&
+            !unlinkFailed
+    )
+        return current.copy(hostId = null)
+    return current
 }
 
 @StringRes
@@ -91,7 +98,7 @@ internal fun PhoneActions(
     enabled: Boolean,
 ) {
     val context = LocalContext.current
-    var confirm by remember(phone) { mutableStateOf(false) }
+    var confirm by remember(phone, phone.deadline) { mutableStateOf<(() -> Unit)?>(null) }
     var requesting by remember(phone, phone.deadline) { mutableStateOf(false) }
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -101,8 +108,7 @@ internal fun PhoneActions(
                 else phone.notificationDenied()
             }
         }
-    val start = {
-        confirm = false
+    val start: () -> Unit = {
         if (
             Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -113,6 +119,7 @@ internal fun PhoneActions(
         } else model.startPhone(PhoneServiceConnection(context))
     }
     val canStart = enabled && phone.activationEnabled && phone.prepared && !requesting
+    val goOnline: () -> Unit = { if (state.hostId == null) confirm = start else start() }
     val status = state.status
     val paused = status == AndroidNodeHostStatus.Paused
     val active = status == AndroidNodeHostStatus.Online || status == AndroidNodeHostStatus.Offline
@@ -137,7 +144,7 @@ internal fun PhoneActions(
             val primary: @Composable (Modifier) -> Unit = { modifier ->
                 OkouActionButton(
                     stringResource(if (paused) R.string.phone_resume else R.string.phone_stop),
-                    if (paused) start else ({ phone.stop() }),
+                    if (paused) goOnline else ({ phone.stop() }),
                     modifier,
                     enabled = !paused || canStart,
                 )
@@ -173,7 +180,7 @@ internal fun PhoneActions(
         !phone.unlinkFailed && phone.notice != PhoneNotice.Corrupt && phone.activationEnabled ->
             OkouActionButton(
                 stringResource(R.string.phone_start),
-                { if (state.hostId == null) confirm = true else start() },
+                goOnline,
                 Modifier.fillMaxWidth(),
                 enabled = canStart,
             )
@@ -182,29 +189,36 @@ internal fun PhoneActions(
         PhoneNote(R.string.phone_no_background)
         OkouActionButton(
             stringResource(R.string.phone_foreground),
-            { model.startPhone(null) },
+            {
+                if (state.hostId == null && phone.hasSavedLink) {
+                    confirm = { model.startPhone(null) }
+                } else model.startPhone(null)
+            },
             Modifier.fillMaxWidth(),
             enabled = canStart,
             treatment = OkouActionTreatment.Outline,
         )
     }
-    if (confirm) {
+    confirm?.let { activate ->
         SettingsSheet(
             title = stringResource(R.string.phone_start_title),
-            onDismiss = { confirm = false },
+            onDismiss = { confirm = null },
             actions = {
                 OkouFormActions(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = stringResource(R.string.phone_start),
-                    cancel = { confirm = false },
-                    confirm = start,
+                    cancel = { confirm = null },
+                    confirm = {
+                        confirm = null
+                        activate()
+                    },
                     confirmEnabled = canStart,
                 )
             },
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(OkouSpace.md)) {
                 SettingsSheetDescription(stringResource(R.string.phone_first))
-                DurationOptions(phone.minutes, phone::chooseDuration)
+                if (phone.deadline == null) DurationOptions(phone.minutes, phone::chooseDuration)
                 SettingsSheetDescription(stringResource(R.string.phone_background))
             }
         }
@@ -251,7 +265,7 @@ private fun phoneMessage(phone: ThisPhone, state: AndroidNodeHostState): Int? =
                 AndroidNodeHostError.Authentication -> R.string.phone_sign_in
                 AndroidNodeHostError.PermissionDenied -> R.string.phone_denied
                 AndroidNodeHostError.Network -> R.string.phone_network
-                is AndroidNodeHostError.LocalCleanup -> R.string.phone_cleanup_failed
+                AndroidNodeHostError.LocalCleanup -> R.string.phone_cleanup_failed
                 AndroidNodeHostError.ConnectionInvalid,
                 AndroidNodeHostError.InvalidTransport,
                 AndroidNodeHostError.Unavailable -> R.string.phone_failed

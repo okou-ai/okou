@@ -56,7 +56,10 @@ gets local controls. The active workspace is implicit.
   offline** and outlined **Pause** actions together, stacked for narrow
   layouts and large text. Pausing retains the original deadline.
 - Confirm the first slot use in a sheet. Duration defaults to one hour, with
-  30 minutes and four hours as alternatives. The connection group shows the
+  30 minutes and four hours as alternatives. If a refreshed directory confirms
+  another client removed this phone, ask again before using a new slot. Keep
+  the open detail on this phone when its ID changes. A failed directory read
+  alone does not remove the link. The connection group shows the
   local cutoff time and live connection count. Choosing another duration
   resets the cutoff from now. Going online grants no access. Show existing
   revocation controls and explain that file and LAN access are unavailable.
