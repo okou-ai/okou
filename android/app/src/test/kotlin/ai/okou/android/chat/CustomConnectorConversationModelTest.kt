@@ -535,7 +535,8 @@ class CustomConnectorConversationModelTest {
             history.value =
                 ConversationUiState(
                     thread = chat,
-                    transcript = projectEvents(revokedInputHistoryEvent(id, threadId), threadId),
+                    transcript =
+                        projectEvents(revokedInputHistoryEvent(id, threadId), threadId = threadId),
                 )
             model.observeEntry(id, request).first { it?.followup == FollowupState.Revoked }
         }

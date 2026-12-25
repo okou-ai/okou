@@ -275,7 +275,9 @@ class ComposerSurfaceBehaviorTest {
                     Modifier.fillMaxWidth().layout { measurable, constraints ->
                         contentMeasures++
                         val placeable = measurable.measure(constraints)
-                        layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+                        layout(placeable.width, placeable.height) {
+                            placeable.placeRelative(0, 0)
+                        }
                     },
                 )
             }

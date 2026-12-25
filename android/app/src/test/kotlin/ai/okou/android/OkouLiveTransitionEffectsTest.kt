@@ -60,10 +60,8 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 mounted = true
                 onDispose { mounted = false }
             }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Button(onClick = { clicks++ }, modifier = Modifier.testTag("home-action")) {
-                    Text("Home action")
-                }
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Button({ clicks++ }, Modifier.testTag("home-action")) { Text("Home action") }
             }
         }
         val homeAction = tag("home-action")
@@ -86,9 +84,9 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     fun returningPageKeepsExitingLayerNonInteractiveAndHandlesPressOnceSettled() {
         val actions = mutableListOf<String>()
         renderUnderlay(Modifier.clickable { actions += "detail" }) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
                 val modifier = Modifier.testTag("home-action")
-                Button(onClick = { actions += "home" }, modifier = modifier) { Text("Home action") }
+                Button({ actions += "home" }, modifier) { Text("Home action") }
             }
         }
         tag("detail").performTouchInput { click() }
@@ -516,9 +514,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                             Text("Sheet")
                         },
                     ) { modifier, open ->
-                        Button(onClick = open, modifier = modifier.testTag("open-trigger")) {
-                            Text("Open")
-                        }
+                        Button(open, modifier.testTag("open-trigger")) { Text("Open") }
                     }
                 }
             }
@@ -551,7 +547,7 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
                 )
             renderStaticLayer("Video viewer layer", { interactive }) {
                 Column(Modifier.fillMaxSize()) {
-                    Button(onClick = {}, modifier = Modifier.testTag("sibling")) { Text("Sibling") }
+                    Button({}, Modifier.testTag("sibling")) { Text("Sibling") }
                     VideoViewerPage(
                         source = ViewerMediaSource.Artifact(preview, model = null),
                         description = "Clip",

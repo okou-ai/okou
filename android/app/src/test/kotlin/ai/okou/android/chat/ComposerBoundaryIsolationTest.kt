@@ -32,9 +32,7 @@ import org.robolectric.annotation.Config
 internal fun ActivityFileFixture.openComposerField(model: ComposerModel, target: ComposerTarget) {
     compose.runOnUiThread { model.open(target) }
     compose.setOkouContent {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            ChatComposerField(model, target)
-        }
+        Box(Modifier.fillMaxSize(), Alignment.BottomCenter) { ChatComposerField(model, target) }
     }
 }
 
