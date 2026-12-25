@@ -43,7 +43,7 @@ function studioPreview(slug: (typeof studioSites)[number]["slug"]) {
   const base =
     slug === "aurora"
       ? platformStaticAssetUrl(
-          "views/okou-page/assets/christmas-aurora-8d71b435117f/aurora",
+          "views/okou-page/assets/christmas-aurora-691cd539dd66/aurora",
         )
       : new URL(
           `/web/assets/christmas/playground-373236ac6646/${name}`,
