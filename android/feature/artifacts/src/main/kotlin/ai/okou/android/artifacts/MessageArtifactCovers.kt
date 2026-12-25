@@ -418,13 +418,13 @@ internal constructor(
         authorized: AuthorizedCover,
         previous: Entry?,
     ): Entry? {
+        val problem = onFailure(error)
         if (error.isWorkspaceSessionFailure()) {
-            onFailure(error)
             revokeCanonical(source, MessageCoverStatus.Denied)
             inlineRevokeSource(request.link)?.let(onRevoked)
             return null
         }
-        return when (onFailure(error)) {
+        return when (problem) {
             ArtifactProblem.Denied,
             ArtifactProblem.Missing -> Entry(authorized.known, artifactId = authorized.artifactId)
             else -> transientFailure(previous, authorized)
