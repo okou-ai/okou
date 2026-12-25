@@ -2,25 +2,18 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.workflows.*
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.State
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import java.io.File
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,10 +66,8 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         assertDisplayed("/check-1")
         val bounds = text("/check-1").bounds()
         compose.runOnIdle {
-            state =
-                ComposerWorkflowState(
-                    ComposerWorkflowCatalogSnapshot(listOf(alpha, beta), listOf(beta.id)),
-                )
+            val snapshot = ComposerWorkflowCatalogSnapshot(listOf(alpha, beta), listOf(beta.id))
+            state = ComposerWorkflowState(snapshot)
         }
         assertEquals(bounds, text("/check-1").bounds())
         compose.runOnIdle {
@@ -315,45 +306,41 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     }
 
     @Test
-    fun aRemoteSkillReplacingIdenticalPlainTextMovesTheCaretOutsideTheBinding() {
+    fun aRemoteSkillReplacingIdenticalPlainTextMovesTheCaretOutsideTheBinding() =
         verifySkillRefresh("composer-workflow-popup")
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h180dp")
-    fun aRemoteSkillClosesTheFullScreenPickerAndReturnsFocusToTheEditor() {
+    fun aRemoteSkillClosesTheFullScreenPickerAndReturnsFocusToTheEditor() =
         verifySkillRefresh("composer-workflow-search")
-    }
 
-    private fun verifySkillRefresh(suggestionTag: String) {
-        withComposer { model, _, _ ->
-            val target = ComposerTarget()
-            val path = "/api/chat-drafts/composer"
-            val text = skill.displayToken()
-            drafts[path] = plainDraftDocument(text)
-            compose.runOnIdle { model.open(target) }
-            waitMainIdle(5_000) { model.uiState.value.entry(target).text == text }
-            val input = tag("message_input")
-            input.performSemanticsAction(SemanticsActions.SetSelection) {
-                assertTrue(it(3, 3, false))
-            }
-            input.performSemanticsAction(SemanticsActions.RequestFocus)
-            waitTag(suggestionTag, 5_000)
-            fun selection() = input.selectionRange()
-            assertEquals(TextRange(3), selection())
-            val binding = ComposerInlineMention(0, text.length, skill)
-            drafts[path] = plainDraftDocument(text, mentions = listOf(binding))
-            compose.runOnIdle { model.open(target) }
-            waitMainIdle(5_000) { model.uiState.value.mentions(target).isNotEmpty() }
-            waitGone(hasTestTag(suggestionTag), 5_000)
-            input.assertIsFocused()
-            assertEquals(TextRange(0), selection())
-            input.performTextInput("Use ")
-            input.assertTextContains("Skill", substring = true)
-            input.assertRawDraft("Use $text")
-            val expectedList = listOf(ComposerInlineMention(4, 4 + text.length, skill))
-            assertEquals(expectedList, model.uiState.value.mentions(target))
+    private fun verifySkillRefresh(suggestionTag: String): Unit = withComposer { model, _, _ ->
+        val target = ComposerTarget()
+        val path = "/api/chat-drafts/composer"
+        val text = skill.displayToken()
+        drafts[path] = plainDraftDocument(text)
+        compose.runOnIdle { model.open(target) }
+        waitMainIdle(5_000) { model.uiState.value.entry(target).text == text }
+        val input = tag("message_input")
+        input.performSemanticsAction(SemanticsActions.SetSelection) {
+            assertTrue(it(3, 3, false))
         }
+        input.focus(assertSuccess = false)
+        waitTag(suggestionTag, 5_000)
+        fun selection() = input.selectionRange()
+        assertEquals(TextRange(3), selection())
+        val binding = ComposerInlineMention(0, text.length, skill)
+        drafts[path] = plainDraftDocument(text, mentions = listOf(binding))
+        compose.runOnIdle { model.open(target) }
+        waitMainIdle(5_000) { model.uiState.value.mentions(target).isNotEmpty() }
+        waitGone(hasTestTag(suggestionTag), 5_000)
+        input.assertIsFocused()
+        assertEquals(TextRange(0), selection())
+        input.performTextInput("Use ")
+        input.assertTextContains("Skill", substring = true)
+        input.assertRawDraft("Use $text")
+        val expectedList = listOf(ComposerInlineMention(4, 4 + text.length, skill))
+        assertEquals(expectedList, model.uiState.value.mentions(target))
     }
 
     @Test
@@ -374,8 +361,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
                 return checkNotNull(note())
             }
             val original = openQuote("First")
-            tag("composer_quote_note_${original.id}")
-                .performSemanticsAction(SemanticsActions.RequestFocus)
+            tag("composer_quote_note_${original.id}").focus(assertSuccess = false)
             waitTag("composer-workflow-search", 5_000)
             val replacement = openQuote("Second")
             waitGone(hasTestTag("composer-workflow-search"), 5_000)
@@ -384,7 +370,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     }
 
     @Test
-    fun bindingAnExistingSkillLabelInAQuoteKeepsTheFocusedNoteAndSurroundingEditors() {
+    fun bindingAnExistingSkillLabelInAQuoteKeepsTheFocusedNoteAndSurroundingEditors(): Unit =
         withComposer { model, _, _ ->
             val target = ComposerTarget()
             val path = "/api/chat-drafts/composer"
@@ -422,7 +408,6 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             assertEquals(listOf(binding.shiftedBy(4)), draft()?.blockContent(noteId)?.mentions)
             assertEquals(listOf(binding), draft()?.blockContent(gapId)?.mentions)
         }
-    }
 
     @Test
     fun enterCannotSelectAnOffscreenHighlightFromThePreviousPopup() =
@@ -457,9 +442,8 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
     private fun promoteReview(repository: WorkflowRepository) {
         // An earlier accepted send can change the recent ordering during this visit.
         onIdle {
-            repository.recordUse(
-                sentWorkflowNames(wireMessage(listOf(textDraftPart("/review-changes")))),
-            )
+            val commands = sentWorkflowNames(wireMessage(listOf(textDraftPart("/review-changes"))))
+            repository.recordUse(commands)
         }
         waitMainIdle(5_000) {
             repository.state.value.snapshot?.recent?.firstOrNull() ==
@@ -530,9 +514,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
         }
     }
 
-    private class FakeCatalog(
-        initial: List<ComposerWorkflowChoice>?,
-    ) : ComposerWorkflowCatalog {
+    private class FakeCatalog(initial: List<ComposerWorkflowChoice>?) : ComposerWorkflowCatalog {
         private val state =
             MutableStateFlow(
                 ComposerWorkflowState(
@@ -545,10 +527,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
 
         override suspend fun showSuggestions(threadId: String?) = awaitCancellation()
 
-        fun publish(
-            workflows: List<ComposerWorkflowChoice>,
-            recent: List<String> = emptyList(),
-        ) {
+        fun publish(workflows: List<ComposerWorkflowChoice>, recent: List<String> = emptyList()) {
             state.value =
                 state.value.copy(
                     snapshot = ComposerWorkflowCatalogSnapshot(workflows, recent),
@@ -586,10 +565,7 @@ internal class ComposerWorkflowPresentationTest : ActivityFileFixture() {
             }
         }
 
-        fun publish(
-            updated: List<ComposerWorkflowChoice>,
-            recentIds: List<String> = emptyList(),
-        ) {
+        fun publish(updated: List<ComposerWorkflowChoice>, recentIds: List<String> = emptyList()) {
             compose.runOnIdle { catalog.publish(updated, recentIds) }
             awaitIdle()
             assertEquals(updated, catalog.current().snapshot?.workflows)

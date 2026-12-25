@@ -1,10 +1,8 @@
 package ai.okou.android.chat
 
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -16,9 +14,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.StandardTestDispatcher
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -105,11 +102,8 @@ class ConversationHtmlPreviewTest {
                 LocalDestinationInteractive provides active.value,
                 LocalHtmlViewport provides viewport,
             ) {
-                LazyColumn(
-                    modifier = Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds),
-                    state = list,
-                    reverseLayout = true,
-                ) {
+                val modifier = Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds)
+                LazyColumn(modifier = modifier, state = list, reverseLayout = true) {
                     item {
                         Column {
                             repeat(12) { index ->
@@ -172,10 +166,8 @@ class ConversationHtmlPreviewTest {
                 }
             }
             CompositionLocalProvider(LocalHtmlViewport provides viewport) {
-                LazyColumn(
-                    modifier = Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds),
-                    state = list,
-                ) {
+                val modifier = Modifier.width(260.dp).height(80.dp).layoutBounds(viewport.bounds)
+                LazyColumn(modifier = modifier, state = list) {
                     item {
                         Column {
                             Spacer(Modifier.height(120.dp))
@@ -227,10 +219,8 @@ class ConversationHtmlPreviewTest {
                 ConversationHtmlViewport(LazyListState()) { startup }
                     .also { viewport ->
                         with(density) {
-                            viewport.heights.put(
-                                HtmlSizeKey("reply", initial.hashCode(), 200.dp.roundToPx()),
-                                128.dp.roundToPx(),
-                            )
+                            val key = HtmlSizeKey("reply", initial.hashCode(), 200.dp.roundToPx())
+                            viewport.heights.put(key, 128.dp.roundToPx())
                         }
                     }
             }

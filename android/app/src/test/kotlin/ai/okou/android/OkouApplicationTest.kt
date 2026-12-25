@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.auth.Authentication
-import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.*
 import ai.okou.android.chat.draftVideoFrameRequest
 import ai.okou.android.settings.DefaultModelRecord
 import android.content.Context
@@ -15,18 +14,13 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowMediaMetadataRetriever
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -243,9 +237,7 @@ class OkouApplicationTest : AppFilesFixture() {
         val authInitializations = AtomicInteger(0)
         val pushRegistrationStarts = AtomicInteger(0)
 
-        fun attach(base: Context) {
-            attachBaseContext(base)
-        }
+        fun attach(base: Context) = attachBaseContext(base)
 
         override fun applicationDispatcher(): CoroutineDispatcher = dispatcher
 

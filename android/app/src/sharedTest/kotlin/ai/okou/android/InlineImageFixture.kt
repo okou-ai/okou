@@ -1,17 +1,14 @@
 package ai.okou.android
 
+import android.graphics.*
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Typeface
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.*
 
 internal class InlineImageFixture(private val api: ChatListApiFixture) {
     val readyAlt = "Release readiness chart"
@@ -107,10 +104,7 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
                 )
                 if (earlier) {
                     add(
-                        reply(
-                            2,
-                            earlierText,
-                        ),
+                        reply(2, earlierText),
                     )
                     add(reply(3, "I checked the rollout checklist."))
                 }

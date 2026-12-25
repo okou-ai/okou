@@ -1,22 +1,17 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.OkouColorPalette
+import ai.okou.android.*
 import ai.okou.android.chat.ConversationMathAnnotation
-import ai.okou.android.resolvePalette
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.startCoroutine
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -159,9 +154,8 @@ class ArtifactMarkdownFindLogicTest {
                     object : Continuation<TextFindMatches> {
                         override val context: CoroutineContext = cancelledContext
 
-                        override fun resumeWith(result: Result<TextFindMatches>) {
+                        override fun resumeWith(result: Result<TextFindMatches>) =
                             cont.resume(result)
-                        }
                     },
                 )
             }
@@ -171,12 +165,8 @@ class ArtifactMarkdownFindLogicTest {
     @Test
     fun cycleMatchIndexWrapsForwardAndBackward() {
         assertEquals(0, cycleMatchIndex(0, 0, forward = true))
-        assertEquals(1, cycleMatchIndex(0, 3, forward = true))
-        assertEquals(2, cycleMatchIndex(1, 3, forward = true))
-        assertEquals(0, cycleMatchIndex(2, 3, forward = true))
-        assertEquals(2, cycleMatchIndex(0, 3, forward = false))
-        assertEquals(1, cycleMatchIndex(2, 3, forward = false))
-        assertEquals(0, cycleMatchIndex(1, 3, forward = false))
+        assertEquals(listOf(1, 2, 0), (0..2).map { cycleMatchIndex(it, 3, forward = true) })
+        assertEquals(listOf(2, 0, 1), (0..2).map { cycleMatchIndex(it, 3, forward = false) })
         assertEquals(0, cycleMatchIndex(99, 1, forward = true))
     }
 

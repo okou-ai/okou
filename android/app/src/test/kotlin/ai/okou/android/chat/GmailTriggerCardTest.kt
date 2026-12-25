@@ -1,8 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiTransport
-import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.*
 import ai.okou.android.auth.FeatureSwitchSnapshot
 import ai.okou.android.chat.GmailTriggerFixture.event
 import ai.okou.android.chat.GmailTriggerFixture.id
@@ -12,10 +11,8 @@ import ai.okou.android.chat.GmailTriggerFixture.rejection
 import ai.okou.android.chat.GmailTriggerFixture.review
 import ai.okou.android.chat.GmailTriggerFixture.thread
 import ai.okou.android.chat.GmailTriggerFixture.url
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
@@ -23,14 +20,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.MutableStateFlow
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.SocketPolicy
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
+@Config(application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 internal class GmailTriggerCardTest : ActivityComposeFixture() {
     private val history = MutableStateFlow(ConversationUiState(thread = testConfirmedChat(thread)))
     private val composer = RecordingChatComposerService()
@@ -63,11 +58,8 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             }
             CompositionLocalProvider(LocalConversationActionCards provides cards) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {
-                    ActionCardMarkdown(
-                        source,
-                        ConversationActionContext(thread, gmailTriggersEnabled = true),
-                        event,
-                    )
+                    val context = ConversationActionContext(thread, gmailTriggersEnabled = true)
+                    ActionCardMarkdown(source, context, event)
                 }
             }
         }
@@ -112,7 +104,7 @@ internal class GmailTriggerCardTest : ActivityComposeFixture() {
             val message = "Couldn’t connect Gmail. Try again."
             compose.waitForCardText(message)
             assertMissing("Check status")
-            text("Connect and create trigger").assertIsEnabled().performClick()
+            text("Connect and create trigger").assertEnabledAndClick()
             assertMissing(message, "Check status")
             text("Connect and create trigger").assertIsEnabled()
             assertTrue(attempts.isEmpty())

@@ -1,22 +1,16 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.expectFailure
-import ai.okou.android.enqueueBody
-import ai.okou.android.requireRequest
-import ai.okou.android.withMockApiTransport
+import ai.okou.android.*
+import ai.okou.android.api.*
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -427,9 +421,8 @@ class MailDraftBindingsTest {
             val directory = Files.createTempDirectory("okou-mail-preview")
             val target = Files.createFile(directory.resolve("draft.part"))
             try {
-                server.enqueue(
-                    MockResponse().setBody("partial").setHeader("Content-Length", "1024"),
-                )
+                val response = MockResponse().setBody("partial").setHeader("Content-Length", "1024")
+                server.enqueue(response)
                 target.fileSystem.newWatchService().use { writes ->
                     directory.register(writes, ENTRY_MODIFY)
                     val download = async {

@@ -163,12 +163,8 @@ class ConversationTurnsTest {
         val answer = row(4, time = "10:00:20")
         val delivered = prompt(5, promptPayload("Prompt 2"), revoke = pending.id, time = "10:00:25")
         val completed = done(6, time = "10:00:30")
-        val cached =
-            HistoryCheckpoint(
-                CHAT_PERSONAL,
-                listOf(start, pending, earlier, answer),
-                HistoryCursor(answer.id, answer.seqId),
-            )
+        val rows = listOf(start, pending, earlier, answer)
+        val cached = HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor(answer.id, answer.seqId))
         val service =
             object : TestChatService() {
                 override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =

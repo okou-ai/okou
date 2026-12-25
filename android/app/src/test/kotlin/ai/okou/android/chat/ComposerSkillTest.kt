@@ -5,8 +5,7 @@ import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ComposerEntry as Entry
 import ai.okou.android.chat.EditableComposerDraft as Draft
 import androidx.compose.ui.text.TextRange
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -32,10 +31,8 @@ internal class ComposerSkillTest {
             assertEquals(command, (choices.first() as WorkflowMatch).workflow)
             assertEquals(skill, (choices.last() as SkillMatch).target)
             assertTrue(catalog.slashCandidates("gone", skills).rows.isEmpty())
-            assertEquals(
-                skill,
-                (null.slashCandidates("review", skills).rows.single() as SkillMatch).target,
-            )
+            val actual = (null.slashCandidates("review", skills).rows.single() as SkillMatch).target
+            assertEquals(skill, actual)
         }
         assertEquals(
             command.id,
@@ -80,13 +77,9 @@ internal class ComposerSkillTest {
                 name = "Renamed",
                 createdAt = CHAT_DATE,
             )
-        val rows =
-            replayProjects(
-                ProjectCheckpoint(
-                    ProjectArchive(projects = listOf(row), latestEventId = null, latestSeqId = 0),
-                    listOf(rename),
-                ),
-            )
+        val archive = ProjectArchive(projects = listOf(row), latestEventId = null, latestSeqId = 0)
+        val checkpoint = ProjectCheckpoint(archive, listOf(rename))
+        val rows = replayProjects(checkpoint)
         assertEquals(row.copy(name = "Renamed"), rows.single())
         val state =
             ChatListUiState(
@@ -110,10 +103,8 @@ internal class ComposerSkillTest {
         assertEquals(cached, cachedState.skillWorkspace(chat, Entry()))
         val noProjects = state.withUpdates(projectList = ProjectListUiState())
         assertNull(noProjects.skillWorkspace(chat, Entry()))
-        val archived =
-            state.withUpdates(
-                projectList = ProjectListUiState(rows = listOf(row.copy(archived = true))),
-            )
+        val projectList = ProjectListUiState(rows = listOf(row.copy(archived = true)))
+        val archived = state.withUpdates(projectList = projectList)
         assertEquals(CHAT_PROJECT, archived.skillWorkspace(chat, Entry())?.id)
         assertNull(archived.skillWorkspace(newChat, Entry()))
     }

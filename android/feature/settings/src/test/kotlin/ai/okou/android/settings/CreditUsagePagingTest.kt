@@ -1,7 +1,6 @@
 package ai.okou.android.settings
 
-import ai.okou.android.OkouTheme
-import ai.okou.android.SettingsPage
+import ai.okou.android.*
 import ai.okou.android.api.httpError
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.test.*

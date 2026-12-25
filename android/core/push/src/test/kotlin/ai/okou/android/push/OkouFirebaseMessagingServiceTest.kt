@@ -1,7 +1,6 @@
 package ai.okou.android.push
 
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.NativeSession
+import ai.okou.android.auth.*
 import ai.okou.android.push.NotificationPostResult as PostResult
 import ai.okou.android.push.PushNotificationRenderer as Renderer
 import android.Manifest
@@ -15,21 +14,15 @@ import android.os.Build
 import android.os.LocaleList
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.CyclicBarrier
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -98,9 +91,7 @@ class OkouFirebaseMessagingServiceTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val nm = app.getSystemService(NotificationManager::class.java)
         shadowOf(nm).setNotificationsEnabled(true)
-        if (signedIn) {
-            app.fakeAuthentication.state.value = testPushAuthState(session = "sess-a")
-        }
+        if (signedIn) app.fakeAuthentication.state.value = testPushAuthState(session = "sess-a")
         return app to nm
     }
 

@@ -3,22 +3,13 @@ package ai.okou.android
 import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.compose.ui.test.*
 import java.util.UUID
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ComposerRootApplication::class,
-)
 // Real text metrics: the message has to wrap for the transcript to move by its height.
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SendMotionRootTest : ChatComposerRootTestFixture() {
@@ -35,7 +26,7 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
         val above = tag("message_${rowIds.last()}")
         val composer = tag("chat_input_card")
         // The composer folds at the same time, so the travel is measured against its top edge.
-        fun room() = composer.bounds().top.value - above.getUnclippedBoundsInRoot().bottom.value
+        fun room() = composer.bounds().top.value - above.bounds().bottom.value
         above.assertIsDisplayed()
         val before = room()
         val rooms = mutableListOf<Float>()
@@ -107,7 +98,7 @@ internal class SendMotionRootTest : ChatComposerRootTestFixture() {
             if (url.pathSegments[2] != CHAT_PERSONAL) original(request)
             else {
                 val since = checkNotNull(url.queryParameter("sinceSeqId")).toInt()
-                val last = Json.parseToJsonElement(rows.last()).jsonObject.getValue("id")
+                val last = parseJsonObject(rows.last()).getValue("id")
                 jsonResponse(
                     """{"rows":[${rows.drop(since).joinToString(",")}],"cursor":{"lastEventId":$last,"lastSeqId":${rows.size}},"hasMore":false}""",
                 )

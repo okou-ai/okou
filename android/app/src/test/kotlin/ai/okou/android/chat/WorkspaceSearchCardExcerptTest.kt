@@ -79,9 +79,7 @@ class WorkspaceSearchCardExcerptTest {
     fun diagramSourceNeverTakesPrecedenceOverReadableText() {
         val diagram = "> ~~~Mermaid example\n> flowchart LR; A[Draft]-->B\n> ~~~"
         assertHiddenMatch(diagram, "Draft", "Mermaid")
-        for (prefix in listOf(diagram, card)) {
-            assertLaterDraft(prefix)
-        }
+        for (prefix in listOf(diagram, card)) assertLaterDraft(prefix)
     }
 
     @Test

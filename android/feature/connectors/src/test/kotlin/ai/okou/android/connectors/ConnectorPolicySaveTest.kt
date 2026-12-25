@@ -3,9 +3,7 @@ package ai.okou.android.connectors
 import ai.okou.android.*
 import ai.okou.android.connectors.ConnectorAccountPolicyChoice as PolicyChoice
 import ai.okou.android.connectors.ConnectorMemberPolicy as MemberPolicy
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
@@ -59,10 +57,8 @@ class ConnectorPolicySaveTest {
                     MemberPolicy(allowed = true, enabled = true, expiresAt = fixedNow + 1.hours),
                     optimistic,
                 )
-                assertEquals(
-                    fixedNow + 24.hours,
-                    PolicyChoice.AllowDay.optimisticPolicy(fixedNow).expiresAt,
-                )
+                val expected = fixedNow + 24.hours
+                assertEquals(expected, PolicyChoice.AllowDay.optimisticPolicy(fixedNow).expiresAt)
                 assertEquals(
                     fixedNow + 7.days,
                     PolicyChoice.AllowWeek.optimisticPolicy(fixedNow).expiresAt,
@@ -263,9 +259,7 @@ class ConnectorPolicySaveTest {
     ) {
         val requestGate = LatchGate()
         fixture.onPolicyWriteReply = { id ->
-            if (match(id)) {
-                requestGate.hold()
-            }
+            if (match(id)) requestGate.hold()
         }
         try {
             block(requestGate.started)

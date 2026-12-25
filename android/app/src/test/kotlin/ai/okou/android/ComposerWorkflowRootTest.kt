@@ -5,9 +5,7 @@ import ai.okou.android.chat.ComposerTarget as Target
 import android.view.KeyEvent
 import android.view.View
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
@@ -16,9 +14,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.util.concurrent.CountDownLatch
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.*
@@ -27,11 +23,6 @@ import org.robolectric.shadows.ShadowDialog
 private const val POPUP_TAG = "composer-workflow-popup"
 private const val SEARCH_TAG = "composer-workflow-search"
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ComposerRootApplication::class,
-)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
     private val mentionPopup = hasTestTag("composer-mention-popup")
@@ -211,7 +202,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
                 input.assertTextContains("/review-changes ").assertIsFocused()
                 input.performTextInput("Keep this text")
                 input.performTextInput(" /daily")
-                awaitLabel("/daily-digest", 8_000).assertIsDisplayed().performClick()
+                awaitLabel("/daily-digest", 8_000).assertDisplayedAndClick()
                 input
                     .assertTextContains("/review-changes Keep this text /daily-digest ")
                     .assertIsFocused()
@@ -332,8 +323,8 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val document = app.fixture.inputs.values.single().getValue("userMessage").jsonObject
         val parts = document.getValue("parts").jsonArray.map { it.jsonObject }
         val expected = listOf("text", "project", "text")
-        assertEquals(expected, parts.map { it.getValue("type").jsonPrimitive.content })
-        assertEquals(CHAT_PROJECT, parts[1].getValue("projectId").jsonPrimitive.content)
+        assertEquals(expected, parts.map { it.str("type") })
+        assertEquals(CHAT_PROJECT, parts[1].str("projectId"))
     }
 
     @Test
@@ -354,13 +345,13 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             input.assertIsFocused().assertRawDraft("@$title ")
             val visualEnd = input.textLayoutResult().layoutInput.text.length - 1
             fun pressAndCheckCaret(key: Key, offset: Int) {
-                input.performKeyInput { pressKey(key) }
+                input.press(key)
                 assertEquals(TextRange(offset), input.selectionRange())
             }
             pressAndCheckCaret(Key.DirectionLeft, visualEnd)
             pressAndCheckCaret(Key.DirectionLeft, 0)
             pressAndCheckCaret(Key.DirectionRight, visualEnd)
-            input.performKeyInput { pressKey(Key.Backspace) }
+            input.press(Key.Backspace)
             input.assertTextEquals(" ")
             node(mentionPopup).assertDoesNotExist()
         }
@@ -423,7 +414,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val model = checkNotNull(editor)
         val target = Target()
         awaitConversation { model.uiState.value.entry(target).text == initial }
-        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        input.focus(assertSuccess = false)
         waitExists(picker, 8_000)
         app.fixture.drafts[path] = plainDraftDocument(draft, mentions = listOf(binding))
         compose.runOnIdle { model.open(target) }
@@ -434,9 +425,8 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
 
     @Test
     fun aLongerRemoteDraftClosesTheMentionPopupAndAllowsCompletionBeforeItsArtifact() {
-        ComposerWorkflowApiFixture(
-            (compose.activity.application as ComposerRootApplication).fixture,
-        )
+        val apiFixture = (compose.activity.application as ComposerRootApplication).fixture
+        ComposerWorkflowApiFixture(apiFixture)
         val draft = "Compare Report"
         val artifact = ComposerMentionTarget.Artifact(CHAT_PROJECT, "Report")
         val binding = ComposerInlineMention(8, draft.length, artifact)
@@ -503,9 +493,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         val app = compose.activity.application as ComposerRootApplication
         val listRequestedGate = LatchGate()
         app.fixture.beforeListReturn = { created ->
-            if (created) {
-                listRequestedGate.hold()
-            }
+            if (created) listRequestedGate.hold()
         }
         app.contextGate.countDown()
         releaseLatches(listRequestedGate.release) {
@@ -528,13 +516,13 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             val next = "Draft while sending"
             val updated = "Draft after receipt"
             input.performTextInput(first)
-            send.assertIsEnabled().performClick()
+            send.assertEnabledAndClick()
             awaitConversation { app.fixture.inputs.size == 1 }
             val pending = checkNotNull(editor?.uiState?.value?.entry(Target())?.pending)
             assertSlowSendShown(pending.eventId)
             node(auto).assertIsNotEnabled()
-            desc(app.getString(R.string.voice_record)).assertIsDisplayed().assertIsEnabled()
-            input.assertIsDisplayed().assertIsEnabled().performTextReplacement(next)
+            desc(app.getString(R.string.voice_record)).assertDisplayedAndEnabled()
+            input.assertDisplayedAndEnabled().performTextReplacement(next)
             send.assertIsNotEnabled()
             app.sendGate.countDown()
             awaitConversation {
@@ -545,7 +533,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             messageText(pending.eventId, first).assertIsDisplayed()
             // Keep the accepted chat's submitted override visible and disabled until list sync.
             node(auto).assertIsDisplayed().assertIsNotEnabled()
-            input.assertIsDisplayed().assertIsEnabled().assertTextContains(next)
+            input.assertDisplayedAndEnabled().assertTextContains(next)
             send.assertIsNotEnabled()
             input.performTextReplacement(updated)
             assertEquals(updated, editor?.uiState?.value?.entry(Target(pending.threadId))?.text)
@@ -553,7 +541,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
             listRequestedGate.release.countDown()
             waitExists(hasText("New conversation"))
             waitExists(auto and isEnabled(), 8_000)
-            input.assertIsDisplayed().assertIsEnabled().assertTextContains(updated)
+            input.assertDisplayedAndEnabled().assertTextContains(updated)
             send.assertIsEnabled()
             assertEquals(1, app.fixture.created.size)
             assertEquals(1, app.fixture.inputs.size)

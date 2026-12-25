@@ -1,26 +1,13 @@
 package ai.okou.android.chat
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.resolvePalette
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
+import ai.okou.android.*
+import androidx.compose.material3.*
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import build.raft.mermaid.core.MermaidParseResult
 import build.raft.mermaid.core.MermaidParser
-import build.raft.mermaid.layout.DiagramPalette
-import build.raft.mermaid.layout.DrawLine
-import build.raft.mermaid.layout.DrawPolygon
-import build.raft.mermaid.layout.DrawPolyline
-import build.raft.mermaid.layout.DrawRect
-import build.raft.mermaid.layout.DrawText
-import build.raft.mermaid.layout.LayoutScene
-import build.raft.mermaid.layout.SceneColor
-import build.raft.mermaid.layout.ScenePoint
-import build.raft.mermaid.layout.TextStyle
+import build.raft.mermaid.layout.*
 import build.raft.mermaid.layout.simple.FixedWidthTextMeasurer
 import java.util.Locale
 import kotlinx.coroutines.test.runTest
@@ -549,10 +536,8 @@ class ConversationCodeSourceTest {
     private fun statements(line: (Int) -> String) = (1..201).joinToString("\n", transform = line)
 
     private fun assertRejectedAfterUpstreamAdmission(source: String, name: String = source) {
-        assertTrue(
-            "Expected a valid upstream $name",
-            MermaidParser.parse(source) is MermaidParseResult.Success,
-        )
+        val diagnostic = "Expected a valid upstream $name"
+        assertTrue(diagnostic, MermaidParser.parse(source) is MermaidParseResult.Success)
         assertNull("Expected $name to stay as source", parseConversationMermaid(source))
     }
 

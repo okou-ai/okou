@@ -17,8 +17,7 @@ import androidx.pdf.RenderParams
 import androidx.pdf.content.PageMatchBounds
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 
 class FakePdfDocumentHandle(
     uri: Uri = "file:///tmp/sample.pdf".toUri(),

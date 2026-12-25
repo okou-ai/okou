@@ -3,10 +3,9 @@
 package ai.okou.android.remotedevices
 
 import java.nio.ByteBuffer
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -147,10 +146,8 @@ internal class DesktopClipboardTest {
         receiveFrame(stream, 1, "private".encodeToByteArray())
         val stale = exchange.state.value
         stream.frame(8)
-        stream.frame(
-            3,
-            ByteBuffer.allocate(8).putInt(7).putInt(2).array() + "a.txt".encodeToByteArray(),
-        )
+        val body = ByteBuffer.allocate(8).putInt(7).putInt(2).array() + "a.txt".encodeToByteArray()
+        stream.frame(3, body)
         runCurrent()
         runStep { exchange.request(phone, stale, receive = true) }
         assertNull(phone.received)

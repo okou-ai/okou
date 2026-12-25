@@ -9,12 +9,8 @@ import android.os.SystemClock
 import androidx.test.core.app.takeScreenshot as captureBitmap
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.services.storage.TestStorage
-import androidx.test.uiautomator.Condition
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.waitForStableInActiveWindow
-import java.io.Closeable
-import java.io.File
-import java.io.OutputStream
+import androidx.test.uiautomator.*
+import java.io.*
 import java.security.DigestOutputStream
 import java.security.MessageDigest
 import kotlin.math.roundToLong

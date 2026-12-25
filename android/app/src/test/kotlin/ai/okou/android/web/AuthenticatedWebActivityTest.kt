@@ -29,15 +29,12 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.*
+import org.robolectric.annotation.*
 
 class AuthenticatedWebTestApplication : TestOkouApplication() {
     private val testWebScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

@@ -1,14 +1,11 @@
 package ai.okou.android.auth
 
-import ai.okou.android.TestOkouApplication
-import ai.okou.android.setOkouContent
+import ai.okou.android.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -24,15 +21,15 @@ class NativeAuthenticationTest {
     private fun show() = compose.setOkouContent { NativeAuthentication(model) }
 
     private fun tap(text: String) {
-        compose.onNodeWithText(text).performScrollTo().performClick()
+        compose.onNodeWithText(text).scrollAndClick()
         compose.waitForIdle()
     }
 
-    private fun enterEmail(email: String = " max@example.com ") {
+    private fun enterEmail() {
         compose
             .onNodeWithContentDescription("Email address")
             .performScrollTo()
-            .performTextInput(email)
+            .performTextInput(" max@example.com ")
     }
 
     @Test

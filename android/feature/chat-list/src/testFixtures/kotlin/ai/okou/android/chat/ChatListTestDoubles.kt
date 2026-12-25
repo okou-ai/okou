@@ -2,56 +2,20 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_DATE
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.HISTORY_LAST_EVENT
-import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ChatSnapshot
-import ai.okou.android.api.generated.ChatSnapshotVariant1
-import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.IndicatorsThreadsValue as IndicatorValue
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.ProjectEvents
-import ai.okou.android.api.generated.ProjectEventsEventsItem
 import ai.okou.android.api.generated.ProjectEventsEventsItemKind as ProjectEventKind
-import ai.okou.android.api.generated.ProjectSnapshot
-import ai.okou.android.api.generated.ProjectSnapshotVariant1
-import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
-import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.ReorderProjectRequest
-import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chatEventWire
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import java.net.ConnectException
 import kotlin.time.TimeMark
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.setMain
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.Json
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 
 const val AltEventId = "77777777-7777-4777-8777-777777777777"
 const val SortEventId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -399,8 +363,8 @@ fun listOnlyModel(
     )
 
 /** Pure in-memory list/project/unread cache for list-only tests without Room or SQLite. */
-class InMemoryChatListCache(initialEpoch: Long = 1L) : ChatListCache, ProjectListCache {
-    private var epoch = initialEpoch
+class InMemoryChatListCache : ChatListCache, ProjectListCache {
+    private var epoch = 1L
     var chats: CachedChats? = null
     var projects: CachedProjects? = null
     var unread: CachedUnread? = null
@@ -479,11 +443,9 @@ class InMemoryChatListCache(initialEpoch: Long = 1L) : ChatListCache, ProjectLis
         eventId: String? = null,
         seqId: Long = 0,
     ) {
+        val checkpoint = ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId))
         assertTrue(
-            saveProjects(
-                ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId)),
-                confirmedAt,
-            ),
+            saveProjects(checkpoint, confirmedAt),
         )
     }
 }

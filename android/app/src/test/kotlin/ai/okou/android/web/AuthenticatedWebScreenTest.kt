@@ -9,50 +9,33 @@ import android.content.Intent
 import android.net.Uri
 import android.net.http.SslCertificate
 import android.net.http.SslError
-import android.os.Handler
-import android.os.Looper
-import android.os.Message
+import android.os.*
 import android.view.ViewGroup
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.SslErrorHandler
-import android.webkit.ValueCallback
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import android.webkit.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelStoreOwner
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.*
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.emptyFlow
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.tls.HeldCertificate
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 
-@Config(sdk = [35], qualifiers = "en-rUS")
+@Config(qualifiers = "en-rUS")
 internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
     private val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val policy =
@@ -71,10 +54,7 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
         AuthenticatedWebSessionScope(BuildConfig.API_ORIGIN, "user-1", "sess-1", "org-1")
     private val destination = "https://app.okou.ai/browsers/thread-1".toHttpUrl()
 
-    @After
-    fun tearDown() {
-        testScope.cancel()
-    }
+    @After fun tearDown() = testScope.cancel()
 
     private class FakeProfileBackend(var attachSucceeds: Boolean = true) :
         AuthenticatedWebProfileBackend {
@@ -714,10 +694,8 @@ internal class AuthenticatedWebScreenTest : ActivityComposeFixture() {
                 )
                 waitAny(hasText("Initial browser", substring = true), 5_000)
                 val card = tag("browser-session-card")
-                assertTrue(
-                    "In-app trailing chevron should render in the shared trailing colour",
-                    OkouLightColors.trailingValue.toArgb() in card.pixels().buffer,
-                )
+                val message = "In-app trailing chevron should render in the shared trailing colour"
+                assertTrue(message, OkouLightColors.trailingValue.toArgb() in card.pixels().buffer)
                 card.performClick()
                 val launched = shadowOf(compose.activity).nextStartedActivity
                 assertNotNull(launched)

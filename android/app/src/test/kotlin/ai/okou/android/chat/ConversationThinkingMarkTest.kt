@@ -2,24 +2,19 @@ package ai.okou.android.chat
 
 import ai.okou.android.pixels
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-xxxhdpi")
@@ -81,10 +76,8 @@ class ConversationThinkingMarkTest {
 
         val blue = renderAt(frame, 4_000_000_000L)
         assertMaskedCutoutAndCorners(blue)
-        assertTrue(
-            "expected blue palette at 4.0 s",
-            petalPixels(blue).all { it.blue > it.red + 0.2f },
-        )
+        val message = "expected blue palette at 4.0 s"
+        assertTrue(message, petalPixels(blue).all { it.blue > it.red + 0.2f })
 
         val teal = renderAt(frame, 6_000_000_000L)
         assertMaskedCutoutAndCorners(teal)
@@ -186,10 +179,8 @@ class ConversationThinkingMarkTest {
                 }
             }
         }
-        assertTrue(
-            "expected visible sweep highlight band, brightenedPixels=$brightenedPixels",
-            brightenedPixels > 40,
-        )
+        val message = "expected visible sweep highlight band, brightenedPixels=$brightenedPixels"
+        assertTrue(message, brightenedPixels > 40)
         return sumX.toDouble() / brightenedPixels
     }
 

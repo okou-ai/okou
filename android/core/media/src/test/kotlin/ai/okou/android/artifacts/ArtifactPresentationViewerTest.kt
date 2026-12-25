@@ -3,9 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.OkouTheme
 import android.net.http.SslCertificate
 import android.net.http.SslError
-import android.webkit.SslErrorHandler
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.webkit.*
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -14,14 +12,11 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.view.allViews
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.tls.HeldCertificate
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowWebView
 

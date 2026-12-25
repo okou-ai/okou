@@ -197,12 +197,8 @@ class MarkdownFootnotesTest {
         val source =
             "Read https://example.org/q[1][^n] at " +
                 "<time datetime=\"2026-04-10T16:15:10Z\">Now[^n]</time>.\n\n[^n]: Source"
-        val blocks =
-            markdownBlocks(
-                source,
-                interactiveLinks = true,
-                timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"),
-            )
+        val timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm")
+        val blocks = markdownBlocks(source, interactiveLinks = true, timeFormat = timeFormat)
         val text = (blocks.first() as Block.Paragraph).text
         assertEquals("Read https://example.org/q[1][1] at 16:15[1].", text.text)
         assertEquals("https://example.org/q[1]", text.inlineLinks("body").single().range.item)
@@ -236,10 +232,8 @@ class MarkdownFootnotesTest {
             listOf("b/1", "a/1", "b/2"),
             text.getStringAnnotations(MarkdownFootnoteAnnotation, 0, text.length).map { it.item },
         )
-        assertEquals(
-            3,
-            text.spanStyles.count { it.item.baselineShift == BaselineShift.Superscript },
-        )
+        val actual = text.spanStyles.count { it.item.baselineShift == BaselineShift.Superscript }
+        assertEquals(3, actual)
         assertEquals(Block.Divider, blocks[1])
         val items = (blocks.last() as Block.ListItems).items
         assertEquals(listOf(2, 1), items.map { it.footnote?.references })
@@ -324,10 +318,8 @@ class MarkdownFootnotesTest {
             val range = start until start + word.length
             val excerpt = workspaceSearchMarkdownExcerpt(markdown, listOf(range))
             assertEquals(word, excerpt.text.substring(excerpt.ranges.single()))
-            assertEquals(
-                path,
-                parseSearchMarkdown(markdown).workspaceSearchReadingBlock(range)?.first,
-            )
+            val actual = parseSearchMarkdown(markdown).workspaceSearchReadingBlock(range)?.first
+            assertEquals(path, actual)
         }
         checkHit(source, "Quoted detail", "3/0/0")
         checkHit(source, "List detail", "3/1/0")

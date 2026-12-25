@@ -2,8 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.MaxChatAttachmentBytes
+import ai.okou.android.api.*
 import ai.okou.android.artifacts.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -22,16 +21,11 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 @OptIn(ExperimentalTestApi::class)
-@Config(
-    sdk = [35],
-    application = TestOkouApplication::class,
-    qualifiers = "en-rUS-w412dp-h892dp-mdpi",
-)
+@Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
 internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
     private val viewerToolbarBack =
         hasContentDescription("Back") and inTag("artifact_image_toolbar")
@@ -46,7 +40,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
         MailDraftAttachment(name, mime, size, id)
 
     private fun openAttachment(name: String) {
-        text(name).performScrollTo().performClick()
+        text(name).scrollAndClick()
     }
 
     private fun assertSheetItems(shown: List<String>, absent: List<String> = emptyList()) {
@@ -79,7 +73,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
         shareTextId: Int? = null,
     ) {
         if (shareTextId != null) desc(str(shareTextId)).assertIsDisplayed()
-        desc(str(menuDescId)).assertIsDisplayed().performClick()
+        desc(str(menuDescId)).assertDisplayedAndClick()
         val save = str(saveTextId)
         text(save).assertIsDisplayed()
         text(save).performClick()
@@ -157,7 +151,7 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) {
             val pdfSummary = attachmentSummary(ArtifactsR.string.artifact_pdf, 4096L)
-            node(hasText(pdfSummary) and inPanel).performScrollTo().assertIsDisplayed()
+            node(hasText(pdfSummary) and inPanel).scrollAndAssertDisplayed()
             openAttachment("Proposal.pdf")
             waitTag("artifact_pdf_surface", 5_000)
             assertEquals(Uri.fromFile(downloadedFiles.single()), openedUri)
@@ -220,10 +214,8 @@ internal class MailAttachmentPreviewTest : MailAppPanelFixture() {
             },
         ) {
             openAttachment("archive.mp4")
-            waitExists(
-                hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet,
-                5_000,
-            )
+            val matcher = hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet
+            waitExists(matcher, 5_000)
             val videoSummary =
                 attachmentSummary(MediaR.string.artifact_video, MaxChatAttachmentBytes + 1L)
             assertSheetItems(listOf(videoSummary), listOf("Save", "Open with"))

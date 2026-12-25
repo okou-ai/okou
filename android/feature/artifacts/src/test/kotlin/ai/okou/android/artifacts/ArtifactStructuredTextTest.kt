@@ -281,14 +281,10 @@ class ArtifactStructuredTextTest {
             assertEquals(rows, table.rows.size)
             assertEquals(truncated, table.truncated)
         }
-        assertNull(csv(""))
-        assertNull(csv("   \r\n\n  "))
-        assertNull(csv("\"unclosed"))
-        assertNull(csv("\"quoted\"extra,b\n1,2"))
-        assertNull(csv("mid\"quote,b\n1,2"))
-        assertNull(csv("a,b\n1"))
-        assertNull(csv("a,b\n1,2,3"))
-        assertNull(csv("a,b\n\n1,2"))
+        val empty = listOf("", "   \r\n\n  ")
+        val malformedQuotes = listOf("\"unclosed", "\"quoted\"extra,b\n1,2", "mid\"quote,b\n1,2")
+        val unevenRows = listOf("a,b\n1", "a,b\n1,2,3", "a,b\n\n1,2")
+        for (source in empty + malformedQuotes + unevenRows) assertNull(source, csv(source))
 
         // Column limit: 64 passes, 65 returns null.
         val cols64 = (1..MAX_STRUCTURED_TABLE_COLUMNS).joinToString(",") { "c$it" }

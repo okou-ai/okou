@@ -7,8 +7,7 @@ import android.icu.util.TimeZone
 import androidx.test.core.app.ApplicationProvider
 import java.time.Instant
 import java.util.Locale
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,13 +21,8 @@ class TimezoneOptionsTest {
         val utcName =
             ApplicationProvider.getApplicationContext<Context>()
                 .getString(UiR.string.settings_timezone_utc)
-        val winter =
-            timezoneOptions(
-                "Europe/London",
-                Locale.US,
-                utcName,
-                Instant.parse("2026-01-15T12:00:00Z").toEpochMilli(),
-            )
+        val atMillis = Instant.parse("2026-01-15T12:00:00Z").toEpochMilli()
+        val winter = timezoneOptions("Europe/London", Locale.US, utcName, atMillis)
         val summer =
             timezoneOptions(
                 "Europe/London",

@@ -1,8 +1,7 @@
 package ai.okou.android
 
 import java.io.Closeable
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.*
 import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockResponse
 
@@ -147,11 +146,8 @@ internal class ForYouApiFixture : Closeable {
                                 ?.content
                         if (context?.startsWith("Okou suggestion context v1:\n") == true) {
                             val id =
-                                Json.parseToJsonElement(context.substringAfter('\n'))
-                                    .jsonObject
-                                    .getValue("suggestionId")
-                                    .jsonPrimitive
-                                    .content
+                                parseJsonObject(context.substringAfter('\n')).str("suggestionId")
+
                             handled += id
                         }
                     }

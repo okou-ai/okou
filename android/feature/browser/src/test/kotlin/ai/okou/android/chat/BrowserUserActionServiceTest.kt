@@ -1,10 +1,9 @@
 package ai.okou.android.chat
 
+import ai.okou.android.*
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
-import ai.okou.android.releaseLatches
-import ai.okou.android.requireRequest
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.pm.ProviderInfo
@@ -15,17 +14,13 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
 import okhttp3.mockwebserver.MockWebServer
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -92,11 +87,8 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
             MockWebServer().use { storage ->
                 storage.enqueue(httpStatusResponse(204))
                 api.prepareUrl = storage.url("/upload?signature=fixture").toString()
-                val selected =
-                    api.service.inspectFiles(
-                        listOf("content://browser-fixture/report".toUri()),
-                        false,
-                    )
+                val uris = listOf("content://browser-fixture/report".toUri())
+                val selected = api.service.inspectFiles(uris, false)
                 assertEquals(bytes.size.toLong(), selected.single().size)
                 assertEquals("text/plain", selected.single().type)
                 api.service.uploadFiles(browserInputRequest, "file", selected)
@@ -169,11 +161,8 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
                     }
                     changes.emit(ChatChanges(browserUserActionThreads = setOf(request.threadId)))
                     readEntered.await()
-                    model.pickFiles(
-                        request,
-                        "file",
-                        listOf("content://browser-model-fixture/upload".toUri()),
-                    )
+                    val uris = listOf("content://browser-model-fixture/upload".toUri())
+                    model.pickFiles(request, "file", uris)
                     releaseRead.countDown()
                     val picked = model.settled {
                         val edit = it.editor?.form?.edits?.get("file") as? BrowserFieldEdit.File

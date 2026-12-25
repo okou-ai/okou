@@ -15,16 +15,13 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.pdf.PdfPasswordException
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.io.*
+import java.util.concurrent.atomic.*
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
@@ -229,7 +226,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
         mountChatAttachmentPreview("missing-attachment.bin", 12L) {
             LocalFileState.Ready(missingFile)
         }
-        text(openWithLabel).assertIsEnabled().performClick()
+        text(openWithLabel).assertEnabledAndClick()
         waitText(str(MediaR.string.artifact_open_failed))
         assertMissing(str(MediaR.string.artifact_open_denied))
         assertNoLaunch()
@@ -434,9 +431,7 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             val openedUris = mutableListOf<Uri>()
             val opener = PdfDocumentOpener { _, uri, _ ->
                 openedUris.add(uri)
-                if (uri == localUri) {
-                    throw IOException("Corrupt local PDF")
-                }
+                if (uri == localUri) throw IOException("Corrupt local PDF")
                 FakePdfDocumentHandle(uri).document
             }
             val pdfEntry = pdfPreviewEntry("att-corrupt-pdf", "Corrupt.pdf", corruptLocal)
@@ -527,10 +522,8 @@ internal class PackageOpenConfirmationTest : ActivityFileFixture() {
             updateAndSettle { mounted.value = false }
             // Recreated Activity composes before ON_START resume(): must not flash error.
             updateAndSettle { mounted.value = true }
-            assertMissing(
-                text(str(ArtifactsR.string.artifact_pdf_open_failed)),
-                tag("artifact_pdf_loading_skeleton"),
-            )
+            val missingLabel = text(str(ArtifactsR.string.artifact_pdf_open_failed))
+            assertMissing(missingLabel, tag("artifact_pdf_loading_skeleton"))
             // ON_START resume() reopens from disk cache with no extra remote download.
             compose.runOnIdle { model.resume() }
             waitTag("artifact_pdf_surface", 5_000)

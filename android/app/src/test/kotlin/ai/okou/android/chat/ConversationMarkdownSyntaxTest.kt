@@ -3,35 +3,25 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import android.util.AndroidRuntimeException
 import android.webkit.WebView
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layoutBounds
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 
-@Config(sdk = [35])
 internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     @Test
     fun doubleTildeStrikethroughRendersLineThroughWhileSingleTildeStaysLiteral() {
@@ -87,12 +77,8 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
     @Test
     fun streamingClosedStrikethroughBareUrlPromotesImmediatelyWhileOpenTailWaits() {
         val source = "~~https://example.com/done~~\n\n~~https://example.com/pending"
-        renderMarkdown(
-            source,
-            "strike-stream",
-            links = recordingLinks(),
-            requireUrlTerminator = true,
-        )
+        val links = recordingLinks()
+        renderMarkdown(source, "strike-stream", links = links, requireUrlTerminator = true)
         val closed = text("https://example.com/done").annotatedText()
         assertEquals(1, closed.getLinkAnnotations(0, closed.length).size)
         val pending = text("~~https://example.com/pending").annotatedText()
@@ -332,9 +318,7 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         renderMarkdown(source, "dividers")
         compose.onAllNodes(hasTestTag("conversation_markdown_divider")).assertCountEquals(2)
         compose.onAllNodes(hasText("────────", substring = true)).assertCountEquals(0)
-        for (label in listOf("Above", "Middle", "Below")) {
-            text(label).assertIsDisplayed()
-        }
+        for (label in listOf("Above", "Middle", "Below")) text(label).assertIsDisplayed()
         assertTrue(conversationMarkdownForCopy(source, imageLabel = "Image").contains("────────"))
         val passages =
             conversationMarkdownFindPassages(source, artifactCards = false, imageNames = emptyMap())
@@ -385,8 +369,8 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
         code: ConversationCodeBody? = null,
         highlight: ConversationFindHighlight? = null,
         wrapper: @Composable (@Composable () -> Unit) -> Unit = { it() },
-    ) = compose.setContent {
-        OkouTheme(dark = dark) {
+    ) =
+        compose.setOkouContent(dark) {
             wrapper {
                 HistoryMarkdown(
                     source = source,
@@ -401,7 +385,6 @@ internal class ConversationMarkdownSyntaxTest : ContentComposeFixture() {
                 )
             }
         }
-    }
 
     private fun recordingLinks(opened: MutableList<ConversationLink> = mutableListOf()) =
         testLinkActions { link, _ ->

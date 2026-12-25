@@ -17,8 +17,7 @@ import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Text
@@ -31,16 +30,13 @@ import androidx.compose.runtime.tooling.setObserver
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.allViews
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.pdf.PdfPasswordException
@@ -91,13 +87,13 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             }
             tag("artifact_preview_surface").assertIsDisplayed()
             unmergedTag("artifact_video_play_overlay").assertIsDisplayed()
-            desc("Play").assertIsDisplayed().performClick()
+            desc("Play").assertDisplayedAndClick()
             waitAny(hasContentDescription("Pause"), 5_000)
         }
     }
 
     @Test
-    fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears() {
+    fun revokedCatalogPptxKeepsFileBackedNonHostedStateAfterInfoClears(): Unit =
         ChatListApiFixture().use { api ->
             val pptxId = "10000000-1000-4000-8000-000000000066"
             val pptxType =
@@ -162,7 +158,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 tag("artifact_preview_title").assertIsDisplayed()
             }
         }
-    }
 
     @Test
     fun sequencePresentationBrowserReturnSuppressesPagingEntryFocusAfterRestore() =
@@ -349,12 +344,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
     @Test
     fun hostedPresentationRestoresScrollWithoutRecomposingOnScroll() {
         val url = "https://slides.okou.app/deck".toHttpUrl()
-        val preview =
-            ArtifactPreviewState(
-                "slides",
-                item = null,
-                content = ArtifactContent.HostedPresentation(url, remainingRetries = 2),
-            )
+        val content = ArtifactContent.HostedPresentation(url, remainingRetries = 2)
+        val preview = ArtifactPreviewState("slides", item = null, content = content)
         val counter = PreviewCompositionCounter()
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
@@ -481,12 +472,11 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             // Robolectric's ShadowWebView backs WebView with a no-op WebViewProvider deep proxy,
             // so onMeasure/setFrame/onTouchEvent do not update bounds or accept touches like real
             // Chromium WebView does. Model normal full-viewport WebView bounds and touch handling.
-            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
                 setMeasuredDimension(
                     MeasureSpec.getSize(widthMeasureSpec),
                     MeasureSpec.getSize(heightMeasureSpec),
                 )
-            }
 
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -514,10 +504,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
             val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
             settledPage = pagerState.settledPage
             scrollInProgress = pagerState.isScrollInProgress
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize().testTag("presentation_touch_pager"),
-            ) { page ->
+            val modifier = Modifier.fillMaxSize().testTag("presentation_touch_pager")
+            HorizontalPager(state = pagerState, modifier = modifier) { page ->
                 when (page) {
                     0 -> Box(Modifier.fillMaxSize()) { Text("Previous item") }
                     1 ->
@@ -660,10 +648,8 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                         .setHeader("Content-Type", "application/pdf")
                         .setBody("%PDF-1.7 locked")
                 }
-                listOf(
-                    Item(pdfId, "Locked report.pdf", Kind.Pdf, null),
-                    fixture.image.asItem(Kind.Image),
-                )
+                val item = Item(pdfId, "Locked report.pdf", Kind.Pdf, null)
+                listOf(item, fixture.image.asItem(Kind.Image))
             },
         ) { _ ->
             waitExists(hasText("Password required"), 5_000)
@@ -956,7 +942,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         val action =
             hasContentDescription("Open in browser") and
                 hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
-        awaitAnyMatch(action, 5_000).assertIsEnabled().performClick()
+        awaitAnyMatch(action, 5_000).assertEnabledAndClick()
         return checkNotNull(shadowOf(compose.activity).nextStartedActivity).also {
             assertEquals(Intent.ACTION_VIEW, it.action)
         }
@@ -982,7 +968,7 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
         beforeContent: () -> Unit = {},
         configure: (ChatListApiFixture, ArtifactApiFixture) -> List<Item>,
         block: (ArtifactApiFixture) -> Unit,
-    ) {
+    ) =
         ChatListApiFixture().use { api ->
             compose.withViewModelStore { viewModels ->
                 val fixture =
@@ -1027,7 +1013,6 @@ internal class ArtifactPresentationAndAvatarTest : ActivityFileFixture() {
                 block(fixture)
             }
         }
-    }
 
     private fun expandPreview(preview: SemanticsNodeInteraction, paneWidth: Dp) {
         desc("Expand preview").performClick()

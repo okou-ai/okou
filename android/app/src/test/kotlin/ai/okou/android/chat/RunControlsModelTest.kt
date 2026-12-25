@@ -6,19 +6,16 @@ import ai.okou.android.*
 import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.chat.RunControlPhase as Phase
 import ai.okou.android.errorResponse
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -104,7 +101,7 @@ internal abstract class RunControlsModelTestFixture : AppFilesFixture() {
                     request.method == "POST" &&
                         request.requestUrl?.encodedPath == "/api/chat/events"
                 ) {
-                    val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                    val body = parseJsonObject(request.body.clone().readUtf8())
                     posts += body
                     requests += request
                     write(body)

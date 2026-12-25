@@ -1491,10 +1491,8 @@ internal class ChatListProjectMembershipModelTest : ChatListTestFixture() {
             assertTrue(deleting.projects.isEmpty())
             assertNull(deleting.thread(CHAT_IN_PROJECT).projectId)
             assertEquals(listOf(CHAT_PERSONAL, CHAT_IN_PROJECT), deleting.singleGroupIds())
-            assertEquals(
-                original[CHAT_IN_PROJECT]?.pinOrder,
-                deleting.thread(CHAT_IN_PROJECT).pinOrder,
-            )
+            val expected = original[CHAT_IN_PROJECT]?.pinOrder
+            assertEquals(expected, deleting.thread(CHAT_IN_PROJECT).pinOrder)
             assertEquals(CHAT_PROJECT, deleting.confirmedThread(CHAT_IN_PROJECT).projectId)
             model.deleteProject(CHAT_PROJECT)
             release(response)
@@ -1584,10 +1582,7 @@ internal class ChatListProjectMembershipModelTest : ChatListTestFixture() {
 
     @Test
     fun aFailedRenameLetsAnAcknowledgedDeletionFinishSyncing() =
-        orgTest(
-            additionalProjectId = otherProject,
-            setup = { deleteResponse = ::publishDeletion },
-        ) { source, model ->
+        orgTest(otherProject, setup = { deleteResponse = ::publishDeletion }) { source, model ->
             source.projectReadUnavailable = true
             deleteProject(model)
             assertTrue(model.state.projectList.isDeleting(CHAT_PROJECT))
@@ -1963,10 +1958,8 @@ internal class ChatListProjectMetadataModelTest : ChatListTestFixture() {
                 listOf("POST" to creation.id, "GET" to creation.id, "POST" to creation.id),
                 calls,
             )
-            assertEquals(
-                creation.copy(phase = CreatePhase.Confirmed),
-                model.state.projectList.creation,
-            )
+            val expected = creation.copy(phase = CreatePhase.Confirmed)
+            assertEquals(expected, model.state.projectList.creation)
             assertEquals(creation.id, model.singleProject.id)
         }
     }
@@ -2985,10 +2978,8 @@ internal class ChatListUnreadReconciliationModelTest : ChatListTestFixture() {
     @Test
     fun unmuteConfirmsListIndependentlyOfIndicatorReadbackFailure() {
         val oldStatus = deferred<Indicators>()
-        refreshedModelTest(
-            MuteService(initiallyMuted = true, initialUnread = EmptyIndicators),
-            settle = true,
-        ) { source, model ->
+        val service = MuteService(initiallyMuted = true, initialUnread = EmptyIndicators)
+        refreshedModelTest(service, settle = true) { source, model ->
             source.statusRead = { oldStatus.await() }
             refreshIndicators(model)
             source.statusRead = { throw IOException("offline") }
@@ -3085,9 +3076,9 @@ internal class ChatListIndicatorReadBatchModelTest : ChatListTestFixture() {
                 page(
                     threadIds.mapIndexed { index, threadId ->
                         chatEventWire(
-                            id = "${index + 1}0000000-0000-4000-8000-000000000000",
-                            seq = 17L + index,
-                            thread = threadId,
+                            "${index + 1}0000000-0000-4000-8000-000000000000",
+                            17L + index,
+                            threadId,
                         )
                     },
                 )
@@ -3545,9 +3536,8 @@ internal class ChatListRefreshModelTest : ChatListTestFixture() {
                 page(
                     (19L..119L).map {
                         chatEventWire(
-                            id = seqId(it),
-                            seq = it,
-                            thread = CHAT_PERSONAL,
+                            seqId(it),
+                            it,
                             kind = "sort_touched",
                             extra = ",\"hasDraft\":true",
                         )

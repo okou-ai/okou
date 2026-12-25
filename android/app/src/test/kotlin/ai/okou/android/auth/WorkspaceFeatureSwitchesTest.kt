@@ -2,20 +2,14 @@ package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.runStep
-import ai.okou.android.settings.ConversationSwitches
-import ai.okou.android.settings.DefaultModelStore
-import ai.okou.android.settings.WorkspaceSettingsModel
+import ai.okou.android.settings.*
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelStore
-import java.io.File
-import java.io.IOException
+import java.io.*
 import kotlin.io.path.createTempDirectory
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -25,11 +19,7 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
         tempPrefix: String,
         configure: (Resource) -> Unit = {},
         readEnabled: suspend () -> Set<String>,
-        block:
-            suspend TestScope.(
-                WorkspaceFeatureSwitches,
-                WorkspaceSettingsModel,
-            ) -> Unit,
+        block: suspend TestScope.(WorkspaceFeatureSwitches, WorkspaceSettingsModel) -> Unit,
     ) {
         check(configure = configure) { model, resources ->
             runCurrent()

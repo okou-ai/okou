@@ -7,38 +7,29 @@ import ai.okou.android.artifacts.ArtifactImageFiles
 import android.util.Base64
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
 import okhttp3.mockwebserver.*
 import okio.Buffer
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
@@ -81,7 +72,7 @@ class BrowserSessionCardTest {
         onBrowser: (MockWebServer) -> MockResponse,
         block:
             (MockWebServer, BrowserHttpFixture, SignedTransferClient, ArtifactImageFiles) -> Unit,
-    ) {
+    ): Unit =
         withImageServer(dispatchImage) { imageServer ->
             withBrowserApi({ onBrowser(imageServer) }) { api ->
                 SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
@@ -91,7 +82,6 @@ class BrowserSessionCardTest {
                 }
             }
         }
-    }
 
     private fun card() = compose.onNodeWithTag("browser-session-card")
 
@@ -213,10 +203,8 @@ class BrowserSessionCardTest {
                 card().assertIsDisplayed()
                 compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                 reenterFromCreated { release.countDown() }
-                compose.waitUntilAtLeastOneExists(
-                    hasText("Current browser", substring = true),
-                    5_000,
-                )
+                val matcher = hasText("Current browser", substring = true)
+                compose.waitUntilAtLeastOneExists(matcher, 5_000)
                 val colors = resolvePalette(Palette.DEFAULT, false)
                 assertStatusColor("Live · Open viewer · Current browser", colors.onSurfaceVariant)
                 // Without a screenshot the card is its heading alone, at the media card's width.

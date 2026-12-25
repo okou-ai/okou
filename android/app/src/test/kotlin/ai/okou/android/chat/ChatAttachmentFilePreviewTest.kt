@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.ActivityFileFixture
-import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouTheme
+import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.core.media.R as MediaR
@@ -10,14 +8,11 @@ import ai.okou.android.core.ui.R as UiR
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import java.io.ByteArrayOutputStream
-import java.io.File
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import java.io.*
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -31,13 +26,13 @@ internal class ChatAttachmentFilePreviewTest : ActivityFileFixture() {
         compose.setContent { AttachmentFilePreviewHost(archive) }
 
         val saveButton = text(str(UiR.string.instructions_save))
-        saveButton.assertIsEnabled().performClick()
+        saveButton.assertEnabledAndClick()
         val firstLaunch = nextActivityForResult()
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, firstLaunch.intent.action)
         saveButton.assertIsNotEnabled()
 
         dispatchPickerResult(firstLaunch.requestCode, Activity.RESULT_CANCELED)
-        saveButton.assertIsEnabled().performClick()
+        saveButton.assertEnabledAndClick()
         dispatchPickerResult(
             nextActivityForResult().requestCode,
             uri = Uri.parse("file:///invalid.bin"),
@@ -56,7 +51,7 @@ internal class ChatAttachmentFilePreviewTest : ActivityFileFixture() {
         restoration.setContent { AttachmentFilePreviewHost(archive) }
 
         val saveButton = text(str(UiR.string.instructions_save))
-        saveButton.assertIsEnabled().performClick()
+        saveButton.assertEnabledAndClick()
         val launch = nextActivityForResult()
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
 

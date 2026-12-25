@@ -3,17 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.*
 import ai.okou.android.SuspendGate
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.AcceptedInput
-import ai.okou.android.api.generated.SendRequestVariant1
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConversationUiState as UiState
 import ai.okou.android.chat.FollowupState as Followup
 import ai.okou.android.connectors.*
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import androidx.lifecycle.*
+import java.util.concurrent.*
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -775,11 +772,8 @@ class ConnectorConversationReceiptTest {
                 it.detail.data?.entry?.slug == CONNECTOR_MANUAL_EXAMPLE && it.accounts.data != null
             }
             fixture.onAccountListReply = { history.record(revokedInput(authId)) }
-            model.authorization.startAuthorization(
-                null,
-                "manual",
-                mapOf("workspace" to "Example workspace"),
-            )
+            val values = mapOf("workspace" to "Example workspace")
+            model.authorization.startAuthorization(null, "manual", values)
             model.authorizing.first { it == null }
             val authSettled = model.entries.awaitConnectorFollowup(authId, Followup.Revoked)
             assertEquals(Phase.Applied, authSettled.phase)

@@ -1,7 +1,6 @@
 package ai.okou.android.auth
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.*
 import org.junit.Test
 
 class WorkspaceLogoTest {
@@ -18,9 +17,7 @@ class WorkspaceLogoTest {
                 "ßeta" to "ß",
                 "workspace-design" to "W",
             )
-        for ((name, initial) in examples) {
-            assertEquals(name, initial, workspaceInitial(name))
-        }
+        for ((name, initial) in examples) assertEquals(name, initial, workspaceInitial(name))
     }
 
     @Test

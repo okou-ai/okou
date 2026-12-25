@@ -2,46 +2,20 @@
 
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.MentionDeviceId
+import ai.okou.android.*
 import ai.okou.android.api.httpError
-import ai.okou.android.auth.WorkspaceFeatureSwitches
-import ai.okou.android.auth.clearAndJoin
-import ai.okou.android.remotedevices.CloudComputersUsage
-import ai.okou.android.remotedevices.RemoteDeviceConnectionInfo
-import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
-import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.remotedevices.RemoteDeviceHostPresence
-import ai.okou.android.remotedevices.RemoteDeviceItem
-import ai.okou.android.remotedevices.RemoteDevicePolicyChoice
-import ai.okou.android.remotedevices.RemoteDeviceReleasesInfo
-import ai.okou.android.remotedevices.RemoteDeviceSharingAudience
-import ai.okou.android.remotedevices.WorkspaceMemberSummary
-import ai.okou.android.withTestMain
+import ai.okou.android.auth.*
+import ai.okou.android.remotedevices.*
 import androidx.lifecycle.ViewModelStore
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlinx.coroutines.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
+import org.junit.Assert.*
 import org.junit.Test
 
 internal class ComposerChromeProfileAdapterTest {
@@ -81,37 +55,61 @@ internal class ComposerChromeProfileAdapterTest {
     }
 
     private fun allowedDevice(
-        id: String = MentionDeviceId,
-        hostId: String = MentionDeviceId,
         expiresAt: String? = null,
         sharedWithMe: Boolean = false,
-        supportsTunnelV3: Boolean = true,
-        action: RemoteDevicePolicyAction = RemoteDevicePolicyAction.ALLOW,
     ): RemoteDeviceItem =
         RemoteDeviceItem(
-            id = id,
+            id = MentionDeviceId,
             displayName = "Mac",
-            accessAllowed = action == RemoteDevicePolicyAction.ALLOW,
+            accessAllowed = true,
             sharedWithMe = sharedWithMe,
-            supportsTunnelV3 = supportsTunnelV3,
+            supportsTunnelV3 = true,
             services =
                 listOf(
                     RemoteDeviceServicePolicy(
                         RemoteDevicePolicyService.DESKTOP,
-                        action,
+                        RemoteDevicePolicyAction.ALLOW,
                         expiresAt,
                     ),
                 ),
             connections =
                 listOf(
                     RemoteDeviceConnectionInfo(
-                        id = hostId,
+                        id = MentionDeviceId,
                         displayName = "Mac",
                         lastSeenAt = null,
                         supportsRemoteDesktop = true,
                     ),
                 ),
         )
+
+    private class PendingDiscovery {
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+
+        val discover: suspend (String, suspend () -> Unit) -> Nothing = { _, _ ->
+            started.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
+    }
+
+    private fun TestScope.observeProfiles(
+        adapter: ComposerChromeProfiles,
+        check: (List<ComposerChromeProfileRead>, Job) -> Unit,
+    ) {
+        val states = mutableListOf<ComposerChromeProfileRead>()
+        val job = launch { adapter.observeProfiles(MentionDeviceId).collect(states::add) }
+        try {
+            runCurrent()
+            check(states, job)
+        } finally {
+            job.cancel()
+        }
+    }
 
     private fun withAdapter(
         readSwitches: suspend () -> Set<String> = { setOf("okouChromeExtension") },
@@ -133,11 +131,7 @@ internal class ComposerChromeProfileAdapterTest {
     ) = runTest {
         withTestMain(StandardTestDispatcher(testScheduler)) {
             val store = ViewModelStore()
-            val switches =
-                WorkspaceFeatureSwitches(
-                    readEnabled = readSwitches,
-                    authorized = authorized::get,
-                )
+            val switches = WorkspaceFeatureSwitches(readSwitches, authorized::get)
             store.put("switches", switches)
             val invalidations = MutableSharedFlow<ChatChanges>(extraBufferCapacity = 4)
             val failures = mutableListOf<Exception>()
@@ -196,10 +190,7 @@ internal class ComposerChromeProfileAdapterTest {
         val expiry = (epoch + 90.seconds).toString()
         withAdapter(devices = { listOf(allowedDevice(expiresAt = expiry)) }) { adapter, _, _, _ ->
             adapter.ensureEnabled()
-            val states = mutableListOf<ComposerChromeProfileRead>()
-            val job = launch { adapter.observeProfiles(MentionDeviceId).collect(states::add) }
-            try {
-                runCurrent()
+            observeProfiles(adapter) { states, job ->
                 val available = states.last() as ComposerChromeProfileRead.Available
                 assertEquals(listOf(work, personal), available.profiles)
                 assertTrue(available.isCurrent())
@@ -216,8 +207,6 @@ internal class ComposerChromeProfileAdapterTest {
                 assertFalse(available.isCurrent())
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
-            } finally {
-                job.cancel()
             }
         }
     }
@@ -225,85 +214,54 @@ internal class ComposerChromeProfileAdapterTest {
     @Test
     fun timedGrantExpiryMidDiscoveryCancelsInFlightRead() {
         val expiry = (epoch + 30.seconds).toString()
-        val started = CompletableDeferred<Unit>()
-        val cancelled = CompletableDeferred<Unit>()
+        val discovery = PendingDiscovery()
         withAdapter(
             devices = { listOf(allowedDevice(expiresAt = expiry)) },
-            discover = { _, _ ->
-                started.complete(Unit)
-                try {
-                    awaitCancellation()
-                } finally {
-                    cancelled.complete(Unit)
-                }
-            },
+            discover = discovery.discover,
         ) { adapter, _, _, _ ->
             adapter.ensureEnabled()
-            val states = mutableListOf<ComposerChromeProfileRead>()
-            val job = launch { adapter.observeProfiles(MentionDeviceId).collect(states::add) }
-            try {
-                runCurrent()
-                assertTrue(started.isCompleted)
+            observeProfiles(adapter) { states, job ->
+                assertTrue(discovery.started.isCompleted)
                 assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
 
                 advanceTimeBy(30_000)
                 runCurrent()
-                assertTrue(cancelled.isCompleted)
+                assertTrue(discovery.cancelled.isCompleted)
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
-            } finally {
-                job.cancel()
             }
         }
     }
 
     @Test
     fun disablingSwitchOrDeviceInvalidationCancelsDiscoveryWhileUnrelatedChangesDoNot() {
-        val started = CompletableDeferred<Unit>()
-        val cancelled = CompletableDeferred<Unit>()
-        withAdapter(
-            discover = { _, _ ->
-                started.complete(Unit)
-                try {
-                    awaitCancellation()
-                } finally {
-                    cancelled.complete(Unit)
-                }
-            },
-        ) { adapter, switches, invalidations, _ ->
+        val discovery = PendingDiscovery()
+        withAdapter(discover = discovery.discover) { adapter, switches, invalidations, _ ->
             adapter.ensureEnabled()
-            val states = mutableListOf<ComposerChromeProfileRead>()
-            val job = launch { adapter.observeProfiles(MentionDeviceId).collect(states::add) }
-            try {
-                runCurrent()
-                assertTrue(started.isCompleted)
+            observeProfiles(adapter) { states, job ->
+                assertTrue(discovery.started.isCompleted)
 
                 // Unrelated realtime changes must keep the active request alive.
                 assertTrue(invalidations.tryEmit(ChatChanges(templates = true)))
                 runCurrent()
-                assertFalse(cancelled.isCompleted)
+                assertFalse(discovery.cancelled.isCompleted)
                 assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
 
                 // Turning off the feature switch cancels the active discovery immediately.
                 switches.markDisabled("okouChromeExtension")
                 runCurrent()
-                assertTrue(cancelled.isCompleted)
+                assertTrue(discovery.cancelled.isCompleted)
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
-            } finally {
-                job.cancel()
             }
         }
     }
 
     @Test
-    fun resyncInvalidationInvalidatesAlreadyLoadedChoices() {
+    fun resyncInvalidationInvalidatesAlreadyLoadedChoices(): Unit =
         withAdapter { adapter, _, invalidations, _ ->
             adapter.ensureEnabled()
-            val states = mutableListOf<ComposerChromeProfileRead>()
-            val job = launch { adapter.observeProfiles(MentionDeviceId).collect(states::add) }
-            try {
-                runCurrent()
+            observeProfiles(adapter) { states, job ->
                 val available = states.last() as ComposerChromeProfileRead.Available
                 assertTrue(available.isCurrent())
 
@@ -312,36 +270,22 @@ internal class ComposerChromeProfileAdapterTest {
                 assertFalse(available.isCurrent())
                 assertEquals(ComposerChromeProfileRead.Unavailable, states.last())
                 assertTrue(job.isCompleted)
-            } finally {
-                job.cancel()
             }
         }
-    }
 
     @Test
     fun cancellingCollectorStopsActiveDiscoveryWithoutEmittingUnavailable() {
-        val started = CompletableDeferred<Unit>()
-        val cancelled = CompletableDeferred<Unit>()
-        withAdapter(
-            discover = { _, _ ->
-                started.complete(Unit)
-                try {
-                    awaitCancellation()
-                } finally {
-                    cancelled.complete(Unit)
-                }
-            },
-        ) { adapter, _, _, _ ->
+        val discovery = PendingDiscovery()
+        withAdapter(discover = discovery.discover) { adapter, _, _, _ ->
             adapter.ensureEnabled()
-            val states = mutableListOf<ComposerChromeProfileRead>()
-            val job = launch { adapter.observeProfiles(MentionDeviceId).collect(states::add) }
-            runCurrent()
-            assertTrue(started.isCompleted)
+            observeProfiles(adapter) { states, job ->
+                assertTrue(discovery.started.isCompleted)
 
-            job.cancel()
-            runCurrent()
-            assertTrue(cancelled.isCompleted)
-            assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
+                job.cancel()
+                runCurrent()
+                assertTrue(discovery.cancelled.isCompleted)
+                assertEquals(listOf(ComposerChromeProfileRead.Loading), states)
+            }
         }
     }
 
@@ -523,10 +467,7 @@ internal class ComposerChromeProfileAdapterTest {
             val cancelledStates = mutableListOf<ComposerChromeProfileRead>()
             adapter.observeProfiles(MentionDeviceId).collect(cancelledStates::add)
             assertEquals(
-                listOf(
-                    ComposerChromeProfileRead.Loading,
-                    ComposerChromeProfileRead.Unavailable,
-                ),
+                listOf(ComposerChromeProfileRead.Loading, ComposerChromeProfileRead.Unavailable),
                 cancelledStates,
             )
             assertEquals(1, discoveryCalls.get())

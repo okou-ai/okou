@@ -1,18 +1,13 @@
 package ai.okou.android.auth
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.expectFailure
+import ai.okou.android.api.*
 import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesUpdate
 import kotlinx.coroutines.test.runTest
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
-import org.junit.After
+import okhttp3.mockwebserver.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Before
-import org.junit.Test
 
 class CanonicalWorkspaceSessionTest {
     private val server = MockWebServer()

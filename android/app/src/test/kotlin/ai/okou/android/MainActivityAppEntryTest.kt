@@ -4,8 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.*
 import ai.okou.android.auth.*
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryPage
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.*
 import ai.okou.android.push.NotificationDestination
@@ -15,17 +14,14 @@ import ai.okou.android.widget.*
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import androidx.test.core.app.*
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.Json
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
@@ -315,7 +311,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
         withMainController { _, sendNewIntent ->
             waitMainNode(hasContentDescription("Settings"))
             compose.openChatListSettings()
-            text("Appearance").performScrollTo().assertIsDisplayed()
+            text("Appearance").scrollAndAssertDisplayed()
             sendNewIntent(entryIntent(AppEntryAction.Search))
             waitMainTag("chat_search_query")
             assertMissing("Appearance")
@@ -336,7 +332,7 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
             waitMainNode(hasContentDescription("Settings"))
             waitMainIdle { widgetStore.latest?.workspaceId == "org-a" }
             compose.openChatListSettings()
-            text("Appearance").performScrollTo().assertIsDisplayed()
+            text("Appearance").scrollAndAssertDisplayed()
             sendNewIntent(openChatIntent(THREAD_B, workspaceId = "org-b"))
             waitMainIdle { sdkWorkspace.value == "org-b" }
             val previous = auth.state.value
@@ -660,9 +656,8 @@ internal class MainActivityAppEntryTest : EmptyComposeFixture() {
                 notificationId = "stale-notif",
             ),
         )
-        app.appEntries.submit(
-            AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", THREAD_B)),
-        )
+        val request = AppEntryRequest(action = AppEntryAction.OpenChat("user-a", "org-b", THREAD_B))
+        app.appEntries.submit(request)
         val shareIntent =
             Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"

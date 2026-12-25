@@ -13,18 +13,14 @@ import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.SearchResultAnchor
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.font.FontWeight
@@ -34,13 +30,11 @@ import kotlin.time.Instant
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeMark
 import kotlinx.coroutines.awaitCancellation
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private val inResults = inTag("chat_search_results")
 
@@ -172,56 +166,53 @@ internal abstract class WorkspaceSearchScreenTestFixture : ComposeRuleFixture {
         fontScale: () -> Float? = { null },
         dark: () -> Boolean = { false },
         palette: () -> OkouColorPalette = { OkouColorPalette.DEFAULT },
-    ) {
-        compose.setContent {
-            val render: @Composable () -> Unit = {
-                OkouTheme(dark = dark(), palette = palette()) {
-                    if (visible()) {
-                        val screen: @Composable () -> Unit = {
-                            WorkspaceSearchScreen(
-                                state = state(),
-                                search = search,
-                                focusOnEntry = focusOnEntry,
-                                onClose = onClose,
-                                onOpen = {},
-                                resolveMessageChats = resolveMessageChats,
-                                remote = remote(),
-                                workflowResults = workflowResults(),
-                                connectorResults = connectorResults,
-                                computerResults = computerResults,
-                                recentlyOpened = recentlyOpened,
-                                restoreResultFocus = restoreResultFocus(),
-                                onOpenMessage = onOpenMessage,
-                                onOpenWorkflow = onOpenWorkflow,
-                                onOpenArtifact = onOpenArtifact,
-                                onOpenConnector = onOpenConnector,
-                                onOpenComputer = onOpenComputer,
-                                onSelectType = onSelectType,
-                            )
-                        }
-                        val w = width()
-                        val h = height()
-                        if (w != null || h != null) {
-                            var modifier: Modifier = Modifier
-                            if (w != null) modifier = modifier.width(w)
-                            if (h != null) modifier = modifier.height(h)
-                            Box(modifier) { screen() }
-                        } else {
-                            screen()
-                        }
+    ) = compose.setContent {
+        val render: @Composable () -> Unit = {
+            OkouTheme(dark = dark(), palette = palette()) {
+                if (visible()) {
+                    val screen: @Composable () -> Unit = {
+                        WorkspaceSearchScreen(
+                            state = state(),
+                            search = search,
+                            focusOnEntry = focusOnEntry,
+                            onClose = onClose,
+                            onOpen = {},
+                            resolveMessageChats = resolveMessageChats,
+                            remote = remote(),
+                            workflowResults = workflowResults(),
+                            connectorResults = connectorResults,
+                            computerResults = computerResults,
+                            recentlyOpened = recentlyOpened,
+                            restoreResultFocus = restoreResultFocus(),
+                            onOpenMessage = onOpenMessage,
+                            onOpenWorkflow = onOpenWorkflow,
+                            onOpenArtifact = onOpenArtifact,
+                            onOpenConnector = onOpenConnector,
+                            onOpenComputer = onOpenComputer,
+                            onSelectType = onSelectType,
+                        )
+                    }
+                    val w = width()
+                    val h = height()
+                    if (w != null || h != null) {
+                        var modifier: Modifier = Modifier
+                        if (w != null) modifier = modifier.width(w)
+                        if (h != null) modifier = modifier.height(h)
+                        Box(modifier) { screen() }
+                    } else {
+                        screen()
                     }
                 }
             }
-            val scale = fontScale()
-            if (scale != null) {
-                CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, scale),
-                ) {
-                    render()
-                }
-            } else {
+        }
+        val scale = fontScale()
+        if (scale != null) {
+            val densityOverride = LocalDensity provides Density(LocalDensity.current.density, scale)
+            CompositionLocalProvider(densityOverride) {
                 render()
             }
+        } else {
+            render()
         }
     }
 }
@@ -286,12 +277,9 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
     fun workflowPurposeMatchStaysVisibleInAllAtLargeFontScale() {
         val keyword = "发布排期图"
         val search = ChatSearchState(keyword)
+        val description = "背景".repeat(30) + keyword + "已更新"
         val lateMatch =
-            workflowHit(
-                "release-review",
-                displayName = "上线复核",
-                description = "背景".repeat(30) + keyword + "已更新",
-            )
+            workflowHit("release-review", displayName = "上线复核", description = description)
         val ordinaryPurpose = "汇总上线待办"
         val titleMatch =
             workflowHit("release-plan", displayName = keyword, description = ordinaryPurpose)
@@ -449,7 +437,7 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
             previewOpen = false
         }
         text(opened.title).assertDoesNotExist()
-        text(next.title).assertIsDisplayed().assertIsFocused()
+        text(next.title).assertDisplayedAndFocused()
         tag("chat_search_query").assertTextContains("Release")
     }
 
@@ -479,10 +467,10 @@ internal class WorkspaceSearchPresentationTest : WorkspaceSearchScreenTestFixtur
         val field = tag("chat_search_query").assertIsFocused()
         val catalogs = listOf("Workflows", "Artifacts", "Connectors", "Computers")
         for (type in catalogs) {
-            typeTab(type).performScrollTo().performClick().assertIsSelected()
+            typeTab(type).scrollAndClick().assertIsSelected()
             field.assertIsNotFocused()
             resultText("Recent chats").assertDoesNotExist()
-            typeTab("All").performScrollTo().performClick()
+            typeTab("All").scrollAndClick()
             resultText("Recent chats").assertIsDisplayed()
         }
         assertEquals(catalogs.flatMap { listOf(it, "All") }, selected)
@@ -692,11 +680,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
     fun availableMatchesRemainVisibleWithoutAnIncompleteTotal() {
         val hits = (1..5).map { workflowHit("release-$it", displayName = "Release $it") }
         var read by mutableStateOf<SearchRead<SearchWorkflowHit>>(ready(hits))
-        setSearchContent(
-            ChatSearchState("Release"),
-            workflowResults = { read },
-            onOpenWorkflow = {},
-        )
+        val search = ChatSearchState("Release")
+        setSearchContent(search, workflowResults = { read }, onOpenWorkflow = {})
 
         resultText("Top match").assertIsDisplayed()
         resultText("Release 1").assertIsDisplayed()
@@ -736,7 +721,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
                 "Messages" to true,
                 "Workflows" to false,
             )) {
-            typeTab(tab).performScrollTo().performClick()
+            typeTab(tab).scrollAndClick()
             if (focused) query.assertIsFocused() else query.assertIsNotFocused()
         }
     }
@@ -832,7 +817,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         all.focus(assertSuccess = false)
         artifactTab.focus(assertSuccess = false).assertIsFocused()
         assertTrue(artifactTab.bounds().right <= 264.dp)
-        typeTab("Connectors").performScrollTo().assertIsDisplayed()
+        typeTab("Connectors").scrollAndAssertDisplayed()
         val connectorLayout = unmergedText("Connectors").textLayoutResult()
         assertEquals(1, connectorLayout.lineCount)
         assertEquals("Connectors".length, connectorLayout.getLineEnd(0, visibleEnd = true))
@@ -1158,15 +1143,13 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         setSearchContent(
             search,
             remote = {
-                remoteResults(
-                    "Git",
-                    messages = SearchRead.Failed,
-                    artifacts = readyOf(artifactHit("file", "Git notes"), nextCursor = "next"),
-                )
+                val artifacts = readyOf(artifactHit("file", "Git notes"), nextCursor = "next")
+                remoteResults("Git", messages = SearchRead.Failed, artifacts = artifacts)
             },
             workflowResults = {
+                val sharedWorkflow = workflowHit("shared", "git-sync", "Git sync")
                 readyOf(
-                    workflowHit("shared", "git-sync", "Git sync"),
+                    sharedWorkflow,
                     workflowHit("personal", "git", "Personal Git", personal = true),
                 )
             },
@@ -1176,9 +1159,9 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             onOpenConnector = { openedConnector = it },
         )
         resultText("Top match").assertIsDisplayed()
-        text("GitHub").assertIsDisplayed().performClick()
+        text("GitHub").assertDisplayedAndClick()
         assertDisplayed("Connector", "Personal Git")
-        desc("View all Artifacts").performScrollTo().assertIsDisplayed()
+        desc("View all Artifacts").scrollAndAssertDisplayed()
         resultText("Artifacts").assert(hasCount("At least 1 results"))
         // A promoted match still counts in its own kind's heading.
         resultText("Workflows").assert(hasCount("Results: 2"))
@@ -1186,7 +1169,7 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
         assertEquals(connector, openedConnector)
         compose.runOnIdle { search.clearQuery() }
         for (type in WorkspaceSearchType.entries) {
-            typeTab(type.name).performScrollTo().performClick()
+            typeTab(type.name).scrollAndClick()
             text("Search").assertIsDisplayed()
         }
     }
@@ -1337,11 +1320,8 @@ internal class WorkspaceSearchScreenTest : WorkspaceSearchScreenTestFixture() {
             search,
             state = { chatState(confirmedChat()) },
             remote = {
-                remoteResults(
-                    "Launch",
-                    messages = messages,
-                    artifacts = readyOf(artifactHit("file", "Launch brief")),
-                )
+                val artifacts = readyOf(artifactHit("file", "Launch brief"))
+                remoteResults("Launch", messages = messages, artifacts = artifacts)
             },
             onOpenArtifact = { _, _ -> },
         )

@@ -1,6 +1,7 @@
 package ai.okou.android.remotedevices
 
-import ai.okou.android.chat.CanonicalRemoteDeviceActionService
+import ai.okou.android.*
+import ai.okou.android.chat.*
 import ai.okou.android.chat.RemoteDevicePolicyAction.ALLOW
 import ai.okou.android.chat.RemoteDevicePolicyAction.ASK
 import ai.okou.android.chat.RemoteDevicePolicyAction.DENY
@@ -8,10 +9,7 @@ import ai.okou.android.chat.RemoteDevicePolicyService.DESKTOP
 import ai.okou.android.chat.RemoteDevicePolicyService.EXEC
 import ai.okou.android.chat.RemoteDevicePolicyService.FORWARD
 import ai.okou.android.chat.RemoteDevicePolicyService.FS
-import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy as ServicePolicy
-import ai.okou.android.enqueueJson
-import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test

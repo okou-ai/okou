@@ -1,18 +1,16 @@
 package ai.okou.android.chat
 
+import ai.okou.android.*
 import ai.okou.android.chat.ConversationFindVisit as FindVisit
-import ai.okou.android.testHistoryEvent
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.InputMode
 import java.time.Instant
 import java.util.Locale
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class ConversationFindTest {
@@ -336,11 +334,10 @@ class ConversationFindTest {
         val reply = testHistoryEvent(seq = 2, createdAt = replyTime)
         val request =
             testHistoryEvent(
-                id = "77777777-7777-4777-8777-777777777771",
-                seq = 3,
+                "77777777-7777-4777-8777-777777777771",
+                3,
                 type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Native history"}]}}""",
+                payload = promptPartsPayload("""{"type":"text","text":"Native history"}"""),
                 createdAt = "2026-11-13T23:59:00Z",
             )
         val undated =

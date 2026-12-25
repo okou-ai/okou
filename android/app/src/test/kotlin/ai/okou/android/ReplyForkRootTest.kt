@@ -1,20 +1,15 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ComposerJournalStore
-import ai.okou.android.chat.DraftInput
-import ai.okou.android.chat.encodeVoiceWav
+import ai.okou.android.chat.*
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.junit.*
+import org.junit.Assert.*
+import org.robolectric.annotation.*
 
 class ReplyForkTestApplication : TestOkouApplication() {
     internal val fixture = ComposerApiFixture(simulateHistory = false)
@@ -78,7 +73,7 @@ internal class ReplyForkRootTest : MainActivityFixture() {
         back.assertSlides(settings)
         back.commit()
         node(actions).assertIsDisplayed()
-        node(fork).assertIsDisplayed().performClick()
+        node(fork).assertDisplayedAndClick()
         text("Fork from here").performClick()
         assertDisplayed("Forked from Personal chat")
     }

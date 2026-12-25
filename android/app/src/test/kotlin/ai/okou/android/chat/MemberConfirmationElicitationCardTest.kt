@@ -1,39 +1,31 @@
 package ai.okou.android.chat
 
 import ai.okou.android.*
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.api.*
 import ai.okou.android.auth.FeatureSwitchSnapshot
-import ai.okou.android.connectors.MemberConfirmationCallback
-import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.connectors.*
 import ai.okou.android.politeLiveRegion
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.JsonPrimitive
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal abstract class ConversationActionCardTestFixture : ActivityComposeFixture() {
     private val store = ViewModelStore()
     protected val api = RecordingChatComposerService()
@@ -46,7 +38,7 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
     @After fun dispose(): Unit = compose.runOnUiThread { store.clear() }
 
     @Composable
-    protected fun RenderQaBlocks(blocks: List<HistoryBlock>) {
+    protected fun RenderQaBlocks(blocks: List<HistoryBlock>) =
         UserMessageBlocks(
             blocks = blocks,
             style = MaterialTheme.typography.bodyLarge,
@@ -55,7 +47,6 @@ internal abstract class ConversationActionCardTestFixture : ActivityComposeFixtu
             quoteBorderColor = MaterialTheme.colorScheme.outlineVariant,
             trigger = null,
         )
-    }
 
     protected fun openSheet() {
         await(openableCard)
@@ -221,7 +212,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         assertTrue(contextBounds.bottom <= messageBounds.top)
         text("Submit").assertIsNotEnabled()
         text("Always allow this file").performClick()
-        text("Submit").assertIsEnabled().performClick()
+        text("Submit").assertEnabledAndClick()
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(0, backend.reverifyCount)
@@ -264,19 +255,16 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val diagnostic = "Expected the Gmail account to wrap at ${address.size.width}px"
         assertTrue(diagnostic, address.lineCount > 1)
         assertFalse("Gmail account clipped at ${address.size}", address.hasVisualOverflow)
-        text("Check the latest reply?").performScrollTo().assertIsDisplayed()
-        text("Always allow access to items owned by this person")
-            .performScrollTo()
-            .assertIsDisplayed()
+        text("Check the latest reply?").scrollAndAssertDisplayed()
+        text("Always allow access to items owned by this person").scrollAndAssertDisplayed()
         assertMissing("Always allow")
         val permission =
             text("Always allow Okou to read email conversations")
-                .performScrollTo()
-                .assertIsDisplayed()
+                .scrollAndAssertDisplayed()
                 .textLayoutResult()
         assertTrue("Expected the permission label to wrap", permission.lineCount > 1)
         assertFalse("Permission clipped at ${permission.size}", permission.hasVisualOverflow)
-        text("Don't allow").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        text("Don't allow").scrollAndAssertDisplayed().assertIsEnabled()
     }
 
     @Test
@@ -298,10 +286,10 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val once = text("Allow once").bounds()
         assertTrue(reason.bottom <= once.top)
         assertMissing("Always allow this tool", "Always allow Okou to read email conversations")
-        val always = text("Always allow").assertIsDisplayed().assertIsEnabled().bounds()
+        val always = text("Always allow").assertDisplayedAndEnabled().bounds()
         val deny = text("Don't allow")
         assertTrue(once.bottom <= always.top && always.bottom <= deny.bounds().top)
-        deny.assertIsEnabled().performClick()
+        deny.assertEnabledAndClick()
         await("Response submitted")
         compose.runOnIdle {
             val answer = backend.answers.single()
@@ -348,7 +336,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             }
         }
         await("Share file?")
-        text("Submit").assertIsDisplayed().assertIsEnabled()
+        text("Submit").assertDisplayedAndEnabled()
     }
 
     @Test
@@ -495,7 +483,7 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
         requireUrlTerminator: Boolean = false,
         links: ConversationLinkActions? = null,
         withCode: Boolean = false,
-    ) {
+    ): Unit =
         render(onFollowup = {}) {
             HistoryMarkdown(
                 source = source(),
@@ -520,7 +508,6 @@ internal class ConversationOptionsCardTest : ConversationActionCardTestFixture()
                     },
             )
         }
-    }
 
     @Test
     fun switcherSheetDisplaysDescriptionsSwitchesPreviewAndPrefillsComposer() {

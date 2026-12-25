@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.chat.assertSearchCount
+import ai.okou.android.chat.*
 import ai.okou.android.connectors.withConnectorHub
 import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
 import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
@@ -14,14 +13,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h840dp", application = TestOkouApplication::class)
+@Config(qualifiers = "en-rUS-w412dp-h840dp", application = TestOkouApplication::class)
 internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
     private val ime = TestImeController()
 
-    private fun startComposing(
-        keyword: String,
-        checkPreview: () -> Unit,
-    ) {
+    private fun startComposing(keyword: String, checkPreview: () -> Unit) {
         val field = tag("chat_search_query")
         field.performTouchInput { click() }.assertIsFocused()
         compose.waitUntil(5_000) { ime.connection != null }
@@ -115,8 +111,7 @@ internal class WorkspaceSearchCompositionTest : ActivityComposeFixture() {
         }
 
         startComposing("ac") {
-            waitExists(hasText(shared.displayName))
-            text(shared.displayName).assertIsDisplayed()
+            awaitLabel(shared.displayName).assertIsDisplayed()
             if (type == WorkspaceSearchType.All) assertSearchCount("Computers", 2)
         }
         compose.runOnIdle {

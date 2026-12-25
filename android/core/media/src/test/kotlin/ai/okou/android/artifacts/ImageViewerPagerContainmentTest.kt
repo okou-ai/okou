@@ -4,37 +4,27 @@ import ai.okou.android.*
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import kotlin.math.abs
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -80,68 +70,64 @@ class ImageViewerPagerContainmentTest {
         page0PresentationUrl: String? = null,
         countMode: ViewerCountMode = ViewerCountMode.Visible,
         onRootView: (View) -> Unit = {},
-        onSettlement: (PagerSettlement) -> Unit = {},
         imagePage: (Int) -> Pair<Bitmap?, String>,
-    ) {
-        compose.setContent {
-            onRootView(LocalView.current)
-            val body: @Composable () -> Unit = {
-                MaterialTheme {
-                    val settlement = rememberPagerSettlement(pager)
-                    onSettlement(settlement)
-                    Box(Modifier.size(360.dp, 500.dp)) {
-                        ImageViewerGroup(
-                            pager = pager,
-                            wide = false,
-                            activeUnavailable = page0PresentationUrl != null,
-                            mixedTypes = page0PresentationUrl != null,
-                            countMode = countMode,
-                            keepNeighbors = true,
-                            settlement = settlement,
-                            toolbar = { _, _ -> },
-                        ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
-                            val active = index == settlement.settledPage
-                            val pagingFocus =
-                                ViewerPagingFocus(actions = pagingActions, focusForPaging = active)
-                            if (index == 0 && page0PresentationUrl != null) {
-                                PresentationViewerPage(
-                                    source =
-                                        MediaPresentationSource(
-                                            presentation =
-                                                HostedPresentation(
-                                                    page0PresentationUrl.toHttpUrl(),
-                                                    remainingRetries = 0,
-                                                ),
-                                        ),
-                                    description = "Slides",
-                                    modifier = modifier,
-                                    active = active,
-                                    animationScale = animationScale,
-                                    pagingFocus = pagingFocus,
-                                )
-                            } else {
-                                val (bitmap, description) = imagePage(index)
-                                ImageViewerPage(
-                                    source = MediaImageSource(fallbackBitmap = bitmap),
-                                    description = description,
-                                    zoom = zoom,
-                                    viewer = viewer,
-                                    modifier = modifier,
-                                    animationScale = animationScale,
-                                    pagingFocus = pagingFocus,
-                                )
-                            }
+    ) = compose.setContent {
+        onRootView(LocalView.current)
+        val body: @Composable () -> Unit = {
+            MaterialTheme {
+                val settlement = rememberPagerSettlement(pager)
+                Box(Modifier.size(360.dp, 500.dp)) {
+                    ImageViewerGroup(
+                        pager = pager,
+                        wide = false,
+                        activeUnavailable = page0PresentationUrl != null,
+                        mixedTypes = page0PresentationUrl != null,
+                        countMode = countMode,
+                        keepNeighbors = true,
+                        settlement = settlement,
+                        toolbar = { _, _ -> },
+                    ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
+                        val active = index == settlement.settledPage
+                        val pagingFocus =
+                            ViewerPagingFocus(actions = pagingActions, focusForPaging = active)
+                        if (index == 0 && page0PresentationUrl != null) {
+                            PresentationViewerPage(
+                                source =
+                                    MediaPresentationSource(
+                                        presentation =
+                                            HostedPresentation(
+                                                page0PresentationUrl.toHttpUrl(),
+                                                remainingRetries = 0,
+                                            ),
+                                    ),
+                                description = "Slides",
+                                modifier = modifier,
+                                active = active,
+                                animationScale = animationScale,
+                                pagingFocus = pagingFocus,
+                            )
+                        } else {
+                            val (bitmap, description) = imagePage(index)
+                            ImageViewerPage(
+                                source = MediaImageSource(fallbackBitmap = bitmap),
+                                description = description,
+                                zoom = zoom,
+                                viewer = viewer,
+                                modifier = modifier,
+                                animationScale = animationScale,
+                                pagingFocus = pagingFocus,
+                            )
                         }
                     }
                 }
             }
-            if (platformScale != null) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    body()
-                }
-            } else {
+        }
+        if (platformScale != null) {
+            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                 body()
             }
+        } else {
+            body()
         }
     }
 
@@ -197,10 +183,8 @@ class ImageViewerPagerContainmentTest {
             assertTrue("Expected pager to be mid-fling", pager.isScrollInProgress)
             val diagnostic = "Expected non-zero offset mid-fling"
             assertTrue(diagnostic, kotlin.math.abs(pager.currentPageOffsetFraction) > 0.01f)
-            assertFalse(
-                "Expected settlement to stay unsettled mid-fling",
-                latestSettlement.isSettled,
-            )
+            val message = "Expected settlement to stay unsettled mid-fling"
+            assertFalse(message, latestSettlement.isSettled)
             assertEquals(0, latestSettlement.settledPage)
 
             // Deliver page 0's image mid-fling so ZoomableArtifactImage mounts on the departing

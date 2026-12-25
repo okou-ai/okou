@@ -2,16 +2,12 @@
 
 package ai.okou.android.preferences
 
-import ai.okou.android.OkouColorPalette
-import ai.okou.android.OkouThemeMode
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.httpError
+import ai.okou.android.*
+import ai.okou.android.api.*
 import ai.okou.android.preferences.MemberColorTheme as ColorTheme
 import ai.okou.android.preferences.MemberTheme as Theme
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.*
+import androidx.lifecycle.viewmodel.*
 import java.io.IOException
 import java.net.ConnectException
 import java.util.Locale

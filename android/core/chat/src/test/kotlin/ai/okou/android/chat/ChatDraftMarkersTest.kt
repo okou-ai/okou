@@ -1,8 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ChatReplayFixture.chatRow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class ChatDraftMarkersTest {

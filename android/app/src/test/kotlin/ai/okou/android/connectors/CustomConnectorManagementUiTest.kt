@@ -6,9 +6,7 @@ import ai.okou.android.chat.WorkspaceSearchType
 import android.view.WindowManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.*
 import androidx.core.net.toUri
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
@@ -31,7 +29,7 @@ private const val EDITOR_ADVANCED_ID = "91111111-1111-4111-8111-111111111111"
 private const val EDITOR_OTHER_ID = "91111111-1111-4111-8111-111111111112"
 private const val EDITOR_OAUTH_ACCOUNT_ID = "92222222-2222-4222-8222-222222222221"
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
     private fun chooseField(field: String, value: String) =
         compose.selectPopupOption("custom-connector-$field", value, scroll = true)
@@ -141,7 +139,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 confirmDelete.performClick()
                 compose.waitGoneTag("connector-detail")
                 compose.waitGoneTag(billingTag)
-                tag(docsTag).assertIsDisplayed().assertIsFocused()
+                tag(docsTag).assertDisplayedAndFocused()
                 val expected = listOf(MGMT_OWNER_HTTP_ID, MGMT_OWNER_HTTP_ID)
                 assertEquals(expected, fixture.customDeleteRequests.toList())
                 // Deleted connector also disappears from All search.
@@ -174,7 +172,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
                 openCustomDeleteDialog(billingTag, waitVisibleTag = docsTag).performClick()
                 compose.waitText("Select a connector to see details")
                 compose.waitGoneTag(billingTag)
-                tag(docsTag).assertIsDisplayed().assertIsFocused()
+                tag(docsTag).assertDisplayedAndFocused()
             }
         }
 
@@ -308,13 +306,13 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             val reconnect = hasText("Reconnect") and onSheet
             // The overview can show a healthy account before the account list enables changes.
             waitAny(reconnect and isEnabled())
-            node(reconnect).assertIsDisplayed().assertIsEnabled().performClick()
+            node(reconnect).assertIsDisplayed().assertEnabledAndClick()
             compose.waitText("Reconnect · Billing API")
             partialText("Configured").assertIsDisplayed()
             clickTag("connector-basic-auth-toggle-api_key")
             editorField("connector-basic-auth-username-api_key").performTextReplacement("ops")
             editorField("connector-basic-auth-password-api_key").performTextReplacement("pw123")
-            authorizationAction("Reconnect").assertIsEnabled().performClick()
+            authorizationAction("Reconnect").assertEnabledAndClick()
             // Reconnect succeeds and returns to the account sheet.
             waitAny(hasText("Rename") and onSheet)
             val (_, payload) = fixture.customValuesWrites.single()
@@ -332,7 +330,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             tag("chat_search_query").performTextReplacement("mcp.internal")
             compose.waitText("Docs MCP")
             assertDisplayed("MCP · mcp.internal/sse")
-            text("Docs MCP").performScrollTo().performClick()
+            text("Docs MCP").scrollAndClick()
             compose.waitTag("connector-detail")
             assertDisplayedWithout("Only me", "Permissions")
         }
@@ -357,7 +355,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitTag("connector-new-custom")
             compose.selectPopupOption("connector_filter", "Custom")
             compose.waitText("No custom connectors yet")
-            tag("connector-new-custom").assertIsDisplayed().assertIsEnabled().performClick()
+            tag("connector-new-custom").assertIsDisplayed().assertEnabledAndClick()
             compose.waitTag("custom-connector-editor")
             assertDisplayed("New custom connector")
             // First icon pick fails validation; second succeeds and renders remove button.
@@ -377,14 +375,14 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             replaceEditorField("custom-connector-injection-name-1", "env")
             replaceEditorField("custom-connector-injection-value-1", "prod")
             val createButton = editorButton("Create")
-            createButton.assertIsEnabled().performClick()
+            createButton.assertEnabledAndClick()
             // 400 Invalid prefix URL surfaces inline on the prefixes field, focuses it, and clears
             // on edit.
             compose.waitText("Enter valid HTTPS URL prefixes, one per line.")
             editorField("custom-connector-prefixes").assertIsFocused()
             replaceEditorField("custom-connector-prefixes", "https://billing.example.com/v1")
             waitGone(hasText("Enter valid HTTPS URL prefixes, one per line."))
-            createButton.assertIsEnabled().performClick()
+            createButton.assertEnabledAndClick()
             // Lands on the new custom connector's detail screen and appears in Custom list on Back.
             compose.waitTag("connector-detail")
             assertDisplayed("Billing API", "HTTP · billing.example.com/v1")
@@ -412,7 +410,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             assertDisplayed("Automatic")
             replaceEditorField("custom-connector-name", "Docs MCP")
             replaceEditorField("custom-connector-mcp-endpoint", "https://mcp.example.com/mcp")
-            editorButton("Create").assertIsEnabled().performClick()
+            editorButton("Create").assertEnabledAndClick()
             compose.waitTag("connector-detail")
             assertDisplayed("MCP · mcp.example.com/mcp")
             // Edit via More -> Edit and switch to Custom OAuth app.
@@ -431,13 +429,13 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             replaceEditorField("custom-connector-oauth-scopes", "read")
             val expectedRedirect =
                 "${BuildConfig.WEB_ORIGIN.trimEnd('/')}/connectors/custom/callback"
-            tag("custom-connector-oauth-redirect-url").performScrollTo().assertIsDisplayed()
+            tag("custom-connector-oauth-redirect-url").scrollAndAssertDisplayed()
             text(expectedRedirect).assertIsDisplayed()
             clickTag("custom-connector-oauth-redirect-copy", scroll = true)
             clickTag("custom-connector-oauth-options-toggle", scroll = true)
             replaceEditorField("custom-connector-oauth-resource", "https://mcp.example.com")
             val saveButton = editorButton("Save")
-            saveButton.assertIsEnabled().performClick()
+            saveButton.assertEnabledAndClick()
             compose.waitGoneTag("custom-connector-editor")
             // Seed a connected OAuth account, then perform a breaking OAuth edit -> triggers
             // confirm dialog.
@@ -451,7 +449,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.selectPopupOption("connector-more-actions", "Edit")
             compose.waitTag("custom-connector-editor")
             replaceEditorField("custom-connector-oauth-scopes", "read write")
-            saveButton.assertIsEnabled().performClick()
+            saveButton.assertEnabledAndClick()
             confirmDisconnectOAuthDialog()
             compose.waitGoneTag("custom-connector-editor")
             assertEquals(2, fixture.customUpdateWrites.size)
@@ -497,8 +495,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             text(
                     "To keep advanced credential fields and injection rules, leave API authentication selected when you save.",
                 )
-                .performScrollTo()
-                .assertIsDisplayed()
+                .scrollAndAssertDisplayed()
             // Dirty the form, then attempt switching to another connector in the left pane.
             replaceEditorField("custom-connector-name", "Advanced API Edited")
             clickTag(otherTag, scroll = true)
@@ -584,7 +581,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             // Edited-then-cleared required field shows inline error on blur.
             replaceEditorField("custom-connector-name", "Temp")
             replaceEditorField("custom-connector-name", "")
-            editorField("custom-connector-prefixes").performScrollTo().performClick()
+            editorField("custom-connector-prefixes").scrollAndClick()
             compose.waitText("This field is required.")
             // Removing {{secret}} surfaces inline error immediately and disables Create.
             replaceEditorField("custom-connector-name", "Manual API")
@@ -593,8 +590,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             replaceEditorField("custom-connector-injection-value-0", "Bearer static-only")
             compose.waitTag("custom-connector-injection-secret-error")
             text("Include {{secret}} in at least one header or query parameter.")
-                .performScrollTo()
-                .assertIsDisplayed()
+                .scrollAndAssertDisplayed()
             val createButton = editorButton("Create")
             createButton.assertIsNotEnabled()
             // Restoring {{secret}} clears the error; failed create keeps draft.
@@ -602,7 +598,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitGoneTag("custom-connector-injection-secret-error")
             fixture.customCreateStatus = 500
             val restingCreate = createButton.bounds()
-            createButton.assertIsEnabled().performClick()
+            createButton.assertEnabledAndClick()
             compose.waitText("Couldn’t create this custom connector. Your draft is kept.")
             assertEquals(restingCreate, createButton.bounds())
             // Discard create draft and open OAuth edit to verify re-entry hint, toggle target, and
@@ -611,13 +607,9 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             confirmDiscardDialog()
             compose.waitGoneTag("custom-connector-editor")
             openCustomEdit(EDITOR_OTHER_ID)
-            text("Leave blank to keep the saved client secret.")
-                .performScrollTo()
-                .assertIsDisplayed()
+            text("Leave blank to keep the saved client secret.").scrollAndAssertDisplayed()
             replaceEditorField("custom-connector-oauth-client-id", "client-next")
-            text("Enter the client secret to save these OAuth changes.")
-                .performScrollTo()
-                .assertIsDisplayed()
+            text("Enter the client secret to save these OAuth changes.").scrollAndAssertDisplayed()
             val saveButton = editorButton("Save")
             saveButton.assertIsNotEnabled()
             val optionsToggle = tag("custom-connector-oauth-options-toggle")
@@ -627,17 +619,17 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             // Over-limit optional OAuth param error persists across collapsing/re-expanding.
             optionsToggle.performClick()
             replaceEditorField("custom-connector-oauth-resource", "x".repeat(2049))
-            editorField("custom-connector-oauth-audience").performScrollTo().performClick()
+            editorField("custom-connector-oauth-audience").scrollAndClick()
             compose.waitText("Must be 2048 characters or fewer.")
-            optionsToggle.performScrollTo().performClick()
+            optionsToggle.scrollAndClick()
             compose.waitGoneTag("custom-connector-oauth-resource")
-            optionsToggle.performScrollTo().performClick()
+            optionsToggle.scrollAndClick()
             compose.waitText("Must be 2048 characters or fewer.")
             replaceEditorField("custom-connector-oauth-resource", "")
             waitGone(hasText("Must be 2048 characters or fewer."))
             replaceEditorField("custom-connector-oauth-client-secret", "new-secret")
             fixture.customUpdateStatus = 500
-            saveButton.assertIsEnabled().performClick()
+            saveButton.assertEnabledAndClick()
             confirmDisconnectOAuthDialog()
             compose.waitText("Couldn’t save. Your changes are kept.")
         }
@@ -664,7 +656,7 @@ internal class CustomConnectorManagementUiTest : ActivityComposeFixture() {
             compose.waitTag("connector-sheet")
             val continueButton = authorizationAction("Continue to provider")
             fixture.customOAuthStartError = 502 to "MCP_OAUTH_PROVIDER_UNAVAILABLE"
-            continueButton.assertIsEnabled().performClick()
+            continueButton.assertEnabledAndClick()
             compose.waitText(
                 "The MCP OAuth provider is temporarily unavailable or rate-limited. Try again later.",
             )

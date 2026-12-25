@@ -6,8 +6,7 @@ import ai.okou.android.WorkspaceThreadSpec as ThreadSpec
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.auth.*
-import ai.okou.android.chat.HistoryCursor
-import ai.okou.android.chat.HistoryPage
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import android.Manifest
@@ -15,15 +14,13 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.test.*
-import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
+import androidx.test.core.app.*
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
-import org.junit.After
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -95,7 +92,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
 
     private fun openConnectorsTab() {
         tag("workspace_search_entry").performClick()
-        tag("search_type_Connectors").performScrollTo().performClick()
+        tag("search_type_Connectors").scrollAndClick()
     }
 
     private fun pushPayload(workspaceId: String, threadId: String, runId: String, body: String) =
@@ -127,9 +124,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
                 emptyList(),
                 delayedThread = ThreadSpec(THREAD_A, title, RUN_A, replyText),
                 beforeEvents = { read ->
-                    if (read >= 2) {
-                        catchupGate.hold()
-                    }
+                    if (read >= 2) catchupGate.hold()
                 },
             ),
         )
@@ -204,10 +199,9 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             assertEquals("org-b", dest2?.workspaceId)
             assertEquals(THREAD_B, dest2?.threadId)
             // Recents relaunch flag must be rejected.
+            val intent = Intent(intent1).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
             assertNull(
-                extractNotificationDestination(
-                    Intent(intent1).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
-                ),
+                extractNotificationDestination(intent),
             )
             // Non-UUID threadId or runId and oversized untrusted userId/workspaceId must be
             // rejected.
@@ -225,7 +219,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         }
 
     @Test
-    fun coldStartNotificationTapOpensTargetChatBackReturnsToListAndRecreateDoesNotReplay() {
+    fun coldStartNotificationTapOpensTargetChatBackReturnsToListAndRecreateDoesNotReplay(): Unit =
         withDelayedCatchup("Target Thread A", "Completed answer A") {
             scenario,
             catchupStarted,
@@ -248,7 +242,6 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
             waitMainText("New Message")
             partialText("Completed answer A").assertDoesNotExist()
         }
-    }
 
     @Test
     fun warmTapFromSettingsSwitchesWorkspaceDuringFastPathAndResolvesNewlyCreatedThread() {
@@ -278,7 +271,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         withMainController { activity, sendNewIntent ->
             waitMainNode(hasContentDescription("Settings"))
             compose.openChatListSettings()
-            text("Appearance").performScrollTo().assertIsDisplayed()
+            text("Appearance").scrollAndAssertDisplayed()
             // Deliver warm onNewIntent targeting org-b and newly created THREAD_B.
             sendNewIntent(
                 notificationTapIntent(workspaceId = "org-b", threadId = THREAD_B, runId = RUN_B),
@@ -377,9 +370,7 @@ internal class NotificationTapRoutingTest : EmptyComposeFixture() {
         val historyGate = SuspendGate()
         setWorkspaceService(
             singleThreadService("Known reply") {
-                if (holdHistory.isCompleted) {
-                    historyGate.hold()
-                }
+                if (holdHistory.isCompleted) historyGate.hold()
             },
         )
         val missingRun = app.getString(R.string.chat_search_message_unavailable)

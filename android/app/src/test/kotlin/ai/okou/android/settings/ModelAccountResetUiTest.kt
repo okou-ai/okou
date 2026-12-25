@@ -2,8 +2,7 @@ package ai.okou.android.settings
 
 import ai.okou.android.*
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.designsystem.foundations.OkouMotion
-import ai.okou.android.designsystem.foundations.OkouSpace
+import ai.okou.android.designsystem.foundations.*
 import ai.okou.android.settings.ModelAccountFramework as SubFramework
 import ai.okou.android.settings.ModelAccountSubscription as SubItem
 import ai.okou.android.settings.ModelAccountType as SubType
@@ -16,16 +15,13 @@ import ai.okou.android.updates.*
 import android.content.ActivityNotFoundException
 import android.icu.util.Calendar
 import android.os.Looper
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.*
+import androidx.compose.ui.input.*
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
@@ -44,8 +40,7 @@ import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
 internal class ModelAccountResetUiTest : ActivityFileFixture() {
@@ -179,7 +174,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         val resetButton = text("Reset usage")
         val dialogWarning = partialText("This can’t be undone.")
         val restingBounds = resetButton.bounds()
-        resetButton.assertIsEnabled().performClick()
+        resetButton.assertEnabledAndClick()
         text(
                 "Use 1 reset credit to reset current usage windows for standby@example.test (2 remaining). This can’t be undone.",
             )
@@ -213,11 +208,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
     fun modelAccountDetailsStackAtNarrowWidthAndLargeFont() {
         val width = mutableIntStateOf(360)
         val fontScale = mutableFloatStateOf(1.0f)
-        val usage =
-            SubUsage(
-                SubFiveHour(null, 75.0, null, 18_000.0),
-                SubWeekly(null, 60.0, null, 604_800.0),
-            )
+        val subFiveHour = SubFiveHour(null, 75.0, null, 18_000.0)
+        val usage = SubUsage(subFiveHour, SubWeekly(null, 60.0, null, 604_800.0))
         val codex =
             account(resetExpiry = futureExpiry)
                 .copy(
@@ -428,7 +420,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         setModelAccounts({ state })
         assertMissing("Account 1", "codex-hidden")
         assertDisplayed(desc("Account 1"), text("Pro"))
-        text("Reset usage").assertIsDisplayed().performClick()
+        text("Reset usage").assertDisplayedAndClick()
         text(
                 "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This can’t be undone.",
             )
@@ -696,7 +688,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 }
             }
         }
-        text("Build commit").assertIsDisplayed().performClick()
+        text("Build commit").assertDisplayedAndClick()
         browser.assertCustomTab("https://github.com/okou-ai/okou/commit/$sampleSha")
         compose.runOnIdle { browser.failure = ActivityNotFoundException("No browser") }
         text("Build commit").performClick()
@@ -731,10 +723,10 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
                 "overflowW=${shaLayout.didOverflowWidth}, overflowH=${shaLayout.didOverflowHeight})",
             shaLayout.hasVisualOverflow,
         )
-        text("1min").performScrollTo().assertIsDisplayed()
+        text("1min").scrollAndAssertDisplayed()
         assertTrue(text("1min").bounds().bottom <= text("7d").bounds().top)
         for (label in listOf("1min", "5min", "1h", "24h", "7d")) {
-            text(label).performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            text(label).scrollAndAssertDisplayed().assertIsNotEnabled()
             val node = text(label, useUnmergedTree = true).assertIsDisplayed()
             val layout = node.textLayoutResult()
             assertEquals(label, 1, layout.lineCount)
@@ -758,7 +750,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         activateAccount: (String) -> Unit = {},
         resetAccount: (String) -> Unit = {},
         nowMillis: () -> Long = { fixedNowMillis },
-    ) {
+    ) =
         ModelAccounts(
             "Test workspace",
             state,
@@ -767,7 +759,6 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
             resetAccount = resetAccount,
             nowMillis = nowMillis,
         )
-    }
 
     private fun setModelAccounts(
         state: () -> WorkspaceSettingsState,
@@ -853,11 +844,8 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         admin: Boolean,
     ): WorkspaceSettingsModel {
         val file = temporary.newFolder().resolve("$key.preferences_pb")
-        val defaultModelStore =
-            DefaultModelStore(
-                PreferenceDataStoreFactory.create(scope = dataScope) { file },
-                dataScope,
-            )
+        val preferences = PreferenceDataStoreFactory.create(scope = dataScope) { file }
+        val defaultModelStore = DefaultModelStore(preferences, dataScope)
         return WorkspaceSettingsModel(
                 service = api.service,
                 identity = api.identity,
@@ -991,9 +979,7 @@ internal class ModelAccountResetUiTest : ActivityFileFixture() {
         compose.waitUntil(conditionDescription = label, timeoutMillis = timeoutMillis) {
             Snapshot.sendApplyNotifications()
             shadowOf(Looper.getMainLooper()).idle()
-            if (!compose.mainClock.autoAdvance) {
-                advanceFrame()
-            }
+            if (!compose.mainClock.autoAdvance) advanceFrame()
             check()
         }
 

@@ -16,20 +16,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
@@ -39,13 +33,10 @@ import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
+import org.robolectric.annotation.*
 
 @OptIn(ExperimentalTestApi::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(qualifiers = "en-rUS-w400dp-h800dp")
 internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
     private fun markdownPreview(
         id: String,
@@ -566,7 +557,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         waitTag("conversation_html_preview", 5_000)
         assertDisplayed("Selectable")
         assertCopySelection("Selectable")
-        text("Tail").performScrollTo().assertIsDisplayed()
+        text("Tail").scrollAndAssertDisplayed()
     }
 
     @Test
@@ -585,7 +576,7 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         val second = text("اسم").displayedBounds()
         assertTrue(first.left >= second.right)
         assertCopySelection("Selectable")
-        text("النهاية").performScrollTo().assertIsDisplayed()
+        text("النهاية").scrollAndAssertDisplayed()
     }
 
     @Test
@@ -828,11 +819,8 @@ internal class ArtifactMarkdownHtmlPreviewTest : ActivityComposeFixture() {
         val skeleton = unmergedTag("artifact_pdf_loading_skeleton")
         skeleton.assertExists()
         compose.runOnIdle {
-            preview =
-                ArtifactPreviewState(
-                    "pdf-1",
-                    item = ArtifactItem("pdf-1", "Spec PDF", ArtifactKind.Pdf, null),
-                )
+            val item = ArtifactItem("pdf-1", "Spec PDF", ArtifactKind.Pdf, null)
+            preview = ArtifactPreviewState("pdf-1", item = item)
         }
         skeleton.assertExists()
         compose.runOnIdle {

@@ -9,21 +9,17 @@ import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import java.net.ConnectException
 import java.net.URLEncoder
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.annotation.Config
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp")
+@Config(qualifiers = "en-rUS-w412dp-h892dp")
 internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
     private val threadId = "11111111-1111-4111-8111-111111111111"
     private val otherThreadId = "44444444-4444-4444-8444-444444444444"
@@ -38,10 +34,8 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         val request = batchRequest()
         lateinit var cards: ConversationActionCards
         try {
-            setHostedContent(
-                service = remoteDeviceService(directory = { directoryGate.await() }),
-                onCards = { cards = it },
-            ) {
+            val service = remoteDeviceService(directory = { directoryGate.await() })
+            setHostedContent(service = service, onCards = { cards = it }) {
                 RemoteDeviceConversationCard(request)
             }
             // Until the directory resolves there is nothing to review.
@@ -229,16 +223,16 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             if (mounted) RemoteDeviceConversationCard(request)
         }
         compose.openApproval("remote_device_approval_card")
-        compose.onApprovalText("Access duration").performScrollTo().assertIsDisplayed()
-        compose.onApprovalText("1 hour").performScrollTo().assertIsDisplayed().performClick()
+        compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
+        compose.onApprovalText("1 hour").scrollAndAssertDisplayed().performClick()
         text("24 hours").performClick()
-        compose.onApprovalText("Access duration").performScrollTo().assertIsDisplayed()
-        compose.onApprovalText("24 hours").performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
+        compose.onApprovalText("24 hours").scrollAndAssertDisplayed()
         compose.onApprovalText("Allow").assertIsDisplayed()
         compose.onApprovalText("Cancel request").assertIsDisplayed()
         compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Offline }
         compose.onApprovalText("Offline").assertIsDisplayed().assertIsNotEnabled()
-        compose.onApprovalText("24 hours").performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("24 hours").scrollAndAssertDisplayed()
         compose.emitUnitChange(changes) { status = RemoteDeviceHostLiveState.Online }
         compose.onApprovalText("Allow").assertIsEnabled()
         // Scrolling offscreen and remounting must preserve the chosen duration from the model.
@@ -246,8 +240,8 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
         compose.onApprovalText("24 hours").assertDoesNotExist()
         compose.runOnIdle { mounted = true }
         compose.openApproval("remote_device_approval_card")
-        compose.onApprovalText("Access duration").performScrollTo().assertIsDisplayed()
-        compose.onApprovalText("24 hours").performScrollTo().assertIsDisplayed()
+        compose.onApprovalText("Access duration").scrollAndAssertDisplayed()
+        compose.onApprovalText("24 hours").scrollAndAssertDisplayed()
     }
 
     @Test
@@ -289,10 +283,10 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
                 failDirectory = false
                 execAction = RemoteDevicePolicyAction.ASK
             }
-            sheetText("Allow").assertIsEnabled().performClick()
+            sheetText("Allow").assertEnabledAndClick()
             waitForText("Continue")
             closeSheet()
-            node(openableCard).assertIsDisplayed().assertIsFocused()
+            node(openableCard).assertDisplayedAndFocused()
         }
     }
 
@@ -310,7 +304,7 @@ internal class RemoteDeviceBatchOverlayTest : ActivityComposeFixture() {
             compose.waitUntilAtLeastOneExists(openableCard, 5_000)
             node(openableCard).assertIsDisplayed().focusAndClick()
             tag("remote_device_batch_sheet").assertIsDisplayed()
-            sheetText("Allow").assertIsEnabled().performClick()
+            sheetText("Allow").assertEnabledAndClick()
             tag("remote_device_batch_sheet").assertDoesNotExist()
             onCard("Access allowed").assertIsDisplayed()
         }

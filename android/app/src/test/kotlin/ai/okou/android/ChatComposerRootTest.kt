@@ -2,9 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.auth.*
 import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.designsystem.foundations.OkouMotion
@@ -13,35 +11,23 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Looper
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.unit.width
+import androidx.compose.ui.text.*
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ActivityScenario
 import java.util.UUID
-import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
-import org.junit.After
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import okhttp3.mockwebserver.*
+import org.junit.*
+import org.junit.Assert.*
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 open class ComposerRootApplication : TestOkouApplication() {
     lateinit var fixture: ComposerApiFixture
@@ -88,6 +74,11 @@ open class DraftModelRootApplication : ComposerRootApplication() {
     }
 }
 
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = ComposerRootApplication::class,
+)
 internal abstract class ChatComposerRootTestFixture : MainActivityFixture() {
     protected var editorJob: Job? = null
         private set
@@ -197,7 +188,7 @@ internal fun ChatComposerRootTestFixture.chooseModel(label: String) {
     node(row).performClick()
     val choice = hasText(label) and isSelectable() and inTag("model-picker")
     waitExists(choice)
-    node(choice).performScrollTo().performClick()
+    node(choice).scrollAndClick()
     waitExists(modelRow(label))
 }
 
@@ -229,7 +220,7 @@ private fun ChatListApiFixture.interceptCommands(handler: (RecordedRequest) -> M
 private fun ChatListApiFixture.interceptModelSelection(handler: (JsonObject) -> MockResponse) =
     interceptCommands { req ->
         if (req.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL/model-selection") {
-            handler(Json.parseToJsonElement(req.body.clone().readUtf8()).jsonObject)
+            handler(parseJsonObject(req.body.clone().readUtf8()))
         } else null
     }
 
@@ -243,7 +234,7 @@ private fun ChatListApiFixture.interceptPersonalRows(handler: (RecordedRequest) 
 
 private fun RecordedRequest.postChatEventBody(): JsonObject? =
     if (method == "POST" && requestUrl?.encodedPath == "/api/chat/events")
-        Json.parseToJsonElement(body.clone().readUtf8()).jsonObject
+        parseJsonObject(body.clone().readUtf8())
     else null
 
 private fun historyPage(rows: List<String>, req: RecordedRequest, lastId: String): MockResponse {
@@ -266,11 +257,6 @@ private fun ActivityScenario<MainActivity>.activity(): MainActivity {
     return checkNotNull(current)
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ComposerRootApplication::class,
-)
 internal class ComposerDraftResyncRootTest : ChatComposerRootTestFixture() {
     @Test
     fun foregroundReconnectUpdatesTheFocusedEditorWithoutReopeningTheChat() {
@@ -287,11 +273,7 @@ internal class ComposerDraftResyncRootTest : ChatComposerRootTestFixture() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w540dp-h320dp",
-    application = ComposerRootApplication::class,
-)
+@Config(qualifiers = "en-rUS-w540dp-h320dp")
 internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
     private val app
         get() = compose.activity.application as ComposerRootApplication
@@ -328,17 +310,10 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h780dp")
     fun choosingAFileFromAReplyBlocksSendUntilThePickerReturns() {
-        app.fixture.chats.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEventWire("invoice-request", 1, "Check the invoice"),
-                replyEventWire(
-                    "output",
-                    2,
-                    "[Choose file](/chats/$CHAT_PERSONAL#gmail-attachment)",
-                ),
-                completedEventWire(seq = 3),
-            ),
+        app.fixture.chats.setChatHistory(
+            promptEventWire("invoice-request", 1, "Check the invoice"),
+            replyEventWire("output", 2, "[Choose file](/chats/$CHAT_PERSONAL#gmail-attachment)"),
+            completedEventWire(seq = 3),
         )
         openPersonalChat()
         val choose = hasTestTag("gmail-attachment-choose-file")
@@ -389,7 +364,7 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         input().performTextInput(draft)
         desc("Chat actions").performClick()
         clickBeforeNextFrame(text("Manage chat").performScrollTo(), sendButton())
-        text("Rename").performScrollTo().assertIsDisplayed()
+        text("Rename").scrollAndAssertDisplayed()
         pressDialogBack()
         waitGone(hasText("Rename"))
         sendPreservedDraft(draft)
@@ -424,7 +399,7 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
         assertTrue(app.fixture.requests.none { it.path == "/api/chat/events" })
 
         app.sendGate.countDown()
-        sendButton().assertIsEnabled().performClick()
+        sendButton().assertEnabledAndClick()
         val target = ComposerTarget(CHAT_PERSONAL)
         awaitConversation { editor?.uiState?.value?.entry(target)?.receipt != null }
         val accepted = app.fixture.inputs.values.single()
@@ -433,11 +408,6 @@ internal class ConversationPanelSendRootTest : ChatComposerRootTestFixture() {
     }
 }
 
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
-    application = ComposerRootApplication::class,
-)
 internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
     private val rootApp: ComposerRootApplication
         get() = compose.activity.application as ComposerRootApplication
@@ -550,10 +520,8 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val tail = app.fixture.chats.rowEventTail()
         fun addChange(seq: Long, kind: String, field: String, value: String) {
             val fields =
-                Json.parseToJsonElement(
-                        chatEventWire(UUID.randomUUID().toString(), seq, kind = kind),
-                    )
-                    .jsonObject
+                parseJsonObject(chatEventWire(UUID.randomUUID().toString(), seq, kind = kind))
+
             tail += seq to JsonObject(fields + (field to JsonPrimitive(value))).toString()
         }
         addChange(24, "model_selection_updated", "selectedModel", "gpt-test")
@@ -664,7 +632,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                 assertEquals(pickerBounds, picker.bounds())
                 closeModelPicker()
                 input().assertTextContains("Preserve this draft")
-                sendButton().assertIsEnabled().performClick()
+                sendButton().assertEnabledAndClick()
                 awaitConversation { app.fixture.inputs.isNotEmpty() }
                 val sent = app.fixture.inputs.values.single()
                 assertEquals(CHAT_PERSONAL, sent.str("threadId"))
@@ -875,7 +843,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         text("New Message").performClick()
         waitExists(hasTestTag("message_input") and hasText(prompt))
         captureOwners(fresh.activity())
-        sendButton().assertIsEnabled().performClick()
+        sendButton().assertEnabledAndClick()
         awaitConversation { app.fixture.inputs.isNotEmpty() }
         val req = app.fixture.created.single()
         assertEquals("gpt-test", req["model"]?.jsonPrimitive?.content)
@@ -926,7 +894,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val mic = desc(app.getString(R.string.voice_record)).shown().assertIsEnabled()
         // Focus opens the surface; Send waits beside the microphone, and typing enables it without
         // moving either or changing the editor's width.
-        input.performSemanticsAction(SemanticsActions.RequestFocus)
+        input.focus(assertSuccess = false)
         input.assertIsFocused()
         mic.shown()
         val emptyWidth = input.bounds().width
@@ -945,7 +913,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             assertEquals(micBounds, mic.shown().bounds())
             assertEquals(emptyWidth, input.bounds().width)
             text(app.getString(UiR.string.okou_retry)).gone()
-            send.assertIsEnabled().performClick()
+            send.assertEnabledAndClick()
             awaitConversation { app.fixture.inputs.size == 1 }
             assertEquals(prompt, app.fixture.inputs.values.single().str("prompt"))
         } finally {
@@ -1310,7 +1278,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         }
         releaseLatches(checkGate.release, historyResponse) {
             app.fixture.disconnectSend = true
-            sendButton().assertIsEnabled().performClick()
+            sendButton().assertEnabledAndClick()
             compose.waitUntil(10_000) {
                 // Drain the actual native owner as journal/HTTP completions return to Main.
                 input().fetchSemanticsNode()
@@ -1400,14 +1368,9 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
                     revoke = event.str("revokesEventId"),
                 )
             }
-            if (holdHistory.compareAndSet(true, false)) {
-                historyRequestedGate.hold()
-            }
-            historyPage(
-                queuedRows + terminalRows,
-                req,
-                skipped.lastOrNull()?.str("clientEventId") ?: automationId,
-            )
+            if (holdHistory.compareAndSet(true, false)) historyRequestedGate.hold()
+            val rows = queuedRows + terminalRows
+            historyPage(rows, req, skipped.lastOrNull()?.str("clientEventId") ?: automationId)
         }
         api.interceptCommands { req ->
             val body = req.postChatEventBody()
@@ -1539,7 +1502,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         val skip =
             hasContentDescription(str(R.string.conversation_skip_automation), substring = true) and
                 inTag("message_$queuedId")
-        node(skip).assertIsEnabled().performClick()
+        node(skip).assertEnabledAndClick()
         awaitConversation {
             history.uiState.value.phase == HistoryPhase.Failed &&
                 ready.controls.uiState.value.phases.values.singleOrNull() == RunControlPhase.Unknown

@@ -1,9 +1,7 @@
 package ai.okou.android.settings
 
-import ai.okou.android.SettingsApiFixture
-import ai.okou.android.SuspendGate
+import ai.okou.android.*
 import ai.okou.android.auth.WorkspaceSession
-import ai.okou.android.runStep
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.*
@@ -127,9 +125,7 @@ class ModelUsageSettingsTest {
             thirdReadGate.release,
             onSessionFailure = {},
             intercept = { _, _, proceed ->
-                if (++reads == 3) {
-                    thirdReadGate.hold()
-                }
+                if (++reads == 3) thirdReadGate.hold()
                 proceed()
             },
         ) { fixture, model, clock ->
@@ -178,9 +174,7 @@ class ModelUsageSettingsTest {
         withModelUsage(
             todayGate.release,
             intercept = { range, _, proceed ->
-                if (range == ModelUsageRange.Today) {
-                    todayGate.hold()
-                }
+                if (range == ModelUsageRange.Today) todayGate.hold()
                 proceed()
             },
         ) { fixture, model, _ ->
@@ -472,9 +466,7 @@ class ModelUsageSettingsTest {
             page2Gate.release,
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
-                if (page == 2) {
-                    page2Gate.hold()
-                }
+                if (page == 2) page2Gate.hold()
                 proceed()
             },
         ) { fixture, model, _ ->
@@ -570,9 +562,7 @@ class ModelUsageSettingsTest {
             secondReadGate.release,
             pageSize = 1,
             interceptRecord = { _, _, page, proceed ->
-                if (page == 1 && ++page1Calls == 2) {
-                    secondReadGate.hold()
-                }
+                if (page == 1 && ++page1Calls == 2) secondReadGate.hold()
                 proceed()
             },
         ) { fixture, model, _ ->

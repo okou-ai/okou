@@ -40,13 +40,10 @@ class UnifiedDiffTest {
                     "",
                 )
                 .joinToString("\r\n")
+        val format = artifactDocumentFormat("text/plain", "flags.patch")
         val code =
-            prepareArtifactDocumentText(
-                    artifactDocumentFormat("text/plain", "flags.patch"),
-                    patch,
-                    byteTruncated = false,
-                )
-                .structured as ArtifactStructuredText.Code
+            prepareArtifactDocumentText(format, patch, byteTruncated = false).structured
+                as ArtifactStructuredText.Code
         val diff = checkNotNull(code.diff)
         assertEquals(patch, code.copyText)
         assertEquals(listOf("src/flags", "src/flags", "guide"), diff.changes.map { it.file.path })
@@ -99,12 +96,8 @@ class UnifiedDiffTest {
             assertEquals(source, code.displayText)
             assertNull(code.diff)
         }
-        val prefix =
-            prepareArtifactDocumentText(
-                ArtifactDocumentFormat.Code("diff"),
-                valid + "\npartial",
-                byteTruncated = true,
-            )
+        val format = ArtifactDocumentFormat.Code("diff")
+        val prefix = prepareArtifactDocumentText(format, valid + "\npartial", byteTruncated = true)
         val code = prefix.structured as ArtifactStructuredText.Code
         assertEquals(valid, code.copyText)
         assertNotNull(prefix.truncation)

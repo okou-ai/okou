@@ -183,11 +183,8 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
             }
             val events = listOfNotNull(first, following).map { HistoryEvent.decode(it) }
             val last = events.last()
-            return HistoryPage(
-                events.filter { it.seqId > cursor.seqId },
-                Cursor(last.id, last.seqId),
-                false,
-            )
+            val rows = events.filter { it.seqId > cursor.seqId }
+            return HistoryPage(rows, Cursor(last.id, last.seqId), false)
         }
 
         override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
@@ -388,7 +385,7 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
     protected suspend fun TestScope.withInterceptedCache(
         onPrepare: (String) -> Unit,
         block: suspend (ChatCacheStore) -> Unit,
-    ) {
+    ): Unit =
         chatCacheStoreWithDriver(
                 temporary.newFolder(),
                 interceptingSqliteDriver { connection, sql ->
@@ -400,7 +397,6 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
             .useCache { cache ->
                 block(cache)
             }
-    }
 
     protected suspend fun ChatCacheStore.saveProjectCheckpoint(
         project: ConfirmedProject,
@@ -409,11 +405,9 @@ internal abstract class ChatListWorkspaceTestFixture : AppFilesFixture(), ChatLi
         seqId: Long = 0,
     ) {
         withLease {
+            val checkpoint = ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId))
             assertTrue(
-                it.saveProjects(
-                    ProjectCheckpoint(ProjectArchive(listOf(project), eventId, seqId)),
-                    confirmedAt,
-                ),
+                it.saveProjects(checkpoint, confirmedAt),
             )
         }
     }

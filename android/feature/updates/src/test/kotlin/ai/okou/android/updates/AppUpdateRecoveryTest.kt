@@ -1,10 +1,8 @@
 package ai.okou.android.updates
 
 import ai.okou.android.api.ApiFailure
-import java.io.File
-import java.io.IOException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import java.io.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -119,13 +117,8 @@ class AppUpdateRecoveryTest {
     @Test
     fun slowRequirementSaveDoesNotRepeatTheVisibleStartupCheck() = runTest {
         val selected = updateRelease()
-        val saved =
-            UpdateRecord(
-                "0.12.0",
-                UpdateInfo(null, selected),
-                checkedAt = 999_000,
-                target = selected,
-            )
+        val info = UpdateInfo(null, selected)
+        val saved = UpdateRecord("0.12.0", info, checkedAt = 999_000, target = selected)
         val save = CompletableDeferred<Unit>()
         val store = MemoryUpdateStore(saved).apply { heldSave = save }
         val (service, verification) =

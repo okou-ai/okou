@@ -1,12 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.*
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -52,10 +50,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             advanceUntilIdle()
             assertFalse(model.canSend(home))
             assertFalse(model.canSend())
-            assertEquals(
-                report,
-                model.uiState.value.visualization(ComposerTarget(projectId = CHAT_PROJECT)),
-            )
+            val actual = model.uiState.value.visualization(ComposerTarget(projectId = CHAT_PROJECT))
+            assertEquals(report, actual)
             assertEquals(
                 mapOf(
                     existing.key to DraftVisualization(charts),
@@ -191,11 +187,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
     fun remoteContextIsNeverAdoptedAsAPickerChoiceOrRewritten() {
         for (info in listOf(webReport, "Private instructions\n\n$webReport")) {
             check { service, _, create ->
-                val protected =
-                    plainDraftDocument(
-                        "Web",
-                        structuredParts = listOf(context(info), textDraftPart("Web")),
-                    )
+                val structuredParts = listOf(context(info), textDraftPart("Web"))
+                val protected = plainDraftDocument("Web", structuredParts = structuredParts)
                 service.drafts[remote] = protected
                 val model = openIdle(create)
                 assertEquals(ComposerSync.Unsupported, model.sync())
@@ -262,10 +255,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             advanceUntilIdle()
             val original = service.requests.first()
             assertEquals(listOf(original, original), service.requests)
-            assertEquals(
-                wireMessage(listOf(context(webReport), textDraftPart("Trend"))),
-                original.userMessage,
-            )
+            val expected = wireMessage(listOf(context(webReport), textDraftPart("Trend")))
+            assertEquals(expected, original.userMessage)
             assertEquals(charts, model.uiState.value.visualization(existing))
             assertTrue(service.drafts.values.all { it.messageParts().orEmpty().isEmpty() })
             assertFalse(model.canSend())
@@ -329,10 +320,8 @@ internal class ComposerVisualizationTest : ChatComposerModelTestFixture() {
             response.complete(Unit)
             advanceUntilIdle()
             val request = service.firstInputs.single()
-            assertEquals(
-                wireMessage(listOf(context(webReport), textDraftPart("First"))),
-                request.userMessage,
-            )
+            val expected = wireMessage(listOf(context(webReport), textDraftPart("First")))
+            assertEquals(expected, request.userMessage)
             val created = ComposerTarget(request.clientThreadId)
             assertEquals(charts, model.uiState.value.visualization(created))
             val expectedMap = mapOf(created.key to DraftVisualization(charts))

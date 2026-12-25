@@ -1,22 +1,18 @@
 package ai.okou.android
 
-import ai.okou.android.auth.AuthenticationState
-import ai.okou.android.auth.NativeAccount
+import ai.okou.android.auth.*
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.chatlist.R as ChatListR
 import ai.okou.android.preferences.resetApplicationLocale
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.core.app.LocaleManagerCompat
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -43,15 +39,14 @@ internal class MainActivityTest : MainActivityComposeFixture {
             1,
             compose
                 .onAllNodesWithText(email, useUnmergedTree = true)[0]
-                .performScrollTo()
-                .assertIsDisplayed()
+                .scrollAndAssertDisplayed()
                 .textLayoutResult()
                 .lineCount,
         )
         // Sign out is on the Settings home page, in the destructive colour, as on iOS.
         text("Appearance").assertExists()
         val signOut = text("Sign out")
-        signOut.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        signOut.performScrollTo().focus(assertSuccess = false)
         signOut.assertIsFocused()
         val destructive = resolvePalette(OkouColorPalette.DEFAULT, dark = false).error
         val actualColor = unmergedText("Sign out").textLayoutResult().layoutInput.style.color
@@ -76,7 +71,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
             }
         }
         compose.openChatListSettings()
-        text("Sign out").performScrollTo().performClick()
+        text("Sign out").scrollAndClick()
         text(app.getString(R.string.settings_sign_out_body)).assertIsDisplayed()
         node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
         waitExists(hasText("Choose a workspace"), 5_000)
@@ -96,7 +91,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         }
         text(app.getString(UiR.string.okou_retry)).performClick()
         compose.openChatListSettings()
-        text("Account and security").performScrollTo().assertIsDisplayed()
+        text("Account and security").scrollAndAssertDisplayed()
     }
 
     @Test
@@ -117,15 +112,15 @@ internal class MainActivityTest : MainActivityComposeFixture {
                 }
             }
             compose.openChatListSettings()
-            text("Sign out").performScrollTo().performClick()
+            text("Sign out").scrollAndClick()
             node(hasText("Sign out") and hasAnyAncestor(isDialog())).performClick()
             text(signingOut).assertIsDisplayed()
             assertMissing(email, "Sign out")
             compose.activityRule.scenario.recreate()
             text(signingOut).assertIsDisplayed()
             response.complete(Unit)
-            awaitLabel(failed, 5_000).performScrollTo().assertIsDisplayed()
-            text("Account and security").performScrollTo().assertIsDisplayed()
+            awaitLabel(failed, 5_000).scrollAndAssertDisplayed()
+            text("Account and security").scrollAndAssertDisplayed()
             compose.onAllNodesWithText(email)[0].assertExists()
             text("Sign out of Okou?").assertDoesNotExist()
             text("Appearance").assertExists()
@@ -136,7 +131,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
     @Config(qualifiers = "en-rUS-w411dp-h731dp-notnight")
     fun pastelPaletteKeepsSettingsAndDialogActionsReadable() {
         compose.openChatListSettings()
-        text("Color theme").performScrollTo().performClick()
+        text("Color theme").scrollAndClick()
         node(isSelectable() and hasText("Deep lagoon")).assertIsDisplayed()
         val choice = node(isSelectable() and hasText("Cotton sky"))
         choice.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
@@ -156,7 +151,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         readable("Account and security")
         readable("Cotton sky")
         readable("English")
-        text("Language").performScrollTo().performClick()
+        text("Language").scrollAndClick()
         readable("日本語")
     }
 
@@ -166,7 +161,7 @@ internal class MainActivityTest : MainActivityComposeFixture {
         try {
             desc("Chats").assertExists()
             compose.openChatListSettings()
-            text("Language").performScrollTo().performClick()
+            text("Language").scrollAndClick()
             text("日本語").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             compose.waitForIdle()
             compose.activityRule.scenario.recreate()

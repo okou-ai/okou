@@ -2,16 +2,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMonoFontFamily
 import ai.okou.android.instructions.styleInstructionsMarkdown
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import org.commonmark.node.Block
-import org.commonmark.node.Code
-import org.commonmark.node.Link
-import org.commonmark.node.Node
-import org.commonmark.node.Paragraph
-import org.commonmark.node.StrongEmphasis
+import org.commonmark.node.*
 import org.junit.Assert.*
 import org.junit.Test
 

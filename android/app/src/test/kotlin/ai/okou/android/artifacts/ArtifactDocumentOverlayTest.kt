@@ -2,50 +2,37 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.*
 import ai.okou.android.R
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ConversationCodeTarget
-import ai.okou.android.chat.ConversationLink
+import ai.okou.android.chat.*
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageHolder
 import android.content.Intent
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.platform.*
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import com.github.panpf.zoomimage.compose.rememberZoomState
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.io.*
+import java.util.concurrent.*
+import java.util.concurrent.atomic.*
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeMark
 import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.test.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.ByteString
@@ -662,14 +649,8 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
                 mutableStateOf(ArtifactPreviewState("photo-1", null, readStartedAt = null))
             setInteractiveContent {
                 Surface(Modifier.size(320.dp, 300.dp)) {
-                    ImageViewerPage(
-                        ViewerMediaSource.Artifact(preview.value, model, missing),
-                        "Photo",
-                        rememberZoomState(),
-                        null,
-                        Modifier,
-                        0f,
-                    )
+                    val artifact = ViewerMediaSource.Artifact(preview.value, model, missing)
+                    ImageViewerPage(artifact, "Photo", rememberZoomState(), null, Modifier, 0f)
                 }
             }
             val skeleton = tag("artifact_image_loading_skeleton")
@@ -787,7 +768,7 @@ internal class ArtifactDocumentOverlayTest : ActivityFileFixture() {
     private fun openFullCode(model: ArtifactCatalogModel, summaryId: String) {
         setLinkPreview(model, summaryId)
         waitForText("View full code")
-        text("View full code").performScrollTo().performClick()
+        text("View full code").scrollAndClick()
         waitMainIdle(5_000) { hasAny(hasTestTag("conversation_full_code")) }
     }
 
@@ -848,11 +829,8 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
     ): ArtifactPreviewVisit {
         val visit =
             if (item != null) {
-                ArtifactPreviewVisit(
-                    threadId,
-                    listOf(ArtifactPreviewEntry(targetId, item.title, item = item)),
-                    0,
-                )
+                val entries = listOf(ArtifactPreviewEntry(targetId, item.title, item = item))
+                ArtifactPreviewVisit(threadId, entries, 0)
             } else {
                 documentVisit(targetId, threadId = threadId)
             }
@@ -1064,11 +1042,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
     @Test
     fun documentOverlayPreservesActiveUploadedVisualPreviewsWhenAnotherChatIsUnavailable() {
         val unavailable = MutableStateFlow(setOf(CHAT_IN_PROJECT))
-        withLoadedSummary(
-            markdown = "# Summary",
-            unavailable = unavailable,
-            sourceChatId = CHAT_PERSONAL,
-        ) { api, model, fixture ->
+        withLoadedSummary("# Summary", unavailable, CHAT_PERSONAL) { api, model, fixture ->
             val png = testPngBytes()
             val attachment =
                 ChatAttachmentReference(
@@ -1166,11 +1140,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
     @Test
     fun invalidatingDocumentEvictsCachedDocumentScopedOverlayPreviews() {
         val unavailable = MutableStateFlow<Set<String>>(emptySet())
-        withLoadedSummary(
-            markdown = "# Summary",
-            unavailable = unavailable,
-            sourceChatId = CHAT_PERSONAL,
-        ) { _, model, fixture ->
+        withLoadedSummary("# Summary", unavailable, CHAT_PERSONAL) { _, model, fixture ->
             // Closed document-scoped overlay preview cached in shared `previews` must be evicted
             // when the parent document's chat becomes unavailable.
             val docScope = artifactDocumentImageScope(fixture.summary.id)
@@ -1303,11 +1273,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
     @Test
     fun selectingOverlayInUnavailableChatEvictsPreviouslyCachedPreview() {
         val unavailable = MutableStateFlow(setOf(CHAT_IN_PROJECT))
-        withLoadedSummary(
-            markdown = "# Summary",
-            unavailable = unavailable,
-            sourceChatId = CHAT_PERSONAL,
-        ) { _, model, fixture ->
+        withLoadedSummary("# Summary", unavailable, CHAT_PERSONAL) { _, model, fixture ->
             // Cache checklist in shared `previews` via a healthy chat while CHAT_IN_PROJECT is
             // already unavailable, then close the overlay.
             openChecklistOverlay(model, fixture, threadId = CHAT_PERSONAL)
@@ -1335,9 +1301,7 @@ class ArtifactDocumentOverlayStoreTest : AppFilesFixture() {
             query = ArtifactQuery(chatThreadId = CHAT_PERSONAL),
             configure = { api, fixture ->
                 api.interceptCommandPath("/api/artifacts/catalog/${fixture.image.id}") {
-                    if (gateRootDetail.get()) {
-                        check(releaseRootDetail.await(10, TimeUnit.SECONDS))
-                    }
+                    if (gateRootDetail.get()) check(releaseRootDetail.await(10, TimeUnit.SECONDS))
                     null
                 }
             },

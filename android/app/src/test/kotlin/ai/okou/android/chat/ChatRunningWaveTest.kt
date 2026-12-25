@@ -2,10 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.*
 import ai.okou.android.runWithManualClock
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -17,20 +15,15 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 private const val ALPHA_TOLERANCE = 0.01f
 
@@ -313,22 +306,16 @@ class ChatRunningWaveComposeTest {
             }
 
             val activeFrame = sample()
-            assertTrue(
-                "expected active frame while interactive, got $activeFrame",
-                activeFrame >= 0,
-            )
+            val diagnostic = "expected active frame while interactive, got $activeFrame"
+            assertTrue(diagnostic, activeFrame >= 0)
 
             // Every vsync advances the shared clock without a frame-rate cap.
             val firstFrame = nextFrame()
-            assertTrue(
-                "expected frame 1 to advance: $activeFrame -> $firstFrame",
-                firstFrame > activeFrame,
-            )
+            val message = "expected frame 1 to advance: $activeFrame -> $firstFrame"
+            assertTrue(message, firstFrame > activeFrame)
             val secondFrame = nextFrame()
-            assertTrue(
-                "expected frame 2 to advance: $firstFrame -> $secondFrame",
-                secondFrame > firstFrame,
-            )
+            val failureMessage = "expected frame 2 to advance: $firstFrame -> $secondFrame"
+            assertTrue(failureMessage, secondFrame > firstFrame)
 
             // Losing interactivity (back-stacked underlay) pauses the clock without snapping to
             // static mid-transition once the recomposition frame applies the change.

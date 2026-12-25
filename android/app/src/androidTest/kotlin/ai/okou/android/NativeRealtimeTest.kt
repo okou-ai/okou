@@ -2,48 +2,22 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.auth.SessionModel
-import ai.okou.android.chat.ChatChanges
-import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatUpdatesModel
-import ai.okou.android.chat.ComposerPersistence
-import ai.okou.android.chat.ComposerSync
-import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.ConversationHistoryModel
-import ai.okou.android.chat.RealtimePhase
-import ai.okou.android.chat.RealtimeSnapshot
-import ai.okou.android.chat.RunControlPhase
-import ai.okou.android.chat.RunControlsModel
-import ai.okou.android.chat.RunOutputSignal
+import ai.okou.android.chat.*
 import ai.okou.android.core.ui.R as UiR
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
-import androidx.test.uiautomator.Direction
-import androidx.test.uiautomator.StaleObjectException
-import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.*
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.*
 import java.util.regex.Pattern
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.*
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -59,10 +33,8 @@ class NativeRealtimeTest {
             val journal = createJournal("realtime-native-")
             val followupPrompt = "Review the release."
             fixture.followup = { request ->
-                val key =
-                    Json.parseToJsonElement(request.body.clone().readUtf8())
-                        .jsonObject
-                        .getValue("userEventId")
+                val key = parseJsonObject(request.body.clone().readUtf8()).getValue("userEventId")
+
                 jsonResponse(
                     """{"userEventId":$key,"followup":{"prompt":"$followupPrompt","kind":"talk"},"status":"available"}""",
                 )
@@ -110,9 +82,7 @@ class NativeRealtimeTest {
                         "controlPosts=${controlPosts.get()}; responseHeld=${controlResponse.count}",
                     )
                     appendLine("controlPhases=${control?.phases}")
-                    appendLine(
-                        "pendingControls=${control?.pending?.map { it.id to it.targetId }}",
-                    )
+                    appendLine("pendingControls=${control?.pending?.map { it.id to it.targetId }}")
                     appendLine(
                         "historyPhase=${history?.phase}; execution=${history?.transcript?.execution}; liveRuns=${history?.transcript?.liveRunIds}; pendingInputs=${history?.transcript?.pendingInputIds?.size}",
                     )
@@ -279,9 +249,7 @@ class NativeRealtimeTest {
                 val saved = savedOutput.get()
                 val rows = buildList {
                     if (cursor < 53)
-                        add(
-                            promptEventWire(activeInput, 53, "Start live output", run = activeRun),
-                        )
+                        add(promptEventWire(activeInput, 53, "Start live output", run = activeRun))
                     if (saved && cursor < 54)
                         add(
                             replyEventWire(
@@ -367,8 +335,7 @@ class NativeRealtimeTest {
                 val path = request.requestUrl?.encodedPath.orEmpty()
                 when {
                     request.method == "POST" && path == "/api/chat/events" -> {
-                        val wire =
-                            Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                        val wire = parseJsonObject(request.body.clone().readUtf8())
                         if ("interruptsRunId" in wire) {
                             controlPosts.incrementAndGet()
                             interrupted.set(wire)
@@ -376,7 +343,7 @@ class NativeRealtimeTest {
                             // A post-commit failure is uncertain. Recovery must only read back.
                             errorResponse("CONTROL_UNCERTAIN", "Result unavailable", 503)
                         } else {
-                            followup.set(wire.getValue("clientEventId").jsonPrimitive.content)
+                            followup.set(wire.str("clientEventId"))
                             jsonResponse("""{"threadId":"$CHAT_PERSONAL"}""").setResponseCode(201)
                         }
                     }
@@ -392,22 +359,16 @@ class NativeRealtimeTest {
             fixture.historyRows = { request ->
                 val since = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0
                 val rows = buildList {
-                    add(
-                        promptEventWire(activeInput, 53, "Start live output", run = activeRun),
-                    )
-                    add(
-                        replyEventWire(streamedEvent, 54, "Saved native answer", run = activeRun),
-                    )
+                    add(promptEventWire(activeInput, 53, "Start live output", run = activeRun))
+                    add(replyEventWire(streamedEvent, 54, "Saved native answer", run = activeRun))
                     followup.get()?.let {
-                        add(
-                            promptEventWire(it, 55, "Native follow-up", run = null),
-                        )
+                        add(promptEventWire(it, 55, "Native follow-up", run = null))
                     }
                     if (publishControl.get())
                         interrupted.get()?.let {
                             add(
                                 historyEventWire(
-                                    it.getValue("clientEventId").jsonPrimitive.content,
+                                    it.str("clientEventId"),
                                     56,
                                     type = "control.interrupt",
                                     payload = "null",
@@ -423,10 +384,9 @@ class NativeRealtimeTest {
                 )
             }
             checkNotNull(device.findObject(editText())).setText("Native follow-up")
+            val selector = app.pkgDesc(UiR.string.composer_send).clickable(true).enabled(true)
             checkNotNull(
-                    device.waitObject(
-                        app.pkgDesc(UiR.string.composer_send).clickable(true).enabled(true),
-                    ),
+                    device.waitObject(selector),
                 )
                 .click()
             condition { followup.get() != null }
@@ -477,10 +437,8 @@ class NativeRealtimeTest {
             assertFalse(
                 device.hasObject(label(app.getString(R.string.conversation_stop_unconfirmed))),
             )
-            assertEquals(
-                activeRun,
-                interrupted.get()!!.getValue("interruptsRunId").jsonPrimitive.content,
-            )
+            val actual = interrupted.get()!!.str("interruptsRunId")
+            assertEquals(activeRun, actual)
             scenario.onActivity {
                 assertEquals(1, controls?.uiState?.value?.pending?.size)
             }
@@ -520,7 +478,7 @@ class NativeRealtimeTest {
                     recovery.rows.get() +
                         ai.okou.android.chat.HistoryEvent.decode(
                             historyEventWire(
-                                wire.getValue("clientEventId").jsonPrimitive.content,
+                                wire.str("clientEventId"),
                                 60,
                                 type = "input.prompt",
                                 payload = "{\"userMessage\":${wire.getValue("userMessage")}}",
@@ -540,15 +498,11 @@ class NativeRealtimeTest {
             reveal(app.getString(UiR.string.okou_retry))
             text(app.getString(UiR.string.okou_retry)).click()
             condition { recovery.inputs.size == 1 }
-            assertEquals(
-                "continue",
-                recovery.inputs.single().getValue("prompt").jsonPrimitive.content,
-            )
+            assertEquals("continue", recovery.inputs.single().str("prompt"))
             external.invalidate(ChatChanges(messageThreads = setOf(CHAT_PERSONAL)))
             condition {
                 historyModel?.uiState?.value?.transcript?.messages?.any {
-                    it.id ==
-                        recovery.inputs.single().getValue("clientEventId").jsonPrimitive.content
+                    it.id == recovery.inputs.single().str("clientEventId")
                 } == true
             }
             assertTrue(checkNotNull(device.findObject(editText())).text.contains("Keep this draft"))

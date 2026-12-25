@@ -13,18 +13,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.result.ActivityResultLauncher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.ui.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.*
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.compose.LifecycleStartEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.*
 import java.util.TimeZone
 
 private fun LazyListState.openingRow(key: Any) =
@@ -293,9 +289,7 @@ internal fun WorkspaceHubStandalone(
         openingQuery?.let {
             previousArtifactQuery = it
             artifactPage.filter = it.filter
-            if (searchState.keyword != it.keyword) {
-                searchState.restoreQuery(it.keyword)
-            }
+            if (searchState.keyword != it.keyword) searchState.restoreQuery(it.keyword)
             artifacts?.query(it, debounce = false)
         }
         artifactReturnFocus.returningFrom(
@@ -350,9 +344,7 @@ internal fun WorkspaceHubStandalone(
             connectors.closeCustomEditor()
             if (searchState.type == WorkspaceSearchType.Connectors) {
                 restoreCreateCustomFocus = true
-                if (!wide) {
-                    enterConnectorDirectory()
-                }
+                if (!wide) enterConnectorDirectory()
             }
             return
         }
@@ -388,25 +380,19 @@ internal fun WorkspaceHubStandalone(
     fun selectCreatedCustomConnector(created: CustomConnectorDefinition) {
         pendingConnectorEditorExit = null
         connectorOpeningRow = null
-        if (searchState.keyword.isNotEmpty()) {
-            searchState.clearQuery()
-        }
+        if (searchState.keyword.isNotEmpty()) searchState.clearQuery()
         connectorDirectory.target = created.target
         if (connectorDirectory.scope == ConnectorDirectoryScope.Connected) {
             connectorDirectory.scope = ConnectorDirectoryScope.Custom
             connectorDirectory.category = null
-        } else if (connectorDirectory.category != null) {
-            connectorDirectory.category = null
-        }
+        } else if (connectorDirectory.category != null) connectorDirectory.category = null
         connectors?.select(created.target, created.toConnectorEntry())
     }
 
     fun clearDeletedConnectorDetail() {
         leaveSearchField()
         val target = connectorDirectory.target ?: return
-        if (searchState.type == WorkspaceSearchType.Connectors) {
-            restoreConnectorRow(target)
-        }
+        if (searchState.type == WorkspaceSearchType.Connectors) restoreConnectorRow(target)
         connectorOpeningRow = null
         connectorDirectory.target = null
         connectors?.select(null)
@@ -746,9 +732,7 @@ internal fun WorkspaceHubStandalone(
                             onBack = ::closeComputerDetail,
                             onNewChat = onNewComputerChat,
                             onDeleted = { deletedId ->
-                                if (computersDirectory.deviceId == deletedId) {
-                                    closeComputerDetail()
-                                }
+                                if (computersDirectory.deviceId == deletedId) closeComputerDetail()
                             },
                         )
                     }

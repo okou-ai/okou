@@ -4,28 +4,22 @@ import ai.okou.android.designsystem.components.statusandfeedback.*
 import ai.okou.android.designsystem.foundations.OkouMotion
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import org.junit.*
 import org.junit.Assert.*
-import org.junit.Rule
-import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp-mdpi")
@@ -64,13 +58,11 @@ internal class OkouRunningSpinnerTest {
 
         compose.waitForIdle()
         val clock = requireNotNull(capturedClock)
-        assertEquals(0, clock.subscriberCount)
-        assertFalse(clock.active.value)
+        clock.assertSubscribers(0)
 
         compose.withManualClock {
             stepSnapshot { count = 3 }
-            assertEquals(3, clock.subscriberCount)
-            assertTrue(clock.active.value)
+            clock.assertSubscribers(3)
 
             val compositionsBeforeTicks = spinnerCompositions
             val startFrameMillis = clock.frameMillisState.longValue
@@ -80,26 +72,22 @@ internal class OkouRunningSpinnerTest {
 
             // Back-stacked destinations drop to CREATED while the host Activity stays RESUMED.
             stepSnapshot { maxState = Lifecycle.State.CREATED }
-            assertEquals(0, clock.subscriberCount)
-            assertFalse(clock.active.value)
+            clock.assertSubscribers(0)
             assertEquals(0L, clock.frameMillisState.longValue)
             compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
             assertEquals(0L, clock.frameMillisState.longValue)
 
             // Visible underlays during predictive back move to STARTED and resume spinning.
             stepSnapshot { maxState = Lifecycle.State.STARTED }
-            assertEquals(3, clock.subscriberCount)
-            assertTrue(clock.active.value)
+            clock.assertSubscribers(3)
             compose.mainClock.advanceTimeBy(OkouMotion.runningSpinMillis / 4L)
             assertNotEquals(0L, clock.frameMillisState.longValue)
 
             stepSnapshot { count = 1 }
-            assertEquals(1, clock.subscriberCount)
-            assertTrue(clock.active.value)
+            clock.assertSubscribers(1)
 
             stepSnapshot { count = 0 }
-            assertEquals(0, clock.subscriberCount)
-            assertFalse(clock.active.value)
+            clock.assertSubscribers(0)
             assertEquals(0L, clock.frameMillisState.longValue)
         }
         compose.waitForIdle()
@@ -122,8 +110,7 @@ internal class OkouRunningSpinnerTest {
 
         compose.waitForIdle()
         val clock = requireNotNull(capturedClock)
-        assertEquals(0, clock.subscriberCount)
-        assertFalse(clock.active.value)
+        clock.assertSubscribers(0)
         assertEquals(0L, clock.frameMillisState.longValue)
     }
 
@@ -156,11 +143,9 @@ internal class OkouRunningSpinnerTest {
 
         compose.withManualClock {
             stepSnapshot { active = true }
-            assertEquals(2, clock.subscriberCount)
-            assertTrue(clock.active.value)
+            clock.assertSubscribers(2)
             stepSnapshot { active = false }
-            assertEquals(0, clock.subscriberCount)
-            assertFalse(clock.active.value)
+            clock.assertSubscribers(0)
         }
         compose.waitForIdle()
     }

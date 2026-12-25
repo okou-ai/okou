@@ -1,12 +1,11 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
-import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
+import ai.okou.android.*
+import ai.okou.android.api.generated.*
 import ai.okou.android.chat.ConversationActionContext as ActionContext
 import ai.okou.android.chat.ElicitationIssueCode as IssueCode
 import ai.okou.android.chat.ElicitationResponse as Response
-import ai.okou.android.testHistoryEvent
+import ai.okou.android.parseJsonObject as json
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.test.runTest
@@ -525,13 +524,10 @@ class McpElicitationCodecTest {
                     """"region":{"type":"string","enum":["us","eu"]}""",
                 """"confirm"""",
             )
+        val labels = ChatQuestionAnswerLabels(skipped = "Skipped")
         val declined =
             checkNotNull(
-                buildChatQuestionAnswerDocument(
-                    request,
-                    Response.Decline,
-                    ChatQuestionAnswerLabels(skipped = "Skipped"),
-                ),
+                buildChatQuestionAnswerDocument(request, Response.Decline, labels),
             )
         val additional = declined.parts[0] as SendRequestVariant1UserMessagePartsItemVariant7
         val text = declined.parts[1] as SendRequestVariant1UserMessagePartsItemVariant1
@@ -624,8 +620,6 @@ class McpElicitationCodecTest {
         assertEquals("Unrelated manual text", block.text)
         assertNull(block.questionAnswer)
     }
-
-    private fun json(input: String) = Json.parseToJsonElement(input).jsonObject
 
     private fun part(type: String, text: String) =
         JsonObject(mapOf("type" to JsonPrimitive(type), "text" to JsonPrimitive(text)))

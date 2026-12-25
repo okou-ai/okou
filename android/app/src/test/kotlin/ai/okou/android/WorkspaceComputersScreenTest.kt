@@ -1,7 +1,6 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.IndicatorsThreadsValue
+import ai.okou.android.api.generated.*
 import ai.okou.android.api.httpError
 import ai.okou.android.chat.*
 import ai.okou.android.chat.RemoteDevicePolicyAction as PolicyAction
@@ -18,14 +17,11 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.*
 import org.robolectric.shadows.ShadowDialog
 
 internal class StubDirectoryService(
@@ -115,6 +111,7 @@ internal fun ownedDevice() =
             ),
     )
 
+@Config(qualifiers = "en-rUS-w412dp-h900dp")
 internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture() {
     protected fun screenDirectoryService(
         devices: List<RemoteDeviceItem> = emptyList(),
@@ -209,7 +206,6 @@ internal abstract class WorkspaceComputersScreenFixture : ActivityComposeFixture
         )
 }
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() {
     @Test
@@ -308,7 +304,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         scrollDirectory(hasText("Connect"))
         text("Connect").assertIsNotEnabled()
         compose.runOnIdle { ready.value = true }
-        text("Connect").assertIsEnabled().performClick()
+        text("Connect").assertEnabledAndClick()
         partialText("You’ve reached the computer limit").assertIsDisplayed()
     }
 
@@ -335,9 +331,9 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         compose.waitForIdle()
         assertDisplayedWithout(tag("computer-detail"), text("Mac permissions"))
         tag("computer-update-button").assertIsDisplayed()
-        tag("computer-agent-access-row").performScrollTo().assertIsDisplayed()
-        tag("computer-stop-network").performScrollTo().assertIsDisplayed()
-        tag("computer-sharing-row").performScrollTo().assertIsDisplayed()
+        tag("computer-agent-access-row").scrollAndAssertDisplayed()
+        tag("computer-stop-network").scrollAndAssertDisplayed()
+        tag("computer-sharing-row").scrollAndAssertDisplayed()
         text("Rename computer").assertDoesNotExist()
         tag("computer-manage").performClick()
         assertDisplayed("Rename computer", "Delete computer")
@@ -348,7 +344,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         val service = screenDirectoryService(listOf(ownedDevice()))
         val model = buildModel(service)
         mountHub(model, initialComputerId = "dev-owned")
-        tag("computer-agent-access-row").performScrollTo().performClick()
+        tag("computer-agent-access-row").scrollAndClick()
         text("Allow for 1 hour").clickAndSettle()
         assertDisplayedWithout("Allow agent access?", "Block access")
         assertTrue(service.accessCalls.isEmpty())
@@ -359,7 +355,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         assertTrue(service.accessCalls.single() is RemoteDevicePolicyChoice.Allow)
         tag("computer-access-sheet").assertDoesNotExist()
         // Taking access away asks nothing more.
-        tag("computer-agent-access-row").performScrollTo().performClick()
+        tag("computer-agent-access-row").scrollAndClick()
         text("Block access").clickAndSettle()
         assertEquals(RemoteDevicePolicyChoice.Deny, service.accessCalls.last())
         tag("computer-access-sheet").assertDoesNotExist()
@@ -386,8 +382,8 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         val model = buildModel(screenDirectoryService(listOf(device)))
         mountHub(model)
         compose.waitForIdle()
-        val desktop = text("Desktop").assertIsDisplayed().assertIsEnabled()
-        val terminal = text("Terminal").assertIsDisplayed().assertIsEnabled()
+        val desktop = text("Desktop").assertDisplayedAndEnabled()
+        val terminal = text("Terminal").assertDisplayedAndEnabled()
         assertEquals(desktop.bounds().top.value, terminal.bounds().top.value, 1f)
         terminal.performClick()
         assertDisplayedWithout(text("Reconnect"), tag("computer-detail"))
@@ -424,7 +420,7 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         mountHub(model, initialComputerId = device.id, fontScale = 1.35f)
         tag("computer-detail").assertIsDisplayed()
         val desktop = text("Desktop").assertIsDisplayed().assertIsNotEnabled()
-        val terminal = text("Terminal").assertIsDisplayed().assertIsEnabled()
+        val terminal = text("Terminal").assertDisplayedAndEnabled()
         assertTrue(terminal.bounds().top >= desktop.bounds().bottom)
         // Once its host is known to be away, the session is not offered at all.
         screenPresence.complete(RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Offline))
@@ -458,13 +454,12 @@ internal class WorkspaceComputersScreenTest : WorkspaceComputersScreenFixture() 
         compose.onAllNodesWithText("Shared with me").onFirst().assertIsDisplayed()
         text("Mac permissions").assertDoesNotExist()
         tag("computer-agent-access-row").assertIsDisplayed()
-        text("Connection details").performScrollTo().assertIsDisplayed()
+        text("Connection details").scrollAndAssertDisplayed()
         assertMissing(tag("computer-update-button"), tag("computer-sharing-row"))
         tag("computer-manage").assertDoesNotExist()
     }
 }
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture() {
     @Test
@@ -505,11 +500,8 @@ internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture()
                 ),
             isWorkspaceAdmin = true,
         )
-        assertDisplayed(
-            tag("cloud-computers-section"),
-            text("Working for you"),
-            text("Other members"),
-        )
+        val computersSection = tag("cloud-computers-section")
+        assertDisplayed(computersSection, text("Working for you"), text("Other members"))
         assertMissing(
             text("Available now"),
             text("-1"),
@@ -535,11 +527,8 @@ internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture()
         )
 
         assertDisplayed("Workspace startup recovery")
-        assertMissing(
-            tag("cloud-computers-section"),
-            tag("cloud-manage-limit"),
-            text("Couldn’t load computers"),
-        )
+        val computersSection = tag("cloud-computers-section")
+        assertMissing(computersSection, tag("cloud-manage-limit"), text("Couldn’t load computers"))
     }
 
     @Test
@@ -581,7 +570,6 @@ internal class WorkspaceCloudQuotaScreenTest : WorkspaceComputersScreenFixture()
     }
 }
 
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixture() {
     @Test
@@ -608,7 +596,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
         val model = buildModel(service)
         mountHub(computers = model)
         tag(computerRowKey("dev-owned")).performClick()
-        tag("computer-sharing-row").performScrollTo().performClick()
+        tag("computer-sharing-row").scrollAndClick()
         // Initially unchanged: Save stays disabled even though removed-member is absent.
         text("Save").assertIsNotEnabled()
         // Unchecking the only remaining org member leaves zero valid recipients -> Save disabled.
@@ -647,16 +635,14 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
             .assertTextContains("Running deploy")
         assertMissing(partialText("\uFFFD"))
         scrollDirectory(hasTestTag(computerRowKey("dev-owned")))
-        tag(computerRowKey("dev-owned")).assertIsDisplayed().performClick()
+        tag(computerRowKey("dev-owned")).assertDisplayedAndClick()
         assertMissing(partialText("\uFFFD"))
     }
 
     @Test
     fun computerSearchKeepsMatchesAndCountsWhenSwitchingViews() {
-        mountHub(
-            computers = buildModel(screenDirectoryService(listOf(ownedDevice(), sharedDevice()))),
-            initialType = WorkspaceSearchType.All,
-        )
+        val computers = buildModel(screenDirectoryService(listOf(ownedDevice(), sharedDevice())))
+        mountHub(computers = computers, initialType = WorkspaceSearchType.All)
         tag("chat_search_query").focus(assertSuccess = false).performTextInput("Mac")
 
         fun checkAll() {
@@ -670,14 +656,14 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
                 .assertTextContains("Shared with me · Ask every time", substring = true)
         }
         checkAll()
-        tag("search_type_Computers").performScrollTo().performClick()
+        tag("search_type_Computers").scrollAndClick()
         tag(computerRowKey("dev-owned")).assertIsDisplayed().assertTextContains("Mac Studio")
         tag(computerRowKey("dev-shared")).assertIsDisplayed().assertTextContains("Shared Build Mac")
         tag("computers_scope_filter").performClick()
         node(hasText("Shared with me") and hasAnyAncestor(isPopup())).performClick()
         tag(computerRowKey("dev-owned")).assertDoesNotExist()
         tag(computerRowKey("dev-shared")).assertIsDisplayed()
-        tag("search_type_All").performScrollTo().performClick()
+        tag("search_type_All").scrollAndClick()
         checkAll()
     }
 
@@ -701,7 +687,7 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
             // Unconfirmed presence (503) uses the single-action informational dialog with
             // non-question title instead of claiming the computer is online for remote update.
             presenceGate.completeExceptionally(httpError(503, message = "Unavailable"))
-            tag("computer-update-button").assertIsEnabled().performClick()
+            tag("computer-update-button").assertEnabledAndClick()
             assertDisplayed(
                 text("Update Mac Studio"),
                 tag("computer-update-info-dialog"),
@@ -721,11 +707,10 @@ internal class WorkspaceComputerInteractionsTest : WorkspaceComputersScreenFixtu
                 initialComputerId = "dev-owned",
                 actionsEnabled = { actionsEnabled.value },
             )
-            tag("computer-update-button").assertIsEnabled().performClick()
-            assertDisplayed(
-                "Update Mac Studio?",
-                "Active sessions on this computer may briefly interrupt while it restarts.",
-            )
+            tag("computer-update-button").assertEnabledAndClick()
+            val restartWarning =
+                "Active sessions on this computer may briefly interrupt while it restarts."
+            assertDisplayed("Update Mac Studio?", restartWarning)
             dialogText("Update").assertIsEnabled()
             compose.runOnIdle { actionsEnabled.value = false }
             dialogText("Update").assertIsNotEnabled()

@@ -4,9 +4,7 @@ import ai.okou.android.*
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.*
-import ai.okou.android.artifacts.ArtifactProblem
-import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.artifacts.artifactProblem
+import ai.okou.android.artifacts.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.designsystem.foundations.OkouMotion
 import ai.okou.android.stateDesc
@@ -17,10 +15,7 @@ import android.widget.ImageView
 import androidx.activity.ComponentActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
@@ -31,16 +26,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.*
 import androidx.core.view.descendants
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -313,11 +305,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                     Column {
                         OkouAvatar(ReplyAvatarSize, playback = greetingPlayback)
                         if (showPrimary.value) {
-                            OkouAvatar(
-                                ReplyAvatarSize,
-                                Modifier.testTag("avatar_primary"),
-                                playback = playback,
-                            )
+                            val modifier = Modifier.testTag("avatar_primary")
+                            OkouAvatar(ReplyAvatarSize, modifier, playback = playback)
                         }
                         if (showReplacement.value) OkouAvatar(ReplyAvatarSize, playback = playback)
                     }
@@ -360,10 +349,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
             assertEquals(pausedScroll, playback.elapsedNanos)
             updateState { scrolling.value = false }
             advanceAndSettle(100)
-            assertTrue(
-                "Expected scroll resume: $pausedScroll -> ${playback.elapsedNanos}",
-                playback.elapsedNanos > pausedScroll,
-            )
+            val message = "Expected scroll resume: $pausedScroll -> ${playback.elapsedNanos}"
+            assertTrue(message, playback.elapsedNanos > pausedScroll)
             assertTrue(playback.elapsedNanos < pausedScroll + 500_000_000L)
 
             // Activity stop (CREATED) pauses ticks and resumes on STARTED.
@@ -814,10 +801,8 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
                 assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
                 val diagnostic = "Expected cached inline image to snap to full opacity on frame 1"
                 assertTrue(diagnostic, firstFrame.contentEquals(settledFrame))
-                assertTrue(
-                    "Expected cached inline image to stay at full opacity without fading",
-                    midFrame.contentEquals(settledFrame),
-                )
+                val message = "Expected cached inline image to stay at full opacity without fading"
+                assertTrue(message, midFrame.contentEquals(settledFrame))
             }
         }
 
@@ -915,27 +900,20 @@ internal class ConversationMotionRouteTest : ComposeRuleFixture {
     private fun avatarPixels(node: SemanticsNodeInteraction = avatar()): IntArray =
         node.pixels().buffer.copyOf()
 
-    private fun assertAvatarAnimates(
-        node: SemanticsNodeInteraction = avatar(),
-        stepMillis: Long = 2_000L,
-    ): IntArray {
-        val before = avatarPixels(node)
-        advanceAndSettle(stepMillis)
-        val after = avatarPixels(node)
-        val diagnostic = "Expected avatar pixels to change after ${stepMillis}ms"
-        assertFalse(diagnostic, before.contentEquals(after))
-        return after
-    }
+    private fun assertAvatarAnimates(node: SemanticsNodeInteraction = avatar()) =
+        checkAvatarMotion(node, moving = true)
 
-    private fun assertAvatarStill(
-        node: SemanticsNodeInteraction = avatar(),
-        stepMillis: Long = 2_000L,
-    ): IntArray {
+    private fun assertAvatarStill(node: SemanticsNodeInteraction = avatar()) =
+        checkAvatarMotion(node, moving = false)
+
+    private fun checkAvatarMotion(node: SemanticsNodeInteraction, moving: Boolean): IntArray {
         val before = avatarPixels(node)
+        val stepMillis = 2_000L
         advanceAndSettle(stepMillis)
         val after = avatarPixels(node)
-        val diagnostic = "Expected avatar pixels to remain static over ${stepMillis}ms"
-        assertTrue(diagnostic, before.contentEquals(after))
+        val change = if (moving) "change" else "remain static"
+        val message = "Expected avatar pixels to $change after ${stepMillis}ms"
+        assertEquals(message, moving, !before.contentEquals(after))
         return after
     }
 

@@ -12,10 +12,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Rule
-import org.junit.Test
+import org.junit.*
+import org.junit.Assert.*
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -89,7 +87,7 @@ internal class SessionRootTest : MainActivityComposeFixture {
         waitText(R.string.auth_create_workspace_failed)
         text(R.string.auth_no_workspace).assertIsDisplayed()
         val createButton = text(R.string.auth_create_workspace)
-        createButton.assertIsDisplayed().assertIsEnabled()
+        createButton.assertDisplayedAndEnabled()
         text(R.string.auth_check_workspace).assertIsEnabled()
 
         compose.runOnIdle { failCreate = false }

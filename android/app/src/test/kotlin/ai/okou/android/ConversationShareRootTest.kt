@@ -1,10 +1,7 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.CreateConversationShareRequestAudience
-import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
-import ai.okou.android.chat.HistoryEvent
-import ai.okou.android.chat.conversationShareUrl
-import ai.okou.android.chat.recapEvent
+import ai.okou.android.api.generated.*
+import ai.okou.android.chat.*
 import ai.okou.android.push.NotificationDestination
 import android.content.ClipData
 import android.os.Build
@@ -13,12 +10,9 @@ import android.view.KeyEvent
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.*
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.*
 import kotlinx.coroutines.CancellationException
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
-import okhttp3.mockwebserver.SocketPolicy
+import okhttp3.mockwebserver.*
 import org.junit.Assert.*
 import org.junit.Test
 import org.robolectric.RuntimeEnvironment
@@ -272,7 +266,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         audience.assertTextEquals("Anyone with the link").performClick()
         compose.onNode(hasText("Only me") and hasClickAction()).performClick()
         audience.assertTextEquals("Only me")
-        create.assertIsEnabled().performClick()
+        create.assertEnabledAndClick()
         awaitText("Link created")
         val created = sharing.creates.single()
         val url = conversationShareUrl(checkNotNull(created.id)).toString()
@@ -328,7 +322,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                 for (scale in listOf(1f, 0f)) {
                     updateAndSettle { Settings.Global.putFloat(resolver, setting, scale) }
                     compose.runWithManualClock {
-                        linkRow.performScrollTo().performClick()
+                        linkRow.scrollAndClick()
                         advance(48)
                         assertMissing("Copy link")
                         val enteringLeft = currentAccess.bounds().left
@@ -396,7 +390,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             openReplyPreview()
             unmergedText("Only you can open this link.").assertIsDisplayed()
             assertPreviewMessages(SHARE_ANSWER)
-            panelAction("Create link").assertIsDisplayed().performClick()
+            panelAction("Create link").assertDisplayedAndClick()
             awaitText("Link created")
             tag("conversation_share_review_content").assertDoesNotExist()
             panelAction("Done").assertIsDisplayed()
@@ -443,10 +437,8 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             action.focus(assertSuccess = false).assertIsFocused().press(Key.Enter)
             fun assertPending(label: String) {
                 awaitText(label)
-                assertEquals(
-                    bounds,
-                    panelAction(label).assertIsNotEnabled().assertIsFocused().bounds(),
-                )
+                val actual = panelAction(label).assertIsNotEnabled().assertIsFocused().bounds()
+                assertEquals(bounds, actual)
             }
             assertPending("Creating link…")
             create.countDown()
@@ -521,7 +513,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
 
     private fun panelBack() = node(hasContentDescription("Back") and inPanel)
 
-    private fun scrollClick(label: String) = text(label).performScrollTo().performClick()
+    private fun scrollClick(label: String) = text(label).scrollAndClick()
 
     private fun interceptSharedThreadPut(
         handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
@@ -552,7 +544,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun openAccess(awaitTitle: Boolean = false) {
-        tag("conversation_share_access").performScrollTo().performClick()
+        tag("conversation_share_access").scrollAndClick()
         if (awaitTitle) awaitText("Manage access")
     }
 
@@ -603,7 +595,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                 "Anyone with the link" to "Anyone with this link can open it.",
             )
             .forEach { (scope, desc) ->
-                node(hasText(scope) and hasText(desc)).performScrollTo().assertIsDisplayed()
+                node(hasText(scope) and hasText(desc)).scrollAndAssertDisplayed()
             }
     }
 

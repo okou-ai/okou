@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.*
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.chat.ComposerInlineMention as Mention
 import androidx.compose.foundation.text.input.TextFieldState
@@ -111,8 +109,8 @@ internal class ComposerMentionDocumentTest {
         val device =
             """{"type":"remote_device","deviceId":"$CHAT_PERSONAL","nameSnapshot":"$computer"}"""
         fun document(afterProject: String) =
-            Json.parseToJsonElement(
-                    """{"draftUserMessage":{"version":1,"parts":[
+            parseJsonObject(
+                """{"draftUserMessage":{"version":1,"parts":[
                         {"type":"project","projectId":"$CHAT_PROJECT","nameSnapshot":"$name"},
                         $afterProject,
                         {"type":"feedback","quote":"Review","note":[
@@ -120,8 +118,7 @@ internal class ComposerMentionDocumentTest {
                             {"type":"workspace_skill","workspaceId":"$CHAT_PROJECT","name":"$name","path":"$skillPath","scope":"personal"}
                         ]}
                     ]},"draftAttachments":null}""",
-                )
-                .jsonObject
+            )
 
         val draft =
             checkNotNull(
@@ -175,10 +172,8 @@ internal class ComposerMentionDocumentTest {
             val target = project.copy(nameSnapshot = "Research$suffix")
             val end = start + target.displayToken().length
             val spans = listOf(Mention(start, end, target))
-            assertEquals(
-                TextRange(start),
-                moveAcrossMention(TextRange(end), spans, backward = true),
-            )
+            val expected = TextRange(start)
+            assertEquals(expected, moveAcrossMention(TextRange(end), spans, backward = true))
             assertEquals(
                 TextRange(end),
                 moveAcrossMention(TextRange(start), spans, backward = false),

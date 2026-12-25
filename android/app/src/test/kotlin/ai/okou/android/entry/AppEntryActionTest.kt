@@ -16,8 +16,7 @@ import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
-import org.robolectric.RobolectricTestRunner
+import org.robolectric.*
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -51,10 +50,9 @@ class AppEntryActionTest {
     @Test
     fun extractRejectsHistoryReplayMalformedIdsAndUnknownActions() {
         val validNewChat = buildAppEntryIntent(context, Action.NewChat)
+        val intent = Intent(validNewChat).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
         assertNull(
-            extractAppEntryRequest(
-                Intent(validNewChat).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
-            ),
+            extractAppEntryRequest(intent),
         )
         assertNull(extractAppEntryRequest(Intent(context, MainActivity::class.java)))
         assertNull(extractAppEntryRequest(Intent("ai.okou.android.action.UNKNOWN")))
@@ -69,9 +67,7 @@ class AppEntryActionTest {
                 Intent(validOpenChat).putExtra(EXTRA_ENTRY_WORKSPACE_ID, "w".repeat(513)),
                 Intent(validOpenChat).apply { removeExtra(EXTRA_ENTRY_WORKSPACE_ID) },
             )
-        for (mutated in badMutations) {
-            assertNull(extractAppEntryRequest(mutated))
-        }
+        for (mutated in badMutations) assertNull(extractAppEntryRequest(mutated))
     }
 
     @Test
@@ -143,9 +139,8 @@ class AppEntryActionTest {
     fun androidDynamicShortcutStoreClearsOnlyMismatchedPersistedShortcuts() {
         val store = AndroidDynamicShortcutStore(context)
         try {
-            store.setDynamicShortcuts(
-                listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha")),
-            )
+            val entries = listOf(DynamicChatShortcut("user-a", "org-a", VALID_THREAD_ID, "Alpha"))
+            store.setDynamicShortcuts(entries)
             assertEquals(1, ShortcutManagerCompat.getDynamicShortcuts(context).size)
 
             assertFalse(store.clearIfMismatch("user-a", "org-a"))
@@ -234,8 +229,7 @@ class AppEntryActionTest {
 
         service.onClick()
 
-        assertNotNull(unlockRunnable)
-        assertTrue(!launched)
+        assertFalse(launched)
         checkNotNull(unlockRunnable).run()
         assertTrue(launched)
     }

@@ -5,18 +5,12 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
-import ai.okou.android.settings.ModelAccountFramework
-import ai.okou.android.settings.ModelAccountSubscription
-import ai.okou.android.settings.ModelAccountType
+import ai.okou.android.settings.*
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -25,23 +19,16 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.compose.ui.unit.*
+import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.test.*
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 
 internal fun resettableCodexSubscription(
     accountId: String,
@@ -100,9 +87,8 @@ internal fun ComposeTestRule.closeApproval() {
 internal fun ComposeTestRule.onApprovalText(text: String) =
     onNode(hasText(text) and inApprovalSheet)
 
-internal fun ComposeTestRule.waitForCardText(value: String) {
+internal fun ComposeTestRule.waitForCardText(value: String): Unit =
     waitUntilAtLeastOneExists(hasText(value), 10_000)
-}
 
 internal fun ComposeTestRule.tapCardAction(value: String, fromDialog: Boolean = false) {
     val button =
@@ -128,7 +114,7 @@ internal fun ActionCardMarkdown(
     artifactTurnKey: String = messageId,
     links: ConversationLinkActions? = null,
     requireUrlTerminator: Boolean = false,
-) {
+) =
     HistoryMarkdown(
         source,
         MaterialTheme.typography.bodyLarge,
@@ -139,7 +125,6 @@ internal fun ActionCardMarkdown(
         links = links,
         requireUrlTerminator = requireUrlTerminator,
     )
-}
 
 internal fun ComposeContentTestRule.renderMarkdownActionCard(
     threadId: String,
@@ -275,9 +260,8 @@ internal fun runElicitationModel(
         key = key,
         onSessionFailure = onSessionFailure,
         buildStores = { api, history, onAccepted, fail, scope ->
-            ConversationActionCardStores(
-                elicitationActions = ElicitationActionModel(api, history, onAccepted, fail, scope),
-            )
+            val elicitationActions = ElicitationActionModel(api, history, onAccepted, fail, scope)
+            ConversationActionCardStores(elicitationActions = elicitationActions)
         },
         selectModel = { it.elicitationActions },
         block = block,
@@ -310,15 +294,9 @@ internal fun <M> runComposerActionCardModel(
         key = key,
         build = { scope -> buildStores(api, history, { accepted += it }, failureHandler, scope) },
     ) { cards ->
+        val model = checkNotNull(selectModel(cards))
         block(
-            ActionCardModelEnv(
-                this,
-                api,
-                checkNotNull(selectModel(cards)),
-                history,
-                accepted,
-                sessionFailures,
-            ),
+            ActionCardModelEnv(this, api, model, history, accepted, sessionFailures),
         )
     }
 }

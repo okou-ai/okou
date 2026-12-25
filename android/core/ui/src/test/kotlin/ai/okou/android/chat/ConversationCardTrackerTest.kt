@@ -217,10 +217,8 @@ class ConversationCardTrackerTest {
             ActionStatusNote(UiR.string.conversation_action_followup_sent, error = false),
             followupStatusCopy(FollowupState.Sent),
         )
-        assertEquals(
-            ActionStatusNote(UiR.string.chat_followup_rejected, error = true),
-            followupStatusCopy(FollowupState.Rejected),
-        )
+        val actionStatusNote = ActionStatusNote(UiR.string.chat_followup_rejected, error = true)
+        assertEquals(actionStatusNote, followupStatusCopy(FollowupState.Rejected))
         assertEquals(
             ActionStatusNote(UiR.string.chat_followup_revoked, error = true),
             followupStatusCopy(FollowupState.Revoked),

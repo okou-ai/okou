@@ -2,10 +2,8 @@ package ai.okou.android
 
 import ai.okou.android.settings.ProactiveSetting
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.jsonPrimitive
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.RecordedRequest
+import kotlinx.serialization.json.*
+import okhttp3.mockwebserver.*
 import org.junit.Assert.assertEquals
 
 internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
@@ -137,9 +135,7 @@ internal class ProactiveSettingsApiFixture(api: ChatListApiFixture) {
         needsTimezone: Boolean = false,
         scheduleError: Boolean = false,
     ): MockResponse {
-        if (code != 200) {
-            return errorResponse("FIXTURE", "Unavailable", code)
-        }
+        if (code != 200) return errorResponse("FIXTURE", "Unavailable", code)
         val status =
             when {
                 !enabled -> "paused"

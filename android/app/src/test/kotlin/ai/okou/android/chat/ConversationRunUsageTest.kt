@@ -5,8 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.api.generated.*
 import ai.okou.android.api.generated.ApiHeaders.CHAT_THREAD_USAGE_RUN_LIMIT
 import ai.okou.android.api.httpError
-import ai.okou.android.settings.CreditUsageDisplayLabel
-import ai.okou.android.settings.CreditUsageManagedLabel
+import ai.okou.android.settings.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*

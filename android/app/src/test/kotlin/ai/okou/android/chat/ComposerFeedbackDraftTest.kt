@@ -1,14 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_EVENT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.CHAT_PROJECT
+import ai.okou.android.*
 import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.chat.EditableComposerDraft as Draft
 import androidx.compose.ui.text.AnnotatedString
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -29,8 +25,6 @@ internal class ComposerFeedbackDraftTest {
 
     private fun annotated(vararg values: String) = values.map(::AnnotatedString)
 
-    private fun parseObject(raw: String) = Json.parseToJsonElement(raw).jsonObject
-
     @Test
     fun singleAndMultiQuoteDraftsRoundTripCanonicalDocumentAndPreserveRawWhitespace() {
         val quote1 =
@@ -42,12 +36,9 @@ internal class ComposerFeedbackDraftTest {
                 CHAT_EVENT,
                 ComposerFeedbackRange(10, 30),
             )
+        val artifact = ComposerFeedbackSource.Artifact("file-9", "plan.md", "art-9")
         val quote2 =
-            ComposerFeedbackBlock(
-                id = "fb-2",
-                quote = "Artifact excerpt",
-                source = ComposerFeedbackSource.Artifact("file-9", "plan.md", "art-9"),
-            )
+            ComposerFeedbackBlock(id = "fb-2", quote = "Artifact excerpt", source = artifact)
         val draft =
             Draft(
                 feedbackBlocks = listOf(quote1, quote2),
@@ -128,12 +119,8 @@ internal class ComposerFeedbackDraftTest {
     @Test
     fun normalizeSelectionQuoteStripsWordJoinersTrimsWhitespaceAndPairsUnambiguousRange() {
         val full = annotated("Intro #ff0000\u2060 target phrase end")
-        val unique =
-            normalizeSelectionQuote(
-                annotated(" \u00a0#ff0000\u2060 target phrase\ufeff "),
-                full,
-                CHAT_EVENT,
-            )
+        val selectedText = annotated(" \u00a0#ff0000\u2060 target phrase\ufeff ")
+        val unique = normalizeSelectionQuote(selectedText, full, CHAT_EVENT)
         assertEquals("#ff0000 target phrase", checkNotNull(unique).quote)
         assertEquals(CHAT_EVENT, unique.eventId)
         assertEquals(ComposerFeedbackRange(6, 27), unique.range)
@@ -175,10 +162,10 @@ internal class ComposerFeedbackDraftTest {
                 """{"type":"feedback","quote":"Quote","note":[],"source":{"type":"mail","id":"m-1","status":"deleted"}}""",
                 """{"type":"feedback","quote":"Quote","note":[],"source":{"type":"mail","id":"m-1","status":"sent","sentId":""}}""",
             )) {
-            val part = parseObject(raw)
+            val part = parseJsonObject(raw)
             assertNull("Expected null for $part", parseFeedbackPart(part))
             val doc =
-                parseObject(
+                parseJsonObject(
                     """{"draftUserMessage":{"version":1,"parts":[$raw]},"draftAttachments":null}""",
                 )
             assertNull("Expected unsupported draft for $part", doc.editableContent())
@@ -268,7 +255,7 @@ internal class ComposerFeedbackDraftTest {
                 textGaps = listOf(gap("rg-0", "A"), gap("rg-1", "B")),
             )
         assertEquals(draft, draft.refreshed(remoteSame, null))
-        val sync = parseObject("""{"revision":2}""")
+        val sync = parseJsonObject("""{"revision":2}""")
         assertEquals(draft.copy(sync = sync), draft.refreshed(remoteSame, sync))
         val changes =
             remoteSame.copy(
@@ -297,10 +284,8 @@ internal class ComposerFeedbackDraftTest {
                 textGaps = listOf(gap("g-0"), gap("g-1", "End")),
             )
         val newerMention = mentionAt(4, chat)
-        val merged =
-            rejected.mergeRejectedWith(
-                Draft("New ${chat.displayToken()}", mentions = listOf(newerMention)),
-            )
+        val currentDraft = Draft("New ${chat.displayToken()}", mentions = listOf(newerMention))
+        val merged = rejected.mergeRejectedWith(currentDraft)
         assertEquals("Rejected quote", merged.feedbackBlocks.single().quote)
         assertEquals("End\n\nNew ${chat.displayToken()}", merged.textGaps[1].text)
         assertEquals(listOf(newerMention.shiftedBy("End\n\n".length)), merged.textGaps[1].mentions)

@@ -1,8 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
-import ai.okou.android.CONNECTOR_GOOGLE_NATIVE_CODE
-import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.*
 import ai.okou.android.connectors.ConnectorAuthorization
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first

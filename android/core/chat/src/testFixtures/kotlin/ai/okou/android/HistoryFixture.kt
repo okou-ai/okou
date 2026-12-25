@@ -1,10 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.HistoryEvent
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.*
 
 const val HISTORY_LAST_EVENT = "88888888-8888-4888-8888-888888888888"
 const val HISTORY_RUN = "99999999-9999-4999-8999-999999999999"
@@ -62,6 +59,8 @@ fun completedEventWire(
     run: String? = HISTORY_RUN,
     createdAt: String = CHAT_DATE,
 ) = historyEventWire(id, seq, thread, "run.completed", "null", run = run, createdAt = createdAt)
+
+fun promptPartsPayload(parts: String) = """{"userMessage":{"version":1,"parts":[$parts]}}"""
 
 fun promptEventWire(
     id: String,

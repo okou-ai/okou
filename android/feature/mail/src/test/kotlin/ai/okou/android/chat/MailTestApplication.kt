@@ -29,9 +29,7 @@ open class MailTestApplication : Application(), SingletonImageLoader.Factory {
 
     @OptIn(DelicateCoilApi::class)
     override fun onTerminate() {
-        if (imageLoaderLazy.isInitialized()) {
-            imageLoaderLazy.value.shutdown()
-        }
+        if (imageLoaderLazy.isInitialized()) imageLoaderLazy.value.shutdown()
         SingletonImageLoader.reset()
         super.onTerminate()
     }

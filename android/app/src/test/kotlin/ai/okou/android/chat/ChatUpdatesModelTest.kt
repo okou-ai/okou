@@ -311,10 +311,8 @@ class ChatUpdatesModelTest {
         presented.record(sent)
         presented.record(motionFrame())
 
-        val accepted =
-            ConversationMessage(
-                input.copy(id = "accepted", sourceSeqId = 2, inputOriginId = input.id),
-            )
+        val acceptedMessage = input.copy(id = "accepted", sourceSeqId = 2, inputOriginId = input.id)
+        val accepted = ConversationMessage(acceptedMessage)
         assertEquals(preview.key, accepted.key)
         assertNull(presented.arrivals(motionFrame(listOf(accepted), liveAfter = 1)))
     }
