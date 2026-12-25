@@ -57,7 +57,7 @@ export function ChatThreadMutedButton({
   readonly thread: ChatPanelSignals;
 }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const muted = useGet(thread.threadMeta$)?.muted === true;
   const setMuted = useSet(setChatThreadMutedWithFeedback$);
   if (!muted) {
@@ -77,7 +77,7 @@ export function ChatThreadMutedButton({
       })}
       onClick={() => {
         detach(
-          setMuted({ threadId: thread.threadId, muted: false }, viewSignal),
+          setMuted({ threadId: thread.threadId, muted: false }, rootSignal),
           Reason.DomCallback,
         );
       }}
@@ -89,7 +89,7 @@ export function ChatThreadMutedButton({
 
 function MobileMuteMenuItem({ thread }: { readonly thread: ChatPanelSignals }) {
   const { t } = useTranslation();
-  const viewSignal = useViewSignal();
+  const rootSignal = useGet(rootSignal$);
   const muted = useGet(thread.threadMeta$)?.muted === true;
   const setMuted = useSet(setChatThreadMutedWithFeedback$);
   return (
@@ -97,7 +97,7 @@ function MobileMuteMenuItem({ thread }: { readonly thread: ChatPanelSignals }) {
       className="min-h-11"
       onClick={() => {
         detach(
-          setMuted({ threadId: thread.threadId, muted: !muted }, viewSignal),
+          setMuted({ threadId: thread.threadId, muted: !muted }, rootSignal),
           Reason.DomCallback,
         );
       }}

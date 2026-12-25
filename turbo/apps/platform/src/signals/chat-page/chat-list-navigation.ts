@@ -1,9 +1,10 @@
 import { setThreeColumnSearchOpen$ } from "../okou-page/sidebar-state.ts";
 import { command } from "ccstate";
 import { currentChatThreadNavigationList$ } from "../chat-thread-list.ts";
-import { detachedNavigateTo$ } from "../route.ts";
+import { detachedNavigateTo$, pathname$ } from "../route.ts";
+import { sideChatId$ } from "./panel-location.ts";
 import { ROUTES } from "../route-paths.ts";
-import { rootSignal$ } from "../root-signal.ts";
+import { resetSignal } from "../utils.ts";
 import { currentLeftThread$ } from "./chat-thread-panes.ts";
 import {
   loadLeftThread$,
@@ -80,74 +81,92 @@ function findAdjacentListedKey({
   return undefined;
 }
 
-export const navigateChatList$ = command(
-  async (
-    { get, set },
-    request: {
-      /**
-       * The key of the current entry, Project or chat, if the page has one.
-       */
-      readonly currentKey: string | null;
-      readonly direction: ChatListNavigationDirection;
-      readonly pane: "main" | "side";
-      /** The chat the other pane shows, which this pane cannot also open. */
-      readonly excludedThreadId: string | null;
+// One selection can outlive its page, but a newer shortcut supersedes it.
+export function createChatListNavigation(rootSignal: AbortSignal) {
+  const resetSelection$ = resetSignal();
+  return command(
+    async (
+      { get, set },
+      request: {
+        /**
+         * The key of the current entry, Project or chat, if the page has one.
+         */
+        readonly currentKey: string | null;
+        readonly direction: ChatListNavigationDirection;
+        readonly pane: "main" | "side";
+        /** The chat the other pane shows, which this pane cannot also open. */
+        readonly excludedThreadId: string | null;
+      },
+      signal: AbortSignal,
+    ): Promise<void> => {
+      signal.throwIfAborted();
+      rootSignal.throwIfAborted();
+      const selection = set(resetSelection$, rootSignal);
+      const path = get(pathname$);
+      const sideChat = get(sideChatId$);
+      const navigation = await get(currentChatThreadNavigationList$);
+      signal.throwIfAborted();
+      selection.throwIfAborted();
+      // The keyboard ref can stay mounted while either pane changes chats.
+      if (get(pathname$) !== path || get(sideChatId$) !== sideChat) {
+        return;
+      }
+      const excludedKey =
+        request.excludedThreadId === null
+          ? null
+          : threadRowKey(request.excludedThreadId);
+      const targetKey = findAdjacentListedKey({
+        currentKey: request.currentKey,
+        direction: request.direction,
+        orderedKeys: [...entryKeys, ...navigation.orderedKeys],
+        listedKeys: [...entryKeys, ...navigation.listedKeys],
+        // The entry and Project pages only open in the main pane.
+        selectable: (key) => {
+          return (
+            key !== excludedKey &&
+            (request.pane === "main" || threadIdOfRowKey(key) !== null)
+          );
+        },
+      });
+      if (!targetKey) {
+        return;
+      }
+      // The entries sit above the scroll viewport, so reaching one scrolls
+      // nothing.
+      if (targetKey === NEW_CHAT_ENTRY_KEY) {
+        set(detachedNavigateTo$, ROUTES.home);
+        return;
+      }
+      if (targetKey === FOR_YOU_ENTRY_KEY) {
+        set(detachedNavigateTo$, ROUTES.forYou);
+        return;
+      }
+      const projectId = projectIdOfRowKey(targetKey);
+      const threadId = threadIdOfRowKey(targetKey);
+      if (projectId) {
+        set(detachedNavigateTo$, ROUTES.project, { pathParams: { projectId } });
+      } else if (
+        threadId &&
+        request.pane === "main" &&
+        get(currentLeftThread$)
+      ) {
+        set(loadLeftThread$, threadId);
+      } else if (threadId && request.pane === "main") {
+        // A page without chat panes, such as a Project, opens the chat plainly.
+        set(detachedNavigateTo$, ROUTES.chat, { pathParams: { threadId } });
+      } else if (threadId) {
+        set(loadRightThread$, threadId);
+      }
+      // The selection outlives the page it leaves, so its scroll belongs to the
+      // app root.
+      await set(
+        scrollToChatListRow$,
+        {
+          key: targetKey,
+          align: request.direction === "next" ? "bottom" : "top",
+        },
+        selection,
+      );
     },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const navigation = await get(currentChatThreadNavigationList$);
-    signal.throwIfAborted();
-    const excludedKey =
-      request.excludedThreadId === null
-        ? null
-        : threadRowKey(request.excludedThreadId);
-    const targetKey = findAdjacentListedKey({
-      currentKey: request.currentKey,
-      direction: request.direction,
-      orderedKeys: [...entryKeys, ...navigation.orderedKeys],
-      listedKeys: [...entryKeys, ...navigation.listedKeys],
-      // The entry and Project pages only open in the main pane.
-      selectable: (key) => {
-        return (
-          key !== excludedKey &&
-          (request.pane === "main" || threadIdOfRowKey(key) !== null)
-        );
-      },
-    });
-    if (!targetKey) {
-      return;
-    }
-    // The entries sit above the scroll viewport, so reaching one scrolls
-    // nothing.
-    if (targetKey === NEW_CHAT_ENTRY_KEY) {
-      set(detachedNavigateTo$, ROUTES.home);
-      return;
-    }
-    if (targetKey === FOR_YOU_ENTRY_KEY) {
-      set(detachedNavigateTo$, ROUTES.forYou);
-      return;
-    }
-    const projectId = projectIdOfRowKey(targetKey);
-    const threadId = threadIdOfRowKey(targetKey);
-    if (projectId) {
-      set(detachedNavigateTo$, ROUTES.project, { pathParams: { projectId } });
-    } else if (threadId && request.pane === "main" && get(currentLeftThread$)) {
-      set(loadLeftThread$, threadId);
-    } else if (threadId && request.pane === "main") {
-      // A page without chat panes, such as a Project, opens the chat plainly.
-      set(detachedNavigateTo$, ROUTES.chat, { pathParams: { threadId } });
-    } else if (threadId) {
-      set(loadRightThread$, threadId);
-    }
-    // The selection outlives the page it leaves, so its scroll belongs to the
-    // app root.
-    await set(
-      scrollToChatListRow$,
-      {
-        key: targetKey,
-        align: request.direction === "next" ? "bottom" : "top",
-      },
-      get(rootSignal$),
-    );
-  },
-);
+  );
+}
