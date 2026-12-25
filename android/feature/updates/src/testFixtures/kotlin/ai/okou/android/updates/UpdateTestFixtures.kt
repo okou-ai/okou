@@ -19,6 +19,8 @@ class MemoryUpdateStore(var record: UpdateRecord? = null) : UpdateStore {
     var fail = false
     var heldLoad: CompletableDeferred<Unit>? = null
     var heldSave: CompletableDeferred<Unit>? = null
+    var saveAttempts = 0
+    var saves = 0
 
     override suspend fun load(): UpdateRecord? {
         heldLoad?.await()
@@ -26,9 +28,11 @@ class MemoryUpdateStore(var record: UpdateRecord? = null) : UpdateStore {
     }
 
     override suspend fun save(record: UpdateRecord) {
+        saveAttempts++
         heldSave?.await()
         if (fail) throw IOException("disk")
         this.record = record
+        saves++
     }
 }
 
