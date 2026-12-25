@@ -608,6 +608,100 @@ internal class ForYouChromeAndNavigationRootTest : ForYouRootFixture() {
         assertEquals(CHAT_EVENT, accepted.parts().single { it.str("type") == "file" }.str("fileId"))
     }
 
+    @Test
+    fun hiddenCustomTargetDisablesSendWithoutRedirectingAndKeepsDraftAndAttachment() {
+        startDirectionDraft(withAttachment = true)
+        feed.hiddenSource = true
+        send.performClick()
+        awaitText(label(R.string.for_you_chat_failed))
+        send.assertIsNotEnabled()
+        input.assertIsEnabled().assertTextContains(SUGGESTION_NOTE)
+        notesAttachment.assertIsDisplayed()
+        awaitDestination(label(UiR.string.inline_reference_chat))
+        onIdle {
+            assertEquals(
+                ChatThreadMetadata(CHAT_PERSONAL, null),
+                forYouModel().state.value.direction?.chat,
+            )
+        }
+        assertTrue(sentRequests().isEmpty())
+        assertTrue(feed.composer.created.isEmpty())
+
+        feed.firstDirectionThread = CHAT_IN_PROJECT
+        reloadFeed()
+        waitIdle {
+            val state = forYouModel().state.value
+            val direction = state.direction
+            direction != null &&
+                direction.chat == ChatThreadMetadata(CHAT_IN_PROJECT, null) &&
+                !direction.verified &&
+                CHAT_IN_PROJECT in state.unavailableSources
+        }
+        send.assertIsNotEnabled()
+        input.assertIsEnabled().assertTextContains(SUGGESTION_NOTE)
+        notesAttachment.assertIsDisplayed()
+        awaitDestination(label(UiR.string.inline_reference_chat))
+        assertTrue(sentRequests().isEmpty())
+        assertTrue(feed.composer.created.isEmpty())
+
+        feed.hiddenSource = false
+        feed.missingSource = true
+        reloadFeed()
+        waitIdle {
+            val direction = forYouModel().state.value.direction
+            direction != null && direction.chat == null && direction.verified
+        }
+        tag("composer_destination").assertDoesNotExist()
+        input.assertTextContains(SUGGESTION_NOTE)
+        notesAttachment.assertIsDisplayed()
+        send.assertEnabledAndClick()
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val created = feed.composer.created.single().getValue("clientThreadId")
+        val accepted = feed.composer.inputs.values.single()
+        assertEquals(created, accepted["threadId"])
+        assertEquals(SUGGESTION_NOTE, accepted.note())
+        assertEquals(CHAT_EVENT, accepted.parts().single { it.str("type") == "file" }.str("fileId"))
+    }
+
+    @Test
+    fun alreadySubmittedDirectionKeepsItsOriginalDestinationWhenChatBecomesHidden() {
+        val fixture = feed.composer
+        fixture.disconnectSend = true
+        fixture.inputDisposition = "unavailable"
+        val statusReached = CountDownLatch(1)
+        val releaseStatus = CountDownLatch(1)
+        fixture.beforeInputStatusReturn = {
+            statusReached.countDown()
+            releaseStatus.await()
+        }
+        releaseLatches(releaseStatus) {
+            startDirectionDraft()
+            send.performClick()
+            waitUntilMainIdle(200) { statusReached.count == 0L }
+            feed.hiddenSource = true
+            onIdle {
+                val model = forYouModel()
+                model.visible(false)
+                model.visible(true)
+                model.checkSource(CHAT_PERSONAL)
+            }
+            awaitUnavailableSource(CHAT_PERSONAL)
+            onIdle {
+                val direction = checkNotNull(forYouModel().state.value.direction)
+                assertEquals(CHAT_PERSONAL, direction.chat?.id)
+                assertTrue(direction.verified)
+            }
+            awaitDestination("Personal chat")
+            fixture.disconnectSend = false
+            fixture.inputDisposition = "queued"
+        }
+        awaitIdlingText(NEXT_SUGGESTION_TITLE)
+        awaitText(NEXT_SUGGESTION_TITLE)
+        val accepted = fixture.inputs.values.single()
+        assertEquals(CHAT_PERSONAL, accepted.str("threadId"))
+        assertTrue(fixture.created.isEmpty())
+    }
+
     private fun awaitForYouEntry(): DpRect {
         return awaitTagNode("for_you_entry").displayedBounds()
     }
