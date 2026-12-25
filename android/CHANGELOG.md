@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.214.4](https://github.com/okou-ai/okou/compare/android-v0.214.3...android-v0.214.4) (2026-12-25)
+
+
+### Documentation
+
+* **mobile:** finish mobile/design unification, shared ci, and ios reconnect copy ([#59471](https://github.com/okou-ai/okou/issues/59471)) ([5ee3899](https://github.com/okou-ai/okou/commit/5ee3899cf73a925797f72a29eac235d24bf331b5))
+
+
+### Refactoring
+
+* **android:** replace scalar saved-state wrappers with bounded primitives ([#59568](https://github.com/okou-ai/okou/issues/59568)) ([e182a5b](https://github.com/okou-ai/okou/commit/e182a5b4767d3b4cc6cf47405f30e2df26465828))
+
 ## [0.214.3](https://github.com/okou-ai/okou/compare/android-v0.214.2...android-v0.214.3) (2026-12-25)
 
 
