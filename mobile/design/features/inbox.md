@@ -48,9 +48,11 @@ Settings, search, or More control and no divider:
   - Follow the [window and pane rules](../shared/layout-and-navigation.md#window-and-pane-rules).
     In a stack, an edge swipe returns from the chat to the Sidebar and
     VoiceOver escape returns to the chat. In two columns, selecting a row
-    updates the conversation in place. The circular `Hide sidebar` control
-    beside the list menu collapses the column unless a fold separates the panes.
-    A named filter takes precedence over the workspace name when space is tight.
+    updates the conversation in place. When the list slides in or out, the
+    transcript and composer move together to the center of the available pane
+    in one [transition](../shared/motion.md#timing-curves-and-reduced-motion).
+    Preserve the reading position and apply the final layout immediately
+    under Reduce Motion.
   - Rows scroll under the header with the native `.soft` top scroll-edge blur
     (bottom scroll edge hidden) and start below the header so selection never
     touches the Liquid Glass controls. As rows scroll under the header, the
@@ -59,10 +61,11 @@ Settings, search, or More control and no divider:
   - **Workspace switcher:** `28pt` circular logo inside a `44pt` circular
     Liquid Glass control (accessible label `Workspace: <name>`, with the
     adjacent name hidden from VoiceOver and placeholder-redacted until known).
-  - **List menu:** Trailing Liquid Glass capsule containing only the
-    `list-filter` control (accessible label `Chat list`, value the active
-    filter; no `Back to chat` button because the active chat is reached by
-    navigating forward or tapping a row).
+  - **List menu:** The trailing Liquid Glass capsule holds `list-filter`
+    (accessible label `Chat list`, value the active filter). In two columns,
+    `panel-left-close` (`Hide sidebar`) shares that capsule unless a fold
+    separates the panes. Each action has its own minimum `44pt` target.
+    A named filter takes precedence over the workspace name when space is tight.
   - Connectors and Computers live inside
     [Settings](settings.md#platform-differences-settings-layout) rather than in
     Search; hardware keyboard shortcuts `⌘1–⌘9` open the first nine chats

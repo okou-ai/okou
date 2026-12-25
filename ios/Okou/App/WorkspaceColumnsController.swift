@@ -11,6 +11,8 @@ final class WorkspaceColumnsController: UIViewController {
   var reconcile: ((SidebarInteraction.Layout) -> Void)?
   private let separator = UIView()
   private weak var leading: UIViewController?
+  private var previousLayout: WorkspaceColumns?
+  private weak var outgoingList: UIView?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -31,15 +33,23 @@ final class WorkspaceColumnsController: UIViewController {
     guard navigation.popPan.transition == nil else { return }
     let layout = columnLayout
     reconcile?(layout.mode)
-    leading?.view.frame = layout.list
-    navigation.view.frame = leading == nil ? bounds : layout.detail
-    separator.isHidden = leading == nil || layout.mode == .book
-    separator.frame = layout.separator
+    previousLayout = layout
+    applyFrames(layout)
   }
 
   func placeList(_ list: UIViewController, inColumn: Bool) {
     let destination = inColumn ? self : listPage
     guard list.parent !== destination else { return }
+    let layout = columnLayout
+    // Only a toggle inside the same window slides. Resizes, folds and returning
+    // from a pop already have their own layout or navigation transition.
+    let slide =
+      layout.mode == .columns && previousLayout == layout && view.window != nil
+      && navigation.topViewController !== listPage && !UIAccessibility.isReduceMotionEnabled
+    let current = (outgoingList ?? leading?.view)?.layer.presentation()?.frame
+    outgoingList?.removeFromSuperview()
+    // The real list must be available on the stack immediately for a back swipe.
+    let snapshot = slide && !inColumn ? list.view.snapshotView(afterScreenUpdates: false) : nil
     if list.parent != nil {
       list.willMove(toParent: nil)
       list.view.removeFromSuperview()
@@ -47,10 +57,40 @@ final class WorkspaceColumnsController: UIViewController {
     }
     leading = inColumn ? list : nil
     destination.addChild(list)
-    list.view.frame = inColumn ? columnLayout.list : destination.view.bounds
+    list.view.frame = inColumn ? layout.list : destination.view.bounds
     list.view.autoresizingMask = inColumn ? [] : [.flexibleWidth, .flexibleHeight]
     destination.view.addSubview(list.view)
     list.didMove(toParent: destination)
+
+    guard slide else { return }
+    if let snapshot {
+      snapshot.isUserInteractionEnabled = false
+      snapshot.accessibilityElementsHidden = true
+      view.addSubview(snapshot)
+      outgoingList = snapshot
+    }
+    let offset = layout.list.minX < layout.detail.minX ? -layout.list.width : layout.list.width
+    let hidden = layout.list.offsetBy(dx: offset, dy: 0)
+    let start = current ?? (inColumn ? hidden : layout.list)
+    (snapshot ?? leading?.view)?.frame = start
+    separator.frame = layout.separator.offsetBy(dx: start.minX - layout.list.minX, dy: 0)
+    UIView.animate(
+      withDuration: OkouMotion.transitionDuration, delay: 0,
+      options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]
+    ) {
+      snapshot?.frame = hidden
+      self.applyFrames(layout)
+      self.navigation.view.layoutIfNeeded()
+    } completion: { _ in
+      snapshot?.removeFromSuperview()
+    }
+  }
+
+  private func applyFrames(_ layout: WorkspaceColumns) {
+    leading?.view.frame = layout.list
+    navigation.view.frame = leading == nil ? view.bounds : layout.detail
+    separator.isHidden = leading == nil || layout.mode == .book
+    separator.frame = layout.separator
   }
 
   private var columnLayout: WorkspaceColumns {
@@ -64,7 +104,7 @@ final class WorkspaceColumnsController: UIViewController {
 }
 
 /// Work in the window's coordinates. Keyboard height is deliberately not a column breakpoint.
-private struct WorkspaceColumns {
+private struct WorkspaceColumns: Equatable {
   var mode = SidebarInteraction.Layout.stack
   var list = CGRect.zero
   var detail = CGRect.zero
