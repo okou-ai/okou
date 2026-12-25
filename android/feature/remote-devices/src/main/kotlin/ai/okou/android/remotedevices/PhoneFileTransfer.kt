@@ -84,16 +84,20 @@ internal fun phonePath(path: String): List<String> {
 internal fun phoneRange(value: String, size: Long): LongRange? {
     if (size <= 0 || !value.startsWith("bytes=")) return null
     val spec = value.removePrefix("bytes=")
-    if ('-' !in spec || spec.any { it != '-' && it !in '0'..'9' }) return null
-    val left = spec.substringBefore('-')
-    val right = spec.substringAfter('-')
+    if ('-' !in spec) return null
+    // Match the node's unsigned byte positions. Clip before converting to signed file offsets.
+    fun parse(raw: String): Long? {
+        if (raw.any { it !in '0'..'9' }) return null
+        return raw.toULongOrNull()?.coerceAtMost(size.toULong())?.toLong()
+    }
+    val left = spec.substringBefore('-').trim()
+    val right = spec.substringAfter('-').trim()
     val start =
-        if (left.isEmpty()) (size - (right.toLongOrNull() ?: return null)).coerceAtLeast(0L)
-        else left.toLongOrNull() ?: return null
+        if (left.isEmpty()) size - (parse(right) ?: return null) else parse(left) ?: return null
     val end =
         if (left.isEmpty() || right.isEmpty()) size - 1
-        else (right.toLongOrNull() ?: return null).coerceAtMost(size - 1)
-    return if (start in 0..end && end < size) start..end else null
+        else (parse(right) ?: return null).coerceAtMost(size - 1)
+    return if (start <= end) start..end else null
 }
 
 /** Called by one native HTTP request. Only cancellation can race a provider call. */
