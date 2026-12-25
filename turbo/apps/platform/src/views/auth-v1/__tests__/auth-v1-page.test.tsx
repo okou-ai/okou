@@ -67,7 +67,7 @@ const signedTelegram =
 const continuationDestinations = [
   [
     "prefill",
-    "Marketing prefill",
+    "onboarding prefill",
     "/onboarding?prefill=c7897d85-46e8-452a-ba78-c22f1053e0af",
   ],
   [
@@ -984,7 +984,7 @@ test("auth-oauth-consent-001 Local sign-in continues to the same port's consent 
   expect(mockedClerk.redirectWithAuth).toHaveBeenCalledWith(request.href);
 });
 
-test("auth-oauth-consent-003 A Marketing consent destination leaves the member at the local sign-in form", async () => {
+test("auth-oauth-consent-003 A storefront consent destination leaves the member at the local sign-in form", async () => {
   const { options } = localConsentLogin("www.vm7.ai:8443");
   await setupPage(options);
   await expect(screen.findByTestId("clerk-sign-in")).resolves.toBeVisible();

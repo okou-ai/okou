@@ -16,6 +16,8 @@ const PLAIN_TEST_RE =
 const EACH_INLINE_RE = /\b(?:test|it)\.(?:each|for)\s*(?:<[^>]*>)?\s*\(\s*\[/gu;
 const EACH_IDENT_RE =
   /\b(?:test|it)\.(?:each|for)\s*(?:<[^>]*>)?\s*\(\s*([A-Za-z_$][\w$]*)\b/gu;
+const ARRAY_DECL_RE =
+  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)(?:\s*:[^=]+)?\s*=\s*\[/gu;
 const PAGE_TEST_MARKER_RE = /\b(?:setupPage|startPage|page-helper|render)\b/u;
 
 function countArrayLiteralElements(
@@ -97,22 +99,15 @@ function countArrayLiteralElements(
   return Math.max(elements, 1);
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
-function countNamedArrayElements(
-  content: string,
-  identifier: string,
-): number | null {
-  const declRe = new RegExp(
-    `\\b(?:const|let|var)\\s+${escapeRegExp(identifier)}(?:\\s*:[^=]+)?\\s*=\\s*\\[`,
-    "u",
-  );
-  const match = declRe.exec(content);
-  if (!match) return null;
-  const openBracketIndex = match.index + match[0].length - 1;
-  return countArrayLiteralElements(content, openBracketIndex);
+function indexNamedArrayElements(content: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const match of content.matchAll(ARRAY_DECL_RE)) {
+    const ident = match[1];
+    if (!ident || counts.has(ident)) continue;
+    const openBracketIndex = match.index + match[0].length - 1;
+    counts.set(ident, countArrayLiteralElements(content, openBracketIndex));
+  }
+  return counts;
 }
 
 function estimateAppTestWeightFromSource(content: string): number {
@@ -123,9 +118,11 @@ function estimateAppTestWeightFromSource(content: string): number {
     const openBracketIndex = match.index + match[0].length - 1;
     eachCount += countArrayLiteralElements(content, openBracketIndex);
   }
+  let namedArrays: Map<string, number> | null = null;
   for (const match of content.matchAll(EACH_IDENT_RE)) {
     const ident = match[1];
-    const resolved = ident ? countNamedArrayElements(content, ident) : null;
+    namedArrays ??= indexNamedArrayElements(content);
+    const resolved = ident ? (namedArrays.get(ident) ?? null) : null;
     eachCount += resolved ?? DEFAULT_EXTERNAL_EACH_CASES;
   }
 
