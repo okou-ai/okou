@@ -293,7 +293,7 @@ class StatusChatsWidgetOrderingTest {
             clearEntered.await()
         }
         updateJob.join()
-        clearJob?.join()
+        checkNotNull(clearJob).join()
 
         assertTrue(finished.get())
         val finalView = shadowManager.getViewFor(widgetId)

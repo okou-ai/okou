@@ -361,26 +361,25 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
             appWidgetIds: IntArray,
             explicitOptions: Bundle? = null,
             onFinish: () -> Unit,
-        ): Job =
-            scope.launch {
-                try {
-                    publisher.renderCurrent { snapshot ->
-                        updateWidgets(
-                            context,
-                            appWidgetManager,
-                            appWidgetIds,
-                            snapshot,
-                            explicitOptions,
-                        )
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: RuntimeException) {
-                    // Best-effort launcher IPC must never crash the broadcast process.
-                } finally {
-                    onFinish()
+        ): Job = scope.launch {
+            try {
+                publisher.renderCurrent { snapshot ->
+                    updateWidgets(
+                        context,
+                        appWidgetManager,
+                        appWidgetIds,
+                        snapshot,
+                        explicitOptions,
+                    )
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                // Best-effort launcher IPC must never crash the broadcast process.
+            } finally {
+                onFinish()
             }
+        }
 
         internal fun updateWidgets(
             context: Context,

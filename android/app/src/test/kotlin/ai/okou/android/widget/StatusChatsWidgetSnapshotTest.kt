@@ -462,14 +462,15 @@ class StatusChatsWidgetSnapshotTest {
             renderGate.release.countDown()
         }
         renderJob.join()
-        clearJob?.join()
+        clearJob.join()
 
         assertEquals(listOf(privateA, null), rendered.toList())
         assertNull(store.read())
 
-        val failure =
-            runCatching { publisher.renderCurrent { throw IllegalStateException("ipc failed") } }
-                .exceptionOrNull()
+        val failure = runCatching {
+            publisher.renderCurrent { throw IllegalStateException("ipc failed") }
+        }
+            .exceptionOrNull()
         assertTrue(failure is IllegalStateException)
         publisher.publish(identity, confirmedThread())
         assertEquals(listOf("t1"), store.read()?.chats?.map { it.threadId })
