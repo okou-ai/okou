@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -81,6 +82,7 @@ class ChatAttachmentUploadTest {
         assertEquals(1, completeCalls.get())
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun permanentTransferAndLocalStagingFailuresFailImmediatelyWithoutRetry() = runTest {
         val file = folder.newFile("forbidden.bin").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
