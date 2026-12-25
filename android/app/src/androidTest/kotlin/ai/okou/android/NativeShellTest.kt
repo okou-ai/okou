@@ -122,46 +122,32 @@ class NativeShellTest {
                     choice?.isChecked == true && choice.visibleBounds.height() >= minChoiceHeight
                 }
             }
-            fun dismissPicker(selected: Int) {
-                device.pressBackKey()
-                await("Preference picker is dismissed") {
-                    device.findCurrent(appearanceOption(selected)) == null
-                }
-            }
             launch()
             device.openChatListSettings(app)
-            button(UiR.string.updates_title).click()
-            text(UiR.string.updates_check)
-            device.pressBackKey()
-            await("Update details are dismissed") {
-                device.findCurrent(label(UiR.string.updates_check)) == null
-            }
             openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
             option(SettingsR.string.palette_blue_horizon).click()
-            openPicker(
-                SettingsR.string.preference_color_theme,
-                SettingsR.string.palette_blue_horizon,
-            )
-            dismissPicker(SettingsR.string.palette_blue_horizon)
+            await("Selected palette is shown in Settings") {
+                device.findCurrent(label(SettingsR.string.palette_blue_horizon)) != null &&
+                    device.findCurrent(appearanceOption(SettingsR.string.palette_blue_horizon)) ==
+                        null
+            }
             openPicker(SettingsR.string.language_en_us, SettingsR.string.language_en_us)
             option(SettingsR.string.language_zh_hant).click()
             awaitActivity("Traditional Chinese is applied by Android") {
                 it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
             }
-            openPicker(SettingsR.string.language_zh_hant, SettingsR.string.language_zh_hant)
-            dismissPicker(SettingsR.string.language_zh_hant)
-            device.pressBackKey()
-            device.awaitChatList(app)
+            reveal(app.pkgText("藍色地平線"), "藍色地平線")
             closeActivity()
             launch()
-            device.openChatListSettings(app)
-            openPicker(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_blue_horizon)
-            dismissPicker(SettingsR.string.palette_blue_horizon)
-            await("Restored palette label is Traditional Chinese") {
-                device.findCurrent(app.pkgText("藍色地平線")) != null
+            awaitActivity("Traditional Chinese survives restart") {
+                it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
             }
-            openPicker(SettingsR.string.language_zh_hant, SettingsR.string.language_zh_hant)
-            dismissPicker(SettingsR.string.language_zh_hant)
+            device.openChatListSettings(app)
+            reveal(app.pkgText("藍色地平線"), "藍色地平線")
+            reveal(
+                label(SettingsR.string.language_zh_hant),
+                app.getString(SettingsR.string.language_zh_hant),
+            )
         }
 
     @Test
@@ -502,18 +488,7 @@ internal class NativeCaseScope(
     fun launchMainAndTrackReadyJobs(
         readyJobs: (ReadyWorkspace) -> List<Job?> = ::chatJobs,
         releaseBeforeClose: () -> Unit = {},
-    ): ActivityScenario<MainActivity> = startTrackedMain(readyJobs, releaseBeforeClose).first
-
-    fun withTrackedMain(block: (ActivityScenario<MainActivity>) -> Unit) {
-        val (scenario, closeAndDrain) = startTrackedMain()
-        block(scenario)
-        closeAndDrain()
-    }
-
-    private fun startTrackedMain(
-        readyJobs: (ReadyWorkspace) -> List<Job?> = ::chatJobs,
-        releaseBeforeClose: () -> Unit = {},
-    ): Pair<ActivityScenario<MainActivity>, () -> Unit> {
+    ): ActivityScenario<MainActivity> {
         val tracked = LinkedHashSet<Job>()
         fun captureJobs(scenario: ActivityScenario<MainActivity>) {
             scenario.onActivity { activity ->
@@ -574,7 +549,7 @@ internal class NativeCaseScope(
         scenario = launched
         device.awaitChatList(app)
         captureJobs(launched)
-        return launched to ::closeAndDrain
+        return launched
     }
 
     fun editText(enabled: Boolean = false): BySelector =

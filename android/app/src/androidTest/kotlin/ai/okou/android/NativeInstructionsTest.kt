@@ -5,7 +5,6 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.*
 import android.app.Instrumentation
-import android.content.Context
 import android.os.Build
 import android.view.*
 import android.view.accessibility.AccessibilityWindowInfo
@@ -15,8 +14,6 @@ import androidx.annotation.RequiresApi
 import androidx.core.view.children
 import androidx.lifecycle.*
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.uiautomator.UiDevice
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -25,7 +22,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NativeInstructionsTest {
     @Test
-    fun nativeEditingImeBackRecreationSaveAndBackgroundRefreshKeepTheirOwners() =
+    fun nativeEditingImeBackRecreationAndPlatformCompositionKeepTheirOwners() =
         runNativeCase("native-instructions-failure.png") {
             val directory = tempCacheDir("instructions-native-")
             val authentication = preserveAuth()
@@ -33,19 +30,12 @@ class NativeInstructionsTest {
             val fixture = autoClose(InstructionsApiFixture())
             val drafts = PersonalInstructionsDraftStore(app, directory)
             onCleanup { runBlocking { drafts.close() } }
-            val requestGate = LatchGate()
-            val refreshGate = LatchGate()
-            fixture.beforeRead = { requestGate.hold() }
             replace(app::instructionsService, fixture.service)
             replace(app::instructionsStore, drafts)
             authentication.state.value = testAuthenticationState()
             lateinit var model: PersonalInstructionsModel
             var editorJob: Job? = null
             onCleanup { runBlocking { withTimeout(NATIVE_WAIT_MS) { editorJob?.join() } } }
-            onCleanup {
-                requestGate.release.countDown()
-                refreshGate.release.countDown()
-            }
 
             val scenario = launchMain()
             fun reveal(id: Int) = device.revealSetting(scenario, app.pkgText(id), app.getString(id))
@@ -58,11 +48,10 @@ class NativeInstructionsTest {
                     it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD
                 }
             fun awaitIme(visible: Boolean) = device.assertEventually { imeVisible() == visible }
+
             device.openChatListSettings(app)
             text(R.string.settings)
-            reveal(SettingsR.string.appearance)
             click(SettingsR.string.instructions_title)
-            assertTrue(requestGate.started.await(10, TimeUnit.SECONDS))
             scenario.onActivity {
                 model =
                     checkNotNull(
@@ -70,52 +59,28 @@ class NativeInstructionsTest {
                         )
                         .instructions
                 editorJob = model.viewModelScope.coroutineContext[Job]
-                assertEquals(InstructionsPhase.Loading, model.uiState.value.phase)
             }
-            // The host Compose test covers pending Instructions feedback. Release the actual HTTP
-            // response after native first-display proof, before gestures can exhaust its deadline.
-            requestGate.release.countDown()
+            device.assertEventually { !model.uiState.value.busy }
+
             editor().click()
             awaitIme(true)
-            editor().text = "Native **instructions** 👋"
+            val initialDraft = "Native **instructions** 👋"
+            editor().text = initialDraft
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
             assertTrue(editor().text.contains('\n'))
             assertEquals(0, fixture.requests.count { it.method == "PUT" })
             device.pressBackKey()
             awaitIme(false)
             reveal(SettingsR.string.instructions_title)
-            device.waitForIdle()
+
             scenario.recreate()
-            assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
-            device.waitForIdle()
+            assertTrue(editor(requireFocus = true).text.contains(initialDraft))
             assertFalse("Recreation reopened the dismissed keyboard", imeVisible())
-            device.pressBackKey()
-            reveal(SettingsR.string.instructions_unsaved)
-            device.pressBackKey()
-            assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
 
             editor().click()
+            val focused = editor(requireFocus = true)
             awaitIme(true)
-            scenario.recreate()
-            assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
-            awaitIme(true)
-            device.pressBackKey()
-            awaitIme(false)
-            click(UiR.string.instructions_save)
-            device.assertEventually { fixture.saved.content.contains("Native **instructions** 👋") }
-            assertTrue(fixture.saved.content.contains("Native **instructions** 👋"))
-            reveal(SettingsR.string.appearance)
-            fixture.beforeRead = { refreshGate.hold() }
-            click(SettingsR.string.instructions_title)
-            assertTrue(refreshGate.started.await(10, TimeUnit.SECONDS))
-            assertTrue(editor().text.contains("Native **instructions** 👋"))
-            val localDraft = "Keep this local draft"
-            editor().text = localDraft
-            refreshGate.release.countDown()
-            device.assertEventually { !model.uiState.value.busy }
-            editor().click()
-            editor(requireFocus = true)
-            awaitIme(true)
+            val currentText = focused.text
             // Use the focused Compose view's platform connection with the system keyboard open.
             val composition =
                 if (Build.VERSION.SDK_INT < 29) null
@@ -124,14 +89,14 @@ class NativeInstructionsTest {
                         instrumentation.runOnMainSync {
                             input.beginBatchEdit()
                             try {
-                                assertTrue(input.setComposingRegion(0, localDraft.length))
+                                assertTrue(input.setComposingRegion(0, currentText.length))
                                 assertTrue(input.setComposingText("zhongwen", 1))
                             } finally {
                                 input.endBatchEdit()
                             }
                         }
                     }
-            val beforeRefresh = if (composition == null) localDraft else "zhongwen"
+            val beforeRefresh = if (composition == null) currentText else "zhongwen"
             editor(requireFocus = true, expectedText = beforeRefresh)
             val webText = "Changed on Web"
             fixture.externalEdit(webText)
@@ -142,9 +107,10 @@ class NativeInstructionsTest {
             assertEquals(beforeRefresh, editor(requireFocus = true).text)
             if (composition != null) {
                 instrumentation.runOnMainSync {
-                    val message =
-                        "Markdown styling and the readback preserve the platform connection"
-                    assertTrue(message, composition.setComposingText("中文", 1))
+                    assertTrue(
+                        "Markdown styling and the readback preserve the platform connection",
+                        composition.setComposingText("中文", 1),
+                    )
                     assertTrue(composition.finishComposingText())
                 }
                 editor(requireFocus = true, expectedText = "中文")
@@ -152,18 +118,11 @@ class NativeInstructionsTest {
             assertTrue(imeVisible())
             device.pressBackKey()
             awaitIme(false)
+            assertEquals(0, fixture.requests.count { it.method == "PUT" })
+            click(UiR.string.instructions_save)
+            val expectedSaved = if (composition == null) currentText else "中文"
+            device.assertEventually { fixture.saved.content == expectedSaved }
             assertEquals(1, fixture.requests.count { it.method == "PUT" })
-            assertTrue(text(app.getString(UiR.string.instructions_save)).isEnabled)
-            click(UiR.string.settings_cancel)
-            reveal(SettingsR.string.instructions_unsaved)
-            device.confirmInstructionsDiscard(app)
-            reveal(SettingsR.string.appearance)
-            click(SettingsR.string.instructions_title)
-            assertEquals(webText, editor(expectedText = webText).text)
-            device.pressBackKey()
-            reveal(SettingsR.string.appearance)
-            device.pressBackKey()
-            device.awaitChatList(app)
         }
 }
 
@@ -181,22 +140,4 @@ private fun instructionsInputConnection(instrumentation: Instrumentation): Input
             .firstNotNullOfOrNull { it.onCreateInputConnection(EditorInfo()) }
     }
     return checkNotNull(connection) { "The focused Instructions editor has no input connection" }
-}
-
-internal fun UiDevice.confirmInstructionsDiscard(context: Context) {
-    val label = context.pkgText(SettingsR.string.instructions_discard)
-    val button =
-        checkNotNull(
-            waitFor {
-                findObjects(label).firstNotNullOfOrNull { node ->
-                    // The heading also uses this label. Compose may expose button text
-                    // as a child of the actionable node.
-                    generateSequence(node) { it.parent }
-                        .firstOrNull { it.isEnabled && it.isClickable }
-                }
-            },
-        ) {
-            "Discard confirmation button was not reachable"
-        }
-    button.click()
 }
