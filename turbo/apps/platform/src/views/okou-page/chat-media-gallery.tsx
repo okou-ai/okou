@@ -1,8 +1,9 @@
+import type { CSSProperties, ReactNode } from "react";
 import { MediaQuoteButton } from "./media-quote-button.tsx";
 import { useGet, useLastResolved, useLoadable, useSet } from "ccstate-react";
-import { Expand, ImageOff, Loader2, Play } from "lucide-react";
+import { Expand, ImageOff, Loader2, PanelRight, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cn, ScrollArea, ToggleButton } from "@okouai/ui";
+import { Button, cn, ScrollArea, ToggleButton } from "@okouai/ui";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import type { ArtifactSignals } from "../../signals/chat-page/artifact-card-signals.ts";
 import {
@@ -14,6 +15,8 @@ import {
 } from "../../signals/chat-page/chat-media-gallery.ts";
 import { openAttachmentLightbox$ } from "../../signals/okou-page/attachment-chips.ts";
 import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
+import { imagePreviewModeEnabled$ } from "../../signals/external/feature-switch.ts";
+import type { ImagePreviewMode } from "../../signals/image-preview-mode.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { shouldUseNativeAnchorNavigation } from "./attachment-preview.tsx";
@@ -222,6 +225,133 @@ function GalleryQuoteButton({
   );
 }
 
+function ImagePreviewActions({
+  onOpen,
+}: {
+  onOpen: (mode: ImagePreviewMode) => void;
+}) {
+  const { t } = useTranslation();
+  const buttonClass =
+    "pointer-events-auto size-8 rounded-full bg-overlay/50 p-0 text-on-filled hover:bg-overlay/70 hover:text-on-filled";
+  return (
+    <div className="pointer-events-none absolute top-2 right-2 hidden gap-2 xl:flex [@media(hover:hover)_and_(pointer:fine)]:opacity-0 group-hover/quote:opacity-100 group-focus-within/quote:opacity-100">
+      <Button
+        type="button"
+        variant="quiet"
+        size="xs"
+        className={buttonClass}
+        showTooltip
+        aria-label={t(($) => {
+          return $.artifacts.actions.openInSidebar;
+        })}
+        onClick={() => {
+          onOpen("sidebar");
+        }}
+      >
+        <PanelRight size={16} />
+      </Button>
+      <Button
+        type="button"
+        variant="quiet"
+        size="xs"
+        className={buttonClass}
+        showTooltip
+        aria-label={t(($) => {
+          return $.artifacts.actions.enlargeImage;
+        })}
+        onClick={() => {
+          onOpen("dialog");
+        }}
+      >
+        <Expand size={16} />
+      </Button>
+    </div>
+  );
+}
+
+function MediaPreviewLink({
+  item,
+  ready,
+  style,
+  children,
+}: {
+  item: ChatMedia;
+  ready: boolean;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const open = useSet(openMarkdownArtifact$);
+  const openImage = useSet(openAttachmentLightbox$);
+  const signal = useGet(pageSignal$);
+  const label = t(
+    ($) => {
+      return $.chat.attachments.previewFile;
+    },
+    {
+      filename: item.label,
+    },
+  );
+  const previewEnabled = useGet(imagePreviewModeEnabled$);
+  const showActions = previewEnabled && item.kind === "image" && ready;
+  const openPreview = (imagePreviewMode?: ImagePreviewMode) => {
+    if (item.card) {
+      detach(
+        open({ ...item.card, imagePreviewMode }, signal),
+        Reason.DomCallback,
+      );
+    } else if (item.kind === "image") {
+      openImage({ ...galleryImageInput(item), imagePreviewMode }, signal);
+    }
+  };
+  const link = (
+    <a
+      href={item.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={label}
+      className={cn(
+        "group/media block",
+        item.kind === "video" && ready
+          ? "absolute top-2 right-2"
+          : "absolute inset-y-0 left-0 my-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]",
+      )}
+      style={showActions ? undefined : style}
+      onClick={(event) => {
+        if (shouldUseNativeAnchorNavigation(event)) {
+          return;
+        }
+        if (item.card || item.kind === "image") {
+          event.preventDefault();
+          openPreview();
+        }
+      }}
+    >
+      {children}
+      {ready && (
+        <span
+          className={cn(
+            "grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70",
+            showActions && "xl:hidden",
+            item.kind === "image" &&
+              "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-hover/quote:opacity-100 group-focus-visible/media:opacity-100",
+          )}
+        >
+          <Expand size={16} />
+        </span>
+      )}
+    </a>
+  );
+  return showActions ? (
+    <div className="absolute inset-y-0 left-0 my-auto size-full" style={style}>
+      {link}
+      <ImagePreviewActions onOpen={openPreview} />
+    </div>
+  ) : (
+    link
+  );
+}
+
 function MediaFrame({
   item,
   selection,
@@ -246,82 +376,10 @@ function MediaFrame({
   // A new full-size request may take much longer than a swipe. Keep the
   // already requested strip image in flow until the new image has dimensions.
   const placeholder = !display && thumbnail !== src ? thumbnail : undefined;
-  const open = useSet(openMarkdownArtifact$);
-  const openImage = useSet(openAttachmentLightbox$);
-  const signal = useGet(pageSignal$);
-  const label = t(
-    ($) => {
-      return $.chat.attachments.previewFile;
-    },
-    {
-      filename: item.label,
-    },
-  );
-  const link = (
-    <a
-      href={item.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={label}
-      className={cn(
-        "group/media block",
-        item.kind === "video" && src && !failed
-          ? "absolute top-2 right-2"
-          : "absolute inset-y-0 left-0 my-auto size-full overflow-hidden rounded-[var(--okou-chat-card-radius)]",
-      )}
-      style={item.layout ? undefined : style}
-      onClick={(event) => {
-        if (shouldUseNativeAnchorNavigation(event)) {
-          return;
-        }
-        if (item.card) {
-          event.preventDefault();
-          detach(open(item.card, signal), Reason.DomCallback);
-        } else if (item.kind === "image") {
-          event.preventDefault();
-          openImage(galleryImageInput(item), signal);
-        }
-      }}
-    >
-      {failed ? (
-        <span className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
-          <ImageOff size={18} />{" "}
-          {item.label ||
-            t(($) => {
-              return $.artifacts.access.title;
-            })}
-        </span>
-      ) : !src ? (
-        <span className="grid h-full place-items-center text-muted-foreground">
-          <Loader2 className="animate-spin" size={18} />
-        </span>
-      ) : (
-        <>
-          {item.kind === "image" && (
-            <GalleryImage
-              item={item}
-              selection={selection}
-              src={src}
-              placeholder={placeholder}
-              crop={crop && !item.layout}
-            />
-          )}
-          <span
-            className={cn(
-              "grid size-8 place-items-center rounded-full bg-overlay/50 text-on-filled transition-colors group-hover/media:bg-overlay/70",
-              item.kind === "image" &&
-                "absolute top-2 right-2 opacity-0 group-hover/media:opacity-100 group-hover/quote:opacity-100 group-focus-visible/media:opacity-100",
-            )}
-          >
-            <Expand size={16} />
-          </span>
-        </>
-      )}
-    </a>
-  );
+  const ready = !!src && !failed;
   return (
     <>
-      {item.kind === "video" && src && !failed && (
+      {item.kind === "video" && ready && (
         <video
           src={src}
           poster={poster}
@@ -335,7 +393,35 @@ function MediaFrame({
           className="block size-full bg-overlay object-contain"
         />
       )}
-      {link}
+      <MediaPreviewLink
+        item={item}
+        ready={ready}
+        style={item.layout ? undefined : style}
+      >
+        {failed ? (
+          <span className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+            <ImageOff size={18} />{" "}
+            {item.label ||
+              t(($) => {
+                return $.artifacts.access.title;
+              })}
+          </span>
+        ) : !src ? (
+          <span className="grid h-full place-items-center text-muted-foreground">
+            <Loader2 className="animate-spin" size={18} />
+          </span>
+        ) : (
+          item.kind === "image" && (
+            <GalleryImage
+              item={item}
+              selection={selection}
+              src={src}
+              placeholder={placeholder}
+              crop={crop && !item.layout}
+            />
+          )
+        )}
+      </MediaPreviewLink>
       <GalleryQuoteButton
         item={item}
         failed={failed}

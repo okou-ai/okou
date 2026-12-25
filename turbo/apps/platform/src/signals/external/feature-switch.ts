@@ -60,6 +60,9 @@ export const keepPanelOnNavigation$ = computed((get) => {
 export const imagePanelThumbnails$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePanelThumbnails];
 });
+export const imagePreviewModeEnabled$ = computed((get) => {
+  return get(loadedFeatureSwitches$)[FeatureSwitchKey.ImagePreviewMode];
+});
 export const localCodingAgents$ = computed((get) => {
   return get(loadedFeatureSwitches$)[FeatureSwitchKey.LocalCodingAgents];
 });
