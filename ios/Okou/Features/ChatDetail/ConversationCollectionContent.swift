@@ -140,10 +140,15 @@ final class ConversationCollectionContent<Content: View> {
         .id(row.id)
         .frame(width: measurement.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self, of: \.size.height) { [weak self] height in
-          observation.height = height
-          guard observation.cell?.representedRowID == row.id else { return }
-          self?.didObserveHeight(height, measurement)
+        .backgroundPreferenceValue(MessagePreparationPending.self) { [weak self] pending in
+          if !pending {
+            Color.clear
+              .onGeometryChange(for: CGFloat.self, of: \.size.height) { [weak self] height in
+                observation.height = height
+                guard observation.cell?.representedRowID == row.id else { return }
+                self?.didObserveHeight(height, measurement)
+              }
+          }
         }
         .frame(height: measurement.height, alignment: .topLeading)
         .environment(\.okouAvatarScrollActivity, scrollActivity)

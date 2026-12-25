@@ -98,8 +98,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         .map_err(|err| tracing::warn!(%err,"Desktop diagnostics unavailable"));
     #[cfg(target_os = "macos")]
     let _local_agent = {
-        ctx.local_agent
-            .set_hooks_health(crate::local_agent::hooks::inspect_hooks(&options.home));
+        crate::local_agent::hooks::refresh_health(ctx.local_agent.clone(), options.home.clone());
         crate::local_agent::server::listen(
             &crate::doctor::embedded_path(&options.home),
             ctx.local_agent.clone(),
@@ -270,8 +269,10 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             }
             ControlMessage::RefreshLocalAgentHooks => {
                 #[cfg(target_os = "macos")]
-                ctx.local_agent
-                    .set_hooks_health(crate::local_agent::hooks::inspect_hooks(&options.home));
+                crate::local_agent::hooks::refresh_health(
+                    ctx.local_agent.clone(),
+                    options.home.clone(),
+                );
             }
             ControlMessage::V3Presence { channel } => {
                 let (client, rx, task) = super::v3_presence::Client::start(channel);

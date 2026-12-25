@@ -89,21 +89,45 @@ final class ConversationCollectionPosition<Content: View> {
     return positions.min { $0.offset < $1.offset }
   }
 
-  func restoreReadingPosition(_ position: ConversationReadingPosition) {
-    guard let context = input() else { return }
+  private func readingOffset(
+    _ position: ConversationReadingPosition, in context: ConversationPositionInput<Content>
+  ) -> (y: CGFloat, isSharing: Bool)? {
     let collection = context.collection
-    let layout = context.layout
-    let displayedRows = context.displayedRows
     guard context.displayedWidth == collection.bounds.width,
       context.displayedCategory == context.traits.preferredContentSizeCategory,
       let index = context.indexPath(for: position.messageID),
       let id = context.dataSource.itemIdentifier(for: index),
-      let spacing = displayedRows[id]?.readingContentTopSpacing,
-      let frame = layout.layoutAttributesForItem(at: index)?.frame
-    else { return }
+      let spacing = context.displayedRows[id]?.readingContentTopSpacing,
+      let frame = context.layout.layoutAttributesForItem(at: index)?.frame
+    else { return nil }
+    let y = frame.minY + spacing - collection.adjustedContentInset.top - position.offset
+    return (y, context.displayedRows[id]?.isShareSelection == true)
+  }
+
+  func targetContentOffset(_ proposed: CGPoint) -> CGPoint {
+    guard let context = input() else { return proposed }
+    let collection = context.collection
     let insets = collection.adjustedContentInset
-    let requested = frame.minY + spacing - insets.top - position.offset
-    if displayedRows[id]?.isShareSelection == true {
+    let minimum = -insets.top
+    // During a batch the layout already has the new size while the scroll view can still
+    // have its old one.
+    let maximum = max(
+      minimum,
+      context.layout.collectionViewContentSize.height - collection.bounds.height
+        + insets.bottom)
+    if context.source.followsBottom { return CGPoint(x: proposed.x, y: maximum) }
+    guard let position = context.source.anchor.preservedPosition,
+      let requested = readingOffset(position, in: context)
+    else { return proposed }
+    return CGPoint(x: proposed.x, y: min(maximum, max(minimum, requested.y)))
+  }
+
+  func restoreReadingPosition(_ position: ConversationReadingPosition) {
+    guard let context = input(), let offset = readingOffset(position, in: context) else { return }
+    let requested = offset.y
+    let collection = context.collection
+    let insets = collection.adjustedContentInset
+    if offset.isSharing {
       // Hidden work/usage/follow-up rows can shorten the transcript below the
       // reader. Retain only the trailing room needed to avoid clamping them away.
       let maximum = max(
