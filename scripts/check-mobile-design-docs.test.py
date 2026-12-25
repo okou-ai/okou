@@ -367,6 +367,63 @@ class DesignDocsAuditTest(unittest.TestCase):
         self.assertNotIn("broken link target `/api/raw`", joined)
         self.assertNotIn("guide.md", joined)
 
+    def test_parses_commonmark_fences_and_angle_or_balanced_paren_links(self):
+        root = self.make_repo(
+            {
+                "mobile/design/README.md": "# Mobile design\n\n- [Sample](features/sample.md)\n",
+                "mobile/design/features/sample.md": (
+                    "# Sample\n\n"
+                    "- Code blocks start with\n"
+                    "  ```` ``` ````.\n"
+                    "- Broken [after inline ticks](missing.md) and `/api/secret`.\n\n"
+                    "````markdown\n"
+                    "```text\n"
+                    "## Ignored heading\n"
+                    "AuthenticatedWebActivity [example](ignored.md)\n"
+                    "```\n"
+                    "````\n\n"
+                    "````markdown\n"
+                    "```text\n"
+                    "unclosed inner example\n"
+                    "````\n\n"
+                    "Real prose [after unclosed inner](still-missing.md).\n\n"
+                    "~~~text\n"
+                    "## Ignored tilde heading\n"
+                    "AuthenticatedWebActivity /api/tilde\n"
+                    "~~~\n\n"
+                    "## Real section\n\n"
+                    "Valid [docs](<https://example.com/ref#set(int)>), "
+                    "[paren](https://example.com/v1_(beta)/api/x), "
+                    "[local](<sample.md#real-section>), "
+                    "[bad-anchor](<sample.md#ignored-heading>), "
+                    "[bad-tilde](sample.md#ignored-tilde-heading).\n"
+                ),
+            }
+        )
+        errors = audit.violations(root)
+        self.assertEqual(5, len(errors), errors)
+        joined = "\n".join(errors)
+        self.assertIn("mobile/design/features/sample.md:5: broken link target `missing.md`", joined)
+        self.assertIn(
+            "mobile/design/features/sample.md:5: disallowed raw route or app URL scheme `/api/`",
+            joined,
+        )
+        self.assertIn(
+            "mobile/design/features/sample.md:19: broken link target `still-missing.md`", joined
+        )
+        self.assertIn(
+            "mobile/design/features/sample.md:28: missing anchor `sample.md#ignored-heading`",
+            joined,
+        )
+        self.assertIn(
+            "mobile/design/features/sample.md:28: missing anchor `sample.md#ignored-tilde-heading`",
+            joined,
+        )
+        self.assertNotIn("ignored.md", joined)
+        self.assertNotIn("AuthenticatedWebActivity", joined)
+        self.assertNotIn("example.com", joined)
+        self.assertNotIn("real-section", joined)
+
     def test_main_accepts_explicit_root(self):
         root = self.make_repo(
             {

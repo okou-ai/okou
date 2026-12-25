@@ -10,7 +10,10 @@ MOBILE_DESIGN_REL = Path("mobile/design")
 RETIRED_ANDROID_DESIGN_REL = Path("android/design")
 
 
-LINK_RE = re.compile(r"(?<!!)\[((?:[^\[\]\n]|\n(?!\n))+)\]\(([^)\n]+)\)")
+LINK_RE = re.compile(
+    r"(?<!!)\[((?:[^\[\]\n]|\n(?!\n))+)\]\((<[^>\n]+>|(?:[^()\n]|\([^()\n]*\))+)\)"
+)
+FENCE_OPEN_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 SWITCH_VALUE_RE = re.compile(r'=\s*"([A-Za-z0-9_]+)"')
 
@@ -80,13 +83,7 @@ def markdown_anchors(text: str) -> set[str]:
     """Collect heading anchors from a Markdown document, ignoring fenced code blocks."""
     anchors: set[str] = set()
     counts: dict[str, int] = {}
-    in_fence = False
-    for line in text.splitlines():
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
-            continue
+    for line in _mask_fences(text).splitlines():
         match = HEADING_RE.match(line)
         if not match:
             continue
@@ -101,16 +98,26 @@ def markdown_anchors(text: str) -> set[str]:
 
 def _mask_fences(text: str) -> str:
     """Replace fenced code blocks (and fence lines) with empty lines, preserving line numbers."""
-    in_fence = False
+    fence_char = ""
+    fence_len = 0
     out: list[str] = []
     for line in text.splitlines():
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
+        if fence_char:
+            stripped = line.strip(" \t")
+            if len(stripped) >= fence_len and stripped == fence_char * len(stripped):
+                fence_char = ""
+                fence_len = 0
             out.append("")
-        elif in_fence:
-            out.append("")
-        else:
-            out.append(line)
+            continue
+        match = FENCE_OPEN_RE.match(line)
+        if match:
+            marker, info = match.group(1), match.group(2)
+            if marker[0] == "~" or "`" not in info:
+                fence_char = marker[0]
+                fence_len = len(marker)
+                out.append("")
+                continue
+        out.append(line)
     return "\n".join(out)
 
 
@@ -119,6 +126,7 @@ def _mask_inline_code(text: str) -> str:
     parts: list[str] = []
     i = 0
     n = len(text)
+    limit = -1
     while i < n:
         if text[i] != "`":
             next_tick = text.find("`", i)
@@ -131,8 +139,9 @@ def _mask_inline_code(text: str) -> str:
         while run_end < n and text[run_end] == "`":
             run_end += 1
         ticks = text[i:run_end]
-        para_end = text.find("\n\n", run_end)
-        limit = n if para_end == -1 else para_end
+        if run_end > limit:
+            para_end = text.find("\n\n", run_end)
+            limit = n if para_end == -1 else para_end
         close = run_end
         found = -1
         while close < limit:
@@ -185,7 +194,10 @@ def _iter_links(text: str):
     stripped = _mask_inline_code(_mask_fences(text))
     for match in LINK_RE.finditer(stripped):
         lineno = stripped.count("\n", 0, match.start()) + 1
-        yield lineno, match.group(2).strip()
+        target = match.group(2).strip()
+        if len(target) >= 2 and target[0] == "<" and target[-1] == ">":
+            target = target[1:-1].strip()
+        yield lineno, target
 
 
 def _check_links_in_file(
