@@ -45,14 +45,16 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -327,35 +329,38 @@ private class PredictiveSlideOffsetNode(
     }
 }
 
+private class SlideOverEdgeShadowBrushes(val widthPx: Float, val right: Brush, val left: Brush)
+
+private fun CacheDrawScope.slideOverEdgeShadowBrushes(): SlideOverEdgeShadowBrushes? {
+    val widthPx = SlideOverEdgeShadowWidth.toPx()
+    if (widthPx <= 0f) return null
+    return SlideOverEdgeShadowBrushes(
+        widthPx = widthPx,
+        right =
+            Brush.horizontalGradient(
+                colors = listOf(Color.Black, Color.Transparent),
+                startX = 0f,
+                endX = widthPx,
+            ),
+        left =
+            Brush.horizontalGradient(
+                colors = listOf(Color.Transparent, Color.Black),
+                startX = 0f,
+                endX = widthPx,
+            ),
+    )
+}
+
 private fun DrawScope.drawSlideOverEdgeShadow(
+    brushes: SlideOverEdgeShadowBrushes?,
     leadingRightEdge: Boolean,
-    shadowWidthPx: Float,
     alpha: Float,
 ) {
-    if (alpha <= 0f || shadowWidthPx <= 0f) return
-    val edgeColor = Color.Black.copy(alpha = alpha)
-    if (leadingRightEdge) {
-        drawRect(
-            brush =
-                Brush.horizontalGradient(
-                    colors = listOf(edgeColor, Color.Transparent),
-                    startX = size.width,
-                    endX = size.width + shadowWidthPx,
-                ),
-            topLeft = Offset(size.width, 0f),
-            size = Size(shadowWidthPx, size.height),
-        )
-    } else {
-        drawRect(
-            brush =
-                Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, edgeColor),
-                    startX = -shadowWidthPx,
-                    endX = 0f,
-                ),
-            topLeft = Offset(-shadowWidthPx, 0f),
-            size = Size(shadowWidthPx, size.height),
-        )
+    if (brushes == null || alpha <= 0f) return
+    val brush = if (leadingRightEdge) brushes.right else brushes.left
+    val left = if (leadingRightEdge) size.width else -brushes.widthPx
+    translate(left = left) {
+        drawRect(brush = brush, size = Size(brushes.widthPx, size.height), alpha = alpha)
     }
 }
 
@@ -511,16 +516,19 @@ private class OkouDecoratedScene<T : Any>(
                 // never paints over the newly entering destination.
                 isSupersededExiting -> Modifier.drawWithContent {}
                 predictiveTopProgress != null ->
-                    Modifier.drawBehind {
-                        if (!layerState.dragging || layerState.dragProgress > 0f) {
-                            drawRect(layerState.background)
-                            val progress = predictiveTopProgress.value
-                            if (progress > 0f && progress < 1f && !layerState.pulledDown) {
-                                drawSlideOverEdgeShadow(
-                                    leadingRightEdge = layerState.predictiveSlideSign() < 0,
-                                    shadowWidthPx = SlideOverEdgeShadowWidth.toPx(),
-                                    alpha = SlideOverEdgeShadowMaxAlpha * (1f - progress),
-                                )
+                    Modifier.drawWithCache {
+                        val edgeShadow = slideOverEdgeShadowBrushes()
+                        onDrawBehind {
+                            if (!layerState.dragging || layerState.dragProgress > 0f) {
+                                drawRect(layerState.background)
+                                val progress = predictiveTopProgress.value
+                                if (progress > 0f && progress < 1f && !layerState.pulledDown) {
+                                    drawSlideOverEdgeShadow(
+                                        brushes = edgeShadow,
+                                        leadingRightEdge = layerState.predictiveSlideSign() < 0,
+                                        alpha = SlideOverEdgeShadowMaxAlpha * (1f - progress),
+                                    )
+                                }
                             }
                         }
                     }
@@ -535,15 +543,18 @@ private class OkouDecoratedScene<T : Any>(
                         }
                     }
                 standardSlideTop && standardSlideAway != null ->
-                    Modifier.drawBehind {
-                        drawRect(layerState.background)
-                        val away = standardSlideAway.value
-                        if (away > 0.001f && away < 0.999f && !layerState.slideOverRises) {
-                            drawSlideOverEdgeShadow(
-                                leadingRightEdge = layerState.slideOverLeadingRightEdge,
-                                shadowWidthPx = SlideOverEdgeShadowWidth.toPx(),
-                                alpha = SlideOverEdgeShadowMaxAlpha * (1f - away),
-                            )
+                    Modifier.drawWithCache {
+                        val edgeShadow = slideOverEdgeShadowBrushes()
+                        onDrawBehind {
+                            drawRect(layerState.background)
+                            val away = standardSlideAway.value
+                            if (away > 0.001f && away < 0.999f && !layerState.slideOverRises) {
+                                drawSlideOverEdgeShadow(
+                                    brushes = edgeShadow,
+                                    leadingRightEdge = layerState.slideOverLeadingRightEdge,
+                                    alpha = SlideOverEdgeShadowMaxAlpha * (1f - away),
+                                )
+                            }
                         }
                     }
                 standardSlideUnderlay && standardSlideAway != null ->
