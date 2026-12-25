@@ -126,9 +126,10 @@ is recorded here or in
   - **Segmented list groups:** Artifacts, Conversation resources, archive and
     SQLite directory rows, Find messages, Connector firewall permissions,
     Computers `My active chats`, and Chat automations use Material 3
-    `SegmentedListItem` grouped by semantic section (Workflows, Connectors, and
-    Computers catalogs use standalone `CardFill` cards `8dp` apart, and Open
-    source licenses uses an inset grouped card):
+    `SegmentedListItem` grouped by semantic section (Workflows and Connectors
+    catalogs use standalone `CardFill` cards `8dp` apart, Computers uses
+    standalone `CardFill` cards `10dp` apart, and Open source licenses uses an
+    inset grouped card):
     - Inset outer card edges `16dp` horizontally from the content column
       (aligning with the search bar, leading filter chip, and section headings;
       inner text starts at `32dp`).
