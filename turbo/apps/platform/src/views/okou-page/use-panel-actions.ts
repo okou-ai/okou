@@ -17,14 +17,13 @@ export function useClosePanel(close$: Command<void, [AbortSignal]>) {
   };
 }
 
-export function useTogglePanelFullscreen<Args extends unknown[]>(
-  toggle$: Command<Promise<void>, [...Args, AbortSignal]>,
-  ...args: Args
+export function usePanelLayoutAction(
+  action$: Command<Promise<void>, [AbortSignal]>,
 ) {
-  const toggle = useSet(toggle$);
+  const action = useSet(action$);
   const view = useViewSignal();
   const page = useGet(pageSignal$);
   return () => {
-    detach(toggle(...args, AbortSignal.any([view, page])), Reason.DomCallback);
+    detach(action(AbortSignal.any([view, page])), Reason.DomCallback);
   };
 }

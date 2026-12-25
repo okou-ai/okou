@@ -174,6 +174,7 @@
       "markdownExportFailed": "エクスポートに失敗しました。形式を選んで再試行してください。",
       "more": "その他のアーティファクトアクション",
       "nextImage": "次の画像アーティファクト",
+      "openDialog": "ダイアログで開く",
       "openNewTab": "新しいタブで開く",
       "openSplitView": "分割ビューで開く",
       "previousImage": "前の画像アーティファクト",

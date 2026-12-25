@@ -1,8 +1,8 @@
-import { useTogglePanelFullscreen } from "./use-panel-actions.ts";
 import {
-  imagePreviewFullscreen$,
-  toggleImagePreviewFullscreen$,
+  imagePreviewDialog$,
+  toggleImagePreviewMode$,
 } from "../../signals/image-preview-mode.ts";
+import { usePanelLayoutAction } from "./use-panel-actions.ts";
 import type { ToolPanel } from "../../signals/chat-page/tool-panel.ts";
 import { ArtifactPreviewContent } from "./artifact-preview-content.tsx";
 import type { ArtifactDeletionOrigin } from "../../signals/artifact-deletion-origin.ts";
@@ -11,7 +11,7 @@ import { ArtifactPreviewActionGroup } from "./artifact-preview-action-group.tsx"
 import { ArtifactDiagramLightbox } from "../components/artifact-diagram-lightbox.tsx";
 import type { ReactNode } from "react";
 import { SidebarFullscreenAction } from "./sidebar-fullscreen-action.tsx";
-import { ArrowLeft, ExternalLink, X } from "lucide-react";
+import { AppWindow, ArrowLeft, Columns2, ExternalLink, X } from "lucide-react";
 import { useGet, useLoadable, useSet } from "ccstate-react";
 import {
   currentHostedSiteUrl,
@@ -73,7 +73,9 @@ type ArtifactSidebarContentProps = {
   actionsPending?: boolean;
   artifactId?: string;
   artifactKind?: ChatThreadArtifactFile["artifactKind"];
+  artifactRef: ArtifactRef;
   readOwner$?: ArtifactDownloadSyncTarget["readOwner$"];
+  fullscreenState: ArtifactSidebarFullscreenState;
   imageCanvasSignals: ZoomableImageCanvasSignals;
   imageNavigation?: ArtifactImageNavigationActions;
   imagePosition?: string;
@@ -88,13 +90,7 @@ type ArtifactSidebarContentProps = {
   syncTarget?: ArtifactDownloadSyncTarget;
   text$?: TextPreviewComputed;
   threadId?: string;
-} & (
-  | {
-      artifactRef: ArtifactRef;
-      fullscreenState: ArtifactSidebarFullscreenState;
-    }
-  | { artifactRef: ArtifactRef & { kind: "image" }; fullscreenState?: never }
-);
+};
 
 export function ArtifactSidebar({
   artifactRef,
@@ -154,20 +150,6 @@ function useMarkdownArtifactSelection(
   return splitView && !fullscreen ? selection : undefined;
 }
 
-// Galleries, individual attachments and library images share one choice.
-function useArtifactFullscreen(
-  kind: ArtifactRef["kind"],
-  canvas: ZoomableImageCanvasSignals,
-  panel: ArtifactSidebarFullscreenState | undefined,
-): ArtifactSidebarFullscreenState {
-  const active = useGet(imagePreviewFullscreen$);
-  const toggle = useTogglePanelFullscreen(
-    toggleImagePreviewFullscreen$,
-    canvas,
-  );
-  return kind === "image" || !panel ? { active, toggle } : panel;
-}
-
 export function ArtifactSidebarContent({
   viewerOnly = false,
   actionsPending = false,
@@ -190,13 +172,9 @@ export function ArtifactSidebarContent({
   text$,
   threadId,
 }: ArtifactSidebarContentProps) {
-  const { active: fullscreen, toggle: toggleFullscreen } =
-    useArtifactFullscreen(
-      artifactRef.kind,
-      imageCanvasSignals,
-      fullscreenState,
-    );
+  const fullscreen = fullscreenState.active;
   const selection = useMarkdownArtifactSelection(markdownSelection, fullscreen);
+  const toggleFullscreen = fullscreenState.toggle;
   // A new selection can resolve its name before its media and download URL.
   // Never pair that name with a previous document's resolved URLs.
   const resource = useLoadable(
@@ -389,6 +367,33 @@ function ArtifactSidebarHeader({
   );
 }
 
+function ImagePreviewModeButton() {
+  const { t } = useTranslation();
+  const dialog = useGet(imagePreviewDialog$);
+  const toggle = usePanelLayoutAction(toggleImagePreviewMode$);
+  const label = dialog
+    ? t(($) => {
+        return $.artifacts.actions.openSplitView;
+      })
+    : t(($) => {
+        return $.artifacts.actions.openDialog;
+      });
+  return (
+    <Button
+      showTooltip
+      tooltipSide="bottom"
+      type="button"
+      aria-label={label}
+      onClick={toggle}
+      variant="quiet"
+      size="icon-sm"
+      className="hidden xl:inline-flex"
+    >
+      {dialog ? <Columns2 size={16} /> : <AppWindow size={16} />}
+    </Button>
+  );
+}
+
 function ArtifactSidebarActions({
   actionsPending,
   artifactId,
@@ -448,6 +453,7 @@ function ArtifactSidebarActions({
           />
         )}
         <ArtifactActionSeparator />
+        {kind === "image" && !fullscreen && <ImagePreviewModeButton />}
         <SidebarFullscreenAction
           testId="artifact-sidebar-fullscreen-toggle"
           fullscreen={fullscreen}

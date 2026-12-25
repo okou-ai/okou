@@ -876,12 +876,14 @@ async function gallery() {
   return owner;
 }
 
-test("an uploaded photo and a library image share the fullscreen choice across page reloads", async () => {
+test("an uploaded photo and a library image share the dialog choice across page reloads", async () => {
   twoImageChat();
   const photo = await openFirstPhoto();
-  click(await findNamedButton("Enter fullscreen", photo));
-  await findNamedButton("Exit fullscreen", photo);
-  click(await findNamedButton("Close artifact", photo));
+  click(await findNamedButton("Open in dialog", photo));
+  const dialog = await screen.findByRole("dialog", {
+    name: "quay.png preview",
+  });
+  click(await findNamedButton("Close artifact", dialog));
   await waitFor(() => {
     expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   });
@@ -892,13 +894,15 @@ test("an uploaded photo and a library image share the fullscreen choice across p
     context: createTestRuntime(context),
     path: "/artifacts?pnl_type=artifact&pnl_artifactId=" + artifactId,
   });
-  const image = await screen.findByTestId("artifact-sidebar");
+  const image = await screen.findByRole("dialog", {
+    name: filename + " preview",
+  });
   await expect(
-    findNamedButton("Exit fullscreen", image),
+    findNamedButton("Open in split view", image),
   ).resolves.toBeEnabled();
 });
 
-test("image previews remember fullscreen and returning to the sidebar across openings", async () => {
+test("image previews remember the dialog and returning to the sidebar across openings", async () => {
   const first = artifactFile("first.png", { contentType: "image/png" });
   await openMessageFile(context, first, {
     relatedFiles: [
@@ -907,9 +911,20 @@ test("image previews remember fullscreen and returning to the sidebar across ope
       artifactFile("third.png", { contentType: "image/png" }),
     ],
   });
-  click(await findNamedButton("Enter fullscreen"));
-  await findNamedButton("Exit fullscreen");
-  click(await findNamedButton("Close artifact"));
+  click(await findNamedButton("Open in dialog"));
+  const dialog = await screen.findByRole("dialog", {
+    name: "first.png preview",
+  });
+  expect(dialog).toHaveAttribute("data-mode", "windowed");
+  click(await findNamedButton("Enter fullscreen", dialog));
+  await waitFor(() => {
+    expect(dialog).toHaveAttribute("data-mode", "fullscreen");
+  });
+  click(await findNamedButton("Exit fullscreen", dialog));
+  await waitFor(() => {
+    expect(dialog).toHaveAttribute("data-mode", "windowed");
+  });
+  await userEvent.keyboard("{Escape}");
   await waitFor(() => {
     expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
   });
@@ -922,9 +937,12 @@ test("image previews remember fullscreen and returning to the sidebar across ope
   click(await findNamedButton("Close artifact", report));
 
   click(await findNamedLink("second.png"));
-  await screen.findByRole("group", { name: "second.png preview" });
-  click(await findNamedButton("Exit fullscreen"));
-  await findNamedButton("Enter fullscreen");
+  const second = await screen.findByRole("dialog", {
+    name: "second.png preview",
+  });
+  click(await findNamedButton("Open in split view", second));
+  await findNamedButton("Open in dialog");
+  expect(second).not.toBeInTheDocument();
   click(await findNamedButton("Close artifact"));
   await waitFor(() => {
     expect(screen.queryByTestId("artifact-sidebar")).toBeNull();
@@ -932,7 +950,10 @@ test("image previews remember fullscreen and returning to the sidebar across ope
 
   click(await findNamedLink("third.png"));
   await screen.findByRole("group", { name: "third.png preview" });
-  expect(getNamedButton("Enter fullscreen")).toBeEnabled();
+  expect(getNamedButton("Open in dialog")).toBeEnabled();
+  expect(
+    screen.queryByRole("dialog", { name: "third.png preview" }),
+  ).toBeNull();
 });
 
 test("a single image has no thumbnail strip or navigation buttons", async () => {

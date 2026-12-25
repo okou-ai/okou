@@ -1,3 +1,7 @@
+import { imagePreviewDialog$ } from "../../signals/image-preview-mode.ts";
+import { artifactDetailPreview } from "../../signals/artifacts-page/artifact-catalog-preview.ts";
+import { closeArtifactCatalogPreview$ } from "../../signals/artifacts-page/artifact-catalog-signals.ts";
+import type { ZoomableImageCanvasSignals } from "../../signals/zoomable-image-canvas.ts";
 import { useClosePanel } from "./use-panel-actions.ts";
 import { ArtifactCatalogSidebar } from "../artifacts-page/artifact-catalog-sidebar.tsx";
 import { artifactCatalogSidebar } from "../../signals/artifacts-page/artifact-catalog-instance.ts";
@@ -21,7 +25,10 @@ import { gitProjectId$ } from "../../signals/projects/project-git.ts";
 import { sideChatVisible$ } from "../../signals/chat-page/chat-thread-pane-state.ts";
 import { remotePanel$ } from "../../signals/remote-node.ts";
 import { ImagePanel } from "./image-panel.tsx";
-import { imagePanel$ } from "../../signals/chat-page/image-panel.ts";
+import {
+  imagePanel$,
+  imagePanelCanvas,
+} from "../../signals/chat-page/image-panel.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
 import { ProjectDialogs } from "../projects/project-dialogs.tsx";
@@ -36,7 +43,7 @@ import { useGet, useSet, useLastLoadable, useLoadable } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import { Share2, UserPlus } from "lucide-react";
 import type { RouteKey } from "../../signals/route-paths.ts";
-import { Button, cn } from "@okouai/ui";
+import { Button, cn, Dialog, DialogContent } from "@okouai/ui";
 import {
   ChatListColumn,
   Sidebar,
@@ -359,6 +366,140 @@ export function Workspace({
     </PageLayout>
   );
 }
+function ImagePreviewDialog({
+  children,
+  filename,
+  fullscreen,
+  canvas,
+  onClose,
+}: {
+  children: ReactNode;
+  filename: string;
+  fullscreen: boolean;
+  canvas: ZoomableImageCanvasSignals;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const focusImage = useSet(canvas.focusNavigationOwner$);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          onClose();
+        }
+      }}
+    >
+      <DialogContent
+        aria-label={t(
+          ($) => {
+            return $.artifacts.preview.dialogLabel;
+          },
+          { filename },
+        )}
+        showCloseButton={false}
+        initialFocus={() => {
+          focusImage();
+          return false;
+        }}
+        maxWidth={1120}
+        height={720}
+        surface="canvas"
+        mode={fullscreen ? "fullscreen" : "windowed"}
+        scrollable={false}
+        contentClassName="flex flex-col gap-0 p-0"
+      >
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function imageDialogPanel(
+  content: ReactNode,
+  filename: string,
+  fullscreen: boolean,
+  canvas: ZoomableImageCanvasSignals,
+  onClose: () => void,
+): WorkspacePanel {
+  return {
+    open: true,
+    overlay: true,
+    content: (
+      <ImagePreviewDialog
+        filename={filename}
+        fullscreen={fullscreen}
+        canvas={canvas}
+        onClose={onClose}
+      >
+        {content}
+      </ImagePreviewDialog>
+    ),
+  };
+}
+
+function useGalleryPanel() {
+  const dialog = useGet(imagePreviewDialog$);
+  const image = useGet(imagePanel$);
+  const close = useClosePanel(closeWorkspacePanel$);
+  if (image) {
+    const content = <ImagePanel panel={image} />;
+    return dialog
+      ? imageDialogPanel(
+          content,
+          image.current?.filename ?? "",
+          image.fullscreen,
+          imagePanelCanvas,
+          close,
+        )
+      : { open: true, fullscreen: image.fullscreen, content };
+  }
+  return undefined;
+}
+
+function usePanelImageFilename() {
+  const tools = useGet(toolPanel$);
+  const target = useGet(tools?.panel.target$ ?? emptyTarget$);
+  const detail = useLoadable(
+    tools?.panel.artifactCatalog.selectedArtifactDetail$ ??
+      artifactCatalogSidebar.detail$,
+  );
+  const ref =
+    target?.type === "artifact" && target.source.kind === "attachment"
+      ? target.source.ref
+      : detail.state === "hasData" && detail.data
+        ? artifactDetailPreview(detail.data)
+        : undefined;
+  return ref?.kind === "image" ? ref.filename : undefined;
+}
+
+function useImageDialogPanel(panel: WorkspacePanel | undefined) {
+  const gallery = useGalleryPanel();
+  const dialog = useGet(imagePreviewDialog$);
+  const tools = useGet(toolPanel$);
+  const filename = usePanelImageFilename();
+  const library = useGet(artifactCatalogSidebar.open$);
+  const libraryFullscreen = useGet(artifactCatalogSidebar.fullscreen$);
+  const closeArtifact = useClosePanel(
+    library
+      ? closeArtifactCatalogPreview$
+      : (tools?.panel.close$ ?? closeWorkspacePanel$),
+  );
+  if (gallery) {
+    return gallery;
+  }
+  if (!dialog || !panel?.open || !filename) {
+    return panel;
+  }
+  return imageDialogPanel(
+    panel.content,
+    filename,
+    library ? libraryFullscreen : Boolean(panel.fullscreen),
+    tools?.panel.imageCanvas ?? artifactCatalogSidebar.imageCanvas,
+    closeArtifact,
+  );
+}
+
 function useWorkspacePanel(): WorkspacePanel {
   const tools = useGet(toolPanel$);
   const attachment = useLoadable(toolAttachment$);
@@ -457,7 +598,7 @@ function PageLayout({
 }) {
   const pwaNavigation = useGet(mobileChatViewport$);
   const chatListVisible = useGet(pwaChatListVisible$);
-  const image = useGet(imagePanel$);
+  const workspacePanel = useImageDialogPanel(panel);
   const activeRoute = useGet(activeRoute$);
 
   const agentChatPage = activeRoute === "home";
@@ -487,15 +628,7 @@ function PageLayout({
   return (
     <PageFrame
       sidebar={sidebar}
-      panel={
-        image
-          ? {
-              open: true,
-              fullscreen: image.fullscreen,
-              content: <ImagePanel panel={image} />,
-            }
-          : panel
-      }
+      panel={workspacePanel}
       header={workspaceHeader}
       footer={workspaceFooter}
       pwaNavigation={pwaNavigation}
