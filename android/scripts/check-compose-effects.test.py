@@ -747,11 +747,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
             "fun Deck() { rememberInfiniteTransition(label = \"deck\") }\n",
         )
         self.main_source(
-            "designsystem/components/statusandfeedback/OkouLoadingMark.kt",
-            "fun Mark() { rememberInfiniteTransition(label = \"mark\") }\n",
-            module="core/ui",
-        )
-        self.main_source(
             "SafeAnimation.kt",
             "import androidx.compose.runtime.*\n"
             "import androidx.compose.animation.core.*\n"

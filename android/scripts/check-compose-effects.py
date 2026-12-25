@@ -203,7 +203,6 @@ INFINITE_ANIMATION_ALLOWED = frozenset(
         # Debug catalog specimen clock.
         Path("app/src/debug/kotlin/ai/okou/android/designsystem/catalog/CatalogStatusAndFeedback.kt"),
         Path("app/src/main/kotlin/ai/okou/android/foryou/ForYouDeck.kt"),
-        Path("core/ui/src/main/kotlin/ai/okou/android/designsystem/components/statusandfeedback/OkouLoadingMark.kt"),
     }
 )
 
