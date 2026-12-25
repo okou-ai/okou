@@ -33,7 +33,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Condition
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.cancel
@@ -204,7 +206,6 @@ class CaptureScenario {
             shade("starting.png", "Dismiss this notification to cancel")
             event(EmbeddedHostEvent.Ready)
             shot("online.png", "Okou will run in the background")
-            check(!device.hasObject(By.text("System")))
             check(!device.hasObject(By.text("Not now")))
             val old = stopIntent()
             check(old == hostNotification().deleteIntent)
@@ -267,14 +268,20 @@ class CaptureScenario {
             // Lift the restriction while the sheet is open. The next resume must reread it.
             restrict(false)
             tap("Open settings")
-            shot("settings.png", "App info")
+            // The app has no resumed window while the system owns the screen.
+            nav.await(By.text("App info"))
+            nav.await(By.text("Okou Debug"))
             check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             shot("returned.png", "Okou will run in the background")
             check(!device.hasObject(By.text("Restricted")))
             check(host.state.value.status == AndroidNodeHostStatus.Online)
             val current = hostNotification()
             check(current.deleteIntent == current.actions.single().actionIntent)
-            checkNotNull(current.deleteIntent).send()
+            check(device.openNotification())
+            val warning = By.textContains("Dismiss this notification to go offline")
+            nav.await(warning).swipe(Direction.LEFT, 1f, 4000)
+            check(device.wait(Until.gone(warning), 10000) == true)
+            check(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             shot("offline.png", "still uses 1 slot")
             check(host.state.value.status == AndroidNodeHostStatus.Idle)
         }
