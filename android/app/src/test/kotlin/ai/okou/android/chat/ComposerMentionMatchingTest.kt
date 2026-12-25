@@ -313,6 +313,68 @@ internal class ComposerMentionMatchingTest {
     }
 
     @Test
+    fun slashMatchingPreservesShortQueriesDigitRunsUnicodeAndCaseFoldBounds() {
+        val snapshot =
+            ComposerWorkflowCatalogSnapshot(
+                listOf(
+                    workflowItem("release"),
+                    workflowItem("pre-release"),
+                    workflowItem("r-e-l-e-a-s-e"),
+                    workflowItem("v123"),
+                    workflowItem("v-123-check"),
+                    workflowItem("v1-23"),
+                    workflowItem("v-1-2-3"),
+                    workflowItem("a-\uD83D\uDE80-b"),
+                    workflowItem("\u0130-rel"),
+                    workflowItem("\u0130-r-e-l"),
+                ),
+            )
+
+        val shortQuery = snapshot.candidates("re").rows
+        assertEquals(
+            listOf(
+                Triple("release", 1, listOf(0..1)),
+                Triple("pre-release", 2, listOf(1..2)),
+                Triple("\u0130-rel", 2, emptyList<IntRange>()),
+            ),
+            shortQuery.map { Triple(it.name, it.rank, it.ranges) },
+        )
+
+        val digitRuns = snapshot.candidates("v123").rows
+        assertEquals(
+            listOf(
+                Triple("v123", 0, listOf(0..3)),
+                Triple("v-123-check", 3, listOf(0..0, 2..4)),
+            ),
+            digitRuns.map { Triple(it.name, it.rank, it.ranges) },
+        )
+
+        val supplementary = snapshot.candidates("a\uD83D\uDE80b").rows
+        assertEquals(
+            listOf(Triple("a-\uD83D\uDE80-b", 3, listOf(0..0, 2..3, 5..5))),
+            supplementary.map { Triple(it.name, it.rank, it.ranges) },
+        )
+
+        val utf16Threshold = snapshot.candidates("a\uD83D\uDE80").rows
+        assertEquals(
+            listOf(Triple("a-\uD83D\uDE80-b", 3, listOf(0..0, 2..3))),
+            utf16Threshold.map { Triple(it.name, it.rank, it.ranges) },
+        )
+
+        val expandedCase = snapshot.candidates("rel").rows
+        assertEquals(
+            listOf(
+                Triple("release", 1, listOf(0..2)),
+                Triple("pre-release", 2, listOf(4..6)),
+                Triple("\u0130-rel", 2, emptyList()),
+                Triple("r-e-l-e-a-s-e", 3, listOf(0..0, 2..2, 4..4)),
+                Triple("\u0130-r-e-l", 3, emptyList()),
+            ),
+            expandedCase.map { Triple(it.name, it.rank, it.ranges) },
+        )
+    }
+
+    @Test
     fun workflowOverlayStaysOpenWhenItsComposerResizesOrAnOlderComposerDisposes() {
         val overlay = ComposerWorkflowOverlay()
         val first = Any()

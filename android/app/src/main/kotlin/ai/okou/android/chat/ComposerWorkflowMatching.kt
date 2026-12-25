@@ -66,7 +66,20 @@ internal interface ComposerWorkflowCatalog {
 
 internal data class WorkflowToken(val range: TextRange, val query: String)
 
-private val fuzzyParts = Regex("[0-9]+|[^0-9]")
+private val fuzzyPartPattern = Regex("[0-9]+|[^0-9]")
+
+internal class SlashQuery(query: String) {
+    val term: String = query.trim().removePrefix("/").lowercase()
+    private var cachedFuzzyParts: List<String>? = null
+
+    fun fuzzyParts(): List<String> =
+        cachedFuzzyParts
+            ?: fuzzyPartPattern
+                .findAll(term)
+                .map { it.value }
+                .toList()
+                .also { cachedFuzzyParts = it }
+}
 
 internal fun TextFieldState.activeWorkflowToken(
     mentions: List<ComposerInlineMention>,
@@ -210,14 +223,20 @@ internal fun ComposerWorkflowCatalogSnapshot?.slashCandidates(
     query: String,
     skills: ComposerSkills?,
     order: SlashOrder = SlashOrder.Ranked,
+): WorkflowCandidates = slashCandidates(SlashQuery(query), skills, order)
+
+internal fun ComposerWorkflowCatalogSnapshot?.slashCandidates(
+    query: SlashQuery,
+    skills: ComposerSkills?,
+    order: SlashOrder = SlashOrder.Ranked,
 ): WorkflowCandidates {
     val commands = this?.candidates(query) ?: WorkflowCandidates()
     if (skills !is ComposerSkills.Loaded) return commands.copy(skills = skills, order = order)
-    val term = query.trim().removePrefix("/").lowercase()
+    val term = query.term
     val matches =
         skills.skills
             .mapNotNull { skill ->
-                val hit = slashHit(skill.target.name, term)
+                val hit = slashHit(skill.target.name, query)
                 if (hit != null) SkillMatch(skill, hit.ranges, hit.rank)
                 else if (skill.description?.contains(term, ignoreCase = true) == true)
                     SkillMatch(skill, emptyList(), 3)
@@ -235,8 +254,11 @@ internal fun ComposerWorkflowCatalogSnapshot?.slashCandidates(
     }
 }
 
-internal fun ComposerWorkflowCatalogSnapshot.candidates(query: String): WorkflowCandidates {
-    val term = query.trim().removePrefix("/").lowercase()
+internal fun ComposerWorkflowCatalogSnapshot.candidates(query: String): WorkflowCandidates =
+    candidates(SlashQuery(query))
+
+private fun ComposerWorkflowCatalogSnapshot.candidates(query: SlashQuery): WorkflowCandidates {
+    val term = query.term
     val nameOrder = compareBy<WorkflowMatch> { it.workflow.name }.thenBy { it.workflow.id }
     if (term.isEmpty()) {
         val sorted = workflows.map { WorkflowMatch(it, emptyList(), 0) }.sortedWith(nameOrder)
@@ -246,7 +268,7 @@ internal fun ComposerWorkflowCatalogSnapshot.candidates(query: String): Workflow
     }
     val order = recent.withIndex().associate { it.value to it.index }
     val matches = workflows.mapNotNull { item ->
-        val hit = slashHit(item.name, term)
+        val hit = slashHit(item.name, query)
         if (hit != null) WorkflowMatch(item, hit.ranges, hit.rank)
         else if (
             item.displayName?.contains(term, ignoreCase = true) == true ||
@@ -267,35 +289,47 @@ internal fun ComposerWorkflowCatalogSnapshot.candidates(query: String): Workflow
 
 private data class SlashHit(val ranges: List<IntRange>, val rank: Int)
 
-private fun slashHit(label: String, term: String): SlashHit? {
+private fun slashHit(label: String, query: SlashQuery): SlashHit? {
+    val term = query.term
     if (term.isEmpty()) return SlashHit(emptyList(), 0)
     val name = label.lowercase()
     val hit = name.indexOf(term)
+    if (hit >= 0) {
+        val rank =
+            when {
+                name == term -> 0
+                hit == 0 -> 1
+                else -> 2
+            }
+        val ranges =
+            if (name.length == label.length) listOf(hit until hit + term.length) else emptyList()
+        return SlashHit(ranges, rank)
+    }
+    if (term.length < 3) return null
     val ranges =
-        when {
-            hit >= 0 -> listOf(hit until hit + term.length)
-            term.length >= 3 -> fuzzyWorkflowRanges(name, term)
-            else -> emptyList()
-        }
-    val rank =
-        when {
-            name == term -> 0
-            hit == 0 -> 1
-            hit > 0 -> 2
-            ranges.isNotEmpty() -> 3
-            else -> return null
-        }
-    return SlashHit(ranges.takeIf { name.length == label.length }.orEmpty(), rank)
+        fuzzyWorkflowRanges(name, query.fuzzyParts(), collectRanges = name.length == label.length)
+            ?: return null
+    return SlashHit(ranges, 3)
 }
 
-private fun fuzzyWorkflowRanges(name: String, term: String): List<IntRange> {
+private fun fuzzyWorkflowRanges(
+    name: String,
+    parts: List<String>,
+    collectRanges: Boolean,
+): List<IntRange>? {
     var offset = 0
-    val ranges = mutableListOf<IntRange>()
-    for (part in fuzzyParts.findAll(term)) {
-        val start = name.indexOf(part.value, offset)
-        if (start < 0) return emptyList()
-        offset = start + part.value.length
-        ranges.add(start until offset)
+    for (index in parts.indices) {
+        val part = parts[index]
+        val start = name.indexOf(part, offset)
+        if (start < 0) return null
+        offset = start + part.length
     }
-    return ranges
+    if (!collectRanges) return emptyList()
+    offset = 0
+    return List(parts.size) { index ->
+        val part = parts[index]
+        val start = name.indexOf(part, offset)
+        offset = start + part.length
+        start until offset
+    }
 }
