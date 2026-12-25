@@ -32,7 +32,7 @@ PRS_JSON=$(
     --state open \
     --head release-please--branches--main \
     --base main \
-    --limit 10 \
+    --limit 100 \
     --json number,state,isCrossRepository,headRefOid,headRefName,baseRefOid,baseRefName
 )
 OPEN_PRS_JSON=$(
@@ -134,11 +134,24 @@ printf '%s\n' "$RELEASE_VALIDATION_OUTPUT"
 echo "Release Please workspace coverage passed for exact head $PR_HEAD"
 
 # Publish decisions only for the open revision whose complete diff and inputs we read.
-current_pr=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefOid)
-if [ "$(jq -er .state <<<"$current_pr")" != OPEN ] || [ "$(jq -er .headRefOid <<<"$current_pr")" != "$PR_HEAD" ]; then
-  echo "Release PR changed or is no longer open; leave its new revision to the next refresh."
-  exit 0
-fi
+ensure_release_pr_still_open() {
+  local phase_note=${1:-}
+  local current_pr current_state current_head
+
+  current_pr=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefOid)
+  current_state=$(jq -er '.state | select(type == "string" and length > 0)' <<<"$current_pr")
+  current_head=$(jq -er '.headRefOid | select(type == "string" and test("^[0-9a-f]{40}$"))' <<<"$current_pr")
+  if [ "$current_state" != OPEN ] || [ "$current_head" != "$PR_HEAD" ]; then
+    if [ -n "$phase_note" ]; then
+      echo "Release PR changed or is no longer open ${phase_note}; leave its new revision to the next refresh."
+    else
+      echo "Release PR changed or is no longer open; leave its new revision to the next refresh."
+    fi
+    exit 0
+  fi
+}
+
+ensure_release_pr_still_open
 
 # Bot updates do not trigger pull_request CI. Metadata can reuse actual tests
 # from a main ancestor; other changes retain native validation on this head.
@@ -163,11 +176,7 @@ if [ "$native_needed" = true ]; then
       evidence_url=$(jq -er .runUrl <<<"$decision")
       create_gate_check ci-gate-ios success "Release metadata verified against main tests" "Native test inputs match the successful main run at ${evidence_url}. The merge queue checks the pinned toolchain and lint. The archive publisher verifies the actual toolchain after merge."
     else
-      current_pr=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state,headRefOid)
-      if [ "$(jq -er .state <<<"$current_pr")" != OPEN ] || [ "$(jq -er .headRefOid <<<"$current_pr")" != "$PR_HEAD" ]; then
-        echo "Release PR changed or is no longer open before dispatch; leave its new revision to the next refresh."
-        exit 0
-      fi
+      ensure_release_pr_still_open "before dispatch"
       gh workflow run ios.yml --repo "$GITHUB_REPOSITORY" --ref "$release_branch"
       echo "Dispatched iOS validation for release PR head $PR_HEAD"
     fi

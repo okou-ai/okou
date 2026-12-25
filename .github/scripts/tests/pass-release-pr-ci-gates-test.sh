@@ -203,10 +203,14 @@ case "${1:-} ${2:-}" in
     fi
     ;;
   "pr view")
-    head=$MOCK_PR_HEAD
-    if [ "${3:-}" = 42 ]; then head=${MOCK_LIVE_HEAD:-$head}; fi
-    printf '{"number":42,"state":"%s","headRefOid":"%s","headRefName":"release-valid","baseRefOid":"%s","baseRefName":"main"}\n' \
-      "${MOCK_LIVE_STATE:-OPEN}" "$head" "$MOCK_MAIN_HEAD"
+    if [ -n "${MOCK_LIVE_JSON:-}" ]; then
+      printf '%s\n' "$MOCK_LIVE_JSON"
+    else
+      head=$MOCK_PR_HEAD
+      if [ "${3:-}" = 42 ]; then head=${MOCK_LIVE_HEAD:-$head}; fi
+      printf '{"number":42,"state":"%s","headRefOid":"%s","headRefName":"release-valid","baseRefOid":"%s","baseRefName":"main"}\n' \
+        "${MOCK_LIVE_STATE:-OPEN}" "$head" "$MOCK_MAIN_HEAD"
+    fi
     ;;
   "workflow run")
     printf '%s\n' "$*" >>"$MOCK_GH_LOG"
@@ -516,6 +520,12 @@ closed_midflight_output=$(MOCK_LIVE_STATE=MERGED MOCK_MAIN_IOS_PROOF=true run_ga
 }
 assert_contains "$closed_midflight_output" "Release PR changed or is no longer open"
 [ ! -s "$GH_LOG" ] || fail "release PR closed mid-flight must not publish checks"
+
+: >"$GH_LOG"
+if MOCK_LIVE_JSON='{}' MOCK_MAIN_IOS_PROOF=true run_gates "$IOS_METADATA_HEAD" >/dev/null 2>&1; then
+  fail "malformed live release PR refresh lookup must fail closed"
+fi
+[ ! -s "$GH_LOG" ] || fail "malformed live release PR refresh lookup must not publish checks"
 
 : >"$GH_LOG"
 if MOCK_IOS_LOOKUP_FAILURE=true run_gates "$IOS_METADATA_HEAD" >/dev/null 2>&1; then fail "an API failure must not be treated as absent validation"; fi
