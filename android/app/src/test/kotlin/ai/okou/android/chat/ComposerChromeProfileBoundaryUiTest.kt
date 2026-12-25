@@ -58,9 +58,9 @@ internal class ComposerChromeProfileBoundaryUiTest : ActivityFileFixture() {
                         currentProject = { null },
                     )
 
-                override fun containsProject(target: ComposerMentionTarget.Project) = false
+                override fun containsProject(target: MentionTarget.Project) = false
 
-                override fun containsChat(target: ComposerMentionTarget.Chat) = false
+                override fun containsChat(target: MentionTarget.Chat) = false
             }
         return ComposerMentions(
             directory = emptyDirectory,
