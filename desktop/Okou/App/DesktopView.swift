@@ -57,7 +57,12 @@ struct DesktopView: View {
           GeometryReader { geometry in
             ScrollView {
               VStack(spacing: 16) {
-                if model.ready {
+                if let setup = model.onboarding, !setup.finished {
+                  accountCard
+                  setupSteps(setup)
+                    .id(ObjectIdentifier(setup))
+                    .disabled(model.busy)
+                } else if model.ready {
                   hero(height: geometry.size.height - 20).frame(minHeight: 460)
                 } else {
                   accountCard
@@ -172,9 +177,29 @@ struct DesktopView: View {
       }
     }.padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
   }
+  @ViewBuilder
+  private func setupSteps(_ setup: DesktopOnboarding) -> some View {
+    if setup.step == .permissions && !model.permissionsReady {
+      permissionCard
+      HStack {
+        Button("Back") { setup.back() }
+        Spacer()
+      }
+    } else {
+      VStack(alignment: .leading, spacing: 14) {
+        switch setup.step {
+        case .subscription: kicker(2, "Subscription", ready: setup.hasSubscription)
+        case .project: kicker(3, "Project", ready: false)
+        case .permissions: kicker(4, "Permissions", ready: model.permissionsReady)
+        }
+        DesktopOnboardingView(model: model, setup: setup)
+      }
+      .padding(18).frame(maxWidth: .infinity, alignment: .leading).card()
+    }
+  }
   private var permissionCard: some View {
     VStack(alignment: .leading, spacing: 12) {
-      kicker(2, "Permissions", ready: model.permissionsReady)
+      kicker(model.onboarding?.finished == false ? 4 : 2, "Permissions", ready: model.permissionsReady)
       Text("Allow Okou to see and control your Mac").font(.system(size: 24, weight: .semibold))
       Text("This Mac will go online automatically. While online, Okou and people you grant desktop access can see and control it.")
         .foregroundStyle(.secondary)

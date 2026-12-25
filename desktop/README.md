@@ -5,6 +5,24 @@ later. The app hosts Computer Use and account/permission settings. Authenticatio
 uses Clerk's native macOS SDK; the app has no browser-login alternative, chat,
 PWA, MCP, filesystem sharing, or plugin runtime.
 
+## First Mac setup
+
+The `desktopOnboarding` Lab switch enables guided setup by default in staff
+workspaces. A Mac that has already shown its first connection guide continues
+to open Status. On a new installation, sign in and choose a workspace.
+
+1. **Connect** a Codex or Claude Code subscription in the browser, or skip
+   this step. Google AI appears when `_geminiAntigravity` is enabled.
+   Return to Desktop to complete the provider’s sign-in. This step does not
+   read credentials from local tools.
+2. Choose a project folder or skip it. Desktop remembers the choice for
+   this account and workspace across a macOS permission restart.
+3. Enable Accessibility and Screen Recording. Once this Mac is online,
+   **Open Okou** reuses a project for the same Mac and folder or creates one.
+   The browser opens the project composer, or Home if you skipped the
+   folder. Sign in to the same workspace in the browser if prompted.
+   You decide when to send the first message.
+
 ## Native remote desktop
 
 When the signed Mac app is online and has both Screen Recording and
