@@ -238,6 +238,37 @@ internal constructor(
     private val state = mutable.asStateFlow()
     private val cards = ConversationCardTracker<ElicitationReceiptKey>(scope)
     private var retired = false
+    private val statusReads =
+        InputStatusReads<ElicitationReceiptKey>(
+            scope = scope,
+            history = history,
+            canRead = ::canReadStatus,
+            read = { key -> continuation.observeInput(key.threadId, key.requestId) },
+            onSuccess = { key, observed ->
+                setEntry(
+                    key,
+                    observed.disposition?.toFollowupState() ?: effectiveEntry(key),
+                    readStatus = ElicitationReadStatus.Pending,
+                )
+            },
+            onFailure = { key, unavailable ->
+                if (unavailable) {
+                    setEntry(
+                        key,
+                        FollowupState.Idle,
+                        readStatus = ElicitationReadStatus.Unavailable,
+                    )
+                } else if (state.value.readStatuses[key] != ElicitationReadStatus.Unavailable) {
+                    setEntry(
+                        key,
+                        effectiveEntry(key),
+                        readStatus = ElicitationReadStatus.LoadFailed,
+                    )
+                }
+            },
+            onSessionFailure = onSessionFailure,
+            onFinish = { key -> if (!retired) prune(key) },
+        )
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
@@ -400,59 +431,23 @@ internal constructor(
         if (retired) return
         val key = request.receiptKey
         if (cards.deactivate(key)) {
-            if ((state.value.entries[key] ?: FollowupState.Idle).canSend) {
-                if (cards.cancel(key) && key.member) clearMemberLoading(key)
+            statusReads.cancel(key)
+            if (key.member && (state.value.entries[key] ?: FollowupState.Idle).canSend) {
+                if (cards.cancel(key)) clearMemberLoading(key)
             }
             prune(key)
         }
     }
 
-    private fun refreshStatus(key: ElicitationReceiptKey) {
-        fun canRead() =
-            !retired &&
-                cards.isVisible(key) &&
-                !reconcileRecorded(key) &&
-                effectiveEntry(key) != FollowupState.Sending
+    private fun canReadStatus(key: ElicitationReceiptKey): Boolean =
+        !retired &&
+            !key.member &&
+            cards.isVisible(key) &&
+            !reconcileRecorded(key) &&
+            effectiveEntry(key) != FollowupState.Sending
 
-        cards.launchCoalesced(
-            key = key,
-            shouldContinue = ::canRead,
-            onFinally = { if (!retired) prune(key) },
-        ) {
-            try {
-                val observed =
-                    readWithBoundedRetry(::canRead) {
-                        continuation.observeInput(key.threadId, key.requestId)
-                    }
-                currentCoroutineContext().ensureActive()
-                if (!canRead()) return@launchCoalesced
-                setEntry(
-                    key,
-                    observed.disposition?.toFollowupState() ?: effectiveEntry(key),
-                    readStatus = ElicitationReadStatus.Pending,
-                )
-            } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                if (!canRead()) return@launchCoalesced
-                when {
-                    error.isWorkspaceSessionFailure() -> onSessionFailure(error)
-                    error.targetUnavailable() -> {
-                        cards.clearPending(key)
-                        setEntry(
-                            key,
-                            FollowupState.Idle,
-                            readStatus = ElicitationReadStatus.Unavailable,
-                        )
-                    }
-                    state.value.readStatuses[key] != ElicitationReadStatus.Unavailable ->
-                        setEntry(
-                            key,
-                            effectiveEntry(key),
-                            readStatus = ElicitationReadStatus.LoadFailed,
-                        )
-                }
-            }
-        }
+    private fun refreshStatus(key: ElicitationReceiptKey) {
+        statusReads.refresh(key)
     }
 
     private fun loadMemberConfirmation(key: ElicitationReceiptKey) {
@@ -849,7 +844,10 @@ internal constructor(
 
     private fun prune(key: ElicitationReceiptKey) {
         if (
-            cards.isVisible(key) || cards.hasJob(key) || activeEditor()?.request?.receiptKey == key
+            cards.isVisible(key) ||
+                cards.hasJob(key) ||
+                statusReads.isRunning(key) ||
+                activeEditor()?.request?.receiptKey == key
         ) {
             return
         }
@@ -985,7 +983,7 @@ internal constructor(
             return
         }
         // A pending status read must not block or race with an explicit submission write.
-        cards.cancel(key)
+        statusReads.cancel(key)
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, pendingAction) },
@@ -1201,6 +1199,7 @@ internal constructor(
         val previous = mutable.getAndUpdate { State() }
         previous.editor?.clearTextInputs()
         previous.inlineChoices.values.forEach(ElicitationEditor::clearTextInputs)
+        statusReads.clear()
         cards.clear()
     }
 }

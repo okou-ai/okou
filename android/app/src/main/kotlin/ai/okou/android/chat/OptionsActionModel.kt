@@ -2,8 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.api.readWithBoundedRetry
-import ai.okou.android.api.targetUnavailable
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -78,6 +76,30 @@ internal constructor(
     private val entries = MutableStateFlow<Map<OptionsReceiptKey, Entry>>(emptyMap())
     private val jobs = ConversationCardTracker<OptionsReceiptKey>(scope)
     private var retired = false
+    private val statusReads =
+        InputStatusReads<OptionsReceiptKey>(
+            scope = scope,
+            history = history,
+            canRead = ::canReadStatus,
+            read = { key -> continuation.observeInput(key.threadId, key.requestId) },
+            onSuccess = { key, observed ->
+                updateEntry(key) { entry ->
+                    entry.copy(
+                        readStatus = OptionsReadStatus.Pending,
+                        followup = observed.disposition?.toFollowupState() ?: entry.followup,
+                    )
+                }
+            },
+            onFailure = { key, unavailable ->
+                if (unavailable) {
+                    updateEntry(key) { Entry(readStatus = OptionsReadStatus.Unavailable) }
+                } else if (currentEntry(key).readStatus != OptionsReadStatus.Unavailable) {
+                    updateEntry(key) { it.copy(readStatus = OptionsReadStatus.LoadFailed) }
+                }
+            },
+            onSessionFailure = onSessionFailure,
+            onFinish = { key -> if (!retired) prune(key) },
+        )
 
     internal fun onChatChanges(changes: ChatChanges) {
         if (retired || !changes.resync) return
@@ -133,7 +155,7 @@ internal constructor(
         if (retired) return
         val key = request.receiptKey
         if (jobs.deactivate(key)) {
-            if (currentEntry(key).followup.canSend) jobs.cancel(key)
+            statusReads.cancel(key)
             prune(key)
         }
     }
@@ -157,7 +179,7 @@ internal constructor(
         if (card.controlsDisabled) return
         val option = card.selectedOption
         // A pending status read must not block or race with an explicit confirmation write.
-        jobs.cancel(key)
+        statusReads.cancel(key)
         jobs.launchExclusive(
             key = key,
             onStarted = {
@@ -229,47 +251,15 @@ internal constructor(
     internal fun clear() {
         retired = true
         entries.value = emptyMap()
+        statusReads.clear()
         jobs.clear()
     }
 
-    private fun refreshStatus(key: OptionsReceiptKey) {
-        fun canRead() =
-            !retired && jobs.isVisible(key) && effectiveFollowup(key, currentEntry(key)).canSend
+    private fun canReadStatus(key: OptionsReceiptKey): Boolean =
+        !retired && jobs.isVisible(key) && effectiveFollowup(key, currentEntry(key)).canSend
 
-        if (!canRead()) return
-        jobs.launchCoalesced(
-            key = key,
-            shouldContinue = ::canRead,
-            onFinally = { if (!retired) prune(key) },
-        ) {
-            try {
-                val observed =
-                    readWithBoundedRetry(::canRead) {
-                        continuation.observeInput(key.threadId, key.requestId)
-                    }
-                currentCoroutineContext().ensureActive()
-                if (!canRead()) return@launchCoalesced
-                updateEntry(key) { entry ->
-                    entry.copy(
-                        readStatus = OptionsReadStatus.Pending,
-                        followup = observed.disposition?.toFollowupState() ?: entry.followup,
-                    )
-                }
-            } catch (error: ApiFailure) {
-                currentCoroutineContext().ensureActive()
-                if (!canRead()) return@launchCoalesced
-                when {
-                    error.isWorkspaceSessionFailure() -> onSessionFailure(error)
-                    error.targetUnavailable() -> {
-                        jobs.clearPending(key)
-                        updateEntry(key) { Entry(readStatus = OptionsReadStatus.Unavailable) }
-                    }
-                    currentEntry(key).readStatus != OptionsReadStatus.Unavailable -> {
-                        updateEntry(key) { it.copy(readStatus = OptionsReadStatus.LoadFailed) }
-                    }
-                }
-            }
-        }
+    private fun refreshStatus(key: OptionsReceiptKey) {
+        statusReads.refresh(key)
     }
 
     private fun Entry.confirmedSelection(followup: FollowupState, receipt: TranscriptReceipt) =
@@ -324,7 +314,14 @@ internal constructor(
     }
 
     private fun prune(key: OptionsReceiptKey) {
-        if (jobs.isVisible(key) || jobs.hasJob(key) || key !in entries.value) return
+        if (
+            jobs.isVisible(key) ||
+                jobs.hasJob(key) ||
+                statusReads.isRunning(key) ||
+                key !in entries.value
+        ) {
+            return
+        }
         val evicted = jobs.keyToEvict(key, retain = true) ?: return
         entries.update { it - evicted }
     }
