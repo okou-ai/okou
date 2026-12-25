@@ -61,13 +61,13 @@ feature patterns—matching the source folders and Debug Catalog pages:
 | Product brand assets                    | Approved Okou mark, launcher icon, and workspace textures                                                                                                                         | Entry screens, launcher, `WorkspaceLogo`                                                                                                          |
 | Common components                       | Shared mobile component semantics aligned across `designsystem/components/<group>/` and `ios/Okou/DesignSystem/Components/<Group>/`                                               | `designsystem/components/<group>/`; legacy `core/ui` root composables delegate to them                                                            |
 | Catalog                                 | Parallel Debug Catalog structure (`app/src/debug/.../catalog/` and `ios/Okou/DesignSystem/Catalog/`)                                                                              | `app/src/debug/kotlin/ai/okou/android/designsystem/catalog/`                                                                                      |
-| Product UI & interaction contract       | [`mobile/design/`](../../mobile/design/README.md) (remaining chapters migrating from `android/design/`)                                                                           | Owning features (`app/`, `feature/*`)                                                                                                             |
+| Product UI & interaction contract       | [`mobile/design/`](../../mobile/design/README.md)                                                                                                 | Owning features (`app/`, `feature/*`)                                                                                                             |
 
 `OkouTheme` (`core/ui`, `OkouTheme.kt`) wires these layers together: it resolves the
 Material `ColorScheme` for the active palette and appearance, installs `OkouShapes`, the
 Geist `okouTypography`, and Material's standard motion scheme, provides `LocalOkouColors`
 for roles Material lacks, and wraps content in the shared button focus outline. Dynamic
-color is off (except home-screen widgets per [Home screen](../../android/design/features/home-screen.md)):
+color is off (except home-screen widgets per [Home screen](../../mobile/design/features/home-screen.md)):
 the in-app scheme never comes from the wallpaper.
 
 Brand artwork keeps its approved shape, aspect ratio, and colors. Do not redraw logos
@@ -198,7 +198,7 @@ Android:
   and feature modules, plus the `108dp` adaptive launcher shortcut foreground drawables
   declared under `shortcuts`. It verifies version (`1.49.0`), SHA-512
   integrity, stroke width (`2`), and intrinsic size (`20dp`) match `ios/Okou/DesignSystem/Foundations/icons.json`,
-  emits tinted VectorDrawables (preserving `android:autoMirrored`), and copies the ISC
+  emits untinted VectorDrawables (preserving `android:autoMirrored`), and copies the ISC
   license to `app/src/main/assets/licenses/Lucide-LICENSE.txt`. `--check` fails on drift.
 - Material-era resource names remain stable while holding Lucide paths (for example,
   `okou_ic_filter_list` → `list-filter`, `okou_ic_edit_square` → `square-pen`,
@@ -385,12 +385,12 @@ normative specification:
 
 | Pattern                 | Owning Android code                                                                    | Catalog page (`app/src/debug/.../catalog/`) | Normative specification                                                                                                          |
 | ----------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Chat & composer         | `app/.../chat/` (`OkouComposerSurface`, `ChatComposerField`, `ConversationGreeting`)   | `CatalogChat.kt`, `CatalogChatCards.kt`     | [Conversation](../../android/design/features/conversation.md), [Composer](../../android/design/features/composer.md), [Cards](../../android/design/features/conversation-cards.md) |
-| Inbox & bottom bar      | `feature/chat-list/.../chat/` (`ChatListScreen`, `ChatListViewport`), `core/ui` (`WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`               | [Inbox](../../android/design/features/inbox.md), [Workspace search](../../android/design/features/workspace-search.md)           |
-| For you                 | `app/.../foryou/` (`ForYouScreen`, `ForYouDeck`, `ForYouCard`)                         | `CatalogMaterials.kt` (warm ground)         | [For You](../../android/design/features/for-you.md)                                                                              |
-| Sign-in & account       | `app/.../auth/` (`SessionEntryScreen`), `feature/settings/`                            | `CatalogSignInAndAccount.kt`                | [Workspace](../../android/design/features/workspace.md), [Settings](../../mobile/design/features/settings.md), [Notifications](../../mobile/design/features/notifications.md) |
+| Chat & composer         | `app/.../chat/` (`OkouComposerSurface`, `ChatComposerField`, `ConversationGreeting`)   | `CatalogChat.kt`, `CatalogChatCards.kt`     | [Conversation](../../mobile/design/features/conversation.md), [Composer](../../mobile/design/features/composer.md), [Cards](../../mobile/design/features/conversation-cards.md) |
+| Inbox & bottom bar      | `feature/chat-list/.../chat/` (`ChatListScreen`, `ChatListViewport`), `core/ui` (`WorkspaceListSearchToolbar`) | `CatalogSidebar.kt`               | [Inbox](../../mobile/design/features/inbox.md), [Workspace search](../../mobile/design/features/workspace-search.md)           |
+| For you                 | `app/.../foryou/` (`ForYouScreen`, `ForYouDeck`, `ForYouCard`)                         | `CatalogMaterials.kt` (warm ground)         | [For You](../../mobile/design/features/for-you.md)                                                                              |
+| Sign-in & account       | `app/.../auth/` (`SessionEntryScreen`), `feature/settings/`                            | `CatalogSignInAndAccount.kt`                | [Workspace](../../mobile/design/features/workspace.md), [Settings](../../mobile/design/features/settings.md), [Notifications](../../mobile/design/features/notifications.md) |
 | Subscriptions & usage   | `feature/settings/` (with `OkouUsageMeter` in `core/ui`)                               | `CatalogStatusAndFeedback.kt`               | [Models](../../mobile/design/features/models.md), [Credits](../../mobile/design/features/credits.md)                                                                         |
-| Connectors & computers  | `feature/connectors/`, `feature/remote-devices/`                                       | `CatalogConnectors.kt`                      | [Connectors](../../android/design/features/connectors.md), [Computers](../../android/design/features/computers.md)               |
+| Connectors & computers  | `feature/connectors/`, `feature/remote-devices/`                                       | `CatalogConnectors.kt`                      | [Connectors](../../mobile/design/features/connectors.md), [Computers](../../mobile/design/features/computers.md)               |
 
 ## Platform-native boundaries and SDK constraints
 
@@ -420,8 +420,8 @@ SDK constraints:
 - **System Back and predictive Back:** Edge swipes drive Android's system Back and live
   predictive Back previews; Back icons use auto-mirrored `arrow-left`.
 - **Snackbar mechanics:** `SnackbarHost` owns queueing and 5-second (+ accessibility)
-  timing with Okou's flat tonal card surface; Snackbars omit inline spinners and
-  horizontal-swipe dismissal.
+  timing with Okou's flat tonal card surface; Snackbars support horizontal
+  swipe-to-dismiss in either direction and omit inline spinners.
 - **Two panes at `>= 840dp`:** Wide tablets, foldables, and split-screen windows show the
   Inbox start pane beside the active chat or detail pane.
 - **In-place Workspace Search:** Search expands in place over the Inbox header rather
@@ -491,7 +491,7 @@ python3 android/scripts/sync-design-tokens.py
 python3 android/scripts/sync-design-assets.py
 python3 android/scripts/sync-design-tokens.py --check
 python3 android/scripts/sync-design-assets.py --check
-python3 android/scripts/check-design-docs.py
+python3 scripts/check-mobile-design-docs.py
 pnpm --dir android/scripts/theme install --frozen-lockfile --ignore-scripts
 (cd android && node scripts/theme/generate.mjs --check)
 ```

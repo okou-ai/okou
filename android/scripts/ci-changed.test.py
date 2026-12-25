@@ -86,6 +86,8 @@ class ChangeSelectionTest(unittest.TestCase):
                 "docs/android/android-development.md",
                 "docs/docs.md",
                 "mobile/design/principles.md",
+                "scripts/check-mobile-design-docs.py",
+                "scripts/check-mobile-design-docs.test.py",
                 ".github/scripts/artifacts/sign-okou-android-apk.sh",
                 ".github/scripts/artifacts/build-okou-android-aab.sh",
                 ".github/scripts/artifacts/sign-okou-android-aab.sh",

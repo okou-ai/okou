@@ -22,7 +22,7 @@ is recorded here or in
   [Android Design System](../../../docs/android/android-design-system.md#component-index).
 - **iOS:** Uses native Apple HIG system chrome—inset-grouped `List`/`Form`,
   `Toggle`, `Menu`, `Picker`, sheets, confirmation dialogs, native alerts,
-  `NavigationStack`, `chevron-left` Back, `•••` overflow, and a trailing `✕`
+  navigation stacks, `chevron-left` Back, `•••` overflow, and a trailing `✕`
   close button—paired with native **Liquid Glass** for floating bar controls
   and subtle `0.5pt` hairlines on cards, resting fields, and outline buttons.
   In-flow content draws no shadows; only floating suggestion panels and raised
@@ -76,16 +76,16 @@ is recorded here or in
 ## List rows and segmented lists
 
 - **Inbox rows:** Share one mobile row layout across Android and iOS (`10`-unit
-  horizontal gaps): an optional `22`-unit status column (shown whenever any
-  chat in that section carries a status—holding the chat's title status emoji,
-  or a quiet `message-circle` glyph for chats without one so titles share one
-  leading edge—and omitted when no chat in the section has a status so titles
-  sit flush), one `Body` (`17`) title line (medium weight when unread), and one
+  horizontal gaps): a `22`-unit status column (always present on Android; on iOS
+  collapsing only when no chat in that section carries a status emoji and no
+  Projects appear beside it—holding the chat's title status emoji, or a quiet
+  `message-circle` glyph for chats without one so titles share one leading
+  edge), one `Body` (`17`) title line (medium weight when unread), and one
   trailing mark centered in a `20`-unit column showing the highest-priority
   active state (`working` > `muted` > `unread` > `draft` > `pinned`, using
   `20`-unit `QuietMark` icons and an `8`-unit `Running` unread dot; screen
   readers announce all active states in that order). See
-  [Inbox](../../../android/design/features/inbox.md#chat-and-project-rows).
+  [Inbox](../features/inbox.md#chat-and-project-rows).
 - **Inset grouped rows:** Settings and grouped sheets use inset grouped cards
   on `GroupedBackground`: rows share a `28`-unit leading slot so titles align
   to one edge across every row and sheet (`16`-unit horizontal inset; a sheet
@@ -108,16 +108,18 @@ is recorded here or in
   - **Standard rows:** Uses Material 3 `ListItem` (`16dp` horizontal and `10dp`
     vertical touch padding, `56` / `72` / `88dp` baseline heights growing with
     font scale, `bodyLarge` title, `bodyMedium` supporting text) for chat,
-    Project, queue, settings, and modal-sheet rows. Inbox Chat, Project, and
-    For You rows replace Material 3's `28dp` selected/pressed/focused corner
-    shape with a full-pill shape.
+    Project, and queue rows (Settings and inset grouped sheet rows use the
+    grouped-card rules directly below). Inbox Chat, Project, and For You rows
+    use a `14dp` rounded-rectangle shape across resting, selected, pressed, and
+    focused states (clipping to a full pill only while swiped).
   - **Inset grouped cards:** Flat `GroupedRow` cards (`26dp` corners, no border
     or shadow) `16dp` from the screen edge on `GroupedBackground`; `ListItem`
-    rows with content `16dp` inside the card, `12dp` after the `28dp` leading
-    slot, `15dp` vertical padding, and inset dividers from the title edge to
-    `16dp` short of the card's edge. The leading slot, its icon, and the Inbox
-    status column, emoji, and trailing marks grow with body text up to `1.6×`
-    and never shrink, while the `16dp` disclosure chevron stays fixed.
+    rows with `bodyLarge` title, `bodySmall` (`13sp` Footnote) supporting text,
+    content `16dp` inside the card, `12dp` after the `28dp` leading slot,
+    `15dp` vertical padding, and inset dividers from the title edge to `16dp`
+    short of the card's edge. The leading slot, its icon, and the Inbox status
+    column, emoji, and trailing marks grow with body text up to `1.6×` and never
+    shrink, while the `16dp` disclosure chevron stays fixed.
   - **Search loading rows:** A search section still loading ends in one row of
     the same height with a spinner in the glyph's column and a muted label at
     `48dp`.
@@ -129,7 +131,7 @@ is recorded here or in
       inner text starts at `32dp`).
     - Separate consecutive rows in a group by Material 3's segmented gap
       (`2dp`) with outer `16dp` corners and inner `4dp` corners, using
-      `SurfaceContainerLow` resting/disabled containers on `Background`
+      `GroupedRow` resting/disabled containers
       ([color exceptions](foundations.md#color-exceptions)).
     - **Group heading rhythm:** `titleSmall` headings aligned at `16dp`, with
       `8dp` top padding on the first heading, `12dp` top padding on subsequent
@@ -167,7 +169,7 @@ is recorded here or in
       horizontal padding, `8dp` gap from the `20dp` leading `search` icon to
       text. Home has no search bar: Workspace Search opens from the Inbox
       bottom bar and grows in place over the Inbox header
-      ([Workspace search](../../../android/design/features/workspace-search.md#home-to-search-transition)).
+      ([Workspace search](../features/workspace-search.md#home-to-search-transition)).
     - _Find messages integrated pill:_ minimum height is the larger of `56dp`
       and scaled `bodyLarge` line height + `16dp`, `16dp` outer horizontal
       margin, `4dp` leading padding around the `48 × 48dp` Back `IconButton`
@@ -199,7 +201,7 @@ is recorded here or in
   - Requests initial focus during the sheet's incoming presentation; dismissing
     the keyboard while browsing results does not refocus it, and keyboard
     `Search` ends editing while preserving the query, results, and header
-    position. The header and filter rail sit on a solid `.hard` top scroll edge
+    position. The header and filter rail sit on a solid hard top scroll edge
     with one centered empty state above the keyboard.
   - **Filter chips:** `36pt` capsules in `gray-50` with a `gray-400` hairline
     and `Subheadline` medium text, stepping to `state-selected` and `OnSurface`
@@ -228,8 +230,10 @@ Shared floating-control roles:
   the circular control. The account avatar fills its own target with no circle
   behind it.
 - **Search bar & media overlays:** The search capsule, fullscreen/status
-  capsules, video Play badge, pager edge loader, attachment remove buttons, and
-  hold-to-record targets use the floating control surface.
+  capsules, pager edge loader, and hold-to-record
+  targets use the floating control surface (video Play badges instead use the
+  fixed `55%` black scrim / white glyph media overlay per
+  [color exceptions](foundations.md#color-exceptions)).
 
 Platform surface treatments:
 
@@ -252,7 +256,7 @@ Platform surface treatments:
   - Over strongly colored scenes or photos, floating glass controls add an
     `85%` veil of the page `Background` so controls stay lifted off the scene
     in both themes, and prompt text switches from `Placeholder` to hierarchical
-    `.secondary` vibrancy so contrast holds over imagery.
+    secondary vibrancy so contrast holds over imagery.
 
 ## Tool directories and actions
 
@@ -277,13 +281,15 @@ Platform surface treatments:
   suggestions accommodate one- and two-line labels.
 - **Android:**
   - **Content width caps:** `720dp` for Inbox, Workspace Search, tool catalogs
-    and details, Settings, and Find messages; `768dp` for conversations,
-    composer, conversation resources, and reading artifact previews. Detail
-    bodies use `20dp` horizontal insets in one pane and `32dp` in two panes.
-  - **Directory rows & cards:** Segmented directory rows use `40 × 40dp`
-    leading icon/thumbnail tiles (`12dp` corners, `20dp` symbol, `12dp` gap to
-    title); centered empty-detail guidance uses `bodyMedium` `OnSurfaceVariant`
-    with `16dp` padding. Workflow and connector directory cards use `CardFill`
+    and details, Settings, and Find messages; `760dp` for conversations and the
+    composer; `768dp` for conversation resources and reading artifact previews.
+    Detail bodies use `20dp` horizontal insets in one pane and `32dp` in two
+    panes.
+  - **Directory rows & cards:** Segmented directory rows use `44 × 44dp`
+    leading icon/thumbnail tiles (`27%` corners, `20dp` symbol, `12dp` gap to
+    title, `16dp` trailing chevron); centered empty-detail guidance uses
+    `bodyMedium` `OnSurfaceVariant` with `16dp` padding. Workflow and connector
+    directory cards use `CardFill`
     (`20dp` corners, `8dp` apart, no footer rule, end-aligned natural-width
     buttons) with a `32dp` `TonalFill` `+` tile (`8dp` corners) or `16dp`
     chevron.
@@ -297,17 +303,19 @@ Platform surface treatments:
     `4dp` vertical inner padding.
   - **Time of day:** Uses the Material 3 time picker, falling back to typed
     fields in small windows or large text.
-  - **Detail layout and tabs:** Detail titles use `headlineSmall`; section
-    headings and prose use `bodyLarge`. Anchor bottom action bars to the page
-    surface with a `1dp` `OutlineVariant` divider (full content width in one
-    pane, end-aligned in two panes). Status badges use `bodySmall` with a `7dp`
-    dot (`5dp` gap): `Primary` for enabled/running/connected,
-    `OnSurfaceVariant` for paused/completed, `Error` for actionable account
-    errors. Uses Material 3 primary tabs with equal widths and a `Primary`
-    indicator (scrolling horizontally when the widest label exceeds its share,
-    capping each tab at viewport width with wrapping, keeping the selected tab
-    visible across resizes/font changes, and supporting Left/Right wrapping and
-    Home/End keyboard navigation).
+  - **Detail layout and tabs:** Detail titles use `Title 3` (`20sp` SemiBold);
+    section headings and prose use `bodyLarge`. Anchor pinned bottom action bars
+    to the page surface with no divider above them and trailing natural-width
+    buttons `8dp` apart. Status labels use `bodySmall` `OnSurfaceVariant` with a
+    `6dp` dot (`6dp` gap): `Success` green for enabled/online states,
+    `QuietMark` for paused workflow automations, and `OnSurfaceVariant` for
+    offline computers (never amber); items requiring
+    attention use the shared attention label (warning orange `triangle-alert`
+    glyph before ink text). Uses Material 3 primary tabs with equal widths and
+    an `OnSurface` ink indicator (scrolling horizontally when the widest label
+    exceeds its share, capping each tab at viewport width with wrapping, keeping
+    the selected tab visible across resizes/font changes, and supporting
+    Left/Right wrapping and Home/End keyboard navigation).
 - **iOS:**
   - **Readable widths:** `440pt` single-column cap on entry screens, For You,
     Computers, and Share; `760pt` centered transcript column on wide screens.
@@ -379,8 +387,9 @@ or text aligned to the surrounding prose edge.
     `14dp` corners, Material menu elevation as a floating layer, no edge, `8dp`
     vertical padding, `244dp` width cap shrinking on narrow windows while
     keeping `>= 12dp` screen margin and `4dp` from anchor). Menu items use
-    `>= 48dp` height, `labelLarge`, `12dp` horizontal padding, `24dp` leading
-    icon (`12dp` gap), and internal scroll when constrained. Arrow keys skip
+    `>= 48dp` height, `labelLarge`, `12dp` horizontal padding, `20dp` leading
+    icon in a `24dp` slot (`12dp` gap), and internal scroll when constrained.
+    Arrow keys skip
     disabled entries; Back or Escape returns from a submenu or dismisses the
     menu; Tab dismisses the menu; origin focus restores on dismissal.
   - **Shared adaptive panel:** Adapts automatically by pre-IME window size:
@@ -404,7 +413,7 @@ or text aligned to the surrounding prose edge.
       bar fixed while at least one `48dp` target fits below it. Reply fork
       composers supply their own outer side insets across all three layouts.
   - **Shared confirmation dialog:** Centered Material 3 dialog
-    (`SurfaceContainerHigh`, `28dp` corners, `360dp` max width, `>= 24dp` outer
+    (`SurfaceContainer`, `28dp` corners, `360dp` max width, `>= 24dp` outer
     margin, `24dp` padding, `headlineSmall` title, `16dp` to scrollable
     `bodyMedium` `OnSurfaceVariant` body, `24dp` to `TextButton` actions with
     `8dp` gap). Below `12em` usable height, tighten to `12dp` outer margin,
@@ -413,7 +422,7 @@ or text aligned to the surrounding prose edge.
 - **iOS:**
   - **Anchored action menu:** Native UIKit/SwiftUI `Menu` (`20pt` compiled
     Lucide icons) sized to its triggering button.
-  - **Sheets:** Native sheets hosting a `NavigationStack` and inset-grouped
+  - **Sheets:** Native sheets hosting a navigation stack and inset-grouped
     `List` with an opaque grouped presentation background set at the sheet root
     (so partial detents stay opaque with white rows rather than glass with grey
     rows), visible drag indicator, trailing `✕` close button, `.soft` top
@@ -484,11 +493,12 @@ monospaced values without repeating decorative icons on individual technical
 rows. Wrap or stack values cleanly when horizontal space tightens or text
 scales up so values never clip.
 
-- **Android:** Uses `16dp` inner padding, `8dp` row gaps, and `bodyMedium`
-  labels and values in `OnSurface` with end-aligned tabular digits. Whenever
-  the card is narrower than `312dp` or font scale exceeds `1.3×`, stack each
-  value start-aligned directly beneath its label. In a panel, use the available
-  width inside the panel's side insets.
+- **Android:** Uses `16dp` inner padding, `8dp` row gaps, `bodyLarge` labels in
+  `OnSurface`, and end-aligned tabular `bodyLarge` (or monospaced `bodySmall`
+  for technical approval metadata) values in `TrailingValue`. Whenever the card
+  is narrower than `312dp` or font scale exceeds `1.3×`, stack each value
+  start-aligned directly beneath its label. In a panel, use the available width
+  inside the panel's side insets.
 - **iOS:** Uses inset-grouped detail rows pairing a single-line `Body` label in
   `foreground` with a trailing-aligned `Body` (or monospaced `Footnote`) value
   in `TrailingValue` that wraps vertically across multiple lines with text

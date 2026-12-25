@@ -189,7 +189,7 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
 | Disclosure/accessory                 | `accessory` 16 pt                     | A small hint beside a full labeled action, never a standalone button              |
 | Warning badge                        | `badge` 14 pt                         | Small overlay attached to a correctly sized action                                |
 | Feature illustration / media overlay | `large` 24 / `mediaOverlay` 32 pt     | Card or media artwork, distinct from navigation                                   |
-| Empty state / document preview       | `emptyState` 40 / `filePreview` 48 pt | Content placeholder artwork, never menu icons                                     |
+| Empty state / document preview       | `emptyState` 24 / `filePreview` 48 pt | Content placeholder artwork, never menu icons                                     |
 
 - `OkouToolbarIcon` caps artwork scaling at XXXL to fit native action geometry;
   text and native menu labels retain full Dynamic Type. Glyph size and touch
@@ -219,7 +219,7 @@ appearance. A 24-unit SVG viewBox is a drawing coordinate system, not a required
 
 - **Page** canvas is `background`, pure white (`#FFFFFF`) as on the web, where the canvas
   carries no tint; cards and sheets in the page are white too. For you is the one page with a
-  ground of its own, for its white card to stand on ([For you](#for-you)). The **sidebar** is
+  ground of its own, for its white card to stand on ([For you](../../mobile/design/features/for-you.md)). The **sidebar** is
   `sidebar` (gray-50), the web's warm chrome.
 - **Fills on white are neutral.** The warm `muted` and `control-surface` read pink on `card`
   and `background`; tiles, placeholders, media backdrops, zebra rows and tracks use the
@@ -473,7 +473,7 @@ single floating line, and colour is a small accent for status only.
   and foreground override.
 - **A failed read in a list, sheet or card** is `OkouLoadErrorRow` (web `LoadErrorRow`): one
   muted sentence where the content would be and a quiet text action. Red is only for actions
-  the reader started (a send or upload that failed, an auth error, Sign-in expired, Limit
+  the reader started (a send or upload that failed, an auth error, Reconnect required, Limit
   reached) and for destructive verbs, never for a failed read.
 - **Loading inside a list, sheet or card** is `OkouLoadingRow`: a small muted spinner and what
   is loading, in subheadline. Status is never a bare `ProgressView`. A sheet's first load
@@ -501,7 +501,7 @@ single floating line, and colour is a small accent for status only.
   list footer or the chat composer, following its height and the keyboard without moving
   the content. Anchor to visible controls, not blank space reserved for hidden ones; keep
   the 8 pt gap above the visible surface. For you is the exception: its card's directions sit
-  just above its dock, so it floats the surface under its header (see [For you](#for-you)). A horizontal swipe in either direction dismisses
+  just above its dock, so it floats the surface under its header (see [For you](../../mobile/design/features/for-you.md)). A horizontal swipe in either direction dismisses
   it; the close button and VoiceOver escape do too. A plain toast, with nothing to undo or
   open, has no close button and no action. Do not use a vertical dismissal gesture
   near the bottom-edge system gestures. Finished-action feedback expires after six idle
@@ -793,302 +793,19 @@ Every shared view, in the same groups. Feature folders keep only views bound to 
 
 ## Patterns
 
-How the product assembles components on its screens. The code stays with the owning
-feature; the catalog shows each one.
+Screen-level product contracts live in
+[the mobile design specification](../../mobile/design/README.md) rather than in `docs/`.
+This table maps each product pattern to its owning iOS feature code, Debug Catalog page,
+and normative specification:
 
-### Chat
-
-- **Fork opens a fitted native sheet.** Its inline navigation title and trailing close
-  sit directly above the existing composer, without an introduction or a flexible spacer.
-  Reuse `ChatComposerView` and the ordinary `ChatFeedbackComposer` quote rendering and
-  placeholder. The draft shows the selected passage with its neutral rule and remove
-  action, without a separate source caption or Fork-specific reference surface. Source
-  provenance is still retained when sending. Keep the shared composer geometry. The model
-  control stays in the composer's toolbar, as in ordinary chat. Fit the sheet vertically to this
-  content rather than reserving a half/full page, and let the native editor scroll for a
-  long draft. Measure the fitted height from the first layout, and let the quoted note take
-  native focus only after that height has settled, so the keyboard never resizes a sheet
-  that is still presenting. UIKit lifts the fitted sheet above the keyboard; a draft short
-  enough to clear it ignores SwiftUI's keyboard inset so its content stays fixed under the
-  title. Sending still closes only after acceptance and leaves the source chat open.
-- **Chat header** has no title: the menu glass circle on the left, the chat's "…" menu on
-  the right, over a soft blur. The selected row in the sidebar says which chat
-  is open. The "…" menu is titled with the chat and starts with Pin chat.
-- **The model control is an icon in the open composer**, before the mic,
-  matching Web's narrow composer. `ChatModelPickerButton` draws an
-  `OkouComposerModelMark` with Web's mapping: Okou's mark for Auto and built-in models, the
-  Anthropic or OpenAI mark for a model with an enabled route through that subscription, and
-  Lucide `cpu` for a model the catalog does not name. The model's name, thinking effort and
-  Fast are its VoiceOver value and live in the sheet; a `circle-alert` badge marks settings
-  that need attention. It is laid out with the mic and send, so nothing above the composer
-  overlaps the conversation or moves on its own with the keyboard, and loading or refreshing
-  its configuration does not replace the editor. It shows only while the composer is open
-  and is gone from the one-line composer and while dictating. On the home screen it is the next new chat's model; in a chat, that
-  chat's. The composer presents the model sheet, and keeps itself open under it,
-  so the sheet survives the keyboard going down and the keyboard comes back after it. The
-  composer's only leading control is `+`, which opens **Add to
-  chat** (`ComposerAddSheet`): a sideways strip of 88 pt tiles —
-  `OkouActionTile` Camera, then the latest 24 photos and videos as `OkouMediaThumbnail`s once
-  the reader lets Okou see the library. Videos show a still frame with the duration in
-  the bottom trailing corner. Pick items with `OkouSelectionMark` (an open
-  white ring, then the web checkbox's amber fill with an ink check) and add them with the
-  "Add N" primary button. The rows below are All photos (the system picker), Scan Document (where
-  the device can scan), Choose Files, Connectors (with "Confirm settings" while they are
-  uncertain) and Clear draft. A connector uncertainty badge stays on `+`; opening the
-  sheet never enables service access. The camera, pickers and connectors open once the
-  sheet has gone.
-- **The model sheet** (`ChatModelPickerView` backed by `ChatModelSelectionStore.apply(_:)`)
-  implements the [Model panel](../../mobile/design/features/models.md#model-panel) contract:
-  a half-to-full native sheet (`.presentationDetents([.medium, .large])`) that drafts model,
-  `Thinking effort`, and `Speed` selections, commits atomically on pinned `Done` with
-  selection haptic feedback, exposes `Set as default for new chats` in its own card for new
-  chats, and pushes the provider-grouped `Chat models` list scrolled to the checked item
-  without changing sheet height.
-- **Send / stop / mic** share the composer's trailing slot. A compact empty composer shows
-  the mic, or stop (`interrupt`) during an active run. The open text composer shows model, mic,
-  and send or stop in that order. Send uses a solid `.borderedProminent` circle (`primary`),
-  with the system's disabled fill for an empty draft. The controls keep their slots and fade
-  as the composer expands or folds. A recommended follow-up never takes the send slot: the
-  empty editor shows it in placeholder grey with a small "Use" button after it. Tapping the
-  grey text focuses the editor without changing the draft. Tapping "Use" or pressing Space
-  or Tab inserts the suggestion as editable text. Typing ignores it.
-- **The composer never truncates a draft.** With text in it the editor keeps its
-  open height (up to six lines, then it scrolls), focused or not.
-- **Composer geometry** belongs to `OkouComposerSurface`, shared by the chat and
-  component catalog. Its empty, unfocused surface is at least 44 pt tall
-  (`composerCompactHeight`), with 6 pt vertical text padding and separate 44 pt
-  action targets. Larger text can grow the surface. Expansion retains the same
-  mounted editor and reserves a bottom row for the actions. The action targets are
-  concentric with the surface: each 44 pt target is centred on its corner's arc, inset
-  the corner radius less 22 pt (0 pt on the one-line surface, 6 pt open). A control is
-  then as far from the side as from the bottom, open `+` lines up with the text, and the
-  targets move with the corners as the surface expands. The composer
-  uses the 24 pt page inset; its resting actions share the sidebar footer's vertical
-  center with 6 pt below the surface. Focused editing keeps 8 pt above the keyboard.
-- **A tap outside the composer puts the keyboard away.** A tap anywhere on the transcript
-  (`KeyboardDismissTap`, which never takes the tap from links, cards or selection) or on the
-  new-chat page ends editing, so an empty composer folds back to one line.
-- **Dictation** preserves the editor's current focus: tapping the mic keeps an open
-  keyboard open and a closed keyboard closed. The recording tray remains above the
-  composer with discard, elapsed time, `OkouLiveWaveform`, and Done, which turns the
-  recording into editable draft text. The draft comes back unchanged on discard.
-  Levels are sampled every 50 ms on a decibel scale (−45 dBFS → 0, −8 dBFS → 1) with a
-  short release; the waveform draws 3 pt bars with 2 pt gaps that glide one bar per
-  sample, the newest growing in at the trailing edge and the oldest fading out at the
-  leading one; slots with no audio yet are baseline dots.
-- **New-chat greeting** (`NewChatGreeting`) is stacked and centred: Okou's avatar,
-  then the tagline. Avatar and words enter like the web — opacity, 8 pt blur and 14 pt rise over 720 ms
-  (cubic-bezier 0.22, 1, 0.36, 1), each word 70 ms after the previous, whole words
-  wrapping onto centred lines. It replays for each return home, and
-  rotates through the web's 16 taglines (7 without a name), translated from the
-  web's locale files. Reduce Motion shows it at rest.
-
-### Sidebar
-
-- **The sidebar and the chat are two full pages**: chat titles are long, and the
-  chat never shows beside the list. `WorkspaceNavigation` uses a native
-  `UINavigationController`, with the sidebar at its root and the chat pushed above it.
-  The navigation bar stays hidden: each page retains its custom header, footer,
-  typography, colors and controls. Button navigation uses the system transition. A swipe
-  drives the live pages through a UIKit interactive pop, with a crossfade under Reduce Motion. Retain both page hosts across navigation
-  so drafts and scroll state survive. Forward the SwiftUI environment to both
-  hosts, including appearance, scene phase and scoped link/system-entry actions.
-  The sidebar host uses only container safe areas, so the chat's keyboard never
-  lifts its list or footer during navigation.
-  Automatic composer focus waits for the chat host's native appearance, not just
-  window attachment. Prepare new-message input expanded before entry; retain its
-  expanded layout through departure. Return actions request navigation while the
-  editor still owns focus; UIKit coordinates keyboard dismissal with the pop.
-  Cancelled interactive return restores the same editor and selection through UIKit's
-  transition coordinator. The chat's `UIHostingController` fills the navigation page so
-  SwiftUI can animate the keyboard safe area with the composer's bottom inset. The live
-  content and editor remain mounted through native transitions; ordinary focus changes
-  use a value-scoped SwiftUI animation.
-- **Sidebar layout** places the workspace switcher at the top left and the chat list menu
-  at the top right. The menu shows a 44 pt glass circle with the Lucide `list-filter` icon
-  for Chats. Other filters expand it into a capsule with the filter name, such as Unread.
-  VoiceOver's escape gesture returns to the chat. The switcher is the workspace's
-  logo as a glass button (`OkouWorkspaceGlassLogo`: the logo round at 28 pt,
-  `OkouAvatarSize.glassControl`, so it sits concentric in the circle), with the workspace
-  name beside it and no arrow. The switcher opens the system menu with every workspace's
-  logo beside its name and the system check on the current one, as the web's switcher
-  lists them; a menu draws images, not views, so `OkouWorkspaceMenuLogos` draws each
-  tile once (28 pt, `OkouAvatarSize.menu`) with the logo's own rounded corners. A thumb-reach bottom bar: the account's own photo
-  (`OkouProfileAvatar`, 44 pt) opens Settings on the left, a "New Message" capsule with
-  `square-pen` fills the middle, and search is the glass circle on the right. Both actions
-  retain the existing native new-chat navigation and search sheet. New Message uses the
-  shared new-chat request so the composer focuses and opens the keyboard once attached.
-- **Sidebar order**: the header's one menu holds the chat filter (the web's Inbox — All
-  chats without archiving — / Unread / Archived / Muted), then Mark all read and New project,
-  so the list starts 12 pt below the header. Projects come first, oldest first, as the web
-  lists them; a whole project row folds it with `OkouMotion.disclosure`, a soft spring with
-  no bounce, and its fold is remembered. The folder sits in the status column, so the name
-  starts on the chat titles' edge, and the row ends with a 20 pt `chevron-down` in
-  `quietMark` that turns right as the project folds. A folded project with an unread chat
-  badges its folder (`OkouUnreadBadge`, as the menu button does), and one with only a
-  working chat badges it with a small spinner (`OkouRunningBadge`), so the chevron keeps the
-  trailing column in line with the chats' own marks.
-  Inside an unfolded project, its pinned chats lead in their manual order, then
-  the rest by latest activity, indented to the project's name; a project lists every chat it
-  holds. An empty project says so in one quiet line, then offers "Show archived chats" when
-  it holds archived ones. A hairline (`OkouListDivider`) closes the projects, and the chats
-  outside them follow in the same order: pins first, then activity; with none, the inbox
-  says so below the projects ("Your inbox is empty" and "Show archived chats" when it holds
-  archived chats). Beside projects their status column always shows, so every title shares
-  one edge. There are no section headings: a pin on the row marks a pinned chat. In the
-  inbox, a pin moves up or down among the pins listed with it (Move up / Move down in the
-  row's menu): a project's pins rank against each other across Agents, the others against
-  their Agent's. Unread, Archived and Muted end with "Show all chats", which returns to the
-  inbox.
-  With a hardware keyboard, ⌘1–⌘9 open the first nine chats outside projects. Everything
-  starts on the `pageInset` edge.
-- **Native return gestures open the sidebar.** A right swipe in a chat opens the sidebar.
-  The sidebar's back button and chat selection request native pushes to the chat;
-  a swipe is never the only way back. Content that scrolls
-  sideways (a code block or a table) keeps its pan away from the leading edge.
-  A single workspace pan recognizes the return direction, gives vertical drags
-  to the transcript, and drives the navigation transition through release or cancellation.
-  A page swipe never also taps the row under it. Dragging a chat row from left to right
-  reveals Mark as read/unread; dragging it from right to left reveals Archive/Unarchive
-  and, inside it, Delete. Swipe actions are icons only, as Messages draws them; their
-  titles remain the accessible names. Continuing either gesture to a full swipe executes
-  Mark as read/unread or Archive/Unarchive; a shorter swipe leaves the buttons available
-  to tap. Delete is never the full swipe and always asks first in the system
-  confirmation dialog. List, swipe actions and the dialog own every row's motion: an
-  Archive that takes the chat out of the current list uses the destructive role so the
-  system slides the row away; Delete keeps no role, because the destructive role would
-  remove the row before the user confirms.
-
-### For you
-
-- **A warm ground, not a picture.** For you is the one page whose ground is not the white
-  canvas (`ForYouCover`): the system grouped ground, so the white card stands on it as a sheet's
-  rows do, warmed at the top by a wash of `brand-subtle` that fades out down the page. The
-  thinking mark's brush, the brand's line texture, lies faintly in amber across the four corners:
-  the brush itself, unrepeated, each turned a quarter from the last, faded at its own edges and
-  towards the middle, where the card is, so its lines frame the header, the dock and the card's
-  sides without a seam. At night the wash is a warm brown and the lines quieter.
-- **The header** is back and the title over "Okou's picks to handle". The reader settles one
-  card at a time, and the layers under the card say that more wait, so the header carries no
-  count or place.
-- **Cards** stand on the ground in white by day (`background-50` at night) at sheet radius, in
-  flow and without a shadow, as a grouped sheet's rows stand on theirs, with a hairline and 24 pt
-  above the heading and 20 pt elsewhere. A direction is a step back from the white card (`background-50` by day, `card` at
-  night, a step up from the card) with a hairline (`state-pressed` and `control-border` while
-  pressed, scaled to 98%), 16 pt around its text and 8 pt from the next, so it reads as a button
-  on the card in both schemes. It is its label and description, which keep the button's whole
-  width (at most two lines of description); VoiceOver hears where it goes, a new chat or a draft
-  in one, as the button's hint. While a
-  choice is under way a 2 pt line runs along the button's foot (amber when it sends,
-  `control-border` when it drafts; still under Reduce Motion), and the other directions fade. A
-  card that ends in text, as a direction's context does, keeps as much room below the text as
-  above it. A card is a reading surface ([Type roles](#type-roles)): a Title 3 title over Body for
-  the reason and each direction's label, with Subheadline for a direction's description and the
-  source.
-- **Dense text scrolls in place.** A reason shows whole. When the heading runs past the card's
-  room it scrolls above the directions, which stay at the card's bottom (`ForYouCardLayout`): it
-  fades out at the edge where more lies with the cut line peeking under the fade, and its scroll
-  indicator flashes as the card appears and whenever the text comes to run past the room, so the
-  reader can tell there is more. There is no Show more: the card keeps one height, so opening one
-  could only make it scroll, one tap later. Scrolling text runs out to the card's own edges rather
-  than stopping at its inset, with the scroll indicator along the card's side; above the actions
-  it stops a gap short of them. When the actions would leave the heading less than a third of the
-  card, as at the largest text sizes, heading and actions scroll together from the title.
-- **One card at a time.** Only the card in front can be read, and it stays until it is handled:
-  by a direction, the member's own direction, or Dismiss. The page holds only the card in front,
-  so the reader settles each card in turn. A
-  handled card sinks away while the next one rises out of the deck into its place. Every card fills the room from 24 pt
-  under the header down to the dock, on every phone, so the page keeps one composition whatever
-  the screen or the deck's text. Room the text doesn't need lies between the heading and the
-  actions, so the actions stay at the bottom; the dock's room is held on a paused automation and
-  while the first cards load, so the deck's top edge never moves. A card that fits never moves
-  vertically; only one taller than the room scrolls, and only the caught-up panel pulls to
-  refresh. The layers under the front card are the card's own fill and hairline, each a little
-  narrower and fainter than the one above it rather than darker, under one soft shadow for the
-  whole stack, as a stack of notifications or passes reads; the deck runs out as the cards do. While the first cards load, a skeleton
-  stands in the card's exact place and height, drawn as the card it stands for: two lines of
-  title, four of reason, and two directions at the foot.
-- **Haptics**: success when a card is handled, error on a failure.
-- **The dock** is the sidebar footer's pair: "What do you have in mind?" in the placeholder grey
-  on a glass capsule, as New Message is, which grows into the composer, and a round glass ✕, as
-  Search is, that opens Dismiss with its reasons menu.
-- **A handled card's leaving is its confirmation.** A direction sent, the member's own
-  direction, and Done, Won't do, Later, Less like this or Just dismiss from the Dismiss menu, which
-  is itself the second step, each move the card away. Dismissing a paused automation's event does
-  the same.
-- **Only an enabled automation gets a plain toast, under the header.** "Automation enabled" drops
-  in as `ChatFeedbackSurface` with one line, no action and no ✕, since the deck alone does not
-  show it. It floats over the ground so the deck never moves and the card's directions are never
-  covered, and lifts away after six idle seconds or a sideways swipe. A failure floats in the
-  same place and stays until it is dismissed.
-- **Caught up** is the rest picture, "All caught up", one line, and Back to chats, standing on the
-  ground itself: with no card left to handle there is no card to hold it. It keeps the card's
-  insets and rests a little above the room's middle (40%) rather than sinking to its foot, as do
-  the load failure and its retry, which keep their card.
-- **Writing a direction focuses the page.** The ground recedes under the page's canvas, so the
-  composer's glass and the keyboard read plain. The card stays above the input as its context:
-  its heading only, as tall as it is up to the room under the header. The card hangs from its top
-  edge, so as the input grows out of its pill and the keyboard rises only its foot moves, up and
-  back down, while its top stays just under the header. Its heading scrolls and fades there like
-  a dense card's, with its directions and source set aside so the draft is never left behind. The card already says what the direction answers, so the input
-  carries no quote of it. Dismissing the keyboard or tapping around the card folds an empty
-  input back into its pill and restores the source and directions. A draft with content stays
-  open, as does the input during voice input or beneath a model or attachment picker.
-
-### Sign-in and account
-
-- **Sign-in is one way in.** The first screen holds the providers and the email field
-  together, as the web's sign-in does: Apple first (when Clerk offers it, through the
-  system's own Sign in with Apple sheet), then Google, Microsoft and Slack with their marks
-  bundled in the app (`AuthProvider-*`), "or", the email field and one Continue. The same
-  Continue and the same provider buttons log an existing account in or create a new one
-  (Clerk's transfer flow; an email Clerk does not know becomes a sign-up), so there is no
-  separate "Create account" path. Back from the code or password step returns here with
-  the email still filled in. There is no "More options": the first screen has every
-  method Okou enables. Clerk's own screen, in its combined sign-in-or-up mode, opens only
-  where the native steps stop — an extra verification the account requires ("Continue
-  securely") and password help.
-- **Signing out and Settings sheet**: Sign-out uses `signOutConfirmation`
-  (system confirmation dialog anchored to the triggering button). `ChatSettingsView`
-  implements the grouped Settings sheet specified in
-  [Settings](../../mobile/design/features/settings.md) and
-  [Notifications](../../mobile/design/features/notifications.md), composed from
-  `SettingsConnectionsSection`, `SettingsModelsSection`, `SettingsAIDataSharingSection`,
-  and `OkouAccountRowLabel` / `OkouRowLabel` (`OkouAvatarSize.account`, 40 pt, shared by the
-  account photo and workspace mark so row titles align on one edge).
-
-### Subscriptions and usage
-
-Normative product contracts live in
-[Models](../../mobile/design/features/models.md) and
-[Credits](../../mobile/design/features/credits.md) (per-run chat credit usage
-lives in `ConversationRunUsageView` and `CreditUsageDisplay`).
-
-- **iOS implementation mapping:** `PersonalSubscriptionsView` (backed by
-  `PersonalSubscriptionStore` and `PersonalSubscriptionResources`),
-  `SubscriptionAuthorizationView` (backed by `PersonalSubscriptionAuthorization`),
-  `SubscriptionBrandIcon`, and `OkouUsageMeter` (`DesignSystem/Components/StatusAndFeedback`,
-  shown on the Status & feedback catalog page).
-- **Grouped card layout:** One inset-grouped section per account with
-  `.listSectionSpacing(.compact)` between cards of the same provider (provider
-  logo and title on the first card only), `.refreshable` pull-to-refresh,
-  `SubscriptionResetCreditExpiry`, and `SubscriptionUsageUpdatedAt`.
-
-### Connectors
-
-- **Add connectors** is drawn in the web directory's colours on the same white page
-  (the web's greys are made for white). It opens directly to the built-in catalog,
-  with short category names as filter chips and one card per connector — logo tile, name,
-  two lines of description, and "+" that connects at once while the rest of the card
-  opens the detail. A connected card shows "Connected" in place of the description and
-  a chevron in place of "+", as the web's card does. The detail is one card with the logo,
-  name, description and compact Connect (or Add account) and Permissions buttons, then
-  a facts card (status, category, how it signs in) and, only with several methods, a
-  card that explains them.
-- Connector rows show the partner's catalog logo through `ConnectorLogo` (24 pt
-  slot; `pointSize` for a detail tile); the catalog serves PNG or SVG and `ConnectorIconLoader` rasterises SVG once
-  with WebKit and caches it. The `plug`/`puzzle` glyph is only the loading and
-  custom-connector fallback.
+| Pattern                | Owning iOS code                                                                                                                                             | Catalog page (`ios/Okou/DesignSystem/Catalog/`)                              | Normative specification                                                                                                                                       |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chat & composer        | `Features/ChatDetail/` (`ChatDetailView`, `ChatComposerView`, `ChatForkView`, `NewChatGreeting`, `ComposerAddSheet`)                                        | `OkouCatalogPatterns.swift` (`OkouCatalogChatPage`), `ChatCardsGallery.swift`, `ResultStylesGallery.swift` | [Conversation](../../mobile/design/features/conversation.md), [Composer](../../mobile/design/features/composer.md), [Cards](../../mobile/design/features/conversation-cards.md) |
+| Sidebar & search       | `Features/ChatList/` (`ChatSidebarView`, `ChatSidebarHeader`, `ChatSidebarFooter`, `ChatSearchView`)                                                        | `OkouCatalogPatterns.swift` (`OkouCatalogSidebarPage`)                       | [Inbox](../../mobile/design/features/inbox.md), [Workspace search](../../mobile/design/features/workspace-search.md)                                          |
+| For you                | `Features/ForYou/` (`ForYouView`, `ForYouCover`, `ForYouSuggestionView`, `ForYouDirectionComposer`)                                                         | `ForYouDeckGallery.swift` (`--for-you-deck`)                                 | [For You](../../mobile/design/features/for-you.md)                                                                                                            |
+| Sign-in & account      | `Features/SignIn/` (`SignInPage`, `NativeAuthView`, `SignOutConfirmation`), `Features/ChatList/ChatSettingsView.swift`                                      | `OkouCatalogPatterns.swift` (`OkouCatalogSignInPage`)                        | [Workspace](../../mobile/design/features/workspace.md), [Settings](../../mobile/design/features/settings.md), [Notifications](../../mobile/design/features/notifications.md) |
+| Subscriptions & usage  | `Features/ChatDetail/` (`ChatModelPickerView`, `PersonalSubscriptionsView`, `SubscriptionAuthorizationView`, `ConversationRunUsageView`; `OkouUsageMeter` in `DesignSystem/Components/StatusAndFeedback`) | `OkouCatalogComponents.swift` (`OkouCatalogStatusPage`)                      | [Models](../../mobile/design/features/models.md), [Credits](../../mobile/design/features/credits.md)                                                          |
+| Connectors & computers | `Features/ChatDetail/` (`ComposerConnectorSheet`, `ComposerConnectorDirectory`, `ComposerConnectorDetail`), `Features/ChatList/SettingsConnectorsView.swift`, `Features/Computers/` (`ComputersView`, `ComputerSessionView`) | `OkouCatalogPatterns.swift` (`OkouCatalogConnectorsPage`), `ComputerAuthorizationGallery.swift` | [Connectors](../../mobile/design/features/connectors.md), [Computers](../../mobile/design/features/computers.md), [Remote sessions](../../mobile/design/features/remote-sessions.md) |
 
 ## Platform and SDK exceptions
 
@@ -1175,6 +892,8 @@ against an isolated `.invalid` HTTP fixture with suggestion and paused-automatio
 the deck, the dock, dismissal and the caught-up panel can be checked without signing
 in or sending read receipts. Add `--for-you-deck-slow` to hold the first load (the skeleton)
 and every choice (a direction's progress), or `--for-you-deck-failure` to fail the first load.
+In Debug builds, `--computer-access-cards` opens `ComputerAuthorizationGallery` directly without
+signing in.
 
 The Iconography page's **Native icon calibration** includes native SF Symbol and
 Okou glass actions, list labels, and a real UIKit menu containing both image
@@ -1214,6 +933,7 @@ python3 ios/scripts/sync-design-tokens.py --check
 python3 ios/scripts/sync-design-assets.py --check
 python3 ios/scripts/sync-workspace-assets.py --check
 python3 ios/scripts/sync-okou-avatar.py --check
+python3 scripts/check-mobile-design-docs.py
 xcrun swift-format lint --strict --recursive ios/Okou ios/OkouTests ios/Push
 ```
 

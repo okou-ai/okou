@@ -10,10 +10,10 @@ only while that scope remains current and authorized.
 | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Persistent cache, sync, and optimistic changes | Primary workspace navigation, messages, and member configuration whose confirmed content and confirmed empty states must survive process restart (chats, Projects, history, resources, preferences, accounts, balances, quotas).                                                                         |
 | Workspace / catalog memory cache               | [Catalog and settings memory cache](#catalog-memory-cache) (or reactive workspace resource graph) for workspace catalogs, analytics, permissions, automations, and secondary panels that refresh silently while fresh and reload on expiry or invalidation.                                             |
-| Process-memory cache by event or run           | Derived per-turn conversation metadata such as [follow-ups](../../../android/design/features/conversation.md#completion-and-follow-ups) and settled [Credit usage](../../../android/design/features/conversation.md#credit-usage), refreshed on resync and cleared on access loss.                      |
+| Process-memory cache by event or run           | Derived per-turn conversation metadata such as [follow-ups](../features/conversation.md#completion-and-follow-ups) and settled [Credit usage](../features/conversation.md#credit-usage), refreshed on resync and cleared on access loss.                      |
 | Bundled offline asset in process memory        | Static app-bundled data such as [Open source licenses](../features/settings.md#open-source-licenses), loaded on first entry independent of workspace or network state.                                                                                                              |
-| On-demand query                                | Interactive search queries ([Workspace search](../../../android/design/features/workspace-search.md), [Find messages](../../../android/design/features/conversation.md#find-messages)) retaining usable results for the same query and reporting partial failures.                                       |
-| One operation with bounded retry               | Single-item previews, link/access checks, exports, and mounted [conversation action cards](../../../android/design/features/conversation-cards.md#conversation-action-cards), [Cloud Browser previews](../../../android/design/features/conversation-cards.md#cloud-browser-session-preview), and [Mail draft review](../../../android/design/features/mail-review.md). |
+| On-demand query                                | Interactive search queries ([Workspace search](../features/workspace-search.md), [Find messages](../features/conversation.md#find-messages)) retaining usable results for the same query and reporting partial failures.                                       |
+| One operation with bounded retry               | Single-item previews, link/access checks, exports, and mounted [conversation action cards](../features/conversation-cards.md#conversation-action-cards), [Cloud Browser previews](../features/conversation-cards.md#cloud-browser-session-preview), and [Mail draft review](../features/mail-review.md). |
 | Local view state                               | Filters, expanded Projects, scroll and reading positions (scoped by account/workspace). Read markers are synchronized server business data.                                                                                                                                                              |
 
 - **Cache-first display and revocation:** Persist only server-confirmed
@@ -90,38 +90,45 @@ rather than requiring manual reload loops. On Android, standard reads show
 **no manual retry button**; manual retry exceptions for standard app operations
 are explicitly limited to:
 
-1. Eligible [attachment uploads](../../../android/design/features/composer.md#attachments),
-2. [Rejected sends in an existing chat](../../../android/design/features/composer.md#send-and-queue),
+1. Eligible [attachment uploads](../features/composer.md#attachments),
+2. [Rejected sends in an existing chat](../features/composer.md#send-and-queue),
 3. [App update checks and
-   downloads](../../../android/design/features/app-updates.md#check-and-download-states),
-4. [Gmail draft read timeouts](../../../android/design/features/mail-review.md#gmail-read-timeouts),
-5. [Sent image attachment reads](../../../android/design/features/conversation.md#sent-attachments).
+   downloads](../platform/android/app-updates.md#check-and-download-states),
+4. [Gmail draft read timeouts](../features/mail-review.md#gmail-read-timeouts),
+5. [Sent image attachment reads](../features/conversation.md#sent-attachments),
+6. [Inbox list load and refresh recovery](../features/inbox.md#reads-and-local-state),
+7. [For You first-read failure](../features/for-you.md#loading-empty-and-access),
+8. [Gmail workflow trigger read failures](../features/conversation-cards.md#gmail-workflow-triggers),
+9. [Conversation cold-load and sync-failure recovery](../features/conversation.md#reading-and-live-history),
+10. [Artifact, media, and result-card cover previews](../features/artifacts.md#preview-framing-and-containers)
+    (see also [Result cards](../features/conversation-cards.md#result-cards)),
+11. [Workflow import result-read retries](../features/workflows.md#catalog-and-detail).
 
 This restriction does not apply to **interactive external sessions and explicit
 user-initiated restarts** that intentionally do not reconnect or poll in the
 background: live remote-host tunnels and streams ([Remote
-sessions](../../../android/design/features/remote-sessions.md#recovery-and-back),
-[System usage](../../../android/design/features/computers.md#new-chat-and-system-usage)),
+sessions](../features/remote-sessions.md#recovery-and-back),
+[System usage](../features/computers.md#new-chat-and-system-usage)),
 [authenticated in-app
 WebView](layout-and-navigation.md#authenticated-first-party-in-app-webview)
 page reloads, expired provider sign-in restarts ([Model
 accounts](../features/models.md#subscriptions-and-limits)),
 and explicit setup checks ([Connect a
-computer](../../../android/design/features/computers.md#connect-a-computer)).
+computer](../features/computers.md#connect-a-computer)).
 
 Forms reuse `Save` whenever edits are submittable. A bounded manual **status
 check** (`Check status` / `Check original reset`) is allowed only where a
 feature reconciles an irreversible, credit-consuming, or server-in-progress
 write while keeping new submissions locked: [Mail draft
-review](../../../android/design/features/mail-review.md), server-reported
+review](../features/mail-review.md), server-reported
 `Applying` [Cloud Browser input
-requests](../../../android/design/features/conversation-cards.md#cloud-browser-input-requests),
+requests](../features/conversation-cards.md#cloud-browser-input-requests),
 and Codex usage resets ([failed-reply
-recovery](../../../android/design/features/conversation.md#failed-replies-and-recovery)
+recovery](../features/conversation.md#failed-replies-and-recovery)
 or [inline reset
-cards](../../../android/design/features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)).
+cards](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets)).
 [For You custom
-directions](../../../android/design/features/for-you.md#directions-and-send-outcomes)
+directions](../features/for-you.md#directions-and-send-outcomes)
 use shared ongoing backoff while unresolved and restore editing + `Send` with
 an actionless feedback bar on definitive failure.
 
@@ -129,7 +136,7 @@ an actionless feedback bar on definitive failure.
 
 - **Android:** Bounded retries wait `3s` before each retry (`3` attempts total)
   and replace the default wait with a valid `Retry-After` delay. Standard
-  content reads omit manual retry buttons outside the five exceptions and
+  content reads omit manual retry buttons outside the explicit exceptions and
   interactive sessions listed above.
 - **iOS:** Bounded read retries wait `1s` then `3s` (`3` attempts total) and
   honor `Retry-After` via `max(delay, Retry-After)` up to `60s` (abandoning the
@@ -149,22 +156,25 @@ an actionless feedback bar on definitive failure.
 
 ### Full-screen media skeletons
 
-The [image](../../../android/design/features/media-viewers.md#image-viewer),
-[video](../../../android/design/features/media-viewers.md#video-and-audio-playback),
-[PDF](../../../android/design/features/media-viewers.md#pdf-viewer), and
-[presentation](../../../android/design/features/media-viewers.md#presentation-viewer)
+Currently implemented on Android. The [image](../features/media-viewers.md#image-viewer),
+[video](../features/media-viewers.md#video-and-audio-playback),
+[PDF](../features/media-viewers.md#pdf-viewer), and
+[presentation](../features/media-viewers.md#presentation-viewer)
 viewers shimmer with the rest of the app: the active page's placeholder carries
-the shared shimmer below, with no visible text. On Android with animations off,
-it also centers `Loading image…`, `Loading video…`, `Loading PDF…`, or
+the shared shimmer below, with no visible text. With animations off, it also
+centers `Loading image…`, `Loading video…`, `Loading PDF…`, or
 `Loading preview…` (`bodyMedium` `OnSurface`, `8dp` padding, expanding up to
 `260dp` width if needed). Announce the active label politely once at `250ms` on
-entry or pager settle. Adjacent pager placeholders stay static and silent.
+entry or pager settle. Adjacent pager placeholders stay static and silent. On
+iOS, media viewers instead show a quiet inline spinner with `Loading result…`
+(images, PDFs, and files) or `Loading page…` (hosted web previews), or a
+centered spinner over the video and adjacent image-pager stages.
 
 ### Refresh priority
 
 - **Chat list:** Refreshes silently, however old its rows are, and never shows a
   top progress bar. On Android, the third consecutive failure puts up one
-  [notice with `Retry`](../../../android/design/features/inbox.md#reads-and-local-state);
+  [notice with `Retry`](../features/inbox.md#reads-and-local-state);
   on iOS, sync failures surface after `300ms`. Row indicators report theirs
   only in Unread, which depends on its own confirmed snapshot.
 - **Conversation history (Android):** Uses the ten-minute rule on the shared
@@ -183,8 +193,8 @@ entry or pager settle. Adjacent pager placeholders stay static and silent.
   heights using the Web `skeleton` grey. Conversation skeletons show two
   exchanges `24` apart: trailing `40`-tall user bubbles (`60%` / `45%` wide,
   `14` corners) and reply blocks under a `28` avatar block (`8` corners) with
-  `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `40dp`
-  tool tile placeholders (`12dp` corners, `12dp` gap) and `24dp` detail title
+  `16`-tall text bars (`8` corners, `8` gaps); Android catalogs also use `44dp`
+  tool tile placeholders (`27%` corners, `12dp` gap) and `24dp` detail title
   bars.
 - **Shimmer (shared):** Every skeleton block on screen shimmers as one: a soft
   band of the page's `Background` (`40%` width, `60%` lift), slanted `12°`,
@@ -220,7 +230,7 @@ Both platforms share the quiet empty-state layout:
 
 | Element | Empty                                                                                             | Terminal load failure                                                                                   |
 | ------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Mark    | A `24`-unit muted glyph (`search` by default) on a `52`-unit `state-hover` circle; decorative     | The same mark (Android default `update`, or surface-specific icon)                                      |
+| Mark    | A `24`-unit muted glyph (`search` by default) on a `52`-unit `state-hover` circle; decorative     | The same mark (Android default `circle-alert`, or surface-specific icon)                                |
 | Text    | `17` Medium primary foreground title, optional `15` muted description, `16` below the mark        | `Couldn’t load` title; never red                                                                        |
 | Actions | At most one or two compact actions (`16` below text; tonal on Android, outline on iOS)            | Optional `Try again` (`16` below title) only where manual retry applies; omitted on automatic-only reads |
 | Width   | At most `300` wide inside `24` of padding                                                         | Same                                                                                                    |
@@ -268,18 +278,18 @@ safe-reconciliation exceptions:
 
 | Exception                                                                                                                                                                                                                                                             | Reconciliation contract                                                                                                            |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| [Send in an existing chat](../../../android/design/features/composer.md#send-and-queue)                                                                                                                                                                               | Original message receipt/deduplication or confirmed non-execution.                                                                 |
-| [Project creation and Create and move](../../../android/design/features/inbox.md#project-management)                                                                                                                                                                  | Original Project identity to confirm creation without duplicates.                                                                  |
-| [First send in a new chat](../../../android/design/features/composer.md#first-send-confirmation)                                                                                                                                                                      | Original chat, message, and optional new Project submission while preserving newer follow-up drafts.                               |
-| [Conversation sharing](../../../android/design/features/sharing.md#conversation-sharing)                                                                                                                                                                              | Original share identity, message selection, and visibility scope.                                                                  |
-| Codex usage reset ([recovery](../../../android/design/features/conversation.md#failed-replies-and-recovery), [inline card](../../../android/design/features/conversation-cards.md#cloud-browser-authorization-and-usage-resets), [accounts](../features/models.md#subscriptions-and-limits)) | Original idempotency key for the same account so retries consume at most one reset allowance.                                      |
-| [Connector authorization](../../../android/design/features/connectors.md#authorization)                                                                                                                                                                               | Original OAuth or device-code attempt and confirmed account receipt.                                                               |
-| [Cloud Browser input requests](../../../android/design/features/conversation-cards.md#cloud-browser-input-requests)                                                                                                                                                   | Keep `Check status` while server-reported `Applying` continues.                                                                    |
-| [Mail draft send and delete](../../../android/design/features/mail-review.md)                                                                                                                                                                                         | Reconcile with `Check status` while Send/Delete remain locked; confirm Outlook deletes via post-delete readback.                   |
-| [For You custom directions](../../../android/design/features/for-you.md#directions-and-send-outcomes)                                                                                                                                                                 | Reconcile original destination/message under ongoing backoff while locked; resend only while identifiers still prevent duplicates. |
+| [Send in an existing chat](../features/composer.md#send-and-queue)                                                                                                                                                                               | Original message receipt/deduplication or confirmed non-execution.                                                                 |
+| [Project creation and Create and move](../features/inbox.md#project-management)                                                                                                                                                                  | Original Project identity to confirm creation without duplicates.                                                                  |
+| [First send in a new chat](../features/composer.md#first-send-confirmation)                                                                                                                                                                      | Original chat, message, and optional new Project submission while preserving newer follow-up drafts.                               |
+| [Conversation sharing](../features/sharing.md#conversation-sharing)                                                                                                                                                                              | Original share identity, message selection, and visibility scope.                                                                  |
+| Codex usage reset ([recovery](../features/conversation.md#failed-replies-and-recovery), [inline card](../features/conversation-cards.md#cloud-browser-authorization-and-usage-resets), [accounts](../features/models.md#subscriptions-and-limits)) | Original idempotency key for the same account so retries consume at most one reset allowance.                                      |
+| [Connector authorization](../features/connectors.md#authorization)                                                                                                                                                                               | Original OAuth or device-code attempt and confirmed account receipt.                                                               |
+| [Cloud Browser input requests](../features/conversation-cards.md#cloud-browser-input-requests)                                                                                                                                                   | Keep `Check status` while server-reported `Applying` continues.                                                                    |
+| [Mail draft send and delete](../features/mail-review.md)                                                                                                                                                                                         | Reconcile with `Check status` while Send/Delete remain locked; confirm Outlook deletes via post-delete readback.                   |
+| [For You custom directions](../features/for-you.md#directions-and-send-outcomes)                                                                                                                                                                 | Reconcile original destination/message under ongoing backoff while locked; resend only while identifiers still prevent duplicates. |
 
 Ordinary [conversation action
-cards](../../../android/design/features/conversation-cards.md#conversation-action-cards)
+cards](../features/conversation-cards.md#conversation-action-cards)
 use deterministic event IDs for safe user-initiated retry without background
 polling or automatic post-failure follow-up retries.
 
@@ -309,7 +319,7 @@ silent.
   operations and actionable errors do not auto-expire.
 - **Undo semantics:** Scope Undo to the exact account, workspace, object, and
   operation for
-  [eligible list writes](../../../android/design/features/inbox.md#list-writes-and-undo).
+  [eligible list writes](../features/inbox.md#list-writes-and-undo).
   Dismissal, switching away, or timeout preserves the committed action. Tapping
   `Undo` removes the offer, projects the reversal, and runs a separate
   bounded-retry write; on failure, restore confirmed state and show
@@ -359,13 +369,16 @@ error and failure copy unless a feature documents an explicit exception:
 - **Punctuation:** End complete sentences (floating feedback bars, field
   supporting text, banners, multi-sentence notices) with a period (`.`). Omit
   trailing periods on centered empty/load-failure titles (`Couldn’t load`,
-  `Couldn’t load For You`, `Couldn’t load preview`, `Couldn’t load image`,
+  `Couldn’t load For you`, `Couldn’t load preview`, `Couldn’t load image`,
   `Couldn’t load PDF`, `Couldn’t open PDF`), tail passive statuses (`Couldn’t
   load more`), inline diagram captions (`Couldn’t render this diagram`), and
   short status badges (`Upload failed`, `Download failed`, `Check failed`,
   `Image unavailable`, `Video unavailable`, `PDF unavailable`, `Source
   unavailable`).
-- **Product proper nouns:** Always capitalize `Project`, `For You`,
-  `Personal instructions`, `Morning Brief`, and `Suggestions`.
+- **Product proper nouns & sentence-case labels:** Always capitalize `Morning
+  Brief`, `Suggestions`, and `Personal instructions` (sentence case). Shipped UI
+  strings use sentence case for `For you`, `New project`, `Move to project`, and
+  `Outside projects`, while specification prose capitalizes `For You` and
+  `Project` as surface/object names.
 - **Apostrophes:** Use the typographic right single quotation mark `’`
   (`U+2019`) in English UI copy.
