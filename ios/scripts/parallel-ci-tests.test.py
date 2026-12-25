@@ -314,6 +314,8 @@ class ProductTests(unittest.TestCase):
         binary = debug / "Okou.app/Okou"
         binary.parent.mkdir(parents=True)
         (debug / "Library.o").write_bytes(b"link input")
+        (debug / "libiroh_ffi.a").write_bytes(b"static library")
+        (debug / "libghostty.a").write_bytes(b"static library")
         (debug / "Library.swiftmodule").mkdir()
         (debug / "Library.swiftmodule/arm64.swiftmodule").write_bytes(b"compiler data")
         (binary.parent / "Library.o").write_bytes(b"bundled asset")
@@ -377,7 +379,12 @@ class ProductTests(unittest.TestCase):
         self.command("unpack", self.dst, check=True)
         relative = Path("DerivedData/Build/Products/Debug-iphonesimulator")
         debug = self.dst / "okou-ios-ci" / relative
-        for item in ("Library.o", "Library.swiftmodule/arm64.swiftmodule"):
+        for item in (
+            "Library.o",
+            "Library.swiftmodule/arm64.swiftmodule",
+            "libiroh_ffi.a",
+            "libghostty.a",
+        ):
             self.assertTrue((self.root / relative / item).is_file())
             self.assertFalse((debug / item).exists())
         self.assertEqual((debug / "Okou.app/Library.o").read_bytes(), b"bundled asset")

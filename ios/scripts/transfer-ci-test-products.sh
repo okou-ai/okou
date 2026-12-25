@@ -22,15 +22,16 @@ case "${1:-}" in
     identity > "$transfer/product-identity"
     cp "${IOS_PRODUCT_TOOLCHAIN:?}" "$transfer/product-toolchain.json"
     cp "$root/Package.resolved.before" "$transfer/"
-    # Only the producer links the app. Exclude exact top-level compiler
-    # outputs so tar never filters matching names inside a signed bundle.
+    # Only the producer links the app. Exclude exact top-level link inputs
+    # so tar never filters matching names inside a signed bundle.
     (
       cd "$root"
       products=DerivedData/Build/Products
       debug="$products/Debug-iphonesimulator"
       shopt -s nullglob dotglob
       args=(-cf -)
-      for input in "$debug"/*.o "$debug"/*.swiftmodule; do
+      for input in "$debug"/*.o "$debug"/*.swiftmodule \
+        "$debug/libiroh_ffi.a" "$debug/libghostty.a"; do
         args+=("--exclude=$input")
       done
       tar "${args[@]}" "$products"

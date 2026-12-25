@@ -412,8 +412,9 @@ For hosted builds on an initial or full run with source changes, the
 package runner compiles the App for testing while the simulator
 runner boots the iPhone. The package runner transfers the test specification
 and linked products, then runs the standalone ChatDomain and ChatData suites.
-Top-level object files and Swift modules stay on the build runner. The transfer
-preserves complete bundles, frameworks and debug symbols. The simulator runner
+Top-level object files, Swift modules and the already linked static libraries
+`libiroh_ffi.a` and `libghostty.a` stay on the build runner. The transfer preserves
+complete bundles, frameworks and debug symbols. The simulator runner
 verifies the artifact digest, run, checkout, package lock and toolchain, then
 uses the transferred `.xctestrun` to execute the full App suite. Both test
 results are required. The hosted simulator runner downloads during boot and waits
