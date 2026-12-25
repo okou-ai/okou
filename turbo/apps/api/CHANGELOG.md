@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.115.14](https://github.com/okou-ai/okou/compare/api-v3.115.13...api-v3.115.14) (2026-12-25)
+
+
+### Bug Fixes
+
+* request enabled feishu minutes scopes and allow read endpoints ([#59692](https://github.com/okou-ai/okou/issues/59692)) ([cad8c3d](https://github.com/okou-ai/okou/commit/cad8c3d8d3f4f50f9f7de65baba1f5f0e2a0f9ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.1
+    * @okouai/core bumped to 8.1038.0
+    * @okouai/db bumped to 3.53.10
+    * @okouai/pi-agent-runtime bumped to 1.59.66
+
 ## [3.115.13](https://github.com/okou-ai/okou/compare/api-v3.115.12...api-v3.115.13) (2026-12-25)
 
 

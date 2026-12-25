@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.57.1](https://github.com/okou-ai/okou/compare/desktop-v1.57.0...desktop-v1.57.1) (2026-12-25)
+
+
+### Performance Improvements
+
+* **ci:** decouple mobile design-doc audit and tighten docs/native ci routing ([#59810](https://github.com/okou-ai/okou/issues/59810)) ([7acd92f](https://github.com/okou-ai/okou/commit/7acd92f52bec388b04455bc105fe06ede75a7445))
+
 ## [1.57.0](https://github.com/okou-ai/okou/compare/desktop-v1.56.1...desktop-v1.57.0) (2026-12-25)
 
 

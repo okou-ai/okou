@@ -14,6 +14,32 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1366.0](https://github.com/okou-ai/okou/compare/app-v0.1365.1...app-v0.1366.0) (2026-12-25)
+
+
+### Features
+
+* **app:** remember the choice between image dialog and sidebar ([#59829](https://github.com/okou-ai/okou/issues/59829)) ([d71442a](https://github.com/okou-ai/okou/commit/d71442a735b33bc67415d59e972c849508fbac0d))
+
+
+### Bug Fixes
+
+* request enabled feishu minutes scopes and allow read endpoints ([#59692](https://github.com/okou-ai/okou/issues/59692)) ([cad8c3d](https://github.com/okou-ai/okou/commit/cad8c3d8d3f4f50f9f7de65baba1f5f0e2a0f9ff))
+
+
+### Refactoring
+
+* **app:** finish explicit lifetimes for routing and shared resources ([#59811](https://github.com/okou-ai/okou/issues/59811)) ([14ef8d8](https://github.com/okou-ai/okou/commit/14ef8d846fa076e76ffc8993c9a25b0bc12958ce))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.111.1
+    * @okouai/core bumped to 8.1038.0
+    * @okouai/ui bumped to 1.38.2
+
 ## [0.1365.1](https://github.com/okou-ai/okou/compare/app-v0.1365.0...app-v0.1365.1) (2026-12-25)
 
 
