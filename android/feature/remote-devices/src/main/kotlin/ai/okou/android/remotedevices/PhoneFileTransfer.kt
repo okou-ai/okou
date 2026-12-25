@@ -274,17 +274,15 @@ internal class PhoneFileTransfer(
             }
             input = stream
         }
-        val openedSize = descriptor.statSize.takeIf { it >= 0 }
+        // The listing may describe a different revision. Read unknown-length pipes to EOF
+        // so the provider can also report an error when it closes a reliable pipe.
+        val size = descriptor.statSize.takeIf { it >= 0 }
         if (range == null) {
-            // A pipe can carry a newer revision than the directory listing. Read to EOF
-            // so the provider can also report an error when it closes a reliable pipe.
-            remaining = openedSize
-            return reply(200, length = openedSize)
+            remaining = size
+            return reply(200, length = size)
         }
-        val size = openedSize ?: file.size
-        val span =
-            size?.let { phoneRange(range, it) }
-                ?: return reply(416, range = size?.let { "bytes */$it" })
+        if (size == null) return reply(416)
+        val span = phoneRange(range, size) ?: return reply(416, range = "bytes */$size")
         var offset = span.first
         while (offset > 0) {
             checkSession()

@@ -273,11 +273,11 @@ async fn handle(req: Request, operation: Arc<impl Operation>, expires: u64) -> R
             header::CONTENT_TYPE,
             header::HeaderValue::from_static("application/octet-stream"),
         );
-        res.headers_mut().insert(
-            header::ACCEPT_RANGES,
-            header::HeaderValue::from_static("bytes"),
-        );
         if let Some(length) = open.length {
+            res.headers_mut().insert(
+                header::ACCEPT_RANGES,
+                header::HeaderValue::from_static("bytes"),
+            );
             res.headers_mut()
                 .insert(header::CONTENT_LENGTH, length.into());
         }

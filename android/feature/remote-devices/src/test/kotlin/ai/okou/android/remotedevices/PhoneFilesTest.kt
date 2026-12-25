@@ -341,7 +341,7 @@ internal class PhoneFilesTest {
 
     @Test
     @Config(shadows = [StreamingDocumentResolver::class])
-    fun fullStreamReadsToEofEvenWhenTheListedRevisionWasShorter() = runTest {
+    fun unknownLengthStreamRejectsRangesAndReadsToEofDespiteAShorterListing() = runTest {
         installProvider(listedSize = 2)
         val store =
             FolderStore(
@@ -354,9 +354,16 @@ internal class PhoneFilesTest {
         val selection = phone.inspectSelection(tree, flags, null)
         phone.add(selection, true)
         phone.activate(Long.MAX_VALUE)
-        val read = checkNotNull(phone.session).transfer()
+        val session = checkNotNull(phone.session)
+        val path = "/${selection.entry.folder.mount}/Reports/note.txt"
         try {
-            val result = read.open("read", "/${selection.entry.folder.mount}/Reports/note.txt")
+            for (range in listOf("bytes=-2", "bytes=0-3")) {
+                val partial = session.transfer().open("read", path, ""","range":"$range"""")
+                assertEquals(416, partial.status)
+                assertFalse("range" in partial)
+            }
+            val read = session.transfer()
+            val result = read.open("read", path)
             assertEquals(200, result.status)
             assertFalse("length" in result)
             assertEquals("hello", checkNotNull(read.read()).decodeToString())
@@ -439,7 +446,7 @@ internal class PhoneFilesTest {
 
     @Test
     fun serviceUsesVirtualPathsAndCancelsReadsOnRemovalOrSessionEnd() = runTest {
-        installProvider()
+        installProvider(listedSize = 2)
         val store =
             FolderStore(
                 PreferenceDataStoreFactory.create(scope = backgroundScope) {

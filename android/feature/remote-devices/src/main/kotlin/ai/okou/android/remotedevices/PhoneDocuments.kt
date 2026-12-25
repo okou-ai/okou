@@ -25,7 +25,6 @@ internal data class PhoneDocument(
     val name: String,
     val directory: Boolean,
     val flags: Int,
-    val size: Long?,
 )
 
 internal class AmbiguousDocument : IOException()
@@ -78,7 +77,6 @@ internal class DocumentTree(
                 Document.COLUMN_DISPLAY_NAME,
                 Document.COLUMN_MIME_TYPE,
                 Document.COLUMN_FLAGS,
-                Document.COLUMN_SIZE,
             )
         val cursor =
             resolver.query(uri, columns, null, signal) ?: throw IOException("Storage unavailable")
@@ -96,15 +94,7 @@ internal class DocumentTree(
                     if (!include(title, directory)) continue
                     val id = it.getString(0) ?: throw IOException("Missing document ID")
                     val doc = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-                    add(
-                        PhoneDocument(
-                            doc,
-                            title,
-                            directory,
-                            it.getInt(3),
-                            if (it.isNull(4)) null else it.getLong(4).takeIf { n -> n >= 0 },
-                        ),
-                    )
+                    add(PhoneDocument(doc, title, directory, it.getInt(3)))
                 }
             }
         }

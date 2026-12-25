@@ -418,8 +418,10 @@ The embedded V3 `svc:fs` handler requires an authorized session. Its home
 directory exposes opaque mounts for confirmed trees. Searching `~` or `/`
 returns paths relative to that directory, including the mount. All mounts
 share a single search budget per request. List, bounded search
-(up to 4,096 entries and 128 directories), streamed reads and single byte
-ranges use the storage provider. The Android search ranks literal matches
+(up to 4,096 entries and 128 directories) and streamed reads use the
+storage provider. The host supports a single byte range when the opened
+descriptor reports a length. Otherwise it streams full reads to EOF and
+returns `416` for range requests. The Android search ranks literal matches
 ahead of subsequences and skips hidden and build directories. It does not
 ship the desktop index or matcher. Writes require permission, a writable
 directory descriptor from Android local storage and same-directory atomic

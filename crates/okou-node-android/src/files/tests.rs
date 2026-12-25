@@ -9,18 +9,13 @@ struct Documents {
     received: tokio::sync::Notify,
     committed: Mutex<bool>,
     content: Mutex<Option<Vec<u8>>>,
-    denied: bool,
+    status: StatusCode,
+    length: Option<u64>,
+    range: Option<&'static str>,
 }
 
 impl Operation for Documents {
     fn begin(&self, req: Value) -> io::Result<Opened> {
-        let status = if self.denied {
-            403
-        } else if req["op"] == "read" && req["range"].is_string() {
-            206
-        } else {
-            200
-        };
         let body = match req["op"].as_str() {
             Some("list") => Some(
                 json!({"path":"/","homePath":"/","parentPath":null,"directories":[{"name":"Reports","path":"/f1"}],"truncated":false}),
@@ -32,10 +27,10 @@ impl Operation for Documents {
         };
         *self.request.lock().unwrap() = Some(req);
         Ok(Opened {
-            status,
+            status: self.status.as_u16(),
             body,
-            length: (status == 206).then_some(3),
-            range: (status == 206).then(|| "bytes 1-3/5".into()),
+            length: self.length,
+            range: self.range.map(String::from),
         })
     }
     fn read(&self) -> io::Result<Option<Vec<u8>>> {
@@ -105,7 +100,7 @@ async fn only_signed_file_routes_reach_the_provider() {
 }
 
 #[tokio::test]
-async fn unknown_length_read_streams_until_provider_eof() {
+async fn unknown_length_reads_stream_to_eof_without_advertising_ranges() {
     let docs = Arc::new(Documents {
         content: Mutex::new(Some(b"hello".to_vec())),
         ..Default::default()
@@ -118,12 +113,45 @@ async fn unknown_length_read_streams_until_provider_eof() {
     .await;
     assert!(result.starts_with("HTTP/1.1 200"));
     assert!(result.contains("Transfer-Encoding: chunked"));
+    assert!(!result.contains("Accept-Ranges:"));
     assert!(result.ends_with("\r\n\r\n5\r\nhello\r\n0\r\n\r\n"));
+
+    let unsupported = Arc::new(Documents {
+        status: StatusCode::RANGE_NOT_SATISFIABLE,
+        ..Default::default()
+    });
+    let result = exchange(
+        &unsupported,
+        "GET /v1/fs/read?path=/f1/note HTTP/1.1\r\nRange: bytes=-2\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    assert!(result.starts_with("HTTP/1.1 416"));
+    assert!(!result.contains("Content-Range:"));
+    assert!(result.ends_with("\r\n\r\n"));
 }
 
 #[tokio::test]
-async fn range_reads_stream_the_selected_bytes() {
+async fn known_length_reads_advertise_ranges_and_stream_the_selected_bytes() {
+    let full = Arc::new(Documents {
+        length: Some(5),
+        content: Mutex::new(Some(b"abcde".to_vec())),
+        ..Default::default()
+    });
+    let result = exchange(
+        &full,
+        "GET /v1/fs/read?path=/f1/note HTTP/1.1\r\n\r\n",
+        u64::MAX,
+    )
+    .await;
+    assert!(result.starts_with("HTTP/1.1 200") && result.ends_with("\r\n\r\nabcde"));
+    assert!(result.contains("Accept-Ranges: bytes"));
+    assert!(result.contains("Content-Length: 5"));
+
     let docs = Arc::new(Documents {
+        status: StatusCode::PARTIAL_CONTENT,
+        length: Some(3),
+        range: Some("bytes 1-3/5"),
         content: Mutex::new(Some(b"bcd".to_vec())),
         ..Default::default()
     });
@@ -134,6 +162,8 @@ async fn range_reads_stream_the_selected_bytes() {
     )
     .await;
     assert!(result.starts_with("HTTP/1.1 206") && result.ends_with("\r\n\r\nbcd"));
+    assert!(result.contains("Accept-Ranges: bytes"));
+    assert!(result.contains("Content-Length: 3"));
     assert!(result.contains("Content-Range: bytes 1-3/5"));
     assert_eq!(
         *docs.request.lock().unwrap(),
@@ -171,7 +201,7 @@ async fn put_commits_only_a_complete_authorized_body_including_zero_bytes() {
     let request =
         format!("{prefix}Transfer-Encoding: chunked\r\n\r\n2\r\nab\r\n1\r\nc\r\n0\r\n\r\n");
     let denied = Arc::new(Documents {
-        denied: true,
+        status: StatusCode::FORBIDDEN,
         ..Default::default()
     });
     let reply = exchange(&denied, &request, u64::MAX).await;
