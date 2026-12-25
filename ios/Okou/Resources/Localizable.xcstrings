@@ -23768,6 +23768,43 @@
         }
       }
     },
+    "This file is too large to preview.": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Diese Datei ist zu groß für die Vorschau." }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Este archivo es demasiado grande para la vista previa." }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Ce fichier est trop volumineux pour être prévisualisé." }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "फ़ाइल बहुत बड़ी है, इसलिए इसका प्रीव्यू नहीं दिखाया जा सकता।" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "File ini terlalu besar untuk dipratinjau." }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Questo file è troppo grande per l’anteprima." }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "ファイルが大きすぎるためプレビューできません。" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "파일이 너무 커서 미리 볼 수 없습니다." }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Este arquivo é grande demais para a pré-visualização." }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "文件过大，无法预览。" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "檔案過大，無法預覽。" }
+        }
+      }
+    },
     "This model is restricted by your plan.": {
       "extractionState": "manual",
       "localizations": {

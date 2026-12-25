@@ -9,9 +9,7 @@ cookies, reuse an application-owned
 [disposable media cache](../shared/state-and-feedback.md#data-patterns)
 (ignoring rotating URL signatures while honoring canonical file versions and
 access revocation), and keep restricted `Preview only` status off the media
-canvas where preview-only playback is supported (all media types on Android;
-preview-only videos on iOS, while preview-only images and PDFs are currently
-Android-only). While waiting for media to load, Android uses
+canvas. While waiting for media to load, Android uses
 [full-screen media skeletons](../shared/state-and-feedback.md#full-screen-media-skeletons),
 whereas iOS shows a quiet loading indicator (`Loading result…` for images and
 PDFs, `Loading page…` over hosted web previews, or a centered spinner on the
@@ -97,9 +95,8 @@ on-canvas `Preview only` overlay over the image.
     in app memory.
   - Terminal failures replace the stage with the full-screen
     `"Unable to open result"` empty state and `"Retry"` rather than retaining
-    the thumbnail under a bottom error pill. Preview-only images (where
-    download is disallowed) are currently rejected on download rather than
-    rendered on iOS.
+    the thumbnail under a bottom error pill. Preview-only images support
+    full-screen viewing and zoom without exposing the original for export.
   - `Image details`, Reduced Motion frame-0 holding, and TalkBack pan/fit/page
     custom actions are currently Android-only.
 
@@ -201,9 +198,9 @@ without overlaying `Preview only` on PDF pages.
   - Renders PDFs (both top-level artifacts and extracted ZIP PDF entries) inside
     native **Quick Look**, which owns multi-page scrolling, zoom, text
     selection, password entry, thumbnail scrubber, and link handling directly.
-  - Custom `3:4` skeletons, preview-only PDF opening (when download is
-    disallowed), unified in-preview Find, text-selection `Quote`, and custom
-    `Open link?` confirmation dialogs are currently Android-only.
+  - Preview-only PDFs use the same viewer without the file sharing action.
+    Custom `3:4` skeletons, unified in-preview Find, text-selection `Quote`,
+    and custom `Open link?` confirmation dialogs are currently Android-only.
 
 ## Presentation viewer
 
