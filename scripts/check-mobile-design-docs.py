@@ -10,7 +10,7 @@ MOBILE_DESIGN_REL = Path("mobile/design")
 RETIRED_ANDROID_DESIGN_REL = Path("android/design")
 
 
-LINK_RE = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)]+)\)")
+LINK_RE = re.compile(r"(?<!!)\[((?:[^\[\]\n]|\n(?!\n))+)\]\(([^)\n]+)\)")
 INLINE_CODE_RE = re.compile(r"`[^`\n]+`")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 SWITCH_VALUE_RE = re.compile(r'=\s*"([A-Za-z0-9_]+)"')
@@ -100,15 +100,32 @@ def markdown_anchors(text: str) -> set[str]:
     return anchors
 
 
-def iter_unmasked_lines(text: str):
-    """Yield (line_number, line) outside fenced code blocks."""
+def _mask_fences(text: str) -> str:
+    """Replace fenced code blocks (and fence lines) with empty lines, preserving line numbers."""
     in_fence = False
-    for lineno, line in enumerate(text.splitlines(), 1):
+    out: list[str] = []
+    for line in text.splitlines():
         if line.lstrip().startswith("```"):
             in_fence = not in_fence
-            continue
-        if not in_fence:
-            yield lineno, line
+            out.append("")
+        elif in_fence:
+            out.append("")
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
+def _strip_link_destinations(text: str) -> str:
+    """Strip real Markdown link targets while preserving inline code and line numbers."""
+    masked = INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), text)
+    parts: list[str] = []
+    cursor = 0
+    for match in LINK_RE.finditer(masked):
+        target_start, target_end = match.span(2)
+        parts.append(text[cursor:target_start])
+        cursor = target_end
+    parts.append(text[cursor:])
+    return "".join(parts)
 
 
 def load_internal_switch_keys(repo_root: Path) -> set[str]:
@@ -123,10 +140,13 @@ def load_internal_switch_keys(repo_root: Path) -> set[str]:
     return keys
 
 
-def _extract_links(line: str) -> list[str]:
-    """Return link targets outside inline code spans."""
-    stripped = INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), line)
-    return [target.strip() for _, target in LINK_RE.findall(stripped)]
+def _iter_links(text: str):
+    """Yield (line_number, target) for Markdown links outside fenced and inline code."""
+    unmasked = _mask_fences(text)
+    stripped = INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), unmasked)
+    for match in LINK_RE.finditer(stripped):
+        lineno = stripped.count("\n", 0, match.start()) + 1
+        yield lineno, match.group(2).strip()
 
 
 def _check_links_in_file(
@@ -142,30 +162,29 @@ def _check_links_in_file(
     )
     rel = source_file.relative_to(repo_root)
     text = source_file.read_text(encoding="utf-8")
-    for lineno, line in iter_unmasked_lines(text):
-        for target in _extract_links(line):
-            if not target or target.startswith(("http://", "https://", "mailto:")):
-                continue
-            path_part, _, anchor = target.partition("#")
-            resolved = (
-                (source_file.parent / path_part).resolve()
-                if path_part
-                else source_file.resolve()
-            )
-            if design_only and not any(
-                resolved == root or root in resolved.parents for root in design_roots
-            ):
-                continue
-            if not resolved.exists():
-                errors.append(f"{rel}:{lineno}: broken link target `{target}`")
-                continue
-            if anchor and resolved.is_file() and resolved.suffix == ".md":
-                anchors = anchor_cache.get(resolved)
-                if anchors is None:
-                    anchors = markdown_anchors(resolved.read_text(encoding="utf-8"))
-                    anchor_cache[resolved] = anchors
-                if anchor not in anchors:
-                    errors.append(f"{rel}:{lineno}: missing anchor `{target}`")
+    for lineno, target in _iter_links(text):
+        if not target or target.startswith(("http://", "https://", "mailto:")):
+            continue
+        path_part, _, anchor = target.partition("#")
+        resolved = (
+            (source_file.parent / path_part).resolve()
+            if path_part
+            else source_file.resolve()
+        )
+        if design_only and not any(
+            resolved == root or root in resolved.parents for root in design_roots
+        ):
+            continue
+        if not resolved.exists():
+            errors.append(f"{rel}:{lineno}: broken link target `{target}`")
+            continue
+        if anchor and resolved.is_file() and resolved.suffix == ".md":
+            anchors = anchor_cache.get(resolved)
+            if anchors is None:
+                anchors = markdown_anchors(resolved.read_text(encoding="utf-8"))
+                anchor_cache[resolved] = anchors
+            if anchor not in anchors:
+                errors.append(f"{rel}:{lineno}: missing anchor `{target}`")
     return errors
 
 
@@ -211,13 +230,12 @@ def violations(repo_root: Path) -> list[str]:
         errors.append(f"{MOBILE_DESIGN_REL}/README.md:1: missing master design index")
     else:
         indexed: set[Path] = set()
-        for _, line in iter_unmasked_lines(master_readme.read_text(encoding="utf-8")):
-            for target in _extract_links(line):
-                if target.startswith(("http://", "https://", "mailto:")):
-                    continue
-                path_part, _, _ = target.partition("#")
-                if path_part:
-                    indexed.add((master_readme.parent / path_part).resolve())
+        for _, target in _iter_links(master_readme.read_text(encoding="utf-8")):
+            if target.startswith(("http://", "https://", "mailto:")):
+                continue
+            path_part, _, _ = target.partition("#")
+            if path_part:
+                indexed.add((master_readme.parent / path_part).resolve())
         master_rel = master_readme.relative_to(repo_root)
         master_resolved = master_readme.resolve()
         for doc in design_files:
@@ -254,8 +272,10 @@ def violations(repo_root: Path) -> list[str]:
     for doc in design_files:
         rel = doc.relative_to(repo_root)
         text = doc.read_text(encoding="utf-8")
-        for lineno, line in iter_unmasked_lines(text):
-            heading_match = HEADING_RE.match(line)
+        # Strip real Markdown link destinations (including wrapped links) before plumbing scans.
+        prose_text = _strip_link_destinations(_mask_fences(text))
+        for lineno, prose in enumerate(prose_text.splitlines(), 1):
+            heading_match = HEADING_RE.match(prose)
             if heading_match:
                 heading_text = heading_match.group(2).strip()
                 if re.match(r"^verification\s*[-:—–.(]", heading_text, re.IGNORECASE):
@@ -263,8 +283,6 @@ def violations(repo_root: Path) -> list[str]:
                         f"{rel}:{lineno}: malformed Verification heading `{heading_text}` "
                         "(keep verification prose in bullets below `## Verification`)"
                     )
-            # Ignore Markdown link destination paths when scanning prose for routes/symbols.
-            prose = LINK_RE.sub(lambda m: f"[{m.group(1)}]()", line)
             for kind, pattern in PLUMBING_PATTERNS:
                 for match in pattern.finditer(prose):
                     errors.append(
