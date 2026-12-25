@@ -124,6 +124,7 @@ struct ComputerSessionView: View {
       VStack(spacing: OkouSpace.sm) {
         if !wide {
           header
+            .containerCornerOffset(.horizontal, sizeToFit: true)
           if computer.canOpenDesktop && computer.canOpenTerminal {
             Picker(computerText("Connection"), selection: $mode) {
               Text(computerText("Desktop")).tag(ChatComputer.Mode.desktop)

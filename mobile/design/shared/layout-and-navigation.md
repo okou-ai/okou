@@ -35,8 +35,10 @@ with input controls and navigation transitions.
     same size rules.
 - **iOS:**
   - iPad follows all four system orientations. Use the current window's
-    available space throughout rotation and resizing. Compact windows keep
-    the list and conversation on one navigation stack.
+    available space throughout rotation and resizing. Fit custom headers
+    beside the system window controls, including when the leading column
+    changes. Compact windows keep the list and conversation on one navigation
+    stack.
     Regular windows with room for a 320pt list and at least 420pt of chat
     after safe areas and controls show them side by side. Titles in the
     list column wrap to two lines. Accessibility text sizes prefer a stack.

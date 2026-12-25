@@ -17,6 +17,7 @@ struct NativeAuthView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
           navigation
+            .containerCornerOffset(.horizontal, sizeToFit: true)
           if flow.step == .options {
             options(minimumHeight: max(0, geometry.size.height - 88))
           } else {

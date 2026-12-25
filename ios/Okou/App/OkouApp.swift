@@ -363,6 +363,8 @@ private struct WorkspaceRootView: View {
     .safeAreaBar(edge: .top, spacing: 0) {
       if edge == nil && fold?.hasRoomForControls != true {
         ChatWorkspaceHeader(store: store, height: headerHeight, vertical: false)
+          // A floating iPad window can place its controls inside the top safe area.
+          .containerCornerOffset(.horizontal, sizeToFit: true)
           .padding(.top, display.headerMargin)
           .onGeometryChange(for: CGFloat.self) {
             $0.size.height
