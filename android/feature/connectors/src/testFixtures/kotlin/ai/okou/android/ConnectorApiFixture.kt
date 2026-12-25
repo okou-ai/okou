@@ -153,7 +153,7 @@ data class FixtureCustomConnector(
 }
 
 fun billingConnector(id: String) =
-    FixtureCustomConnector(
+    Connector(
         id,
         "_billing_api",
         "Billing API",
@@ -161,7 +161,7 @@ fun billingConnector(id: String) =
     )
 
 fun docsMcpConnector(id: String) =
-    FixtureCustomConnector(
+    Connector(
         id,
         "_docs_mcp",
         "Docs MCP",
