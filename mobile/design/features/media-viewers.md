@@ -11,9 +11,9 @@ cookies, reuse an application-owned
 access revocation), and keep restricted `Preview only` status off the media
 canvas. While waiting for media to load, Android uses
 [full-screen media skeletons](../shared/state-and-feedback.md#full-screen-media-skeletons),
-whereas iOS shows a quiet loading indicator (`Loading result…` for images and
-PDFs, `Loading page…` over hosted web previews, or a centered spinner on the
-video and image-pager stages).
+whereas iOS shows a quiet loading indicator (`Loading result…` for images,
+audio, and PDFs, `Loading page…` over hosted web previews, or a centered
+spinner on the video and image-pager stages).
 
 ## Image viewer
 

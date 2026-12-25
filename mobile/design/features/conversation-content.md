@@ -238,7 +238,7 @@ Instructions, and workflow editors.
     (GIF, Animated WebP, Animated HEIF, and other OS-supported animated
     formats) stay static inline with a compact `GIF` badge `8dp` from
     bottom-start (merging `Animated image` into TalkBack state description).
-    Fades newly loaded thumbnails in over `150ms` decelerating (immediate on
+    Fades newly loaded thumbnails in over `150ms` (`press` ease-out; immediate on
     cache reuse, scope change, or reduced motion). Deduplicates artifact cards
     for the same inline media node; an authorized outer link owns the tile tap.
     Cancels pending taps if another destination takes over.

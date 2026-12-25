@@ -128,8 +128,9 @@ changes and material status updates to assistive technologies.
   - Each invitation and workspace is its own neutral tonal provider-style
     button (`TonalFill`, `14dp` corners, `>= 52dp` tall, `12dp` apart): `32dp`
     logo, then `Join <name>` for an invitation, or the name and a `16dp`
-    chevron for a workspace. Only `Create workspace` (without a workspace) and
-    the required update's commit are amber; the rest are tonal.
+    chevron for a workspace. Only `Create workspace` (without a workspace),
+    initialization-failure `Try again`, and the required update's commit are
+    amber; the rest are tonal.
   - Shows a `20dp` indeterminate indicator after `250ms` (static arc at reduced
     motion) following the title on checking/loading entry steps; initial session
     restoration instead renders the centered `56dp` textured loading mark on

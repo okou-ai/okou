@@ -142,7 +142,7 @@ illustration:
 
 | State                         | Line                                                                              | Below it                  |
 | ----------------------------- | --------------------------------------------------------------------------------- | ------------------------- |
-| First read, after the delay   | Shared loading row: a small spinner in the status column and `Loading chats…`     | —                         |
+| First read (`250ms` delayed on Android; immediate on iOS) | Shared loading row: a small spinner in the status column and `Loading chats…` | — |
 | First read failed             | `Your chats could not be loaded. Try updating again.` (with inline `Retry` on Android) | —                    |
 | No chats at all               | `Your chats will appear here.`                                                    | —                         |
 | Only archived chats           | `Your inbox is empty`                                                             | `Show archived chats` row |
@@ -266,16 +266,16 @@ expose icon-only capsules with accessible names:
     from the row), first action at the outer edge. Short of the open width the
     capsules grow from dots; past it they stretch. On release the row rests open
     past half the open width (or when flung outward), else closes (`250ms`
-    decelerating). Tapping a capsule performs it (`Delete chat` asks first) and
+    `standard` easing). Tapping a capsule performs it (`Delete chat` asks first) and
     closes the row; tapping the open row, scrolling, or swiping another row
     closes it (one row open at a time). Past half the row (`>= 1.5×` vertical
     travel, or one capsule past open capsules up to `80%`), the first action
     arms with threshold haptics while covering the reveal over `150ms`;
     releasing commits it. Committed swipes staying in the filter (including
-    Project `New chat`) return over `250ms` decelerating; swipes leaving the
+    Project `New chat`) return over `250ms` (`standard` easing); swipes leaving the
     filter (`Chats` archive, `Archived` restore outside archived Projects,
     `Unread` mark read) slide out while fading and closing their slot on one
-    `250ms` decelerating progress (clearing unread dot and Medium title on
+    `250ms` (`standard` easing) progress (clearing unread dot and Medium title on
     release for `Unread` mark read, closing empty `Unread`/`Archived` Project
     headers with their last child, reversing if interrupted/undone, and updating
     directly under reduced motion).
@@ -311,9 +311,10 @@ expose icon-only capsules with accessible names:
 
 ### Manage chat
 
-Currently implemented on Android (iOS exposes all chat actions directly in the
-flat native long-press context menu and open-chat `•••` menu without an
-intermediate panel).
+Currently implemented on Android (iOS exposes chat management actions directly
+in the flat native long-press context menu and open-chat `…` menu without an
+intermediate panel, keeping `Delete chat` and `Mark as read` on Inbox row
+swipes and `Move up`/`Move down` in the Inbox context menu).
 
 On Android, both the row menu and
 [conversation More](conversation.md#transcript-and-app-bar) offer `Manage chat`
@@ -391,8 +392,9 @@ present; run, mute, and unread indicators remain independent.
 ## Reads and local state
 
 Show scoped cached chats, Projects, and unread snapshots immediately on entry or
-resume regardless of age, syncing list and indicators independently with
-[ongoing backoff](../shared/state-and-feedback.md#automatic-retries) and
+resume regardless of age, syncing list and indicators independently under each
+platform's [automatic retry policy](../shared/state-and-feedback.md#automatic-retries)
+(ongoing backoff on Android; bounded `1s`/`3s` read recovery on iOS) and
 [list refresh priority](../shared/state-and-feedback.md#refresh-priority).
 Persist Project expansion and scroll positions locally per account and workspace
 (defaulting to `Chats` with collapsed Projects); local persistence errors stay
