@@ -19,15 +19,41 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         assertEquals(path, ConversationLink.Web(target), conversationLink(path))
     }
 
-    private fun remoteBatchUrl(items: String, thread: String = threadId) =
+    private fun remoteBatchUrl(
+        items: String,
+        thread: String = threadId,
+        callbackPrompt: String = "Resume",
+    ) =
         "https://app.okou.ai/remote/permissions/batch"
             .toHttpUrl()
             .newBuilder()
             .addQueryParameter("threadId", thread)
             .addQueryParameter("actionId", actionId)
-            .addQueryParameter("callbackPrompt", "Resume")
+            .addQueryParameter("callbackPrompt", callbackPrompt)
             .addQueryParameter("items", items)
             .build()
+
+    private fun remoteApprovalUrl(
+        reason: String,
+        service: String = "control",
+        pathThread: String = threadId,
+        callbackThread: String = threadId,
+        callbackPrompt: String = "Continue",
+    ): String =
+        "https://app.okou.ai/chats/$pathThread"
+            .toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("remoteConnectionApproval", deviceId)
+            .addQueryParameter("remoteService", service)
+            .addQueryParameter("actionId", actionId)
+            .addQueryParameter("reason", reason)
+            .addQueryParameter("threadId", callbackThread)
+            .addQueryParameter("callbackPrompt", callbackPrompt)
+            .build()
+            .toString()
+
+    private fun batchItem(service: String, reason: String, ops: String) =
+        """{"deviceId":"$deviceId","service":"$service","reason":"$reason","operations":[$ops]}"""
 
     @Test
     fun canonicalConversationUrlsKeepTheirReadingTarget() {
@@ -377,5 +403,131 @@ internal class ConversationLinksTest : ConversationLinkFixture() {
         val card = action(relative) as ConversationActionBlock.RemoteDevice
         assertEquals(listOf("Build"), card.request.batch?.items?.map { it.reason })
         assertUnavailable("/remote/permissions/batch")
+    }
+
+    @Test
+    fun singleRemoteApprovalCountsReasonsInUnicodeCodePoints() {
+        val exactAscii = "a".repeat(500)
+        val exactSupplementary = "a".repeat(499) + "🚀"
+        val overLimit = "a".repeat(500) + "🚀"
+        assertEquals(501, exactSupplementary.length)
+        assertEquals(500, exactSupplementary.codePointCount(0, exactSupplementary.length))
+
+        for ((rawReason, expectedReason) in
+            listOf(
+                exactAscii to exactAscii,
+                exactSupplementary to exactSupplementary,
+                " $exactSupplementary " to exactSupplementary,
+            )) {
+            val url = remoteApprovalUrl(rawReason)
+            assertRemoteRequest(
+                url,
+                RemoteDeviceRequest(
+                    threadId,
+                    deviceId,
+                    actionId,
+                    expectedReason,
+                    "Continue",
+                    RemoteDeviceService.CONTROL,
+                ),
+            )
+        }
+
+        assertUnavailable(
+            listOf(
+                remoteApprovalUrl(overLimit),
+                remoteApprovalUrl(""),
+                remoteApprovalUrl("   "),
+                remoteApprovalUrl(exactSupplementary, pathThread = otherThreadId),
+                remoteApprovalUrl(exactSupplementary, callbackThread = otherThreadId),
+                remoteApprovalUrl(exactSupplementary, callbackPrompt = "   "),
+                remoteApprovalUrl(exactSupplementary, service = "invalid"),
+            ),
+        )
+    }
+
+    @Test
+    fun batchRemoteApprovalCountsReasonsInUnicodeCodePointsWithinUrlByteLimit() {
+        val exactAscii = "a".repeat(500)
+        val exactSupplementary = "a".repeat(499) + "🚀"
+        val overLimit = "a".repeat(500) + "🚀"
+        val network = batchItem("network", "Preview", "\"forward\"")
+        val supplementaryControl = batchItem("control", exactSupplementary, "\"exec\",\"fs\"")
+        val supplementaryEncoded = "[$supplementaryControl,$network]"
+        val supplementaryUrl =
+            remoteBatchUrl(supplementaryEncoded, callbackPrompt = "Continue").toString()
+        assertTrue(supplementaryUrl.toByteArray().size <= 8192)
+        assertRemoteRequest(
+            supplementaryUrl,
+            RemoteDeviceRequest(
+                threadId,
+                deviceId,
+                actionId,
+                exactSupplementary,
+                "Continue",
+                RemoteDeviceService.CONTROL,
+                RemoteBatch(
+                    supplementaryEncoded,
+                    listOf(
+                        RemoteBatchItem(
+                            deviceId,
+                            RemoteDeviceService.CONTROL,
+                            exactSupplementary,
+                            listOf(RemoteDeviceService.EXEC, RemoteDeviceService.FS),
+                        ),
+                        RemoteBatchItem(
+                            deviceId,
+                            RemoteDeviceService.NETWORK,
+                            "Preview",
+                            listOf(RemoteDeviceService.FORWARD),
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val asciiControl = batchItem("control", exactAscii, "\"exec\"")
+        val asciiEncoded = "[$asciiControl,$network]"
+        val asciiUrl = remoteBatchUrl(asciiEncoded, callbackPrompt = "Continue").toString()
+        val asciiCard = action(asciiUrl) as ConversationActionBlock.RemoteDevice
+        assertEquals(exactAscii, asciiCard.request.reason)
+        assertEquals(asciiEncoded, asciiCard.request.batch?.encoded)
+        assertEquals(
+            listOf(exactAscii, "Preview"),
+            asciiCard.request.batch?.items?.map { it.reason },
+        )
+
+        val emojiReason = "🚀".repeat(500)
+        val emojiControl = batchItem("control", emojiReason, "\"exec\"")
+        val emojiNetwork = batchItem("network", emojiReason, "\"forward\"")
+        val singleEmojiEncoded = "[$emojiControl]"
+        val singleEmojiUrl =
+            remoteBatchUrl(singleEmojiEncoded, callbackPrompt = "Continue").toString()
+        assertTrue(singleEmojiUrl.toByteArray().size <= 8192)
+        val singleEmojiCard = action(singleEmojiUrl) as ConversationActionBlock.RemoteDevice
+        assertEquals(emojiReason, singleEmojiCard.request.reason)
+        assertEquals(singleEmojiEncoded, singleEmojiCard.request.batch?.encoded)
+
+        val oversizedEncoded = "[$emojiControl,$emojiNetwork]"
+        val oversizedUrl = remoteBatchUrl(oversizedEncoded, callbackPrompt = "Continue").toString()
+        assertTrue(oversizedUrl.toByteArray().size > 8192)
+
+        val overLimitControl = batchItem("control", overLimit, "\"exec\"")
+        val overLimitNetwork = batchItem("network", overLimit, "\"forward\"")
+        val emptyControl = batchItem("control", "", "\"exec\"")
+        val blankControl = batchItem("control", "   ", "\"exec\"")
+        val badScopeControl = batchItem("control", exactSupplementary, "\"forward\"")
+        assertUnavailable(
+            listOf(
+                remoteBatchUrl("[$overLimitControl,$network]").toString(),
+                remoteBatchUrl("[$control,$overLimitNetwork]").toString(),
+                remoteBatchUrl("[$emptyControl,$network]").toString(),
+                remoteBatchUrl("[$blankControl,$network]").toString(),
+                remoteBatchUrl("[$badScopeControl,$network]").toString(),
+                remoteBatchUrl(supplementaryEncoded, thread = otherThreadId).toString(),
+                remoteBatchUrl(supplementaryEncoded, callbackPrompt = "   ").toString(),
+                oversizedUrl,
+            ),
+        )
     }
 }
