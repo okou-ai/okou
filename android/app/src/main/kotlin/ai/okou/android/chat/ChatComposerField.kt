@@ -670,7 +670,8 @@ internal fun ChatComposerField(
     // field with its keyboard). A sheet, a picker or a recording also hides the keyboard, and hands
     // the editor back when it is done.
     val foldWithKeyboard = rememberUpdatedState {
-        !suggestions.isOpen &&
+        anyEditorFocused &&
+            !suggestions.isOpen &&
             interactive &&
             resumed &&
             windowInfo.isWindowFocused &&

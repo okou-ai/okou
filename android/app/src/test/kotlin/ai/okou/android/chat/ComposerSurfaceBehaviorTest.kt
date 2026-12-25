@@ -10,6 +10,14 @@ import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.contextmenu.data.TextContextMenuDataProvider
+import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
+import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
@@ -17,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.awaitCancellation
 import org.junit.*
 import org.junit.Assert.*
 import org.junit.rules.TemporaryFolder
@@ -25,7 +34,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w400dp-h800dp",
+    application = TestOkouApplication::class,
+    shadows = [NoOpMagnifierShadow::class],
+)
 class ComposerSurfaceBehaviorTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
@@ -98,6 +112,78 @@ class ComposerSurfaceBehaviorTest {
         compose.waitForIdle()
         assertTrue(cardHeight() >= 116.dp)
     }
+
+    @Test
+    fun dismissingKeyboardAfterLongPressingMessageKeepsSelectionAndFoldsEmptyComposer() =
+        withDraftComposer(compose.activity, temporary.root) { model ->
+            val target = ComposerTarget()
+            compose.runOnUiThread { model.open(target) }
+            val selectionState = SelectionState()
+            var toolbarVisible = false
+            val toolbarProvider =
+                object : TextContextMenuProvider {
+                    override suspend fun showTextContextMenu(
+                        dataProvider: TextContextMenuDataProvider,
+                    ) {
+                        toolbarVisible = true
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            toolbarVisible = false
+                        }
+                    }
+                }
+            compose.setSystemThemedContent {
+                CompositionLocalProvider(
+                    LocalTextContextMenuToolbarProvider provides toolbarProvider,
+                ) {
+                    Column {
+                        SelectionContainer(state = selectionState) { Text("Selectable chat reply") }
+                        ChatComposerField(model, target)
+                    }
+                }
+            }
+            editor.performClick()
+            keyboard(300)
+            compose.waitForIdle()
+            assertTrue(cardHeight() >= 116.dp)
+            compose.onNodeWithText("Selectable chat reply").performTouchInput { longClick() }
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertTrue(selectionState.selectedTexts.any { it.isNotEmpty() })
+                assertTrue(toolbarVisible)
+            }
+            keyboard(0)
+            compose.waitForIdle()
+            compose.runOnIdle {
+                assertTrue(selectionState.selectedTexts.any { it.isNotEmpty() })
+                assertTrue(toolbarVisible)
+            }
+            assertEquals(48.dp, cardHeight())
+        }
+
+    @Test
+    fun dismissingKeyboardWhileAnotherFieldHasFocusLeavesExternalFocusIntact() =
+        withDraftComposer(compose.activity, temporary.root) { model ->
+            val target = ComposerTarget()
+            compose.runOnUiThread { model.open(target) }
+            compose.setSystemThemedContent {
+                Column {
+                    BasicTextField(rememberTextFieldState(), Modifier.testTag("external_input"))
+                    ChatComposerField(model, target)
+                }
+            }
+            val external = compose.onNodeWithTag("external_input")
+            external.performClick()
+            compose.waitForIdle()
+            external.assertIsFocused()
+            keyboard(300)
+            compose.waitForIdle()
+            keyboard(0)
+            compose.waitForIdle()
+            external.assertIsFocused()
+            assertEquals(48.dp, cardHeight())
+        }
 
     @Test
     fun acceptingTheSuggestionFillsTheDraftWithoutSendingIt() {
